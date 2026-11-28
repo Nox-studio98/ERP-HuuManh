@@ -366,7 +366,7 @@ productRoutes.put("/products/:id", requirePerm("products.write"), async (c) => {
 
 // ---- Nhóm hàng ----
 productRoutes.get("/product-groups", requirePerm("inventory.view"), async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT id, name, target_margin_bp AS targetMarginBp FROM product_groups ORDER BY name`).all();
+  const { results } = await c.env.DB.prepare(`SELECT id, name, target_margin_bp AS targetMarginBp, is_packaging AS isPackaging FROM product_groups ORDER BY name`).all();
   return c.json({ items: results, nextCursor: null });
 });
 productRoutes.post("/product-groups", requirePerm("products.write"), async (c) => {

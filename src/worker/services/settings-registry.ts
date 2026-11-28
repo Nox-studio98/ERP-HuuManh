@@ -66,6 +66,9 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "ncc.portal_enabled", group: "Online/website", label: "Bật cổng nhà cung cấp (/ncc)", help: "Bật: nhà cung cấp được mời đăng nhập cổng trên website để xem/xác nhận đơn đặt hàng, công nợ và thanh toán. Tắt: NCC không đăng nhập được và phiên đang mở bị từ chối. [Cần xác nhận]", type: "bool" },
   { key: "ncc.invite_ttl_hours", group: "Online/website", label: "Hạn link mời vào cổng nhà cung cấp", help: "Link mời / đặt mật khẩu dùng một lần, hết hạn sau số giờ này. [Cần xác nhận]", type: "int", unit: "giờ", min: 1, max: 720 },
   { key: "reorder.cover_days", group: "Bán hàng & giá", label: "Gợi ý đặt hàng: số ngày tồn mục tiêu", help: "Số ngày bán đủ hàng mong muốn sau khi hàng về.", type: "int", unit: "ngày", min: 1, max: 90 },
+  { key: "gift.target_margin_bp", group: "Bán hàng & giá", label: "Giỏ quà: biên lãi mục tiêu mặc định", help: "Màn Thiết kế giỏ quà dùng mức này làm biên lãi ban đầu khi đặt giá (giá = giá vốn / (1 − biên)). Có thể đổi riêng cho từng giỏ.", type: "bp", min: 0, max: 9500 },
+  { key: "gift.round_to", group: "Bán hàng & giá", label: "Giỏ quà: làm tròn LÊN giá bán theo", help: "Giá bán đề xuất của giỏ quà được làm tròn lên theo bậc này.", type: "enum", options: o(["1000", "1.000đ"], ["10000", "10.000đ"], ["50000", "50.000đ"]) },
+  { key: "gift.min_margin_alert_bp", group: "Bán hàng & giá", label: "Giỏ quà: cảnh báo khi biên thực thấp hơn", help: "Khi giá vốn thành phần tăng làm biên thực của giỏ xuống dưới mức này, hệ thống báo trên màn Thiết kế giỏ quà. Giá bán KHÔNG tự đổi. Có thể đặt ngưỡng riêng cho từng giỏ.", type: "bp", min: 0, max: 9500 },
 
   // ===== Công nợ =====
   { key: "debt.aging_buckets", group: "Công nợ", label: "Mốc tuổi nợ", help: "Các mốc ngày, cách nhau dấu phẩy và tăng dần. Ví dụ 30,60,90.", type: "intlist", min: 1, max: 3650 },

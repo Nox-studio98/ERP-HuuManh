@@ -341,8 +341,8 @@ try {
   const before = (await products()).find((p) => p.id === 25).availableMilli ?? 0;
   await goErp(pg, "/bundles");
   await pg.getByText("Thành phần cho 1 giỏ").waitFor();
-  await pg.locator(".li", { hasText: "Táo Envy" }).first().waitFor();
-  assert((await pg.locator(".li").count()) >= 3, "giỏ quà Tết có ≥ 3 thành phần");
+  await pg.locator(".gd-table tbody tr", { hasText: "Táo Envy" }).first().waitFor();
+  assert((await pg.locator(".gd-table tbody tr").count()) >= 3, "giỏ quà Tết có ≥ 3 thành phần");
   await pg.getByRole("tab", { name: "Đóng giỏ" }).click();
   await pg.getByLabel("Số giỏ cần đóng").fill("3");
   await pg.locator(".tbl tbody tr").first().waitFor();
