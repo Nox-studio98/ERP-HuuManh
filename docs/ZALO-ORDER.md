@@ -1,5 +1,9 @@
 # Thiết kế: Nhập nhanh đơn sỉ từ tin nhắn Zalo và bảng Excel nhiều chi nhánh
 
+> **Tiến độ (28/11/2026, nhánh `claude/bulk-chat`): ĐÃ LÀM chế độ tin nhắn chat + thẻ Quy chuẩn tên gọi + khung màn "Nhập đơn hàng loạt".**
+> Màn `/b2b-orders/bulk` (nút "Nhập hàng loạt" ở Đơn sỉ); migration `0050_name_aliases.sql`; `services/name-match.ts`, `chat-parse.ts`, `bulk-lines.ts`; hợp đồng API: `docs/API-BULK-IMPORT.md`; test `chat-parse`, `name-match`, `bulk-import`; E2E `e2e/bulk-chat.mjs`.
+> Khác thiết kế gốc: route đọc là `/bulk-import/parse-chat` (không phải `/b2b/orders/parse-message`); tên chưa nhận ra gom qua `unmatchedNames` khi tạo đơn; tạo SP mới ở UI gọi `/products` + `/prices/bulk`. Còn chỗ trống cho: nguồn "Ảnh bảng" (chờ ảnh thật), "Dán từ Excel", thẻ "Mẫu bảng khách", "Lô đã nhập" (agent nhiều chi nhánh cắm vào `SOURCES`/`TABS` trong `BulkImport.tsx`). Chưa làm: AI cho dòng khó (mục 8), `PUT /products/:id/aliases` (thay bằng `/bulk-import/dictionary`).
+
 > **Trạng thái (26/11/2026): LÀM SAU** — chủ dự án yêu cầu sửa chuẩn mọi phần khác trước. Thiết kế và PoC giữ nguyên ở đây để làm tiếp.
 
 Trạng thái: **bản thiết kế chờ duyệt** (25/11/2026). Chưa có code. Giao diện concept tương tác: https://claude.ai/artifact/Wb176hDxDgJgP18X3XaLb2 (riêng tư, chủ dự án chia sẻ khi cần).

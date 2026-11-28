@@ -111,6 +111,9 @@ const createSchema = z.object({
   lines: z.array(lineIn).min(1).max(200),
   clientUuid: z.string().min(8).max(64),
   creditOverrideApprovalId: z.number().int().positive().optional(),
+  // Nhập hàng loạt (tin nhắn chat): nhớ tên riêng theo khách + gom tên chưa nhận ra
+  aliasesToRemember: z.array(z.object({ alias: z.string().trim().min(1).max(100), productId: z.number().int().positive(), unit: z.string().max(20).nullish() })).max(200).optional(),
+  unmatchedNames: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
 });
 
 b2bRoutes.post("/b2b/orders", requirePerm("b2b.write"), async (c) => {

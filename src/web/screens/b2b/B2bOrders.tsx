@@ -5,6 +5,7 @@ import { toast } from "../../components/toast";
 import { ORDER_STATUS, money, todayVN, unitLabel, uuid } from "../../format";
 import { navigate, usePath } from "../../router";
 import Recurring from "./Recurring";
+import BulkImport from "./bulk/BulkImport";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, rangeOf, usePagedList, type DateRange } from "../../components/list";
 import { useCan } from "../../store";
 import {
@@ -15,6 +16,7 @@ import {
 export default function B2bOrders() {
   const path = usePath();
   const m = path.match(/^\/b2b-orders\/(\d+)/);
+  if (/^\/b2b-orders\/bulk\/?$/.test(path)) return <BulkImport />;
   return m ? <OrderDetail id={Number(m[1])} /> : <OrderList />;
 }
 
@@ -43,6 +45,7 @@ function OrderList() {
             { label: "Mã đơn", value: (o) => o.code }, { label: "Khách hàng", value: (o) => o.customerName }, { label: "Trạng thái", value: (o) => ORDER_STATUS[o.status] ?? o.status },
             { label: "Ngày tạo", value: (o) => ymd(o.createdAt) }, { label: "Ngày giao", value: (o) => ymd(o.deliveryDate) }, { label: "Địa chỉ", value: (o) => o.addressLabel }, { label: "Tổng", value: (o) => o.total },
           ]} />
+          {can("b2b.write") && <Button variant="soft" onClick={() => navigate("/b2b-orders/bulk")}>Nhập hàng loạt</Button>}
           {can("b2b.write") && <Button onClick={() => setCreating(true)}>+ Tạo đơn sỉ</Button>}
         </>} />
       {tabs}
