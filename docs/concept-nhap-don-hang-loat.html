@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept — Nhập đơn sỉ hàng loạt</title>
+<style>
+:root{
+  --bg:#f6f7f2;--surface:#fff;--surface-2:#eef1e9;--text:#1b2420;--muted:#5b6760;--border:#dde3d6;
+  --accent:#1d7f46;--accent-hover:#17693a;--accent-soft:#e2f3e8;--on-accent:#fff;
+  --warn:#a4580a;--warn-soft:#fff1de;--danger:#b3261e;--danger-soft:#fde8e6;--info:#28607f;--info-soft:#e3f0f7;
+  --shadow:0 1px 2px rgba(20,40,28,.06),0 4px 14px rgba(20,40,28,.06);
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font)}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+b{font-weight:600}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--border);padding:16px 12px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:700;padding:4px 8px 16px}
+.brand i{width:30px;height:30px;border-radius:9px;background:var(--accent);display:inline-block}
+.nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--muted);font-size:13.5px}
+.nav a.on{background:var(--accent-soft);color:var(--accent-hover);font-weight:600}
+.nav .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:14px 10px 4px}
+main{padding:20px 24px 96px;display:flex;flex-direction:column;min-width:0}
+.crumb{font-size:12.5px;color:var(--muted)}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:4px 0 14px;flex-wrap:wrap}
+.ph h1{font-size:22px;margin:0}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent-hover)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);min-width:0}
+.card>.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.card>.hd h3{margin:0;font-size:15px}
+.card>.bd{padding:12px 16px}
+.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.b-warn{background:var(--warn-soft);color:var(--warn)} .b-ok{background:var(--accent-soft);color:var(--accent-hover)} .b-info{background:var(--info-soft);color:var(--info)} .b-dan{background:var(--danger-soft);color:var(--danger)}
+/* thanh đầu: khách + nguồn + bước */
+.setup{display:grid;grid-template-columns:1.3fr 1fr auto;gap:12px;align-items:end;padding:14px 16px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:500}
+.sel{border:1px solid var(--border);border-radius:10px;padding:9px 12px;background:var(--surface);color:var(--text);font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.src{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.src span{padding:7px 12px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.src em{font-style:normal}
+.src span.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.steps{display:flex;gap:6px;align-items:center;margin:14px 0}
+.st{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-weight:600}
+.st i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;background:var(--surface-2)}
+.st.done i{background:var(--accent);color:#fff}
+.st.cur{color:var(--text)} .st.cur i{background:var(--text);color:#fff}
+.st+.sep{flex:0 0 28px;height:2px;background:var(--border)}
+/* bố cục duyệt */
+.review{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.imgbox{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff}
+.imgbox .bar{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface-2);font-size:12.5px}
+.shot{padding:8px;overflow:hidden}
+.shot table{border-collapse:collapse;font:10px/1.2 Arial,sans-serif;width:100%}
+.shot td,.shot th{border:1px solid #c9c9c9;padding:2px 3px;text-align:center;white-space:nowrap}
+.shot th{background:#f2f2f2}
+.shot td.g{background:#c6efce}
+.shot td.l{text-align:left}
+.shot tr.hl td{outline:2px solid #e07b00;outline-offset:-2px}
+/* lưới */
+.gridwrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px}
+table.g{border-collapse:separate;border-spacing:0;width:100%;min-width:860px}
+table.g th,table.g td{padding:7px 8px;border-bottom:1px solid var(--border);border-right:1px solid var(--surface-2);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.g thead th{background:var(--surface-2);font-size:12px;color:var(--muted);font-weight:600;position:sticky;top:0}
+table.g thead th.br{color:var(--text)}
+table.g th.c1,table.g td.c1{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1;min-width:190px;border-right:1px solid var(--border)}
+table.g thead th.c1{background:var(--surface-2);z-index:2}
+td .alias{display:block;font-size:11.5px;color:var(--muted);font-weight:400}
+td.unit{color:var(--muted);text-align:left}
+td.tot{font-weight:600}
+td.tot.ok::after{content:" ✓";color:var(--accent);font-weight:700}
+td.tot.bad{background:var(--danger-soft);color:var(--danger)}
+td.e{color:#c4cbc1}
+td.chk{background:var(--warn-soft);color:#6d3a06;font-weight:700;box-shadow:inset 0 0 0 2px #e9a54a;border-radius:4px}
+td.fill{background:var(--info-soft);color:var(--info);font-weight:600}
+td.sel-cell{box-shadow:inset 0 0 0 2px var(--accent);background:#f2fbf5}
+tr.need td.c1{background:var(--warn-soft)}
+tr.new td.c1{background:#f4f5f2}
+tfoot td{background:var(--surface-2);font-weight:700}
+tfoot td.c1{background:var(--surface-2)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.pop{position:absolute;z-index:5;width:260px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(20,40,28,.18);padding:12px}
+.pop .crop{height:34px;border-radius:6px;background:#c6efce;border:1px solid #9bd3a6;display:flex;align-items:center;justify-content:center;font:16px Arial;letter-spacing:.04em;margin:8px 0}
+.pop .opts{display:flex;gap:6px;margin-top:8px}
+.pop .opts span{flex:1;text-align:center;border:1px solid var(--border);border-radius:8px;padding:6px 0;font-weight:700}
+.pop .opts span.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-hover)}
+/* cột phải */
+.stack{display:flex;flex-direction:column;gap:16px}
+.todo{display:flex;flex-direction:column;gap:8px}
+.todo div{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:10px;background:var(--warn-soft);font-size:13px;color:#5c3205}
+.todo div.i{background:var(--info-soft);color:#1d4a63}
+.todo div.n{background:var(--surface-2);color:var(--text)}
+.todo i{font-style:normal;font-weight:700}
+.kv{display:flex;justify-content:space-between;padding:5px 0;font-size:13.5px}
+.kv.t{border-top:1px dashed var(--border);margin-top:6px;padding-top:9px;font-weight:700}
+.meter{height:8px;border-radius:9px;background:var(--surface-2);overflow:hidden;margin:6px 0}
+.meter i{display:block;height:100%;width:62%;background:var(--accent)}
+.brl{display:flex;flex-direction:column}
+.brl div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--surface-2);font-size:13px}
+.brl div:last-child{border:0}
+/* thanh dưới */
+.foot{position:sticky;bottom:0;z-index:10;margin:16px -24px -96px;background:var(--surface);border-top:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:16px;box-shadow:0 -6px 24px rgba(20,40,28,.10)}
+.foot .sum{flex:1;display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.foot .sum span{font-size:12px;color:var(--muted);display:block}
+.foot .sum b{font-size:15px}
+/* zalo */
+.zalo{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
+.bubble{background:#e5f1ff;border-radius:14px 14px 14px 4px;padding:12px 14px;font-size:14px;line-height:1.7;white-space:pre-line;color:#14324f}
+.zl{width:100%;border-collapse:collapse}
+.zl th{font-size:12px;color:var(--muted);text-align:left;font-weight:600;padding:8px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+.zl td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+.zl td.r,.zl th.r{text-align:right}
+.zl .src-line{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace}
+.zl tr.q td{background:#fffaf2}
+.zl tr.n td{background:#f7f8f5}
+.sugg{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sugg span{border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:12.5px;background:var(--surface)}
+.sugg span.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-hover);font-weight:600}
+.qtyb{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:8px;padding:3px 8px;font-variant-numeric:tabular-nums}
+.conv{font-size:11.5px;color:var(--info)}
+.mob{display:none}
+.view-zalo #v-anh,.view-anh #v-zalo{display:none}
+@media (max-width:720px){
+  .app{grid-template-columns:1fr} .side{display:none}
+  main{padding:12px 16px 110px}
+  .ph h1{font-size:19px} .ph .row .btn:not(.pri){display:none}
+  .setup{grid-template-columns:1fr;gap:10px}
+  .src{width:100%} .src span{flex:1;text-align:center;padding:7px 4px}
+  .steps .st:not(.cur) b{display:none}
+  .review,.zalo{grid-template-columns:minmax(0,1fr)}
+  .desk{display:none}
+  .mob{display:block}
+  .foot{margin:16px -16px -110px;padding:10px 16px 14px}
+  .foot .hide-m{display:none}
+  .card>.hd{flex-wrap:wrap}
+  .card>.hd h3{white-space:nowrap}
+  .src em{display:none}
+  .foot .sum{gap:14px} .foot .sum .hide-m{display:none}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:0 -16px;padding-left:16px;padding-right:16px}
+  .chips span{flex:0 0 auto;border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:13px;background:var(--surface);font-weight:600}
+  .chips span.on{background:var(--text);color:#fff;border-color:var(--text)}
+  .chips span em{font-style:normal;font-weight:400;opacity:.75;margin-left:4px}
+  .ml{display:flex;flex-direction:column}
+  .ml div{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--border)}
+  .ml div.w{background:var(--warn-soft);margin:0 -16px;padding:11px 16px}
+  .zl .hide-m{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i></i>Hữu Mạnh ERP</div>
+    <nav class="nav">
+      <div class="grp">Bán sỉ</div>
+      <a>Đơn sỉ</a><a class="on">Nhập đơn hàng loạt</a><a>Soạn &amp; giao</a><a>Khách sỉ</a><a>Công nợ</a>
+      <div class="grp">Bán lẻ</div>
+      <a>Bán tại quầy</a><a>Đơn online</a>
+      <div class="grp">Kho</div>
+      <a>Tồn kho</a><a>Đặt hàng NCC</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="crumb">Bán sỉ › Nhập đơn hàng loạt</div>
+    <div class="ph">
+      <h1>Nhập đơn hàng loạt</h1>
+      <div class="row"><button class="btn">Lô đã nhập</button><button class="btn">Mẫu bảng của khách</button></div>
+    </div>
+
+    <!-- ===================== ẢNH BẢNG NHIỀU CHI NHÁNH ===================== -->
+    <section id="v-anh">
+      <div class="card">
+        <div class="setup">
+          <label class="f">Khách sỉ<div class="sel">Chuỗi Nhà hàng Hương Sen · 12 cơ sở <span class="muted">▾</span></div></label>
+          <label class="f">Ngày giao<div class="sel">Thứ Bảy 29/11/2026 · sáng <span class="muted">▾</span></div></label>
+          <label class="f">Nguồn đơn<div class="src"><span class="on">📷 Ảnh<em> bảng</em></span><span>💬 <em>Tin nhắn </em>Zalo</span><span>📋 <em>Dán từ </em>Excel</span></div></label>
+        </div>
+      </div>
+
+      <div class="steps">
+        <div class="st done"><i>✓</i><b>Tải ảnh</b></div><div class="sep"></div>
+        <div class="st done"><i>✓</i><b>Đọc ảnh · 28 giây</b></div><div class="sep"></div>
+        <div class="st cur"><i>3</i><b>Duyệt 3 việc</b></div><div class="sep"></div>
+        <div class="st"><i>4</i><b>Tạo 12 đơn</b></div>
+      </div>
+
+      <div class="review">
+        <div class="stack">
+          <div class="card desk">
+            <div class="hd"><h3>Ảnh khách gửi</h3><div class="row"><span class="small muted">Zalo · 21:47 · khớp mẫu bảng “Hương Sen v2”</span><button class="btn sm">Thu gọn</button></div></div>
+            <div class="bd">
+              <div class="imgbox">
+                <div class="shot">
+                  <table>
+                    <tr><th class="l">TÊN NVL</th><th>ĐVT</th><th>TỔNG SL</th><th>Xã Đàn</th><th>Láng Hạ</th><th>Ng. Khang</th><th>Trần Duy H.</th><th>Hoàng Cầu</th><th>Kim Mã</th><th>Linh Đàm</th><th>…</th><th>Kho Đ.Thượng</th></tr>
+                    <tr><td class="l">Bắp cải tím</td><td>kg</td><td>4.5</td><td class="g">0.5</td><td></td><td class="g">1.5</td><td class="g">1.</td><td></td><td class="g">0.5</td><td class="g">1.</td><td>…</td><td></td></tr>
+                    <tr><td class="l">Bắp cải trắng</td><td>kg</td><td>30.</td><td class="g">3.</td><td class="g">1.</td><td class="g">3.</td><td class="g">4.</td><td class="g">5.</td><td class="g">3.</td><td class="g">4.</td><td>…</td><td></td></tr>
+                    <tr class="hl"><td class="l">Cà chua</td><td>kg</td><td>18.</td><td class="g">2.</td><td class="g">1.5</td><td class="g">2.</td><td class="g">1.</td><td class="g">2.5</td><td class="g">2.</td><td class="g">3.</td><td>…</td><td></td></tr>
+                    <tr><td class="l">Củ cải trắng</td><td>kg</td><td>140.5</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>…</td><td class="g">140.</td></tr>
+                    <tr><td class="l">Nấm kim châm</td><td>gói</td><td>5.</td><td></td><td></td><td class="g">1.</td><td class="g">1.</td><td></td><td class="g">1.</td><td></td><td>…</td><td></td></tr>
+                    <tr><td class="l">Hành lá</td><td>kg</td><td>6.</td><td class="g">0.5</td><td class="g">0.5</td><td class="g">1.</td><td class="g">0.5</td><td class="g">0.5</td><td class="g">0.5</td><td class="g">1.</td><td>…</td><td></td></tr>
+                  </table>
+                </div>
+                <div class="bar"><span class="muted">22 dòng × 12 cơ sở · 264 ô</span><span>🔍 Phóng to · Xem ảnh gốc</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="position:relative">
+            <div class="hd"><h3>Kết quả đọc · hàng × cơ sở</h3><div class="row"><span class="badge b-ok">259 ô chắc chắn</span><span class="badge b-info">3 ô bù bằng TỔNG</span><span class="badge b-warn">2 ô cần xem</span></div></div>
+            <div class="bd desk">
+              <div class="gridwrap">
+                <table class="g">
+                  <thead><tr><th class="c1">Mặt hàng</th><th style="text-align:left">ĐVT</th><th>TỔNG khách</th><th class="br">Xã Đàn</th><th class="br">Láng Hạ</th><th class="br">Ng. Khang</th><th class="br">Trần Duy H.</th><th class="br">Hoàng Cầu</th><th class="br">Kim Mã</th><th class="br">Linh Đàm</th><th class="br">Kho Đ.Thượng</th></tr></thead>
+                  <tbody>
+                    <tr><td class="c1"><b>Bắp cải tím</b><span class="alias">“Bắp cải tím”</span></td><td class="unit">kg</td><td class="tot ok">4,5</td><td>0,5</td><td class="e">—</td><td>1,5</td><td>1</td><td class="e">—</td><td>0,5</td><td>1</td><td class="e">—</td></tr>
+                    <tr><td class="c1"><b>Bắp cải trắng</b><span class="alias">“Bắp cải trắng”</span></td><td class="unit">kg</td><td class="tot ok">30</td><td>3</td><td>1</td><td>3</td><td>4</td><td class="fill">5</td><td>3</td><td>4</td><td class="e">—</td></tr>
+                    <tr class="need"><td class="c1"><b>Cà chua Đà Lạt</b><span class="alias">“Cà chua” · đã nhớ cho khách</span></td><td class="unit">kg</td><td class="tot bad">18 <span class="small">≠ 17,5</span></td><td>2</td><td>1,5</td><td>2</td><td>1</td><td class="chk sel-cell">2,5?</td><td>2</td><td>3</td><td class="e">—</td></tr>
+                    <tr><td class="c1"><b>Củ cải trắng</b><span class="alias">“Củ cải trắng”</span></td><td class="unit">kg</td><td class="tot ok">140,5</td><td class="e">—</td><td class="e">—</td><td class="e">—</td><td class="e">—</td><td class="e">—</td><td class="e">—</td><td class="e">—</td><td>140</td></tr>
+                    <tr class="need"><td class="c1"><b>Nấm kim châm</b><span class="alias">“Nấm kim châm”</span></td><td class="unit">gói</td><td class="tot bad">5 <span class="small">≠ 4</span></td><td class="e">—</td><td class="e">—</td><td>1</td><td>1</td><td class="e">—</td><td>1</td><td class="chk">?</td><td class="e">—</td></tr>
+                    <tr><td class="c1"><b>Hành lá</b><span class="alias">“Hành lá”</span></td><td class="unit">kg</td><td class="tot ok">6</td><td>0,5</td><td>0,5</td><td>1</td><td>0,5</td><td>0,5</td><td class="fill">0,5</td><td>1</td><td class="e">—</td></tr>
+                    <tr class="new"><td class="c1"><b style="color:var(--muted)">Lá lốt</b><span class="alias"><span class="badge b-dan">Chưa có SP</span> <a style="color:var(--accent);font-weight:600">Tạo nhanh</a> · <a style="color:var(--muted)">Ghép SP khác</a></span></td><td class="unit">bó</td><td class="tot ok">7</td><td>1</td><td>1</td><td>1</td><td class="e">—</td><td>1</td><td>1</td><td>2</td><td class="e">—</td></tr>
+                    <tr><td class="c1"><b>Ớt sừng đỏ</b><span class="alias">“Ớt sừng”</span></td><td class="unit">kg</td><td class="tot ok">2,4</td><td>0,3</td><td>0,3</td><td>0,3</td><td>0,3</td><td>0,3</td><td class="fill">0,3</td><td>0,6</td><td class="e">—</td></tr>
+                  </tbody>
+                  <tfoot><tr><td class="c1">Tiền hàng / cơ sở</td><td></td><td></td><td>1,42tr</td><td>0,96tr</td><td>1,58tr</td><td>1,21tr</td><td>1,34tr</td><td>1,19tr</td><td>1,77tr</td><td>2,10tr</td></tr></tfoot>
+                </table>
+              </div>
+              <div class="legend"><span><i style="background:var(--surface);border:1px solid var(--border)"></i>Đọc chắc chắn</span><span><i style="background:var(--info-soft)"></i>Bù bằng cột TỔNG</span><span><i style="background:var(--warn-soft);box-shadow:inset 0 0 0 2px #e9a54a"></i>Cần xem — so ảnh rồi sửa</span><span><i style="background:var(--danger-soft)"></i>TỔNG không khớp</span><span class="muted">+ 14 mặt hàng khớp khác · 4 cơ sở cuộn ngang →</span></div>
+
+              <div class="pop" style="left:600px;top:150px">
+                <div class="row" style="justify-content:space-between"><b>Cà chua · Hoàng Cầu</b><span class="small muted">Ô ảnh</span></div>
+                <div class="crop">2.5</div>
+                <div class="small muted">Máy đọc 2,5 nhưng TỔNG 18 cần ô này = <b style="color:var(--text)">3</b></div>
+                <div class="opts"><span>2,5</span><span class="on">3</span><span>Nhập…</span></div>
+              </div>
+            </div>
+
+            <!-- điện thoại: xem theo cơ sở -->
+            <div class="bd mob">
+              <div class="chips"><span>Tất cả <em>22</em></span><span class="on">Hoàng Cầu <em>11</em></span><span>Xã Đàn <em>14</em></span><span>Láng Hạ <em>9</em></span><span>Ng. Khang <em>13</em></span><span>Kim Mã <em>12</em></span></div>
+              <div class="ml" style="margin-top:6px">
+                <div class="w"><span><b>Cà chua Đà Lạt</b><br><span class="small">Ảnh “2.5” · TỔNG gợi ý 3</span></span><span class="row"><span class="badge b-warn">Cần xem</span><b class="num">3 kg</b></span></div>
+                <div><span><b>Bắp cải trắng</b><br><span class="small muted">bù bằng TỔNG</span></span><b class="num">5 kg</b></div>
+                <div><span><b>Hành lá</b></span><b class="num">0,5 kg</b></div>
+                <div><span><b>Ớt sừng đỏ</b></span><b class="num">0,3 kg</b></div>
+                <div><span><b>Lá lốt</b><br><span class="small" style="color:var(--danger)">Chưa có SP · Tạo nhanh</span></span><b class="num">1 bó</b></div>
+                <div><span><b>Dưa chuột</b></span><b class="num">2 kg</b></div>
+              </div>
+              <button class="btn" style="width:100%;margin-top:12px">📷 Xem ảnh khách gửi</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="stack desk">
+          <div class="card">
+            <div class="hd"><h3>Cần xử lý (3)</h3></div>
+            <div class="bd todo">
+              <div><i>1</i><span><b>Cà chua · Hoàng Cầu</b> — ảnh 2,5, cột TỔNG gợi ý 3</span></div>
+              <div><i>2</i><span><b>Nấm kim châm · Linh Đàm</b> — ô xanh nhưng chưa đọc được số</span></div>
+              <div class="n"><i>3</i><span><b>Lá lốt</b> chưa có trong danh mục — tạo nhanh hoặc ghép</span></div>
+              <div class="i"><i>ⓘ</i><span>Cột mới “Cầu Giấy” chưa ghép địa chỉ — <b>đã bỏ qua</b> (trống cả cột)</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="hd"><h3>Hạn mức công nợ</h3><span class="badge b-ok">Trong hạn mức</span></div>
+            <div class="bd">
+              <div class="kv"><span class="muted">Nợ hiện tại</span><span class="num">48.200.000</span></div>
+              <div class="kv"><span class="muted">Lô này (12 đơn)</span><span class="num">+ 15.640.000</span></div>
+              <div class="meter"><i></i></div>
+              <div class="kv t"><span>Sau lô / hạn mức</span><span class="num">63,8tr / 100tr</span></div>
+              <div class="small muted" style="margin-top:6px">Kiểm trên tổng cả lô — vượt thì cả lô chờ chủ duyệt.</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="hd"><h3>Sẽ tạo 12 đơn</h3><span class="small muted">mỗi cơ sở 1 bill</span></div>
+            <div class="bd brl">
+              <div><span>Xã Đàn</span><span class="num">14 mặt hàng · 1,42tr</span></div>
+              <div><span>Láng Hạ</span><span class="num">9 · 0,96tr</span></div>
+              <div><span>Nguyễn Khang</span><span class="num">13 · 1,58tr</span></div>
+              <div><span>Hoàng Cầu</span><span class="num">11 · 1,34tr</span></div>
+              <div><span>Kho Đức Thượng</span><span class="num">2 · 2,10tr</span></div>
+              <div><span class="muted">+ 7 cơ sở khác</span><span></span></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===================== TIN NHẮN ZALO ===================== -->
+    <section id="v-zalo">
+      <div class="card">
+        <div class="setup">
+          <label class="f">Khách sỉ<div class="sel">Quán Bún chả Hàng Mành <span class="muted">▾</span></div></label>
+          <label class="f">Ngày giao<div class="sel">Thứ Bảy 29/11/2026 · 6:00 <span class="muted">▾</span></div></label>
+          <label class="f">Nguồn đơn<div class="src"><span>📷 Ảnh<em> bảng</em></span><span class="on">💬 <em>Tin nhắn </em>Zalo</span><span>📋 <em>Dán từ </em>Excel</span></div></label>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="st done"><i>✓</i><b>Dán tin nhắn</b></div><div class="sep"></div>
+        <div class="st cur"><i>2</i><b>Duyệt 2 dòng</b></div><div class="sep"></div>
+        <div class="st"><i>3</i><b>Tạo đơn</b></div>
+      </div>
+      <div class="zalo">
+        <div class="card desk">
+          <div class="hd"><h3>Tin nhắn đã dán</h3><button class="btn sm">Đọc lại</button></div>
+          <div class="bd">
+            <div class="bubble">Bún : 1,5kg
+Đậu : 6 bìa
+Trứng gà : 40 quả
+Hành ta bóc : 1kg
+Xả : 1kg
+Bạc hà : 3 lạng
+Muống : 1 mớ
+Táo : 2kg</div>
+            <div class="small muted" style="margin-top:10px">Đọc bằng quy tắc, không gửi ra ngoài. Tên gọi đã chọn được nhớ cho khách này — lần sau tự khớp.</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>8 dòng · 6 khớp · 1 cần chọn · 1 chưa có SP</h3><span class="badge b-ok">Nhớ cho khách này ✓</span></div>
+          <div class="bd" style="padding:0">
+            <table class="zl">
+              <thead><tr><th>Dòng gốc → Sản phẩm</th><th>Số lượng</th><th class="r hide-m">Đơn giá</th><th class="r">Thành tiền</th></tr></thead>
+              <tbody>
+                <tr class="q"><td><span class="src-line">Táo : 2kg</span><br><b>Chọn loại táo</b><div class="sugg"><span class="on">Táo Envy NZ</span><span>Táo Gala</span><span>Táo xanh Mỹ</span></div></td><td><span class="qtyb">2 kg</span></td><td class="r num hide-m">135.000</td><td class="r num">270.000</td></tr>
+                <tr class="n"><td><span class="src-line">Muống : 1 mớ</span><br><span class="badge b-dan">Chưa có SP</span> <a style="color:var(--accent);font-weight:600">Tạo nhanh “Rau muống”</a> · <a class="muted">Bỏ dòng</a></td><td><span class="qtyb">1 mớ</span></td><td class="r hide-m muted">—</td><td class="r muted">—</td></tr>
+                <tr><td><span class="src-line">Bún : 1,5kg</span><br><b>Bún tươi</b></td><td><span class="qtyb">1,5 kg</span></td><td class="r num hide-m">18.000</td><td class="r num">27.000</td></tr>
+                <tr><td><span class="src-line">Đậu : 6 bìa</span><br><b>Đậu phụ</b> <span class="small muted">· tên riêng của khách</span></td><td><span class="qtyb">6 bìa</span></td><td class="r num hide-m">5.000</td><td class="r num">30.000</td></tr>
+                <tr><td><span class="src-line">Trứng gà : 40 quả</span><br><b>Trứng gà ta</b></td><td><span class="qtyb">40 quả</span></td><td class="r num hide-m">3.500</td><td class="r num">140.000</td></tr>
+                <tr><td><span class="src-line">Hành ta bóc : 1kg</span><br><b>Hành ta bóc vỏ</b></td><td><span class="qtyb">1 kg</span></td><td class="r num hide-m">60.000</td><td class="r num">60.000</td></tr>
+                <tr><td><span class="src-line">Xả : 1kg</span><br><b>Sả cây</b> <span class="small muted">· “Xả” → Sả</span></td><td><span class="qtyb">1 kg</span></td><td class="r num hide-m">25.000</td><td class="r num">25.000</td></tr>
+                <tr><td><span class="src-line">Bạc hà : 3 lạng</span><br><b>Bạc hà (dọc mùng)</b></td><td><span class="qtyb">0,3 kg</span><div class="conv">3 lạng = 0,3 kg</div></td><td class="r num hide-m">30.000</td><td class="r num">9.000</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+<div class="foot" id="foot-anh">
+  <div class="sum">
+    <div><span>Cơ sở</span><b class="num">12 đơn</b></div>
+    <div><span>Mặt hàng</span><b class="num">22</b></div>
+    <div class="hide-m"><span>Tạm tính</span><b class="num">15.640.000đ</b></div>
+    <div><span>Còn xử lý</span><b class="num" style="color:var(--warn)">3 việc</b></div>
+  </div>
+  <button class="btn hide-m">Lưu nháp</button>
+  <button class="btn pri" style="opacity:.55">Tạo 12 đơn</button>
+</div>
+<div class="foot" id="foot-zalo">
+  <div class="sum">
+    <div><span>Dòng</span><b class="num">8</b></div>
+    <div><span>Tạm tính</span><b class="num">561.000đ</b></div>
+    <div><span>Còn xử lý</span><b class="num" style="color:var(--warn)">2 dòng</b></div>
+  </div>
+  <button class="btn pri" style="opacity:.55">Tạo đơn</button>
+</div>
+  </main>
+</div>
+
+<script>
+  const v = location.hash === "#zalo" ? "zalo" : "anh";
+  document.body.classList.add("view-" + v);
+  document.getElementById(v === "zalo" ? "foot-anh" : "foot-zalo").style.display = "none";
+</script>
+</body>
+</html>
