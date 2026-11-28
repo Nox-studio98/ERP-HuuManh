@@ -65,6 +65,10 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "po.horizon_days", group: "Bán hàng & giá", label: "Đơn đặt NCC: gom phần thiếu của đơn giao trong N ngày tới", help: "Chỉ phần thiếu của đơn có ngày giao trong số ngày này (tính cả hôm nay) mới vào đơn đặt NCC.", type: "int", unit: "ngày", min: 0, max: 30 },
   { key: "ncc.portal_enabled", group: "Online/website", label: "Bật cổng nhà cung cấp (/ncc)", help: "Bật: nhà cung cấp được mời đăng nhập cổng trên website để xem/xác nhận đơn đặt hàng, công nợ và thanh toán. Tắt: NCC không đăng nhập được và phiên đang mở bị từ chối. [Cần xác nhận]", type: "bool" },
   { key: "ncc.invite_ttl_hours", group: "Online/website", label: "Hạn link mời vào cổng nhà cung cấp", help: "Link mời / đặt mật khẩu dùng một lần, hết hạn sau số giờ này. [Cần xác nhận]", type: "int", unit: "giờ", min: 1, max: 720 },
+  { key: "bulk.rule_accent", group: "Bán hàng & giá", label: "Nhập hàng loạt: không phân biệt dấu, chữ hoa/thường", help: "Bật: \"hanh boc\" = \"Hành bóc\" khi nhận tên hàng trong tin nhắn khách. Tắt: phải gõ đúng dấu.", type: "bool" },
+  { key: "bulk.rule_reorder", group: "Bán hàng & giá", label: "Nhập hàng loạt: đảo thứ tự từ", help: "Bật: \"cải bắp\" = \"bắp cải\" khi cùng tập từ.", type: "bool" },
+  { key: "bulk.rule_generic", group: "Bán hàng & giá", label: "Nhập hàng loạt: bỏ từ chung ở đầu", help: "Bật: bỏ \"rau\", \"quả\", \"trái\", \"củ\" ở đầu tên: \"rau muống\" = \"muống\".", type: "bool" },
+  { key: "bulk.rule_typo", group: "Bán hàng & giá", label: "Nhập hàng loạt: cho sai chính tả nhẹ", help: "Bật: sai tối đa 2 chữ với tên từ 4 ký tự thì gợi ý (luôn hỏi lại nhân viên, không tự khớp).", type: "bool" },
   { key: "reorder.cover_days", group: "Bán hàng & giá", label: "Gợi ý đặt hàng: số ngày tồn mục tiêu", help: "Số ngày bán đủ hàng mong muốn sau khi hàng về.", type: "int", unit: "ngày", min: 1, max: 90 },
 
   // ===== Công nợ =====

@@ -12,6 +12,7 @@ import { planReservations, reserveStmts } from "./reservations";
 import { allowShortConfirm, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
 import { currentAvgCost, resolvePrice } from "./pricing";
 import { unitFactor } from "./http";
+import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 export type Ctx = Context<AppBindings>;
 
@@ -105,6 +106,10 @@ export interface CreateOrderInput {
   clientUuid: string;
   creditOverrideApprovalId?: number;
   recurringTemplateId?: number;
+  /** Nhập hàng loạt: tên khách gọi → sản phẩm nhân viên đã chọn, lưu thành tên riêng của khách (cùng batch tạo đơn). */
+  aliasesToRemember?: AliasToRemember[];
+  /** Nhập hàng loạt: tên hệ thống chưa nhận ra ngay từ đầu, gom vào "Tên chưa nhận ra". */
+  unmatchedNames?: string[];
 }
 
 /** Tạo đơn sỉ ở trạng thái `new` (chưa giữ tồn). Idempotent theo clientUuid. */
@@ -156,6 +161,14 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   ];
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
   stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, total, lines: items.length, quoteId: input.quoteId ?? null } }));
+  // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
+  const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));
+  if (remember.length) {
+    const nowIso = new Date().toISOString();
+    stmts.push(...rememberAliasStmts(db, input.customerId, user.id, remember, nowIso));
+    stmts.push(auditStmt(c, { action: "customer_alias.remember", entity: "customer", entityId: input.customerId, after: { order: code, aliases: remember.map((a) => ({ alias: a.alias, productId: a.productId, unit: a.unit ?? null })) } }));
+  }
+  if (input.unmatchedNames?.length) stmts.push(...unmatchedStmts(db, input.customerId, input.unmatchedNames, new Date().toISOString()));
   try {
     await db.batch(stmts);
   } catch (e) {

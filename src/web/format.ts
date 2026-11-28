@@ -27,7 +27,7 @@ export const parseDec = (s: string) => {
   const v = parseFloat(String(s).replace(",", "."));
   return Number.isFinite(v) ? v : 0;
 };
-const UNITS: Record<string, string> = { kg: "kg", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", g: "g", bo: "bó", tui: "túi" };
+const UNITS: Record<string, string> = { kg: "kg", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", g: "g", bo: "bó", tui: "túi", mo: "mớ", bia: "bìa", goi: "gói", vi: "vỉ", chai: "chai", lon: "lon", cai: "cái", qua: "quả" };
 export const unitLabel = (u: string) => UNITS[u] ?? u;
 export const UNIT_OPTIONS = ["kg", "trai", "khay", "hop", "thung", "tui", "bo"];
 export const METHODS: Record<string, string> = { cash: "Tiền mặt", transfer: "Chuyển khoản", qr: "QR", card: "Thẻ", ewallet: "Ví điện tử", cod: "COD", marketplace: "Sàn", credit: "Công nợ" };

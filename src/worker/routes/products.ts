@@ -9,6 +9,7 @@ import { nextCode } from "../lib/codes";
 import { currentAvgCost, resolvePrice } from "../services/pricing";
 import { deviceIdOf, guarded, pageParams, parseBody } from "../services/http";
 import { imageUrl } from "../services/online-media";
+import { normName } from "../services/name-match";
 
 export const productRoutes = new Hono<AppBindings>();
 
@@ -258,6 +259,11 @@ productRoutes.post("/products/:id/merge-into/:targetId", requirePerm("products.w
       db.prepare(`UPDATE OR IGNORE bundle_components SET bundle_product_id = ?2 WHERE bundle_product_id = ?1`).bind(src, tgt),
       db.prepare(`UPDATE OR IGNORE bundle_components SET component_product_id = ?2 WHERE component_product_id = ?1`).bind(src, tgt),
       db.prepare(`UPDATE OR IGNORE product_matches SET product_id = ?2 WHERE product_id = ?1`).bind(src, tgt),
+      // quy chuẩn tên gọi: tên gọi chung + tên riêng theo khách chuyển sang mã đích; tên của mã nguồn thành tên gọi của mã đích
+      db.prepare(`UPDATE OR IGNORE product_aliases SET product_id = ?2 WHERE product_id = ?1`).bind(src, tgt),
+      db.prepare(`DELETE FROM product_aliases WHERE product_id = ?1`).bind(src),
+      db.prepare(`UPDATE customer_product_aliases SET product_id = ?2 WHERE product_id = ?1`).bind(src, tgt),
+      db.prepare(`INSERT OR IGNORE INTO product_aliases(product_id, alias_norm, alias, created_by) VALUES (?,?,?,?)`).bind(tgt, normName(s.name), s.name, u.id),
       db.prepare(`UPDATE OR IGNORE product_suppliers SET product_id = ?2 WHERE product_id = ?1`).bind(src, tgt),
       db.prepare(`DELETE FROM product_suppliers WHERE product_id = ?1`).bind(src), // liên kết trùng với mã đích: giữ cấu hình của mã đích
       assertStmt(db, "product.merge.po", `SELECT NOT EXISTS (SELECT 1 FROM purchase_order_lines a JOIN purchase_order_lines b ON b.po_id = a.po_id AND b.product_id = ? JOIN purchase_orders po ON po.id = a.po_id WHERE a.product_id = ? AND po.status NOT IN ('received','closed','cancelled','rejected'))`, [tgt, src]),
