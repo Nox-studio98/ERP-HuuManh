@@ -39,6 +39,10 @@ main{padding:20px 24px 96px;display:flex;flex-direction:column;min-width:0}
 .card>.bd{padding:12px 16px}
 .badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600;white-space:nowrap}
 .b-warn{background:var(--warn-soft);color:var(--warn)} .b-ok{background:var(--accent-soft);color:var(--accent-hover)} .b-info{background:var(--info-soft);color:var(--info)} .b-dan{background:var(--danger-soft);color:var(--danger)}
+.mtabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px;overflow-x:auto}
+.mtabs span{padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.mtabs span.on{color:var(--text);border-color:var(--accent)}
+.mtabs em{font-style:normal;background:var(--warn-soft);color:var(--warn);border-radius:999px;padding:1px 7px;font-size:12px;margin-left:6px}
 /* thanh đầu: khách + nguồn + bước */
 .setup{display:grid;grid-template-columns:1.3fr 1fr auto;gap:12px;align-items:end;padding:14px 16px}
 .f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:500}
@@ -173,9 +177,10 @@ tfoot td.c1{background:var(--surface-2)}
     <div class="crumb">Bán sỉ › Nhập đơn hàng loạt</div>
     <div class="ph">
       <h1>Nhập đơn hàng loạt</h1>
-      <div class="row"><button class="btn">Lô đã nhập</button><button class="btn">Mẫu bảng của khách</button></div>
+      
     </div>
 
+    <div class="mtabs"><span class="on">Nhập đơn</span><span>Quy chuẩn tên gọi<em>4</em></span><span>Mẫu bảng khách</span><span>Lô đã nhập</span></div>
     <!-- ===================== ẢNH BẢNG NHIỀU CHI NHÁNH ===================== -->
     <section id="v-anh">
       <div class="card">
@@ -266,7 +271,7 @@ tfoot td.c1{background:var(--surface-2)}
             <div class="bd todo">
               <div><i>1</i><span><b>Cà chua · Hoàng Cầu</b> — ảnh 2,5, cột TỔNG gợi ý 3</span></div>
               <div><i>2</i><span><b>Nấm kim châm · Linh Đàm</b> — ô xanh nhưng chưa đọc được số</span></div>
-              <div class="n"><i>3</i><span><b>Lá lốt</b> chưa có trong danh mục — tạo nhanh hoặc ghép</span></div>
+              <div class="n"><i>3</i><span><b>Lá lốt</b> chưa có trong danh mục — tạo nhanh hoặc ghép · <a style="color:var(--accent-hover);font-weight:600">Quy chuẩn tên gọi →</a></span></div>
               <div class="i"><i>ⓘ</i><span>Cột mới “Cầu Giấy” chưa ghép địa chỉ — <b>đã bỏ qua</b> (trống cả cột)</span></div>
             </div>
           </div>

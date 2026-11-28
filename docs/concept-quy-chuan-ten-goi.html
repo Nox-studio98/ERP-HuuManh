@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept — Quy chuẩn tên gọi</title><style>
+<title>Concept — Nhập đơn hàng loạt · Quy chuẩn tên gọi</title><style>
 :root{
   --bg:#f6f7f2;--surface:#fff;--surface-2:#eef1e9;--text:#1b2420;--muted:#5b6760;--border:#dde3d6;
   --accent:#1d7f46;--accent-hover:#17693a;--accent-soft:#e2f3e8;--on-accent:#fff;
@@ -40,6 +40,9 @@ main{padding:20px 24px 96px;display:flex;flex-direction:column;min-width:0}
 .tabs span{padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
 .tabs span.on{color:var(--text);border-color:var(--accent)}
 .tabs em{font-style:normal;background:var(--warn-soft);color:var(--warn);border-radius:999px;padding:1px 7px;font-size:12px;margin-left:6px}
+.subseg{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px;margin:-4px 0 16px;max-width:100%;overflow-x:auto}
+.subseg span{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.subseg span.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
 .lay{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
 .stack{display:flex;flex-direction:column;gap:16px}
 .un{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:14px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
@@ -86,14 +89,15 @@ main{padding:20px 24px 96px;display:flex;flex-direction:column;min-width:0}
   <aside class="side">
     <div class="brand"><i></i>Hữu Mạnh ERP</div>
     <nav class="nav">
-      <div class="grp">Hàng hoá</div><a>Sản phẩm</a><a>Bảng giá</a><a class="on">Quy chuẩn tên gọi</a><a>Giỏ quà</a>
-      <div class="grp">Bán sỉ</div><a>Đơn sỉ</a><a>Nhập đơn hàng loạt</a><a>Khách sỉ</a>
+      <div class="grp">Bán sỉ</div><a>Đơn sỉ</a><a class="on">Nhập đơn hàng loạt</a><a>Soạn &amp; giao</a><a>Khách sỉ</a><a>Công nợ</a>
+      <div class="grp">Hàng hoá</div><a>Sản phẩm</a><a>Bảng giá</a><a>Giỏ quà</a>
     </nav>
   </aside>
   <main>
-    <div class="crumb">Hàng hoá › Quy chuẩn tên gọi</div>
-    <div class="ph"><h1>Quy chuẩn tên gọi</h1><div class="row"><button class="btn">Nhập từ Excel</button><button class="btn pri">+ Thêm tên gọi</button></div></div>
-    <div class="tabs"><span class="on">Tên chưa nhận ra<em>4</em></span><span>Từ điển tên gọi</span><span>Tên riêng theo khách</span><span>Quy tắc tự hiểu</span></div>
+    <div class="crumb">Bán sỉ › Nhập đơn hàng loạt › Quy chuẩn tên gọi</div>
+    <div class="ph"><h1>Nhập đơn hàng loạt</h1><div class="row"><button class="btn">Nhập từ Excel</button><button class="btn pri">+ Thêm tên gọi</button></div></div>
+    <div class="tabs"><span>Nhập đơn</span><span class="on">Quy chuẩn tên gọi<em>4</em></span><span>Mẫu bảng khách</span><span>Lô đã nhập</span></div>
+    <div class="subseg"><span class="on">Tên chưa nhận ra · 4</span><span>Từ điển · 312 tên</span><span>Tên riêng theo khách</span></div>
 
     <div class="lay">
       <div class="stack">
