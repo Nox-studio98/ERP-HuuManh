@@ -1,0 +1,277 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { api, seedBase, testEnv } from "./helpers";
+import { addDays } from "../src/worker/services/debt";
+import { vnDate } from "../src/worker/lib/time";
+
+const db = () => testEnv.DB;
+const day = (n = 1) => addDays(vnDate(), n);
+let seq = 0;
+const uuid = () => `bulk-test-${Date.now()}-${++seq}`;
+const lotRes = async (id: number) => (await db().prepare(`SELECT qty_reserved_milli r FROM lots WHERE id=?`).bind(id).first<{ r: number }>())!.r;
+
+async function chain(name: string, branches: string[], over: Record<string, unknown> = {}) {
+  const r = await api("owner", "POST", "/api/v1/customers", {
+    name, type: "b2b", customerGroupId: 1, creditLimit: 100_000_000, paymentTermsDays: 15,
+    contacts: [{ name: "Người nhận", phone: "0900000002", isReceiver: true }],
+    addresses: branches.map((b, i) => ({ label: b, address: `${i + 1} Phố Chi nhánh`, isDefault: i === 0 })), ...over,
+  });
+  expect(r.status).toBe(201);
+  return { id: r.body.id as number, addr: Object.fromEntries(r.body.addresses.map((a: any) => [a.label, a.id as number])) as Record<string, number> };
+}
+
+beforeAll(async () => {
+  await seedBase();
+  const d = db();
+  const now = new Date().toISOString();
+  const soon = new Date(Date.now() + 10 * 86400_000).toISOString();
+  await d.batch([
+    d.prepare(`INSERT INTO products(id, sku, name, base_unit) VALUES (910,'BC-TIM','Bắp cải tím','kg'),(911,'CAI-TR','Củ cải trắng','kg')`),
+    d.prepare(`INSERT INTO lots(id, lot_code, product_id, location_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES
+      (910,'LOT-BC-1',910,1,?1,?2,20000,500000,500000),(911,'LOT-CC-1',911,1,?1,?2,8000,500000,500000)`).bind(now, soon),
+    d.prepare(`INSERT INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES
+      (1,910,50000,'2020-01-01T00:00:00Z','active',1),(1,911,10000,'2020-01-01T00:00:00Z','active',1)`),
+  ]);
+});
+
+const body = (c: { id: number; addr: Record<string, number> }, over: Record<string, unknown> = {}) => ({
+  customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(),
+  orders: [
+    { addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 2 }, { productId: 911, unit: "kg", qty: 10 }] }, // 100k + 100k
+    { addressId: c.addr["Láng Hạ"], lines: [{ productId: 910, unit: "kg", qty: 0.5 }] },                                       // 25k
+    { addressId: c.addr["Kho Đức Thượng"], lines: [{ productId: 911, unit: "kg", qty: 140 }] },                                // 1,4tr
+  ],
+  ...over,
+});
+const post = (b: any, role = "manager") => api(role, "POST", "/api/v1/b2b/orders/batch", b);
+
+describe("POST /b2b/orders/batch", () => {
+  it("một lô 3 chi nhánh → 3 đơn sỉ cùng import_batch_id, giá tính ở server, giữ hàng FEFO", async () => {
+    const c = await chain("Chuỗi A", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const before = await lotRes(910);
+    // client cố gửi giá riêng: bị bỏ qua (schema không nhận unitPrice)
+    const b = body(c);
+    (b.orders[0].lines[0] as any).unitPrice = 1;
+    const r = await post(b);
+    expect(r.status).toBe(201);
+    expect(r.body.batchId).toMatch(/^LO-\d{8}-\d{4}$/);
+    expect(r.body.creditBlocked).toBe(false);
+    expect(r.body.orders).toHaveLength(3);
+    expect(r.body.orders.every((o: any) => o.status === "confirmed")).toBe(true);
+    expect(r.body.total).toBe(200_000 + 25_000 + 1_400_000);
+    const rows = (await db().prepare(`SELECT code, address_id, customer_id, delivery_date, total, import_batch_id, channel, kind FROM orders WHERE import_batch_id = ? ORDER BY id`).bind(r.body.batchId).all<any>()).results;
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map((x) => x.import_batch_id))).toEqual(new Set([r.body.batchId]));
+    expect(rows.map((x) => x.address_id)).toEqual([c.addr["Xã Đàn"], c.addr["Láng Hạ"], c.addr["Kho Đức Thượng"]]);
+    expect(rows.every((x) => x.customer_id === c.id && x.delivery_date === day() && x.channel === "b2b" && x.kind === "sale")).toBe(true);
+    expect(rows[0].code).toMatch(/^DS-\d{8}-\d{4}$/);
+    expect(await lotRes(910)).toBe(before + 2500);
+    expect(r.body.batch.orderCount).toBe(3);
+    expect(r.body.batch.orders[0]).toMatchObject({ addressLabel: "Xã Đàn", lineCount: 2 });
+    // audit
+    expect(await db().prepare(`SELECT 1 FROM audit_log WHERE action='bulk_batch.create' AND entity_id=?`).bind(r.body.batchId).first()).toBeTruthy();
+  });
+
+  it("chi nhánh trùng / sản phẩm lạ / địa chỉ của khách khác → 422 và KHÔNG tạo gì (nguyên tử)", async () => {
+    const c = await chain("Chuỗi B", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const other = await chain("Khách khác", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const count = async () => (await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<{ n: number }>())!.n;
+    const b1 = body(c); b1.orders[1].addressId = c.addr["Xã Đàn"];
+    expect((await post(b1)).body.error.code).toBe("duplicate_address");
+    const b2 = body(c); b2.orders[2].lines[0].productId = 99999;
+    expect((await post(b2)).status).toBe(422);
+    const b3 = body(c); b3.orders[2].addressId = other.addr["Xã Đàn"];
+    expect((await post(b3)).body.error.code).toBe("address_not_found");
+    expect((await post(body(c, { deliveryDate: "2020-01-01" }))).body.error.code).toBe("invalid_delivery_date");
+    expect((await post(body(c, { orders: [] }))).status).toBe(422);
+    expect(await count()).toBe(0);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM import_batches WHERE customer_id = ?`).bind(c.id).first<any>()).n).toBe(0);
+  });
+
+  it("clientUuid lặp → trả lại lô cũ, không tạo trùng, không giữ hàng lần hai", async () => {
+    const c = await chain("Chuỗi C", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const b = body(c);
+    const first = await post(b);
+    expect(first.status).toBe(201);
+    const r910 = await lotRes(910);
+    const again = await post(b);
+    expect(again.status).toBe(200);
+    expect(again.body.replay).toBe(true);
+    expect(again.body.batchId).toBe(first.body.batchId);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<any>()).n).toBe(3);
+    expect(await lotRes(910)).toBe(r910);
+  });
+
+  it("cùng khách + ngày giao đã có lô → 409 duplicate_batch; allowDuplicate cho tạo lô mới", async () => {
+    const c = await chain("Chuỗi D", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const first = await post(body(c));
+    expect(first.status).toBe(201);
+    const second = await post(body(c));
+    expect(second.status).toBe(409);
+    expect(second.body.error.code).toBe("duplicate_batch");
+    expect(second.body.error.details.batches[0].id).toBe(first.body.batchId);
+    const forced = await post(body(c, { allowDuplicate: true }));
+    expect(forced.status).toBe(201);
+    expect(forced.body.batchId).not.toBe(first.body.batchId);
+    // ngày khác thì không cảnh báo
+    expect((await post(body(c, { deliveryDate: day(3) }))).status).toBe(201);
+    // lô đã huỷ không tính là trùng
+    await api("manager", "POST", `/api/v1/bulk-import/batches/${first.body.batchId}/cancel`, { reason: "Nhập nhầm" });
+    await api("manager", "POST", `/api/v1/bulk-import/batches/${forced.body.batchId}/cancel`, { reason: "Nhập nhầm" });
+    expect((await post(body(c))).status).toBe(201);
+  });
+
+  it("hạn mức công nợ kiểm trên TỔNG lô: từng đơn dưới hạn mức nhưng tổng vượt → cả lô chờ duyệt, chưa giữ hàng", async () => {
+    // 3 đơn 400k; hạn mức 1.000.000: mỗi đơn lẻ lọt, tổng 1.2tr vượt
+    const c = await chain("Chuỗi E", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 1_000_000 });
+    const mk = (a: string) => ({ addressId: c.addr[a], lines: [{ productId: 910, unit: "kg", qty: 8 }] });
+    const before = await lotRes(910);
+    const r = await post({ customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(), orders: [mk("Xã Đàn"), mk("Láng Hạ"), mk("Kho Đức Thượng")] });
+    expect(r.status).toBe(201);
+    expect(r.body.creditBlocked).toBe(true);
+    expect(r.body.total).toBe(1_200_000);
+    expect(r.body.approvalId).toBeGreaterThan(0);
+    expect(r.body.orders.map((o: any) => o.status)).toEqual(["new", "new", "new"]);
+    expect(r.body.batch.status).toBe("pending_approval");
+    expect(await lotRes(910)).toBe(before); // chưa giữ hàng
+    const ap = await db().prepare(`SELECT type, ref_type, ref_id, status, payload_json FROM approvals WHERE id = ?`).bind(r.body.approvalId).first<any>();
+    expect(ap).toMatchObject({ type: "order.credit_override", ref_type: "import_batch", ref_id: r.body.batchId, status: "pending" });
+    expect(JSON.parse(ap.payload_json)).toMatchObject({ customerId: c.id, total: 1_200_000, batchId: r.body.batchId });
+    // chưa duyệt: không xác nhận được cả lô
+    const early = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/confirm`);
+    expect(early.status).toBe(409);
+    expect(early.body.error.code).toBe("approval_pending");
+    // quản lý không duyệt được, chủ duyệt được
+    expect((await api("manager", "POST", `/api/v1/approvals/${r.body.approvalId}/decide`, { decision: "approved" })).status).toBe(403);
+    expect((await api("owner", "POST", `/api/v1/approvals/${r.body.approvalId}/decide`, { decision: "approved" })).status).toBe(200);
+    expect(await lotRes(910)).toBe(before); // duyệt không tự giữ hàng
+    const done = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/confirm`);
+    expect(done.status).toBe(200);
+    expect(done.body.status).toBe("created");
+    expect(done.body.orders.map((o: any) => o.status)).toEqual(["confirmed", "confirmed", "confirmed"]);
+    expect(await lotRes(910)).toBe(before + 24000);
+  });
+
+  it("lô trong hạn mức (tổng vừa đủ) → xác nhận hết; hạn mức tính cả đơn đang mở trước đó", async () => {
+    const c = await chain("Chuỗi F", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 1_500_000 });
+    const ok = await post({ customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(), orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 28 }] }] }); // 1,4tr
+    expect(ok.body.creditBlocked).toBe(false);
+    // lô thứ hai chỉ 200k nhưng cộng với 1,4tr đang mở → 1,6tr > 1,5tr
+    const r = await post({ customerId: c.id, deliveryDate: day(2), source: "sheet", clientUuid: uuid(), orders: [{ addressId: c.addr["Láng Hạ"], lines: [{ productId: 911, unit: "kg", qty: 10 }] }, { addressId: c.addr["Xã Đàn"], lines: [{ productId: 911, unit: "kg", qty: 10 }] }] });
+    expect(r.body.creditBlocked).toBe(true);
+  });
+
+  it("ghép cột nhớ cho lần sau; parse-sheet ghép theo TÊN nên đổi thứ tự cột vẫn đúng", async () => {
+    const c = await chain("Chuỗi G", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const tsv1 = ["TÊN NVL\tĐVT\tTỔNG SL\tXã Đàn\tNg. Khang\tLáng Hạ", "Bắp cải tím\tkg\t3\t1\t1\t1"].join("\n");
+    const p1 = await api("manager", "POST", "/api/v1/bulk-import/parse-sheet", { customerId: c.id, tsv: tsv1 });
+    expect(p1.status).toBe(200);
+    expect(p1.body.columns.map((x: any) => [x.header, x.status, x.addressId])).toEqual([
+      ["Xã Đàn", "exact", c.addr["Xã Đàn"]], ["Ng. Khang", "unmapped", null], ["Láng Hạ", "exact", c.addr["Láng Hạ"]],
+    ]);
+    expect(p1.body.needsAction).toBe(1);
+    expect(p1.body.columns[1].candidates.map((x: any) => x.label)).toEqual(["Kho Đức Thượng"]);
+    expect(p1.body.credit).toMatchObject({ creditLimit: 100_000_000, balance: 0 });
+    // khách ghép "Ng. Khang" → Kho Đức Thượng khi tạo lô (nhớ lại), và bỏ cột "Cầu Giấy"
+    const r = await post({
+      customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(),
+      orders: [{ addressId: c.addr["Kho Đức Thượng"], lines: [{ productId: 910, unit: "kg", qty: 1 }] }],
+      columnsToRemember: [{ columnNorm: "Ng. Khang", columnLabel: "Ng. Khang", addressId: c.addr["Kho Đức Thượng"] }, { columnNorm: "Cầu Giấy", columnLabel: "Cầu Giấy", addressId: null }],
+    });
+    expect(r.status).toBe(201);
+    const tsv2 = ["TÊN NVL\tĐVT\tCầu Giấy\tLáng Hạ\tNg. Khang\tXã Đàn", "Bắp cải tím\tkg\t5\t1\t2\t3"].join("\n");
+    const p2 = await api("manager", "POST", "/api/v1/bulk-import/parse-sheet", { customerId: c.id, tsv: tsv2 });
+    expect(p2.body.columns.map((x: any) => [x.header, x.status, x.addressId])).toEqual([
+      ["Cầu Giấy", "skipped", null], ["Láng Hạ", "exact", c.addr["Láng Hạ"]], ["Ng. Khang", "saved", c.addr["Kho Đức Thượng"]], ["Xã Đàn", "exact", c.addr["Xã Đàn"]],
+    ]);
+    expect(p2.body.needsAction).toBe(0);
+    // API bảng nhớ
+    const list = await api("manager", "GET", `/api/v1/bulk-import/column-map?customerId=${c.id}`);
+    expect(list.body.items.map((x: any) => [x.columnNorm, x.addressLabel, x.skipped])).toEqual([["caugiay", null, true], ["ngkhang", "Kho Đức Thượng", false]]);
+    expect((await api("manager", "PUT", "/api/v1/bulk-import/column-map", { customerId: c.id, column: "Ng. Khang", addressId: c.addr["Láng Hạ"] })).status).toBe(200);
+    expect((await api("manager", "PUT", "/api/v1/bulk-import/column-map", { customerId: c.id, column: "X", addressId: 999999 })).status).toBe(422);
+    expect((await api("manager", "DELETE", `/api/v1/bulk-import/column-map?customerId=${c.id}&columnNorm=caugiay`)).status).toBe(200);
+    expect((await api("manager", "GET", `/api/v1/bulk-import/column-map?customerId=${c.id}`)).body.items).toHaveLength(1);
+  });
+
+  it("ghi nhớ cột với địa chỉ không thuộc khách bị từ chối, cả lô không tạo", async () => {
+    const c = await chain("Chuỗi H", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const other = await chain("Khách I", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const r = await post(body(c, { columnsToRemember: [{ columnNorm: "x", addressId: other.addr["Xã Đàn"] }] }));
+    expect(r.status).toBe(422);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<any>()).n).toBe(0);
+  });
+});
+
+describe("danh sách / chi tiết / huỷ lô", () => {
+  it("liệt kê, xem chi tiết và huỷ cả lô: nhả giữ tồn, đơn thành cancelled", async () => {
+    const c = await chain("Chuỗi J", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const before = await lotRes(910);
+    const r = await post(body(c));
+    expect(await lotRes(910)).toBe(before + 2500);
+    const list = await api("accountant", "GET", `/api/v1/bulk-import/batches?customerId=${c.id}`);
+    expect(list.status).toBe(200);
+    expect(list.body.items[0]).toMatchObject({ id: r.body.batchId, orderCount: 3, status: "created", source: "sheet", customerName: "Chuỗi J", total: 1_625_000 });
+    const det = await api("accountant", "GET", `/api/v1/bulk-import/batches/${r.body.batchId}`);
+    expect(det.body.orders).toHaveLength(3);
+    expect((await api("manager", "GET", "/api/v1/bulk-import/batches/LO-00000000-9999")).status).toBe(404);
+
+    expect((await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "x" })).status).toBe(422); // lý do ≥ 3 ký tự
+    const can = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "Khách báo nhầm ngày" });
+    expect(can.status).toBe(200);
+    expect(can.body.status).toBe("cancelled");
+    expect(can.body.orders.every((o: any) => o.status === "cancelled")).toBe(true);
+    expect(await lotRes(910)).toBe(before);
+    expect((await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "Lần hai" })).status).toBe(409);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action='b2b_order.cancel' AND reason='Khách báo nhầm ngày'`).first<any>()).n).toBe(3);
+  });
+
+  it("huỷ khi đã có đơn giao → 409 và KHÔNG huỷ đơn nào", async () => {
+    const c = await chain("Chuỗi K", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const r = await post(body(c));
+    const shipped = r.body.orders[1].id;
+    await db().prepare(`UPDATE orders SET status='shipping' WHERE id = ?`).bind(shipped).run();
+    const can = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "Thử huỷ" });
+    expect(can.status).toBe(409);
+    expect(can.body.error.code).toBe("batch_has_delivered");
+    expect(can.body.error.details.orders[0].id).toBe(shipped);
+    const st = (await db().prepare(`SELECT status FROM orders WHERE import_batch_id = ? ORDER BY id`).bind(r.body.batchId).all<any>()).results.map((x) => x.status);
+    expect(st).toEqual(["confirmed", "shipping", "confirmed"]);
+    expect((await api("manager", "GET", `/api/v1/bulk-import/batches/${r.body.batchId}`)).body.status).toBe("created");
+  });
+
+  it("huỷ lô đang chờ duyệt đóng luôn yêu cầu duyệt hạn mức", async () => {
+    const c = await chain("Chuỗi L", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 100_000 });
+    const r = await post(body(c));
+    expect(r.body.creditBlocked).toBe(true);
+    expect((await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "Không lấy nữa" })).status).toBe(200);
+    expect((await db().prepare(`SELECT status FROM approvals WHERE id = ?`).bind(r.body.approvalId).first<any>()).status).toBe("rejected");
+  });
+});
+
+describe("quyền", () => {
+  it("chỉ vai trò có b2b.write được đọc bảng / tạo / huỷ lô; b2b.view xem được danh sách", async () => {
+    const c = await chain("Chuỗi M", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const tsv = "TÊN\tĐVT\tXã Đàn\nCam\tkg\t1";
+    for (const role of ["cashier", "accountant", "warehouse"]) {
+      expect((await api(role, "POST", "/api/v1/bulk-import/parse-sheet", { customerId: c.id, tsv })).status).toBe(403);
+      expect((await post(body(c), role)).status).toBe(403);
+      expect((await api(role, "POST", "/api/v1/bulk-import/batches/LO-1/cancel", { reason: "abc" })).status).toBe(403);
+    }
+    expect((await api("cashier", "GET", "/api/v1/bulk-import/batches")).status).toBe(403);
+    expect((await api("warehouse", "GET", "/api/v1/bulk-import/batches")).status).toBe(200);
+    expect((await api("manager", "POST", "/api/v1/bulk-import/parse-sheet", { customerId: c.id, tsv })).status).toBe(200);
+  });
+
+  it("parse-sheet: bảng hỏng → 422; khách lẻ / không tồn tại → 422", async () => {
+    const c = await chain("Chuỗi N", ["Xã Đàn"]);
+    expect((await api("manager", "POST", "/api/v1/bulk-import/parse-sheet", { customerId: c.id, tsv: "TÊN\tĐVT\nCam\tkg" })).body.error.code).toBe("sheet_no_branch");
+    expect((await api("manager", "POST", "/api/v1/bulk-import/parse-sheet", { customerId: 999999, tsv: "a\tb" })).status).toBe(422);
+  });
+
+  it("giá xem trước theo khách, không lộ giá vốn", async () => {
+    const c = await chain("Chuỗi O", ["Xã Đàn"]);
+    const r = await api("manager", "POST", "/api/v1/bulk-import/prices", { customerId: c.id, items: [{ productId: 910, unit: "kg" }] });
+    expect(r.status).toBe(200);
+    expect(r.body.items[0]).toEqual({ productId: 910, unit: "kg", factorMilli: 1000, unitPrice: 50000 });
+  });
+});

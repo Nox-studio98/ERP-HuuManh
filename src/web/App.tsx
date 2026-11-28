@@ -30,6 +30,7 @@ const Settings = lazy(() => import("./screens/Settings"));
 const Customers = lazy(() => import("./screens/b2b/Customers"));
 const Quotes = lazy(() => import("./screens/b2b/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
+const SheetDev = lazy(() => import("./screens/b2b/bulk/SheetDev"));
 const Delivery = lazy(() => import("./screens/b2b/Delivery"));
 const Invoices = lazy(() => import("./screens/b2b/Invoices"));
 const Debts = lazy(() => import("./screens/b2b/Debts"));
@@ -76,6 +77,7 @@ const NAV: Nav[] = [
   { path: "/customers", label: "Khách sỉ", group: G.b2b, perms: ["b2b.view"], icon: I("M16 20v-1a4 4 0 00-4-4H8a4 4 0 00-4 4v1M10 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1a3 3 0 00-2-2.8M16 4.2a3.5 3.5 0 010 6.6"), el: <Customers /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: I("M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6"), el: <Quotes /> },
   { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: I("M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"), el: <B2bOrders /> },
+  { path: "/bulk-dev", label: "Nhập đơn nhiều chi nhánh (thử)", perms: ["b2b.write"], hidden: true, icon: I("M4 6h16M4 12h16M4 18h10"), el: <SheetDev /> }, // trang thử độc lập, sẽ thay bằng khung BulkImport
   { path: "/deliveries", label: "Soạn & giao", group: G.b2b, pri: 2, perms: ["b2b.deliver"], icon: I("M3 6h11v10H3zM14 9h4l3 3v4h-7zM7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm10 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3z"), el: <Delivery /> },
   { path: "/online-orders", label: "Đơn online", group: G.online, perms: ["orders.online.manage"], icon: I("M3 4h2l2.4 11h10.2L20 7H6M9 20a1 1 0 100-2 1 1 0 000 2zm8 0a1 1 0 100-2 1 1 0 000 2zM13 3l3 3-3 3"), el: <OnlineOrders /> },
   { path: "/website", label: "Website", group: G.online, perms: ["products.write"], icon: I("M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"), el: <Website /> },

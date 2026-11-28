@@ -170,6 +170,12 @@ Giá vốn **không** trả trong `parse-message` (người không có `prices.v
 
 ## 9. Khách nhiều chi nhánh: bảng Excel
 
+> **Tiến độ (28/11/2026) — phần lô nhiều chi nhánh đã làm** (nhánh `claude/bulk-batch`):
+> - Migration `0051_bulk_batches.sql`: `customer_column_map` (thêm `column_label`), `import_batches` (mã `LO-YYYYMMDD-NNNN`, `client_uuid` UNIQUE, trạng thái `created`/`pending_approval`/`cancelled`), `orders.import_batch_id`.
+> - `src/worker/services/sheet-parse.ts` (đọc TSV, ghép cột theo tên), `bulk-batch.ts` (tạo/huỷ/giữ hàng lô), `routes/bulk-import.ts`; tách `orderInsertStmts` + `cancelOrderStmts` trong `b2b-orders.ts` để đơn lẻ và lô dùng chung một luồng. API ở `docs/API-dot2.md`. Test: `test/sheet-parse.test.ts`, `test/bulk-batch.test.ts`, E2E `e2e/bulk-batch.mjs`.
+> - Giao diện `src/web/screens/b2b/bulk/`: `SheetMode`, `BatchesTab`, `ColumnMapTab` (+ trang thử ẩn `/bulk-dev`, `SheetDev.tsx`). **Chưa làm:** nối `matchNames` cho cột Mặt hàng (đang dùng ô chọn sản phẩm), file `.xlsx`, vạch toạ độ cột cho ảnh.
+> - Quyết định kỹ thuật: (1) cả lô nằm trong MỘT `db.batch` (D1 không giới hạn số câu lệnh; ta chặn ở API ≤ 60 đơn / 2000 dòng, quá thì 422 chứ không tách batch); giữ hàng FEFO chạy sau, từng đơn bằng `confirmOrderFlow` như đơn thường. (2) Hạn mức kiểm một lần trên tổng lô (`checkCredit(tổng lô)`) + `assertStmt` tổng đơn đang mở không đổi; vượt → một approval `order.credit_override` có `ref_type='import_batch'`, các đơn ở `new`; sau khi chủ duyệt gọi `POST /bulk-import/batches/:id/confirm` (`findOverride` chấp nhận duyệt theo lô). (3) Huỷ lô chỉ khi mọi đơn ở `new`/`confirmed`/`preparing`; có đơn đang giao/đã giao/giao thất bại → 409, không huỷ đơn nào. (4) Dấu `.`/`,` đơn lẻ luôn là dấu thập phân (`1.234` = 1,234); `1.234,5` và `1,234.5` đọc đúng.
+
 ### 9.1 Cách khách đang làm
 Chuỗi nhà hàng gửi một bảng Excel mỗi tối: **hàng** = nguyên vật liệu, **cột** = chi nhánh, ô = số lượng chi nhánh đó cần; ô trống = không đặt.
 

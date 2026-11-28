@@ -17,7 +17,7 @@ import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
-  confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, priceLines, storeIdOf, isCheckFail, DATE_RE, type LineIn,
+  cancelOrderStmts, confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, priceLines, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
@@ -186,16 +186,7 @@ b2bRoutes.post("/b2b/orders/:id/cancel", requirePerm("b2b.write"), async (c) => 
   const b = await parse(c, z.object({ reason: z.string().trim().min(3).max(300) }));
   const o = await orderRow(db, oid);
   if (!["new", "confirmed", "preparing", "delivery_failed"].includes(o.status)) throw conflict("order_not_cancellable", `Không huỷ được đơn ${o.status}`, { status: o.status });
-  await db.batch([
-    // Chốt chặn (audit #7): huỷ đồng thời / huỷ song song với giao hàng — đơn phải còn đúng trạng thái đã đọc
-    assertStmt(db, "b2b.cancel", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, oid]),
-    ...(await releaseOrderStmts(db, oid)),
-    closeOrderShortagesStmt(db, oid), // PO: phần thiếu của đơn đóng lại (PO đã đặt vẫn giữ, hàng về thành tồn bán lẻ)
-    db.prepare(`UPDATE deliveries SET status='cancelled' WHERE order_id=? AND status IN ('picking','ready')`).bind(oid),
-    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=? WHERE id=? AND status = ?`).bind(c.get("user").id, b.reason, oid, o.status),
-    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Đơn bị huỷ' WHERE type='order.credit_override' AND ref_type='order' AND ref_id=? AND status='pending'`).bind(String(oid)),
-    auditStmt(c, { action: "b2b_order.cancel", entity: "b2b_order", entityId: o.code, before: { status: o.status }, after: { status: "cancelled" }, reason: b.reason }),
-  ]);
+  await db.batch(await cancelOrderStmts(c, o, b.reason));
   return c.json(await loadOrderDetail(db, oid));
 });
 
