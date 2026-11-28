@@ -7,6 +7,9 @@ import { setQuery } from "../../../router";
 import { Back, CustomerSelect, type CustomerLite } from "../kit";
 import ChatMode from "./ChatMode";
 import NamingTab from "./NamingTab";
+import SheetMode from "./SheetMode";
+import BatchesTab from "./BatchesTab";
+import ColumnMapTab from "./ColumnMapTab";
 import { Placeholder } from "./placeholders";
 import "./bulk.css";
 
@@ -14,10 +17,11 @@ import "./bulk.css";
  * Màn "Nhập đơn hàng loạt" (route /b2b-orders/bulk, mở từ nút "Nhập hàng loạt" ở màn Đơn sỉ).
  * Khung: 4 thẻ (Nhập đơn · Quy chuẩn tên gọi · Mẫu bảng khách · Lô đã nhập) + thanh bước + thanh dưới dính đáy.
  *
- * ĐIỂM CẮM — mỗi nguồn / thẻ là một component; chỉ cần thay dòng trong SOURCES / TABS bên dưới:
- *   - nguồn nhận `SourceProps`: khách đã chọn, ngày giao, địa chỉ mặc định, và hai hàm `setBar` (thanh dưới dính đáy: số dòng,
- *     tạm tính, còn xử lý, nút Tạo đơn) và `setStep` (thanh bước 1–3). Nguồn tự tạo đơn khi `bar.onCreate` được bấm.
- *   - thẻ khác nhận `TabProps` ({ customerId, customer, deliveryDate }).
+ * Mỗi nguồn là một component trong SOURCES:
+ *   - nguồn nhận `SourceProps`: khách đã chọn, ngày giao, địa chỉ mặc định, `setBar` (thanh dưới dính đáy: số dòng,
+ *     tạm tính, còn xử lý, nút Tạo đơn), `setStep` (thanh bước 1–3) và `openBatch` (sang thẻ "Lô đã nhập" mở đúng lô).
+ *     Nguồn tự tạo đơn khi `bar.onCreate` được bấm. Ảnh bảng còn là chỗ giữ trước (chờ ảnh thật của khách).
+ *   - URL `?tab=batches&open=<mã lô>` mở thẳng thẻ Lô đã nhập với lô đó.
  */
 
 /** Thanh dưới dính đáy: nguồn đang mở báo lên qua `setBar` (null = ẩn). */
@@ -33,11 +37,6 @@ export interface BulkBar {
   onCreate: () => void;
 }
 
-export interface TabProps {
-  customerId: number | null;
-  customer: any | null;
-  deliveryDate: string;
-}
 export interface SourceProps {
   customerId: number;
   /** Hồ sơ khách đầy đủ (GET /customers/:id: có addresses, customerGroupId, debt…). */
@@ -48,29 +47,34 @@ export interface SourceProps {
   addressId: string;
   setBar: (b: BulkBar | null) => void;
   setStep: (s: 1 | 2 | 3) => void;
+  /** Chuyển sang thẻ "Lô đã nhập" và mở đúng lô (sau khi tạo lô, hoặc từ cảnh báo trùng lô). */
+  openBatch?: (id: string) => void;
 }
 
 type SourceId = "image" | "chat" | "sheet";
-// === ĐIỂM CẮM: nguồn đơn ===
 const SOURCES: { id: SourceId; label: string; el: ComponentType<SourceProps> }[] = [
   { id: "image", label: "Ảnh bảng", el: Placeholder("Ảnh bảng", "Làm sau — chờ ảnh bảng thật của khách để thử và chỉnh bộ đọc.") },
   { id: "chat", label: "Tin nhắn Zalo", el: ChatMode },
-  { id: "sheet", label: "Dán từ Excel", el: Placeholder("Dán từ Excel", "Nhiều chi nhánh: ghép cột ↔ địa chỉ, tạo nhiều đơn một lô — đang làm ở nhánh riêng.") },
+  { id: "sheet", label: "Dán từ Excel", el: SheetMode },
 ];
 
 type TabId = "entry" | "naming" | "templates" | "batches";
-// === ĐIỂM CẮM: các thẻ ===
-const TemplatesTab: ComponentType<TabProps> = Placeholder("Mẫu bảng khách", "Mẫu bảng Excel đã nhớ của từng khách (ánh xạ cột ↔ địa chỉ) — đang làm ở nhánh riêng.");
-const BatchesTab: ComponentType<TabProps> = Placeholder("Lô đã nhập", "Các lô đơn đã tạo từ bảng nhiều chi nhánh — đang làm ở nhánh riêng.");
-
-const STEPS = ["Dán tin nhắn", "Duyệt dòng", "Tạo đơn"];
+const STEPS: Record<SourceId, string[]> = {
+  chat: ["Dán tin nhắn", "Duyệt dòng", "Tạo đơn"],
+  sheet: ["Dán bảng", "Duyệt hàng", "Tạo lô đơn"],
+  image: ["Chụp / tải ảnh", "Duyệt dòng", "Tạo đơn"],
+};
 
 export default function BulkImport() {
   const [tab, setTabState] = useState<TabId>(() => {
     const p = new URLSearchParams(location.search).get("tab");
     return p === "naming" || p === "templates" || p === "batches" ? p : "entry";
   });
-  const setTab = (t: TabId) => { setTabState(t); setQuery({ tab: t === "entry" ? undefined : t }); };
+  const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(location.search).get("open"));
+  const [allBatches, setAllBatches] = useState(false);
+  const setTab = (t: TabId) => { setTabState(t); setOpenId(null); setQuery({ tab: t === "entry" ? undefined : t, open: undefined }); };
+  /** Sau khi tạo lô (hoặc từ cảnh báo trùng lô): sang thẻ "Lô đã nhập" và mở đúng lô. */
+  const openBatch = (id: string) => { setTabState("batches"); setOpenId(id); setAllBatches(false); setQuery({ tab: "batches", open: id }); };
 
   const [customer, setCustomer] = useState<any>(null);
   const [date, setDate] = useState(todayVN(1));
@@ -104,7 +108,7 @@ export default function BulkImport() {
   return (
     <div className="stack">
       <Back to="/b2b-orders" label="Đơn sỉ" />
-      <PageHeader title="Nhập đơn hàng loạt" subtitle="Dán tin nhắn của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn." />
+      <PageHeader title="Nhập đơn hàng loạt" subtitle="Dán tin nhắn Zalo hoặc bảng Excel của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn." />
       <div className="bk-tabs" role="tablist" aria-label="Nhập đơn hàng loạt">
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
@@ -134,7 +138,7 @@ export default function BulkImport() {
           </div>
 
           <div className="bk-steps" aria-label="Các bước">
-            {STEPS.map((s, i) => {
+            {STEPS[source].map((s, i) => {
               const n = (i + 1) as 1 | 2 | 3;
               const cls = n < step ? "done" : n === step ? "cur" : "";
               return <span key={s} className={"bk-step " + cls} aria-current={n === step ? "step" : undefined}><span className="n">{n < step ? "✓" : n}</span>{n === 2 && bar ? `Duyệt ${bar.rows} dòng` : s}</span>;
@@ -144,7 +148,7 @@ export default function BulkImport() {
           {!customer ? (
             <div className="bk-ph"><b>Chọn khách sỉ để bắt đầu</b><span>Sau đó chọn ngày giao và nguồn đơn (tin nhắn Zalo, bảng Excel).</span></div>
           ) : (
-            <Src key={`${customer.id}:${source}`} customerId={customer.id} customer={customer} deliveryDate={date} addressId={addrId} setBar={setBar} setStep={setStep} />
+            <Src key={`${customer.id}:${source}`} customerId={customer.id} customer={customer} deliveryDate={date} addressId={addrId} setBar={setBar} setStep={setStep} openBatch={openBatch} />
           )}
 
           {bar && (
@@ -159,8 +163,28 @@ export default function BulkImport() {
         </>
       )}
       {tab === "naming" && <NamingTab onChanged={summary.reload} />}
-      {tab === "templates" && <TemplatesTab customerId={customer?.id ?? null} customer={customer} deliveryDate={date} />}
-      {tab === "batches" && <BatchesTab customerId={customer?.id ?? null} customer={customer} deliveryDate={date} />}
+      {tab === "templates" && (customer ? (
+        <div className="stack">
+          <div className="row between card flat" style={{ padding: "8px 12px" }}><span>Khách: <b>{customer.name}</b></span><Button size="sm" variant="ghost" onClick={() => pickCustomer(null)}>Đổi khách</Button></div>
+          <ColumnMapTab customerId={customer.id} customerName={customer.name} />
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="card flat" style={{ maxWidth: 520 }}><CustomerSelect value={null} onChange={pickCustomer} label="Chọn khách để xem mẫu bảng" /></div>
+          <div className="bk-ph"><b>Mẫu bảng nhớ theo từng khách</b><span>Chọn khách sỉ để xem hoặc sửa cách hệ thống ghép cột trong bảng Excel với chi nhánh của khách.</span></div>
+        </div>
+      ))}
+      {tab === "batches" && (
+        <div className="stack">
+          {customer && (
+            <div className="row between card flat" style={{ padding: "8px 12px" }}>
+              <span>{allBatches ? "Lô của mọi khách" : <>Lô của khách: <b>{customer.name}</b></>}</span>
+              <Button size="sm" variant="ghost" onClick={() => setAllBatches(!allBatches)}>{allBatches ? `Chỉ ${customer.name}` : "Xem mọi khách"}</Button>
+            </div>
+          )}
+          <BatchesTab key={`${openId ?? ""}:${customer?.id ?? 0}:${allBatches}`} customerId={allBatches ? undefined : customer?.id} openId={openId ?? undefined} />
+        </div>
+      )}
     </div>
   );
 }

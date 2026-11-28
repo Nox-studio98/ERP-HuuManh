@@ -49,13 +49,6 @@ table.bs-g { border-collapse: separate; border-spacing: 0; width: 100%; min-widt
 .bs-brl > div { display: flex; justify-content: space-between; gap: var(--s-2); padding: 6px 0; border-bottom: 1px solid var(--surface-2); font-size: .85rem; }
 .bs-brl > div:last-child { border: 0; }
 
-/* thanh dưới */
-.bs-bar { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s-2)); z-index: 25; display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-3) var(--s-4); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-up); }
-.bs-bar .sum { flex: 1; min-width: 160px; display: flex; gap: var(--s-5); flex-wrap: wrap; align-items: center; }
-.bs-bar .sum small { display: block; font-size: .75rem; color: var(--muted); }
-.bs-bar .sum b { font-size: 1rem; font-variant-numeric: tabular-nums; }
-@media (min-width: 1024px) { .bs-bar { bottom: var(--s-3); } }
-
 /* điện thoại: theo từng chi nhánh */
 .bs-desk { display: none; }
 .bs-mob { display: block; }
@@ -75,5 +68,8 @@ table.bs-g { border-collapse: separate; border-spacing: 0; width: 100%; min-widt
 .bs-detail-orders > div { display: flex; justify-content: space-between; gap: var(--s-3); align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }
 .bs-detail-orders > div:last-child { border: 0; }
 .bs-result { display: flex; flex-direction: column; gap: var(--s-3); }
-@media (max-width: 520px) { .bs-bar { padding: var(--s-2) var(--s-3); } .bs-bar .sum { gap: var(--s-3); flex-wrap: nowrap; min-width: 0; } .bs-bar .bs-hm { display: none; } .bs-bar .btn.lg { min-height: 46px; padding: 0 var(--s-3); } .bs-bar .sum b { font-size: .9rem; } }
-.bs-bar .sum small { white-space: nowrap; }
+
+/* hàng chưa có sản phẩm trong danh sách theo chi nhánh (điện thoại): gợi ý / chọn / tạo nhanh xếp dọc, dễ bấm */
+.bs-ml .nm .alias { display: block; margin-top: 4px; font-size: .85rem; color: var(--muted); }
+.bs-ml .nm .bs-linkbtn { min-height: 32px; font-size: .9rem; }
+.bs-ml .bk-chip { min-height: 36px; }

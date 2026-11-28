@@ -99,7 +99,8 @@ try {
   await o.page.getByText("Chọn khách sỉ để bắt đầu").waitFor();
   await pickCustomer(o.page);
   await o.page.getByRole("tab", { name: "Dán từ Excel" }).click();
-  assert(await o.page.getByTestId("bk-placeholder").isVisible(), "nguồn \"Dán từ Excel\" là chỗ giữ cho agent nhiều chi nhánh");
+  await o.page.getByLabel("Bảng dán từ Excel").waitFor();
+  ok("nguồn \"Dán từ Excel\" là ô dán bảng nhiều chi nhánh (SheetMode)");
   await o.page.getByRole("tab", { name: "Ảnh bảng" }).click();
   assert(await o.page.getByTestId("bk-placeholder").isVisible(), "nguồn \"Ảnh bảng\" là chỗ giữ (làm sau)");
   await o.page.getByRole("tab", { name: "Tin nhắn Zalo" }).click();
@@ -223,6 +224,8 @@ try {
   await shot(mb.page, "10-di-dong-nhap-don.png", true);
   await mb.page.evaluate(() => window.scrollTo(0, 0));
   await shot(mb.page, "11-di-dong-dau-trang.png");
+  await mb.page.evaluate(() => window.scrollTo(0, 700));
+  await shot(mb.page, "11b-di-dong-giua-trang-thanh-dinh-day.png");
   await mb.page.getByRole("tab", { name: /^Quy chuẩn tên gọi/ }).click();
   await mb.page.getByTestId("naming-tab").waitFor();
   await noOverflow(mb.page, "thẻ Quy chuẩn (di động)");

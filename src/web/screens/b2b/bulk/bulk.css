@@ -65,8 +65,11 @@
   .bk-row.bk-th { display: none; }
   .bk-row > :first-child { grid-column: 1 / -1; }
   .bk-row .bk-num { text-align: right; }
-  .bk-bar { gap: var(--s-3); }
-  .bk-bar .grow { flex: 1 1 100%; order: 9; }
+  /* thanh dưới gọn: một hàng số liệu + nút tạo đơn tràn ngang (không chiếm quá nửa màn hình) */
+  .bk-bar { gap: var(--s-2) var(--s-4); padding: var(--s-2) var(--s-3); }
+  .bk-bar .grow { display: none; }
+  .bk-bar .kv b { font-size: 1rem; }
+  .bk-bar .btn { flex: 1 1 100%; }
 }
 
 /* Quy chuẩn tên gọi */

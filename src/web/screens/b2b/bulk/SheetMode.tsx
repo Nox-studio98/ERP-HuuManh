@@ -1,11 +1,16 @@
+import "./bulk.css";
 import "./bulk-sheet.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, get, post } from "../../../api";
+import { ApiError, post } from "../../../api";
 import { Badge, Banner, Button, Card, Input, Sheet } from "../../../components/ui";
 import { toast } from "../../../components/toast";
-import { money, uuid } from "../../../format";
+import { money, unitLabel, uuid } from "../../../format";
+import { useCan } from "../../../store";
 import { Lnk, q3, ymd } from "../kit";
-import { ProductPicker, type Prod } from "../../d4/shared";
+import { ProductPicker, reloadCatalog, type Prod } from "../../d4/shared";
+import { QuickProduct, storedUnit } from "./QuickProduct";
+import { UnitFix } from "./ChatMode";
+import type { SourceProps } from "./BulkImport";
 
 /** Kết quả `POST /bulk-import/parse-sheet` (đã camelize). */
 export type SheetColumn = {
@@ -20,39 +25,53 @@ type Parsed = {
   credit: { balance: number; openOrders: number; creditLimit: number; overdueCount: number; available: number };
 };
 type Choice = number | "skip" | null; // địa chỉ giao | bỏ cột | chưa ghép
-type Picked = { id: number; name: string; unit: string; unitFallback: boolean };
+/** Sản phẩm đã gắn cho một hàng của bảng: `unit` = đơn vị trong danh mục SP, `mult` = hệ số nhân số lượng ô (lạng → kg = 0,1); `issue` = chưa quy đổi được ĐVT. */
+type Picked = { id: number; name: string; unit: string | null; mult: number; baseUnit: string; issue: string | null; chatUnit: string | null; unitText: string | null };
+/** Kết quả POST /bulk-import/sheet-units cho một (sản phẩm, ĐVT khách ghi). */
+type UnitRes = { productId: number; ok: boolean; unit: string | null; mult: number; baseUnit: string | null; hint: string | null; chatUnit?: string | null; unitText?: string | null };
+/** Kết quả khớp tên (POST /bulk-import/match) cho một hàng của bảng. */
+type Match = { status: "ok" | "guess" | "choose" | "missing"; productId?: number; productName?: string; via?: string; reason?: string; unit?: string | null; candidates: { productId: number; name: string; score: number }[] };
 type Price = { unitPrice: number | null; factorMilli: number };
 type Created = { batchId: string; creditBlocked: boolean; approvalId: number | null; total: number; orders: { id: number; code: string; addressId: number; status: string; total: number }[] };
 
-export interface SheetReadyState { branches: number; items: number; blocking: number; total: number; canCreate: boolean }
-export interface SheetModeProps {
-  customerId: number;
-  /** YYYY-MM-DD */
-  deliveryDate: string;
-  /** gọi mỗi khi trạng thái bảng đổi (để khung màn hiển thị nút/đếm riêng nếu muốn) */
-  onReady?: (s: SheetReadyState) => void;
-  /** gọi sau khi tạo lô thành công (hoặc lô chờ duyệt) */
-  onCreated?: (r: Created) => void;
-}
+export type SheetModeProps = SourceProps;
 
 const ckey = (p: number, u: string) => `${p}|${u}`;
 const lineAmt = (price: number, qty: number, factor: number) => Math.round((price * Math.round(qty * factor)) / 1000);
-/** ĐVT khách ghi → đơn vị có trong danh mục của sản phẩm; không có thì dùng đơn vị chính. */
-function pickUnit(p: Prod, sheetUnit: string | null): { unit: string; fallback: boolean } {
-  const want = (sheetUnit ?? "").trim().toLowerCase();
-  if (!want) return { unit: p.baseUnit, fallback: false };
-  const all = [p.baseUnit, ...(p.units ?? []).map((u) => u.unit)];
-  const hit = all.find((u) => u.toLowerCase() === want);
-  return hit ? { unit: hit, fallback: false } : { unit: p.baseUnit, fallback: true };
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const toPicked = (id: number, name: string, u?: UnitRes): Picked => ({
+  id, name, unit: u?.ok ? u.unit : null, mult: u?.mult ?? 1, baseUnit: u?.baseUnit ?? "",
+  issue: u && !u.ok ? u.hint ?? "Chưa quy đổi được đơn vị" : null, chatUnit: u?.chatUnit ?? null, unitText: u?.unitText ?? null,
+});
+const fetchUnits = (items: { productId: number; unit: string | null; prefUnit?: string | null }[]) =>
+  post<{ items: UnitRes[] }>("/bulk-import/sheet-units", { items }, { silent: true }).then((r) => r.items);
+/** Khớp tên theo từng cụm ≤ 100 tên (giới hạn của API). */
+async function matchAll(customerId: number, names: string[]): Promise<Map<string, Match>> {
+  const out = new Map<string, Match>();
+  for (let i = 0; i < names.length; i += 100) {
+    const chunk = names.slice(i, i + 100);
+    const r = await post<{ items: (Match & { input: string })[] }>("/bulk-import/match", { customerId, names: chunk }, { silent: true });
+    r.items.forEach((m, k) => out.set(chunk[k], m));
+  }
+  return out;
 }
+/** Tên ĐVT khách ghi → mã đơn vị gợi ý khi tạo nhanh sản phẩm. */
+const guessStored = (u: string | null) => (u ? storedUnit(u.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim().toLowerCase()) : undefined);
 
-export default function SheetMode({ customerId, deliveryDate, onReady, onCreated }: SheetModeProps) {
+export default function SheetMode({ customerId, deliveryDate, setBar, setStep, openBatch }: SheetModeProps) {
+  const can = useCan();
+  const canCreate = can("products.write") && can("prices.write");
   const [tsv, setTsv] = useState("");
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [parsing, setParsing] = useState(false);
   const [choice, setChoice] = useState<Record<number, Choice>>({});
   const [prod, setProd] = useState<Record<number, Picked>>({}); // theo số dòng trong bảng dán
   const [prices, setPrices] = useState<Record<string, Price>>({});
+  const [matches, setMatches] = useState<Record<number, Match>>({}); // kết quả khớp tên theo số dòng
+  const [picked, setPicked] = useState<Record<number, boolean>>({}); // dòng do nhân viên chọn/tạo → được nhớ thành tên riêng của khách
+  const [rememberAlias, setRememberAlias] = useState(true);
+  const [matching, setMatching] = useState(false);
+  const [quickLine, setQuickLine] = useState<number | null>(null);
   const [pickLine, setPickLine] = useState<number | null>(null);
   const [addCol, setAddCol] = useState<{ col: SheetColumn; label: string; address: string } | null>(null);
   const [mobCol, setMobCol] = useState<number | null>(null);
@@ -71,9 +90,39 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
       const r = await post<Parsed>("/bulk-import/parse-sheet", { customerId, tsv });
       setParsed(r);
       setChoice(Object.fromEntries(r.columns.map((c) => [c.index, c.status === "skipped" ? "skip" : c.addressId])));
-      setProd({}); setPrices({}); setDone(null); setDup(null); uuidRef.current = uuid();
+      setProd({}); setPrices({}); setMatches({}); setPicked({}); setDone(null); setDup(null); uuidRef.current = uuid();
       setMobCol(r.columns[0]?.index ?? null);
+      void autoMatch(r.rows);
     } catch { /* toast do api() hiển thị */ } finally { setParsing(false); }
+  };
+
+  /** Khớp tên hàng của bảng bằng bộ khớp tên chung (tên riêng của khách → từ điển → quy tắc → gần đúng): ok/guess tự điền. */
+  const autoMatch = async (rows: SheetRow[]) => {
+    const names = [...new Set(rows.map((r) => r.name.trim()).filter(Boolean))];
+    if (!names.length) return;
+    setMatching(true);
+    try {
+      const byName = await matchAll(customerId, names);
+      const mm: Record<number, Match> = {};
+      for (const r of rows) { const m = byName.get(r.name.trim()); if (m) mm[r.line] = m; }
+      setMatches(mm);
+      const auto = rows.filter((r) => { const m = mm[r.line]; return m && (m.status === "ok" || m.status === "guess") && m.productId; });
+      if (auto.length) {
+        const us = await fetchUnits(auto.map((r) => ({ productId: mm[r.line].productId!, unit: r.unit, prefUnit: mm[r.line].unit })));
+        const next: Record<number, Picked> = {};
+        auto.forEach((r, i) => { const m = mm[r.line]; next[r.line] = toPicked(m.productId!, m.productName ?? r.name, us[i]); });
+        setProd((cur) => ({ ...next, ...cur }));
+      }
+    } catch { toast("Chưa khớp được tên hàng tự động — chọn sản phẩm cho từng hàng", "info"); } finally { setMatching(false); }
+  };
+
+  /** Gắn sản phẩm cho một hàng (quy đổi ĐVT khách ghi ở server). `byStaff` = nhân viên chọn/tạo → nhớ thành tên riêng của khách. */
+  const assign = async (row: SheetRow, productId: number, name: string, byStaff: boolean) => {
+    try {
+      const [u] = await fetchUnits([{ productId, unit: row.unit, prefUnit: null }]);
+      setProd((m) => ({ ...m, [row.line]: toPicked(productId, name, u) }));
+      setPicked((m) => ({ ...m, [row.line]: byStaff }));
+    } catch (e) { toast(e instanceof ApiError ? e.message : "Không chọn được sản phẩm", "error"); }
   };
 
   // ---------- dữ liệu suy ra ----------
@@ -89,23 +138,24 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
     const ci = (c: SheetColumn) => cols.indexOf(c);
     const hasQty = (r: SheetRow) => active.some((c) => r.cells[ci(c)] != null);
     const unlinked = parsed.rows.filter((r) => hasQty(r) && !prod[r.line]);
-    const noPrice = parsed.rows.filter((r) => { const p = prod[r.line]; if (!p || !hasQty(r)) return false; const pr = prices[ckey(p.id, p.unit)]; return pr !== undefined && pr.unitPrice == null; });
+    const unitIssues = parsed.rows.filter((r) => hasQty(r) && prod[r.line]?.issue);
+    const noPrice = parsed.rows.filter((r) => { const p = prod[r.line]; if (!p?.unit || !hasQty(r)) return false; const pr = prices[ckey(p.id, p.unit)]; return pr !== undefined && pr.unitPrice == null; });
     const orders = active.map((c) => {
       const i = ci(c);
-      const lines = parsed.rows.filter((r) => r.cells[i] != null && prod[r.line]).map((r) => ({ row: r, qty: r.cells[i] as number, p: prod[r.line] }));
+      const lines = parsed.rows.filter((r) => r.cells[i] != null && prod[r.line]?.unit).map((r) => ({ row: r, qty: r3((r.cells[i] as number) * prod[r.line].mult), p: prod[r.line] as Picked & { unit: string } }));
       let amount = 0, priced = lines.length === parsed.rows.filter((r) => r.cells[i] != null).length;
       for (const l of lines) { const pr = prices[ckey(l.p.id, l.p.unit)]; if (pr?.unitPrice == null) { priced = false; continue; } amount += lineAmt(pr.unitPrice, l.qty, pr.factorMilli); }
       return { col: c, addressId: choice[c.index] as number, lines, amount, priced, lineCount: parsed.rows.filter((r) => r.cells[i] != null).length };
     }).filter((o) => o.lineCount > 0);
-    const blocking = unmapped.length + dupCols.length + unlinked.length + noPrice.length;
+    const blocking = unmapped.length + dupCols.length + unlinked.length + unitIssues.length + noPrice.length;
     const total = orders.reduce((s, o) => s + o.amount, 0);
     const items = parsed.rows.filter(hasQty).length;
-    return { cols, active, unmapped, skipped, dupCols, unlinked, noPrice, orders, blocking, total, items, ci, hasQty };
+    return { cols, active, unmapped, skipped, dupCols, unlinked, unitIssues, noPrice, orders, blocking, total, items, ci, hasQty };
   }, [parsed, choice, prod, prices]);
 
   // giá bán của khách cho các (sản phẩm, đơn vị) đã chọn
   useEffect(() => {
-    const need = Object.values(prod).filter((p) => !(ckey(p.id, p.unit) in prices));
+    const need = Object.values(prod).filter((p): p is Picked & { unit: string } => !!p.unit && !(ckey(p.id, p.unit) in prices));
     if (!need.length) return;
     const uniq = [...new Map(need.map((p) => [ckey(p.id, p.unit), { productId: p.id, unit: p.unit }])).values()];
     let live = true;
@@ -114,10 +164,6 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
       .catch(() => {});
     return () => { live = false; };
   }, [prod]); // eslint-disable-line
-
-  const ready: SheetReadyState = { branches: model?.orders.length ?? 0, items: model?.items ?? 0, blocking: model?.blocking ?? 0, total: model?.total ?? 0, canCreate: !!model && model.blocking === 0 && model.orders.length > 0 };
-  const readyKey = JSON.stringify(ready);
-  useEffect(() => { onReady?.(ready); }, [readyKey]); // eslint-disable-line
 
   // ---------- thao tác ----------
   const setCol = (c: SheetColumn, v: string) => {
@@ -138,14 +184,25 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
   };
   const pickProduct = (line: number, p: Prod) => {
     const row = parsed!.rows.find((r) => r.line === line)!;
-    const u = pickUnit(p, row.unit);
-    setProd((m) => ({ ...m, [line]: { id: p.id, name: p.name, unit: u.unit, unitFallback: u.fallback } }));
+    void assign(row, p.id, p.name, true);
+  };
+  const addUnit = async (row: SheetRow, perUnit: number) => {
+    const p = prod[row.line];
+    if (!p?.chatUnit) return;
+    try {
+      await post("/bulk-import/product-unit", { productId: p.id, unit: storedUnit(p.chatUnit), factorMilli: Math.round(perUnit * 1000) }, { silent: true });
+      await assign(row, p.id, p.name, !!picked[row.line]);
+      toast("Đã thêm đơn vị cho sản phẩm", "ok");
+    } catch (e) { toast(e instanceof ApiError ? e.message : "Không thêm được đơn vị", "error"); }
   };
 
   const submit = async (allowDuplicate = false) => {
     if (!parsed || !model) return;
     setSubmitting(true);
     try {
+      const used = parsed.rows.filter((r) => model.hasQty(r) && prod[r.line]);
+      const aliases = rememberAlias ? used.filter((r) => picked[r.line] && r.name.trim()).map((r) => ({ alias: r.name.trim(), productId: prod[r.line].id, unit: r.unit ? prod[r.line].unit : null })) : [];
+      const unmatchedNames = [...new Set(parsed.rows.filter((r) => model.hasQty(r) && r.name.trim() && (matches[r.line]?.status ?? "missing") !== "ok").map((r) => r.name.trim()))];
       const remember = parsed.columns.filter((c) => c.duplicateOf == null).flatMap((c) => {
         const v = choice[c.index];
         if (v == null) return [];
@@ -157,8 +214,9 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
         customerId, deliveryDate, source: "sheet", clientUuid: uuidRef.current, allowDuplicate,
         orders: model.orders.map((o) => ({ addressId: o.addressId, lines: o.lines.map((l) => ({ productId: l.p.id, unit: l.p.unit, qty: l.qty })) })),
         columnsToRemember: remember,
+        ...(aliases.length ? { aliasesToRemember: aliases } : {}), ...(unmatchedNames.length ? { unmatchedNames } : {}),
       }, { silent: true });
-      setDone(r); setDup(null); onCreated?.(r);
+      setDone(r); setDup(null);
       toast(r.creditBlocked ? "Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt" : `Đã tạo ${r.orders.length} đơn sỉ`, r.creditBlocked ? "info" : "ok");
     } catch (e) {
       if (e instanceof ApiError && e.code === "duplicate_batch") setDup(e.details?.batches ?? []);
@@ -166,8 +224,24 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
     } finally { setSubmitting(false); }
   };
 
+  // Thanh dưới dính đáy + thanh bước do khung quản lý (BulkImport)
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const creditBlockedNow = !!parsed && !!model && (parsed.credit.overdueCount > 0 || (parsed.credit.creditLimit > 0 && parsed.credit.balance + parsed.credit.openOrders + model.total > parsed.credit.creditLimit));
+  useEffect(() => {
+    if (done) { setBar(null); setStep(3); return; }
+    if (!parsed || !model) { setBar(null); setStep(1); return; }
+    setStep(model.blocking ? 2 : 3);
+    setBar({
+      rows: model.items, subtotal: model.total, pending: model.blocking, busy: submitting,
+      createLabel: creditBlockedNow ? `Tạo ${model.orders.length} đơn · chờ duyệt` : `Tạo ${model.orders.length} đơn`,
+      onCreate: () => void submitRef.current(false),
+    });
+  }, [done, parsed, model, submitting, creditBlockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---------- giao diện ----------
-  if (done) return <Result done={done} parsed={parsed} onAgain={() => { setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
+  if (done) return <Result done={done} parsed={parsed} onOpen={openBatch} onAgain={() => { setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
 
   const paste = (
     <Card title="Dán bảng khách gửi">
@@ -206,6 +280,7 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
   model.dupCols.forEach((c) => todo.push(<div key={"d" + c.index}><i>!</i><span>Cột <b>“{c.header}”</b> trùng chi nhánh với một cột khác — mỗi chi nhánh chỉ một đơn.</span></div>));
   model.unlinked.slice(0, 6).forEach((r) => todo.push(<div key={"p" + r.line}><i>!</i><span>Chọn sản phẩm cho <b>“{r.name}”</b>. <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>Chọn</button></span></div>));
   if (model.unlinked.length > 6) todo.push(<div key="pm" className="n"><i>…</i><span>và {model.unlinked.length - 6} mặt hàng khác chưa chọn sản phẩm</span></div>);
+  model.unitIssues.forEach((r) => todo.push(<div key={"i" + r.line}><i>!</i><span><b>{prod[r.line].name}</b>: {prod[r.line].issue}</span></div>));
   model.noPrice.forEach((r) => todo.push(<div key={"n" + r.line}><i>!</i><span><b>{prod[r.line].name}</b> chưa có giá bán cho khách này.</span></div>));
   parsed.rows.filter((r) => r.totalMismatch).slice(0, 5).forEach((r) => todo.push(<div key={"t" + r.line} className="i"><i>ⓘ</i><span><b>{r.name}</b>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</span></div>));
   if (totalBad > 5) todo.push(<div key="tm" className="i"><i>ⓘ</i><span>và {totalBad - 5} hàng lệch TỔNG khác</span></div>);
@@ -214,13 +289,39 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
   model.skipped.forEach((c) => todo.push(<div key={"s" + c.index} className="i"><i>ⓘ</i><span>Cột “{c.header}” đã bỏ — không tạo đơn. <button className="bs-linkbtn" onClick={() => setChoice((m) => ({ ...m, [c.index]: null }))}>Hoàn tác</button></span></div>));
   parsed.columns.filter((c) => c.status === "guess" && choice[c.index] === c.addressId).forEach((c) => todo.push(<div key={"g" + c.index} className="i"><i>ⓘ</i><span>Cột “{c.header}” tự ghép với <b>{c.addressLabel}</b> (đoán theo tên) — kiểm tra lại.</span></div>));
 
-  const prodCell = (r: SheetRow) => {
-    const p = prod[r.line];
-    if (!p) return <><b style={{ color: "var(--muted)" }}>{r.name}</b><span className="alias"><span className="badge danger">Chưa chọn SP</span> <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>Chọn sản phẩm</button></span></>;
-    return <><b>{p.name}</b><span className="alias">“{r.name}” · <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>đổi</button></span></>;
+  /** Hàng chưa có sản phẩm: gợi ý (choose) / chọn / tạo nhanh — cùng luồng với chế độ tin nhắn. */
+  const unresolved = (r: SheetRow) => {
+    const m = matches[r.line];
+    const choose = m?.status === "choose";
+    return (
+      <>
+        {choose && <div className="bk-chips">{m.candidates.map((c) => <button key={c.productId} className="bk-chip" onClick={() => void assign(r, c.productId, c.name, true)}>{c.name}</button>)}</div>}
+        <span className="alias">
+          {!choose && <Badge tone="danger">Chưa có SP</Badge>}{" "}
+          <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>{choose ? "Tìm khác…" : "Chọn sản phẩm"}</button>
+          {canCreate && <> · <button className="bs-linkbtn" onClick={() => setQuickLine(r.line)}>Tạo nhanh</button></>}
+        </span>
+      </>
+    );
   };
-  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <>{p.unit}{p.unitFallback && <span className="alias" title={`Khách ghi “${r.unit}”`}>khách ghi “{r.unit}”</span>}</> : <>{r.unit ?? "—"}</>; };
+  const unitFix = (r: SheetRow) => { const p = prod[r.line]; return p?.issue ? <div className="alias" style={{ color: "var(--warn)" }}>{p.chatUnit ? <UnitFix text={p.issue} unitText={p.unitText ?? r.unit ?? ""} baseUnit={p.baseUnit} canUnit={can("products.write")} onAdd={(f) => void addUnit(r, f)} /> : p.issue}</div> : null; };
+  const prodCell = (r: SheetRow) => {
+    const p = prod[r.line]; const m = matches[r.line];
+    if (!p) return <><b style={{ color: "var(--muted)" }}>{r.name}</b>{unresolved(r)}</>;
+    return (
+      <>
+        <b>{p.name}{m?.status === "guess" && !picked[r.line] && <> <span className="bk-tag" title={m.reason}>đoán</span></>}</b>
+        <span className="alias">“{r.name}”{m?.via === "customer_alias" && !picked[r.line] ? " · tên riêng của khách" : ""} · <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>đổi</button></span>
+        {unitFix(r)}
+      </>
+    );
+  };
+  /** ĐVT hiển thị: khi quy đổi (lạng → kg) thì giữ ĐVT khách ghi vì số trong ô là theo đơn vị đó. */
+  const unitText = (r: SheetRow) => { const p = prod[r.line]; return !p?.unit ? r.unit ?? "" : p.mult !== 1 ? r.unit ?? "" : unitLabel(p.unit); };
+  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <>{unitText(r) || "—"}{p.unit && p.mult !== 1 && <span className="alias" title={`Quy ra ${unitLabel(p.unit)}`}>→ {unitLabel(p.unit)} (×{String(p.mult).replace(".", ",")})</span>}</> : <>{r.unit ?? "—"}</>; };
   const colMoney = (o?: { amount: number; priced: boolean }) => (o ? (o.priced ? money(o.amount) : <span className="muted" title="Còn dòng chưa có giá / chưa chọn sản phẩm">≥ {money(o.amount)}</span>) : "—");
+  const nOk = parsed.rows.filter((r) => model.hasQty(r) && prod[r.line]).length;
+  const nChoose = model.unlinked.filter((r) => matches[r.line]?.status === "choose").length;
   const activeMob = model.cols.find((c) => c.index === mobCol) ?? model.cols[0];
 
   return (
@@ -230,8 +331,14 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
           <Badge tone="ok">{parsed.rows.length} mặt hàng</Badge><Badge tone="info">{parsed.columns.length} cột chi nhánh</Badge>
           {model.unmapped.length > 0 && <Badge tone="warn">{model.unmapped.length} cột chưa ghép</Badge>}
           {totalBad > 0 && <Badge tone="danger">{totalBad} hàng lệch TỔNG</Badge>}
+          {matching ? <Badge tone="info">Đang khớp tên hàng…</Badge> : <>
+            {nOk > 0 && <Badge tone="ok">{nOk} hàng đã khớp sản phẩm</Badge>}
+            {nChoose > 0 && <Badge tone="warn">{nChoose} hàng cần chọn loại</Badge>}
+            {model.unlinked.length - nChoose > 0 && <Badge tone="danger">{model.unlinked.length - nChoose} hàng chưa có SP</Badge>}
+          </>}
           <span className="hint">Khách: <b>{parsed.customer.name}</b> · giao {ymd(deliveryDate)}</span>
         </div>
+        <label className="row" style={{ gap: 8, minHeight: 36, marginTop: "var(--s-2)" }}><input type="checkbox" style={{ width: 20, height: 20 }} checked={rememberAlias} onChange={(e) => setRememberAlias(e.target.checked)} /><span className="small">Nhớ cho khách này — tên hàng bạn chọn/tạo hôm nay lần sau tự khớp</span></label>
       </Card>
 
       <div className="bs-layout">
@@ -279,11 +386,11 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
                   <label className="field"><span className="lbl">Giao tới chi nhánh</span>{colSelect(activeMob)}</label>
                   <div className="bs-ml">
                     {parsed.rows.filter((r) => r.cells[model.ci(activeMob)] != null).map((r) => {
-                      const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number; const pr = p ? prices[ckey(p.id, p.unit)] : undefined;
+                      const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number; const pr = p?.unit ? prices[ckey(p.id, p.unit)] : undefined;
                       return (
-                        <div key={r.line} className={p ? "" : "w"}>
-                          <span className="nm"><b>{p ? p.name : r.name}</b>{p ? <span className="small muted">“{r.name}”{r.totalMismatch ? " · TỔNG lệch" : ""}</span> : <span className="small"><button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>Chọn sản phẩm</button></span>}</span>
-                          <span className="qty"><b>{q3(v)} {p?.unit ?? r.unit ?? ""}</b>{pr?.unitPrice != null && <span className="small muted" style={{ display: "block" }}>{money(lineAmt(pr.unitPrice, v, pr.factorMilli))}</span>}</span>
+                        <div key={r.line} className={p && !p.issue ? "" : "w"}>
+                          <span className="nm"><b>{p ? p.name : r.name}</b>{p ? <span className="small muted">“{r.name}”{matches[r.line]?.status === "guess" && !picked[r.line] ? " · đoán" : ""}{r.totalMismatch ? " · TỔNG lệch" : ""}</span> : unresolved(r)}{unitFix(r)}</span>
+                          <span className="qty"><b>{q3(v)} {unitText(r)}</b>{pr?.unitPrice != null && p && <span className="small muted" style={{ display: "block" }}>{money(lineAmt(pr.unitPrice, r3(v * p.mult), pr.factorMilli))}</span>}</span>
                         </div>
                       );
                     })}
@@ -317,20 +424,15 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
         </aside>
       </div>
 
-      <div className="bs-bar">
-        <div className="sum">
-          <div><small>Chi nhánh</small><b>{model.orders.length}</b></div>
-          <div className="bs-hm"><small>Mặt hàng</small><b>{model.items}</b></div>
-          <div><small>Tiền hàng</small><b>{money(model.total)}</b></div>
-          <div><small>Việc cần xử lý</small><b style={{ color: model.blocking ? "var(--warn)" : "var(--accent)" }}>{model.blocking}</b></div>
-        </div>
-        <Button size="lg" disabled={!ready.canCreate} loading={submitting} onClick={() => submit(false)}>{blocked ? `Tạo ${model.orders.length} đơn · chờ duyệt` : `Tạo ${model.orders.length} đơn`}</Button>
-      </div>
-
       <ProductPicker open={pickLine != null} onClose={() => setPickLine(null)} title={`Chọn sản phẩm cho “${parsed.rows.find((r) => r.line === pickLine)?.name ?? ""}”`}
         onPick={(p) => { if (pickLine != null) pickProduct(pickLine, p); setPickLine(null); }} />
-      {/* TODO(nối matchNames): khi khung BulkImport có `matchNames(db, customerId, names[])`, gọi một lần cho mọi `parsed.rows[].name`
-          rồi điền sẵn `prod` cho trạng thái ok/guess, hiện ứng viên cho choose; chỉ còn missing mới mở ProductPicker. */}
+      <Sheet open={quickLine != null} onClose={() => setQuickLine(null)} title={`Tạo sản phẩm “${parsed.rows.find((r) => r.line === quickLine)?.name ?? ""}”`}>
+        {quickLine != null && (() => {
+          const row = parsed.rows.find((r) => r.line === quickLine)!;
+          return <QuickProduct initialName={row.name} initialUnit={guessStored(row.unit)} customerId={customerId} onCancel={() => setQuickLine(null)}
+            onCreated={async (np) => { setQuickLine(null); reloadCatalog(); await assign(row, np.id, np.name, true); }} />;
+        })()}
+      </Sheet>
 
       <Sheet open={!!addCol} onClose={() => setAddCol(null)} title="Thêm chi nhánh cho khách"
         footer={<><Button variant="ghost" onClick={() => setAddCol(null)}>Đóng</Button><Button disabled={!addCol || addCol.label.trim().length < 1 || addCol.address.trim().length < 3} onClick={saveBranch}>Thêm chi nhánh</Button></>}>
@@ -345,14 +447,14 @@ export default function SheetMode({ customerId, deliveryDate, onReady, onCreated
         footer={<><Button variant="ghost" onClick={() => setDup(null)}>Đóng</Button><Button loading={submitting} onClick={() => submit(true)}>Vẫn tạo lô mới</Button></>}>
         <div className="stack">
           <p style={{ margin: 0 }}>Khách này đã có lô đơn giao ngày {ymd(deliveryDate)}. Có thể bạn đang dán lại cùng một bảng.</p>
-          {(dup ?? []).map((b: any) => <div key={b.id} className="card flat row between"><span><b>{b.id}</b> <span className="muted small">{b.orderCount} đơn · {money(b.total)}</span></span><Lnk to={`/bulk-dev?tab=batches&open=${b.id}`}>Xem lô</Lnk></div>)}
+          {(dup ?? []).map((b: any) => <div key={b.id} className="card flat row between"><span><b>{b.id}</b> <span className="muted small">{b.orderCount} đơn · {money(b.total)}</span></span>{openBatch ? <Button size="sm" variant="ghost" onClick={() => openBatch(b.id)}>Xem lô</Button> : <Lnk to={`/b2b-orders/bulk?tab=batches&open=${b.id}`}>Xem lô</Lnk>}</div>)}
         </div>
       </Sheet>
     </div>
   );
 }
 
-function Result({ done, parsed, onAgain }: { done: Created; parsed: Parsed | null; onAgain: () => void }) {
+function Result({ done, parsed, onAgain, onOpen }: { done: Created; parsed: Parsed | null; onAgain: () => void; onOpen?: (id: string) => void }) {
   const label = (id: number) => parsed?.addresses.find((a) => a.id === id)?.label ?? `#${id}`;
   return (
     <Card title={done.creditBlocked ? "Lô đã tạo — chờ chủ duyệt hạn mức" : `Đã tạo ${done.orders.length} đơn sỉ`}>
@@ -363,7 +465,7 @@ function Result({ done, parsed, onAgain }: { done: Created; parsed: Parsed | nul
         <div className="bs-detail-orders">
           {done.orders.map((o) => <div key={o.id}><span><Lnk to={`/b2b-orders/${o.id}`}><b>{o.code}</b></Lnk> <span className="muted small">{label(o.addressId)}</span></span><span className="row"><Badge tone={o.status === "confirmed" ? "ok" : "warn"}>{o.status === "confirmed" ? "Đã giữ hàng" : "Mới"}</Badge><span className="num">{money(o.total)}</span></span></div>)}
         </div>
-        <div className="row wrap"><Button variant="soft" onClick={onAgain}>Nhập bảng khác</Button><Lnk to="/bulk-dev?tab=batches" className="btn ghost">Xem lô đã nhập</Lnk></div>
+        <div className="row wrap"><Button variant="soft" onClick={onAgain}>Nhập bảng khác</Button>{onOpen ? <Button variant="ghost" onClick={() => onOpen(done.batchId)}>Xem lô {done.batchId}</Button> : <Lnk to={`/b2b-orders/bulk?tab=batches&open=${done.batchId}`} className="btn ghost">Xem lô đã nhập</Lnk>}</div>
       </div>
     </Card>
   );

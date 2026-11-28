@@ -275,3 +275,85 @@ describe("quyền", () => {
     expect(r.body.items[0]).toEqual({ productId: 910, unit: "kg", factorMilli: 1000, unitPrice: 50000 });
   });
 });
+
+describe("lô + khớp tên (aliasesToRemember / unmatchedNames)", () => {
+  const aliasRows = async (cid: number) => (await db().prepare(`SELECT alias_norm, product_id, unit, uses FROM customer_product_aliases WHERE customer_id = ? ORDER BY alias_norm`).bind(cid).all<any>()).results;
+  const unmatched = async (norm: string) => db().prepare(`SELECT seen_count FROM unmatched_names WHERE name_norm = ?`).bind(norm).first<{ seen_count: number }>();
+
+  it("ghi tên riêng theo khách + tên chưa nhận ra cùng batch với lô, có audit; sản phẩm không nằm trong lô thì bỏ qua", async () => {
+    const c = await chain("Chuỗi AL1", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const r = await post(body(c, {
+      aliasesToRemember: [{ alias: "Bắp cải tím tươi", productId: 910 }, { alias: "Cải trắng", productId: 911, unit: "kg" }, { alias: "Hàng lạ", productId: 99999 }],
+      unmatchedNames: ["Rau lạ bl1", "rau LẠ bl1", "Cải trắng"],
+    }));
+    expect(r.status).toBe(201);
+    expect(await aliasRows(c.id)).toEqual([
+      { alias_norm: "bap cai tim tuoi", product_id: 910, unit: null, uses: 1 },
+      { alias_norm: "cai trang", product_id: 911, unit: "kg", uses: 1 },
+    ]);
+    expect((await unmatched("rau la bl1"))?.seen_count).toBe(1);
+    expect(await db().prepare(`SELECT 1 FROM unmatched_name_customers WHERE name_norm = 'rau la bl1' AND customer_id = ?`).bind(c.id).first()).toBeTruthy();
+    const a = await db().prepare(`SELECT after_json FROM audit_log WHERE action = 'customer_alias.remember' AND entity_id = ? ORDER BY id DESC LIMIT 1`).bind(String(c.id)).first<any>();
+    expect(a.after_json).toContain(r.body.batchId);
+    expect(a.after_json).not.toContain("99999");
+    // lần sau bộ khớp tên nhận ra ngay theo tên riêng của khách này, khách khác thì không
+    const m = await api("manager", "POST", "/api/v1/bulk-import/match", { customerId: c.id, names: ["Bắp cải tím tươi"] });
+    expect(m.body.items[0]).toMatchObject({ status: "ok", via: "customer_alias", productId: 910 });
+  });
+
+  it("nguyên tử: lô bị từ chối (địa chỉ lạ / trùng lô) thì không ghi tên riêng và không gom tên chưa nhận ra", async () => {
+    const c = await chain("Chuỗi AL2", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const other = await chain("Chuỗi AL2 khác", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const extra = { aliasesToRemember: [{ alias: "Tên rollback", productId: 910 }], unmatchedNames: ["Tên rollback bl2"] };
+    const bad = body(c, extra); bad.orders[1].addressId = other.addr["Láng Hạ"];
+    expect((await post(bad)).status).toBe(422);
+    expect(await aliasRows(c.id)).toEqual([]);
+    expect(await unmatched("ten rollback bl2")).toBeNull();
+    // tạo lô thật, rồi tạo lại cùng ngày (409) và replay cùng clientUuid: không ghi / không nhân đôi
+    const first = body(c, { aliasesToRemember: [{ alias: "Tên thật", productId: 910 }], unmatchedNames: ["Tên thật bl2"] });
+    expect((await post(first)).status).toBe(201);
+    expect((await post(first)).status).toBe(200);
+    expect((await post(body(c, { aliasesToRemember: [{ alias: "Tên thật", productId: 911 }], unmatchedNames: ["Tên thật bl2"] }))).status).toBe(409);
+    expect(await aliasRows(c.id)).toEqual([{ alias_norm: "ten that", product_id: 910, unit: null, uses: 1 }]);
+    expect((await unmatched("ten that bl2"))?.seen_count).toBe(1);
+  });
+
+  it("quyền: vai trò không có b2b.write bị chặn, không ghi gì", async () => {
+    const c = await chain("Chuỗi AL3", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const r = await post(body(c, { aliasesToRemember: [{ alias: "Không được", productId: 910 }], unmatchedNames: ["Không được bl3"] }), "cashier");
+    expect(r.status).toBe(403);
+    expect(await aliasRows(c.id)).toEqual([]);
+    expect(await unmatched("khong duoc bl3")).toBeNull();
+  });
+
+  it("dữ liệu sai hình dạng → 422 (alias rỗng, quá dài)", async () => {
+    const c = await chain("Chuỗi AL4", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    expect((await post(body(c, { aliasesToRemember: [{ alias: "", productId: 910 }] }))).status).toBe(422);
+    expect((await post(body(c, { unmatchedNames: ["x".repeat(101)] }))).status).toBe(422);
+  });
+});
+
+describe("POST /bulk-import/sheet-units", () => {
+  it("quy đổi ĐVT khách ghi theo cùng quy tắc tin nhắn: lạng → kg (×0,1), đơn vị đếm có sẵn, thiếu đơn vị thì báo", async () => {
+    await db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (912,'TRUNG','Trứng gà','trai')`).run();
+    await db().prepare(`INSERT OR IGNORE INTO product_units(product_id, unit, factor_milli) VALUES (912,'trai',1000)`).run();
+    const r = await api("manager", "POST", "/api/v1/bulk-import/sheet-units", { items: [
+      { productId: 910, unit: "kg" }, { productId: 910, unit: "Lạng" }, { productId: 910, unit: null }, { productId: 912, unit: "quả" },
+      { productId: 910, unit: "bìa" }, { productId: 910, unit: "xyz" }, { productId: 99999, unit: "kg" },
+    ] });
+    expect(r.status).toBe(200);
+    const [kg, lang, none, qua, bia, xyz, nope] = r.body.items;
+    expect(kg).toMatchObject({ ok: true, unit: "kg", mult: 1 });
+    expect(lang).toMatchObject({ ok: true, unit: "kg", mult: 0.1 });
+    expect(none).toMatchObject({ ok: true, unit: "kg", mult: 1 });
+    expect(qua).toMatchObject({ ok: true, unit: "trai", mult: 1 });
+    expect(bia).toMatchObject({ ok: false, unit: null, chatUnit: "bia" });
+    expect(bia.hint).toContain("bìa");
+    expect(xyz.ok).toBe(false);
+    expect(nope.ok).toBe(false);
+  });
+
+  it("chỉ b2b.write", async () => {
+    expect((await api("cashier", "POST", "/api/v1/bulk-import/sheet-units", { items: [{ productId: 910, unit: "kg" }] })).status).toBe(403);
+  });
+});

@@ -7,6 +7,7 @@ import { vnDate } from "../lib/time";
 import { checkCredit, customerDebtStatus, OPEN_B2B_STATUSES } from "./debt";
 import { assertStmt } from "./guard";
 import { normName } from "./sheet-parse";
+import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 /**
  * Lô nhiều đơn sỉ (mỗi chi nhánh một đơn) — docs/ZALO-ORDER.md mục 9.
@@ -30,6 +31,10 @@ export interface BatchInput {
   columnsToRemember?: { columnNorm: string; columnLabel?: string; addressId: number | null }[];
   /** xác nhận tạo lô mới dù cùng khách + ngày giao đã có lô */
   allowDuplicate?: boolean;
+  /** tên khách gọi → sản phẩm nhân viên đã chọn: nhớ thành tên riêng của khách (cùng batch tạo lô). */
+  aliasesToRemember?: AliasToRemember[];
+  /** tên hệ thống chưa nhận ra ngay từ đầu: gom vào "Tên chưa nhận ra". */
+  unmatchedNames?: string[];
 }
 
 /** Cộng dồn các dòng cùng sản phẩm + đơn vị trong một đơn. */
@@ -151,6 +156,14 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
         .bind(input.customerId, normName(r.columnNorm) || r.columnNorm, r.addressId, r.columnLabel ?? null, user.id),
     );
   }
+  // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra — cùng batch (cùng commit / cùng rollback), có audit
+  const usedProducts = new Set(priced.flatMap((p) => p.items.map((i) => i.productId)));
+  const aliases = (input.aliasesToRemember ?? []).filter((a) => usedProducts.has(a.productId));
+  if (aliases.length) {
+    stmts.push(...rememberAliasStmts(db, input.customerId, user.id, aliases, new Date().toISOString()));
+    stmts.push(auditStmt(c, { action: "customer_alias.remember", entity: "customer", entityId: input.customerId, after: { batch: batchId, aliases: aliases.map((a) => ({ alias: a.alias, productId: a.productId, unit: a.unit ?? null })) } }));
+  }
+  if (input.unmatchedNames?.length) stmts.push(...unmatchedStmts(db, input.customerId, input.unmatchedNames, new Date().toISOString()));
   stmts.push(
     auditStmt(c, {
       action: "bulk_batch.create", entity: "import_batch", entityId: batchId,

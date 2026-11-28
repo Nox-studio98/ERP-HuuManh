@@ -10,6 +10,8 @@ import { mapColumns, normName, parseSheet, SheetError } from "../services/sheet-
 import { cancelBatch, confirmBatch, createBatch, creditPreview, loadBatch, BATCH_MAX_LINES, BATCH_MAX_ORDERS } from "../services/bulk-batch";
 import { resolvePrice } from "../services/pricing";
 import { unitFactor } from "../services/http";
+import { convertQty, loadProducts } from "../services/bulk-lines";
+import { chatUnitOf, UNIT_TEXT } from "../services/chat-parse";
 
 /** Nhập đơn hàng loạt — phần nhiều chi nhánh (docs/ZALO-ORDER.md mục 9). */
 export const bulkBatchRoutes = new Hono<AppBindings>();
@@ -68,6 +70,25 @@ bulkBatchRoutes.post("/bulk-import/prices", requirePerm("b2b.write"), async (c) 
   return c.json({ items: out });
 });
 
+// Quy đổi ĐVT khách ghi trong bảng (kg/lạng/gam/quả/bìa…) sang đơn vị có trong danh mục của sản phẩm — cùng quy tắc với đọc tin nhắn.
+// `mult` = hệ số nhân số lượng ô trong bảng (lạng → kg: 0,1). Chỉ đọc.
+bulkBatchRoutes.post("/bulk-import/sheet-units", requirePerm("b2b.write"), async (c) => {
+  const b = await parseBody(c, z.object({ items: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().max(40).nullish(), prefUnit: z.string().max(20).nullish() })).min(1).max(300) }));
+  const prods = await loadProducts(c.env.DB, [...new Set(b.items.map((i) => i.productId))]);
+  const items = b.items.map((it) => {
+    const p = prods.get(it.productId);
+    if (!p) return { productId: it.productId, sheetUnit: it.unit ?? null, ok: false as const, unit: null, mult: 1, baseUnit: null, hint: "Không tìm thấy sản phẩm" };
+    const cu = it.unit?.trim() ? chatUnitOf(it.unit) : null;
+    if (it.unit?.trim() && !cu) return { productId: p.id, sheetUnit: it.unit, ok: false as const, unit: null, mult: 1, baseUnit: p.baseUnit, hint: `Chưa hiểu đơn vị “${it.unit}” — chọn sản phẩm/đơn vị khác hoặc thêm đơn vị cho ${p.name}` };
+    const conv = convertQty(1, cu, p, it.prefUnit);
+    const extra = { chatUnit: cu, unitText: cu ? UNIT_TEXT[cu] : null };
+    return conv.ok
+      ? { productId: p.id, sheetUnit: it.unit ?? null, ok: true as const, unit: conv.unit, mult: conv.qty, baseUnit: p.baseUnit, hint: null, ...extra }
+      : { productId: p.id, sheetUnit: it.unit ?? null, ok: false as const, unit: null, mult: 1, baseUnit: p.baseUnit, hint: conv.hint, ...extra };
+  });
+  return c.json({ items });
+});
+
 // ---------- tạo lô ----------
 const batchSchema = z.object({
   customerId: z.number().int().positive(),
@@ -80,6 +101,8 @@ const batchSchema = z.object({
   })).min(1).max(BATCH_MAX_ORDERS),
   columnsToRemember: z.array(z.object({ columnNorm: z.string().min(1).max(80), columnLabel: z.string().max(80).optional(), addressId: z.number().int().positive().nullable() })).max(60).optional(),
   allowDuplicate: z.boolean().optional(),
+  aliasesToRemember: z.array(z.object({ alias: z.string().trim().min(1).max(100), productId: z.number().int().positive(), unit: z.string().max(20).nullish() })).max(200).optional(),
+  unmatchedNames: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
 });
 
 bulkBatchRoutes.post("/b2b/orders/batch", requirePerm("b2b.write"), async (c) => {

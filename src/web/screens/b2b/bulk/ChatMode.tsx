@@ -243,7 +243,7 @@ function LineRow({ r, canCreate, canUnit, customerId, quickOpen, onQuick, onPick
             <div className="bk-prod">{r.productName}{r.status === "guess" && <> <span className="bk-tag" title={r.reason}>đoán</span></>}{sub && r.status !== "guess" ? <span className="bk-sub"> · {sub}</span> : null}</div>
             {r.status === "guess" && sub && <div className="bk-sub">{sub}</div>}
             {r.note && <div className="bk-sub">Ghi chú: {r.note}</div>}
-            {r.issue === "unit" && <UnitFix r={r} canUnit={canUnit} onAdd={onAddUnit} />}
+            {r.issue === "unit" && <UnitFix text={r.issueText ?? ""} unitText={r.unitInputText ?? ""} baseUnit={r.baseUnit ?? ""} canUnit={canUnit} onAdd={onAddUnit} />}
             {r.issue === "no_price" && <div className="bk-sub" style={{ color: "var(--warn)" }}>{r.issueText} — đặt giá ở màn Bảng giá rồi đọc lại, hoặc bỏ dòng.</div>}
             <div className="bk-act"><button className="bk-link muted" onClick={onPickOpen}>Đổi</button><button className="bk-link muted" onClick={() => onSkip(true)}>Bỏ dòng</button></div>
           </>
@@ -273,14 +273,15 @@ function FixLine({ r, onApply, onSkip }: { r: Row; onApply: (n: string, q: numbe
   );
 }
 
-function UnitFix({ r, canUnit, onAdd }: { r: Row; canUnit: boolean; onAdd: (f: number) => void }) {
+/** Gợi ý thêm đơn vị quy đổi cho sản phẩm (1 mớ = ? kg) — dùng chung cho chế độ tin nhắn và bảng Excel. */
+export function UnitFix({ text, unitText, baseUnit, canUnit, onAdd }: { text: string; unitText: string; baseUnit: string; canUnit: boolean; onAdd: (f: number) => void }) {
   const [v, setV] = useState<number | "">("");
   return (
     <div className="bk-sub" style={{ color: "var(--warn)" }}>
-      {r.issueText}
+      {text}
       {canUnit ? (
         <div className="row wrap" style={{ gap: 8, marginTop: 6, alignItems: "flex-end" }}>
-          <div style={{ width: 150 }}><DecInput label={`1 ${r.unitInputText ?? ""} = ? ${unitLabel(r.baseUnit ?? "")}`} value={v} onChange={setV} /></div>
+          <div style={{ width: 150 }}><DecInput label={`1 ${unitText} = ? ${unitLabel(baseUnit)}`} value={v} onChange={setV} /></div>
           <Button size="sm" disabled={!(Number(v) > 0)} onClick={() => onAdd(Number(v))}>Thêm đơn vị</Button>
         </div>
       ) : <span> — nhờ quản lý thêm đơn vị, hoặc bỏ dòng / chọn sản phẩm khác.</span>}

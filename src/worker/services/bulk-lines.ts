@@ -16,9 +16,9 @@ export async function loadBulkCustomer(db: D1Database, customerId: number): Prom
   return { id: cu.id, customer_group_id: cu.customer_group_id };
 }
 
-interface ProductInfo { id: number; name: string; baseUnit: string; units: { unit: string; factorMilli: number }[] }
+export interface ProductInfo { id: number; name: string; baseUnit: string; units: { unit: string; factorMilli: number }[] }
 
-async function loadProducts(db: D1Database, ids: number[]): Promise<Map<number, ProductInfo>> {
+export async function loadProducts(db: D1Database, ids: number[]): Promise<Map<number, ProductInfo>> {
   const m = new Map<number, ProductInfo>();
   if (!ids.length) return m;
   const ph = ids.map(() => "?").join(",");
