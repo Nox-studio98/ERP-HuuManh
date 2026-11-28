@@ -38,6 +38,13 @@ Chi tiết ở `docs/audit/README.md` mục **Đợt 10**. Migration 0046–0048
 - Test bất biến liên module `test/invariants-cross-module.test.ts` (tồn kho, tiền két, công nợ, điểm, lương… khớp nhau qua 13 bước nghiệp vụ).
 - Giả định đã chọn, cần chủ xác nhận: chủ cũng không tự chấm công/ghi thưởng cho chính mình trừ khi không còn chủ/quản lý nào khác; chỉ chủ ghi được thưởng tiền, mỗi khoản tối đa `hr.bonus_max_vnd` (2.000.000đ); không chặn quỹ âm ở phiếu thu/chi (chỉ chặn ở chuyển quỹ); nhận PO có thể giữ cả tồn sẵn có cho phần thiếu đơn sỉ.
 
+
+### 1d. Thêm trong PR #24 (28/11/2026) — giỏ quà + nhập đơn hàng loạt
+- **Thiết kế giỏ quà** (migration 0049; concept `docs/concept-gio-qua.html`; E2E `gift-designer`): mẫu giỏ + size, thành phần trái cây / bao bì / chi phí khác, định giá theo biên – hệ số – giá tay, làm tròn lên, cảnh báo biên (giá **không** tự đổi), đóng tối đa N giỏ, tháo giỏ. Áp giá qua luồng bảng giá có sẵn.
+- **Nhập đơn hàng loạt** (`/b2b-orders/bulk`, nút ở màn Đơn sỉ; migration 0050, 0051; `docs/ZALO-ORDER.md`, `docs/API-BULK-IMPORT.md`; E2E `bulk-chat`, `bulk-batch`): nguồn **Tin nhắn Zalo** và **Dán từ Excel** (bảng hàng × chi nhánh → mỗi chi nhánh một đơn, hạn mức nợ kiểm trên cả lô), thẻ **Quy chuẩn tên gọi** (từ điển, tên riêng theo khách, tên chưa nhận ra, quy tắc tự hiểu), **Mẫu bảng khách**, **Lô đã nhập**.
+- Chưa làm: nguồn **Ảnh bảng** (chờ 5–10 ảnh thật của khách), hoá đơn VAT gộp theo công ty (mục 9.6, chờ khách chọn theo ngày/kỳ).
+- E2E `gift-designer` đọc biến `ERP` (không phải `BASE`) cho địa chỉ server.
+
 ---
 
 ## 2. Việc tiếp theo (theo thứ tự ưu tiên)
