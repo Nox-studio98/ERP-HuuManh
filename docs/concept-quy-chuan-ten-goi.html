@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept — Quy chuẩn tên gọi</title><style>
+:root{
+  --bg:#f6f7f2;--surface:#fff;--surface-2:#eef1e9;--text:#1b2420;--muted:#5b6760;--border:#dde3d6;
+  --accent:#1d7f46;--accent-hover:#17693a;--accent-soft:#e2f3e8;--on-accent:#fff;
+  --warn:#a4580a;--warn-soft:#fff1de;--danger:#b3261e;--danger-soft:#fde8e6;--info:#28607f;--info-soft:#e3f0f7;
+  --shadow:0 1px 2px rgba(20,40,28,.06),0 4px 14px rgba(20,40,28,.06);
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font)}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+b{font-weight:600}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--border);padding:16px 12px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:700;padding:4px 8px 16px}
+.brand i{width:30px;height:30px;border-radius:9px;background:var(--accent);display:inline-block}
+.nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--muted);font-size:13.5px}
+.nav a.on{background:var(--accent-soft);color:var(--accent-hover);font-weight:600}
+.nav .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:14px 10px 4px}
+main{padding:20px 24px 96px;display:flex;flex-direction:column;min-width:0}
+.crumb{font-size:12.5px;color:var(--muted)}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:4px 0 14px;flex-wrap:wrap}
+.ph h1{font-size:22px;margin:0}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent-hover)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);min-width:0}
+.card>.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.card>.hd h3{margin:0;font-size:15px}
+.card>.bd{padding:12px 16px}
+.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.b-warn{background:var(--warn-soft);color:var(--warn)} .b-ok{background:var(--accent-soft);color:var(--accent-hover)} .b-info{background:var(--info-soft);color:var(--info)} .b-dan{background:var(--danger-soft);color:var(--danger)}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tabs span{padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs span.on{color:var(--text);border-color:var(--accent)}
+.tabs em{font-style:normal;background:var(--warn-soft);color:var(--warn);border-radius:999px;padding:1px 7px;font-size:12px;margin-left:6px}
+.lay{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px}
+.un{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:14px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
+.un:last-child{border:0}
+.term{font-size:15px;font-weight:700}
+.meta{font-size:12px;color:var(--muted)}
+.sug{display:flex;gap:6px;flex-wrap:wrap}
+.sg{border:1px solid var(--border);border-radius:10px;padding:5px 10px;font-size:13px;background:var(--surface)}
+.sg b{font-weight:600}
+.sg .p{font-size:11.5px;color:var(--muted);margin-left:4px}
+.sg.top{border-color:var(--accent);background:var(--accent-soft)}
+.sg.new{border-style:dashed;color:var(--accent-hover);font-weight:600}
+.acts{display:flex;gap:6px}
+.dict .it{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);align-items:start}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:13px;margin:0 6px 6px 0;background:var(--surface)}
+.chip i{font-style:normal;color:var(--muted)}
+.chip.auto{background:var(--info-soft);border-color:transparent;color:var(--info)}
+.chip.cust{background:var(--surface-2);border-color:transparent}
+.chip.add{border-style:dashed;color:var(--muted)}
+.input{width:100%;border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:inherit;background:var(--surface)}
+.res{margin-top:10px;border-radius:10px;background:var(--accent-soft);padding:10px 12px}
+.res .why{font-size:12px;color:var(--accent-hover);margin-top:4px}
+.rule{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--surface-2);font-size:13.5px}
+.rule:last-child{border:0}
+.tg{width:38px;height:22px;border-radius:999px;background:var(--accent);position:relative;flex:0 0 auto}
+.tg::after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.tg.off{background:#c9d0c5}.tg.off::after{right:auto;left:3px}
+.newp{border:1px dashed var(--accent);border-radius:12px;padding:12px;background:#fbfefc;margin-top:10px}
+.newp .r2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.fld{border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:13px;background:#fff}
+.fld span{display:block;font-size:11px;color:var(--muted)}
+@media (max-width:720px){
+  .app{grid-template-columns:1fr}.side{display:none}
+  main{padding:12px 16px 40px}
+  .ph h1{font-size:19px}.ph .row .btn:not(.pri){display:none}
+  .lay{grid-template-columns:minmax(0,1fr)}
+  .un{grid-template-columns:minmax(0,1fr)}
+  .acts .btn{flex:1}
+  .dict .it{grid-template-columns:minmax(0,1fr)}
+  .hide-m{display:none}
+}
+</style></head><body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i></i>Hữu Mạnh ERP</div>
+    <nav class="nav">
+      <div class="grp">Hàng hoá</div><a>Sản phẩm</a><a>Bảng giá</a><a class="on">Quy chuẩn tên gọi</a><a>Giỏ quà</a>
+      <div class="grp">Bán sỉ</div><a>Đơn sỉ</a><a>Nhập đơn hàng loạt</a><a>Khách sỉ</a>
+    </nav>
+  </aside>
+  <main>
+    <div class="crumb">Hàng hoá › Quy chuẩn tên gọi</div>
+    <div class="ph"><h1>Quy chuẩn tên gọi</h1><div class="row"><button class="btn">Nhập từ Excel</button><button class="btn pri">+ Thêm tên gọi</button></div></div>
+    <div class="tabs"><span class="on">Tên chưa nhận ra<em>4</em></span><span>Từ điển tên gọi</span><span>Tên riêng theo khách</span><span>Quy tắc tự hiểu</span></div>
+
+    <div class="lay">
+      <div class="stack">
+        <div class="card">
+          <div class="hd"><h3>Tên khách nhắn mà hệ thống chưa chắc</h3><span class="small muted">gom từ các đơn nhập 7 ngày qua</span></div>
+          <div class="un">
+            <div><div class="term">“Hành bóc tàu”</div><div class="meta">Gặp 6 lần · 3 khách · gần nhất 21:47 hôm nay</div></div>
+            <div class="sug"><span class="sg top"><b>Hành khô tím bóc</b><span class="p">giống 78%</span></span><span class="sg"><b>Hành ta bóc vỏ</b><span class="p">61%</span></span></div>
+            <div class="acts"><button class="btn sm pri">Là “Hành khô tím bóc”</button><button class="btn sm">Khác…</button></div>
+          </div>
+          <div class="un">
+            <div><div class="term">“Cải chíp”</div><div class="meta">Gặp 4 lần · 2 khách</div></div>
+            <div class="sug"><span class="sg"><b>Cải thìa</b><span class="p">55%</span></span><span class="sg new">+ Tạo sản phẩm “Cải chíp”</span></div>
+            <div class="acts"><button class="btn sm soft">Tạo SP mới</button><button class="btn sm">Ghép…</button></div>
+          </div>
+          <div class="un" style="background:#fbfefc">
+            <div><div class="term">“Rau ngót”</div><div class="meta">Gặp 3 lần · 1 khách · <span style="color:var(--danger)">chưa có trong danh mục</span></div></div>
+            <div>
+              <div class="newp">
+                <b style="font-size:13px">Gợi ý thêm sản phẩm mới</b>
+                <div class="r2">
+                  <div class="fld"><span>Tên chuẩn</span>Rau ngót</div>
+                  <div class="fld"><span>Nhóm hàng</span>Rau ăn lá</div>
+                  <div class="fld"><span>Đơn vị bán</span>bó (≈ 0,3 kg)</div>
+                  <div class="fld"><span>Giá sỉ</span>8.000 / bó</div>
+                </div>
+              </div>
+            </div>
+            <div class="acts"><button class="btn sm pri">Tạo &amp; ghép</button></div>
+          </div>
+          <div class="un">
+            <div><div class="term">“Táo”</div><div class="meta">Gặp 9 lần · 5 khách · tên chung</div></div>
+            <div class="sug"><span class="sg"><b>Táo Envy NZ</b></span><span class="sg"><b>Táo Gala</b></span><span class="sg"><b>Táo xanh Mỹ</b></span></div>
+            <div class="acts"><button class="btn sm">Để chọn theo từng khách</button></div>
+          </div>
+        </div>
+
+        <div class="card dict">
+          <div class="hd"><h3>Từ điển tên gọi</h3><input class="input hide-m" style="max-width:260px;padding:6px 10px" placeholder="Tìm sản phẩm hoặc tên gọi…"></div>
+          <div class="it"><div><b>Bắp cải trắng</b><div class="meta">Rau củ · kg</div></div><div><span class="chip">cải bắp <i>×</i></span><span class="chip">bắp cải <i>×</i></span><span class="chip">bap cai <i>×</i></span><span class="chip auto">cải bắp trắng · tự hiểu</span><span class="chip add">+ thêm</span></div></div>
+          <div class="it"><div><b>Hành khô tím bóc</b><div class="meta">Gia vị · kg</div></div><div><span class="chip">hành bóc tàu <i>×</i></span><span class="chip">hành tím bóc <i>×</i></span><span class="chip">hành khô bóc <i>×</i></span><span class="chip cust">“hành phi” · chỉ Quán Hàng Mành</span><span class="chip add">+ thêm</span></div></div>
+          <div class="it"><div><b>Sả cây</b><div class="meta">Gia vị · kg</div></div><div><span class="chip">xả <i>×</i></span><span class="chip">sả <i>×</i></span><span class="chip">xả cây <i>×</i></span><span class="chip add">+ thêm</span></div></div>
+          <div class="it"><div><b>Đậu phụ</b><div class="meta">Đồ khô · bìa</div></div><div><span class="chip">đậu <i>×</i></span><span class="chip">đậu hũ <i>×</i></span><span class="chip">đậu trắng <i>×</i></span><span class="chip add">+ thêm</span></div></div>
+        </div>
+      </div>
+
+      <aside class="stack">
+        <div class="card">
+          <div class="hd"><h3>Thử nhận dạng</h3></div>
+          <div class="bd">
+            <input class="input" value="cải bắp 3 kí">
+            <div class="res"><b>Bắp cải trắng · 3 kg</b><div class="why">Khớp tên gọi “cải bắp” · “kí” → kg</div></div>
+            <input class="input" style="margin-top:12px" value="hanh boc tau 5 lang">
+            <div class="res"><b>Hành khô tím bóc · 0,5 kg</b><div class="why">Bỏ dấu → “hành bóc tàu” · 5 lạng = 0,5 kg</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>Quy tắc tự hiểu</h3><span class="small muted">áp cho mọi tên</span></div>
+          <div class="bd">
+            <div class="rule"><span><b>Không phân biệt dấu, hoa thường</b><br><span class="meta">“hanh boc” = “Hành bóc”</span></span><span class="tg"></span></div>
+            <div class="rule"><span><b>Đảo thứ tự từ</b><br><span class="meta">“cải bắp” = “bắp cải” khi đủ các từ</span></span><span class="tg"></span></div>
+            <div class="rule"><span><b>Bỏ từ chung ở đầu</b><br><span class="meta">rau, quả, trái, củ: “rau muống” = “muống”</span></span><span class="tg"></span></div>
+            <div class="rule"><span><b>Cho sai chính tả nhẹ</b><br><span class="meta">tối đa 2 chữ với tên ≥ 4 ký tự — luôn hỏi lại</span></span><span class="tg"></span></div>
+          </div>
+        </div>
+        <div class="card"><div class="bd small muted">Ai thêm được: <b style="color:var(--text)">chủ, quản lý</b>. Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn, tên đó vào mục “Tên riêng theo khách”; chủ bấm một nút để nâng lên dùng chung.</div></div>
+      </aside>
+    </div>
+  </main>
+</div></body></html>
