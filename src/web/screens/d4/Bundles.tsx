@@ -6,22 +6,23 @@ import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput } from "../../
 import { METHODS, fmtDate, money, qtyText, todayVN, unitLabel } from "../../format";
 import { useCan } from "../../store";
 import { ProductPicker, Tile, useCatalog, type Prod } from "./shared";
+import GiftDesigner from "./GiftDesigner";
 
 export default function Bundles() {
   const can = useCan();
-  const [tab, setTab] = useState<"basket" | "assemble" | "pre">("basket");
+  const [tab, setTab] = useState<"design" | "assemble" | "pre">("design");
+  // “Đóng N giỏ ngay từ kho” từ màn thiết kế: mở tab Đóng giỏ, điền sẵn giỏ + số lượng
+  const [seed, setSeed] = useState<{ pid: number; qty: number; n: number } | null>(null);
   return (
     <div className="stack d4">
-      <PageHeader subtitle="Giỏ quà: khai báo thành phần, đóng giỏ từ kho và đơn đặt trước có tiền cọc" />
-      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "basket", label: "Thành phần" }, { v: "assemble", label: "Đóng giỏ" }, { v: "pre", label: "Đặt trước" }]} />
-      {tab === "basket" && <Components canWrite={can("products.write")} />}
-      {tab === "assemble" && <Assembly canWrite={can("inventory.write")} />}
+      <PageHeader subtitle="Giỏ quà: thiết kế thành phần & giá bán, đóng giỏ từ kho và đơn đặt trước có tiền cọc" />
+      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "design", label: "Thiết kế giỏ" }, { v: "assemble", label: "Đóng giỏ" }, { v: "pre", label: "Đặt trước" }]} />
+      {tab === "design" && <GiftDesigner onAssemble={(pid, qty) => { setSeed({ pid, qty, n: Date.now() }); setTab("assemble"); }} />}
+      {tab === "assemble" && <Assembly canWrite={can("inventory.write")} seed={seed} />}
       {tab === "pre" && <Preorders />}
     </div>
   );
 }
-
-type Cmp = { productId: number; qty: number };
 
 /** Chọn mặt hàng giỏ quà: ưu tiên nhóm “Giỏ quà”, có thể chọn sản phẩm bất kỳ. */
 function BasketSelect({ value, onChange }: { value: number; onChange: (id: number) => void }) {
@@ -36,66 +37,11 @@ function BasketSelect({ value, onChange }: { value: number; onChange: (id: numbe
   );
 }
 
-function Components({ canWrite }: { canWrite: boolean }) {
-  const cat = useCatalog();
-  const [pid, setPid] = useState(0);
-  const [cmps, setCmps] = useState<Cmp[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const [pick, setPick] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const load = useAsync(async () => {
-    if (!pid) return null;
-    const r = await get(`/bundles/${pid}/components`, undefined, { silent: true });
-    setCmps(r.components.map((c: any) => ({ productId: c.productId, qty: c.qty }))); setDirty(false);
-    return r;
-  }, [pid]);
-  const cost = cmps.reduce((s, c) => s + Math.round((cat.byId.get(c.productId)?.avgCost ?? 0) * c.qty), 0);
-  const basket = cat.byId.get(pid);
-  const save = async () => {
-    setBusy(true);
-    try { await put(`/bundles/${pid}/components`, { components: cmps.map((c) => ({ productId: c.productId, qty: c.qty })) }); toast("Đã lưu thành phần giỏ quà", "ok"); setDirty(false); } catch {} finally { setBusy(false); }
-  };
-  return (
-    <div className="two-col">
-      <div className="stack">
-      <BasketSelect value={pid} onChange={setPid} />
-      <Card title="Giá vốn & biên lợi nhuận">
-        <div className="totals">
-          <div><span className="muted">Giá vốn thành phần / giỏ</span><span className="money">{money(cost)}</span></div>
-          {basket?.price ? <div><span className="muted">Giá bán giỏ</span><span className="money">{money(basket.price)}</span></div> : null}
-          {basket?.price && cost > 0 ? <div><span className="muted">Biên gộp ước tính (chưa tính bao bì)</span><span>{Math.round(((basket.price - cost) * 100) / basket.price)}%</span></div> : null}
-        </div>
-        {canWrite && <div style={{ marginTop: 12 }}><Button block loading={busy} disabled={!dirty || cmps.some((c) => c.qty <= 0)} onClick={save}>Lưu thành phần</Button></div>}
-        {!canWrite && <div className="hint">Cần quyền sửa hàng hoá để đổi thành phần.</div>}
-      </Card>
-      </div>
-      <Card title="Thành phần cho 1 giỏ" actions={canWrite && <Button size="sm" variant="soft" onClick={() => setPick(true)}>+ Thêm</Button>}>
-        {load.loading ? <Spinner /> : cmps.length === 0 ? <EmptyState title="Chưa khai báo thành phần" hint="Thêm các loại trái cây/hàng đóng gói cấu thành giỏ quà." /> : (
-          <div>
-            {cmps.map((c, i) => {
-              const p = cat.byId.get(c.productId);
-              return (
-                <div className="li" key={c.productId}>
-                  <div className="t"><b>{p?.name ?? "SP #" + c.productId}</b><span className="small muted">Tồn {qtyText(p?.availableMilli, p?.baseUnit)}{p?.avgCost ? <> · vốn ~{money(p.avgCost)}/{unitLabel(p.baseUnit)}</> : " · chưa có giá vốn"}</span></div>
-                  {canWrite ? <input className="input num" style={{ width: 80 }} aria-label={`Số lượng ${p?.name}`} inputMode="decimal" value={c.qty} onChange={(e) => { setDirty(true); setCmps((x) => x.map((y, j) => (j === i ? { ...y, qty: Number(e.target.value.replace(",", ".")) || 0 } : y))); }} /> : <b>{c.qty}</b>}
-                  <span className="muted">{p ? unitLabel(p.baseUnit) : ""}</span>
-                  {canWrite && <Button size="sm" variant="ghost" aria-label={`Bỏ ${p?.name}`} onClick={() => { setDirty(true); setCmps((x) => x.filter((_, j) => j !== i)); }}>✕</Button>}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-      <ProductPicker open={pick} onClose={() => setPick(false)} onPick={(p) => { if (p.id !== pid && !cmps.some((c) => c.productId === p.id)) { setCmps((x) => [...x, { productId: p.id, qty: 1 }]); setDirty(true); } }} />
-    </div>
-  );
-}
-
-function Assembly({ canWrite }: { canWrite: boolean }) {
+function Assembly({ canWrite, seed }: { canWrite: boolean; seed?: { pid: number; qty: number; n: number } | null }) {
   const cat = useCatalog();
   const [pid, setPid] = useState(0);
   const [qty, setQty] = useState(1);
-  const [extra, setExtra] = useState(0);
+  const [extra, setExtra] = useState<number | null>(null); // null = mặc định theo “chi phí khác” của giỏ × số giỏ
   const [exp, setExp] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<any>(null);
@@ -103,7 +49,11 @@ function Assembly({ canWrite }: { canWrite: boolean }) {
   const [undo, setUndo] = useState<any>(null);
   const [undoReason, setUndoReason] = useState("");
   const [undoErr, setUndoErr] = useState("");
-  const comp = useAsync(() => (pid ? get(`/bundles/${pid}/components`, undefined, { silent: true }).then((r) => r.components as any[]) : Promise.resolve([])), [pid, done]);
+  useEffect(() => { if (seed) { setPid(seed.pid); setQty(Math.max(1, seed.qty)); setExtra(null); setDone(null); } }, [seed?.n]); // eslint-disable-line
+  const design = useAsync(() => (pid ? get(`/gift/designs/${pid}`, undefined, { silent: true }) : Promise.resolve(null)), [pid, done]);
+  const comp = { data: (design.data?.components ?? []) as any[], loading: design.loading };
+  const defExtra = Math.round((design.data?.assemble?.defaultExtraCostPerBasket ?? 0) * qty);
+  const extraEff = extra ?? defExtra;
   const recent = useAsync(() => get("/assembly-orders").then((r) => items<any>(r)), [done]);
   const need = (comp.data ?? []).map((c) => {
     const p = cat.byId.get(c.productId);
@@ -112,11 +62,11 @@ function Assembly({ canWrite }: { canWrite: boolean }) {
   });
   const short = need.filter((n) => n.short > 0);
   const compCost = need.reduce((s, n) => s + Math.round(((n.p?.avgCost ?? 0) * n.needMilli) / 1000), 0);
-  const unitCost = qty > 0 ? Math.round((compCost + extra) / qty) : 0;
+  const unitCost = qty > 0 ? Math.round((compCost + extraEff) / qty) : 0;
   const run = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await post("/assembly-orders", { bundleProductId: pid, qty, unit: cat.byId.get(pid)?.baseUnit ?? "trai", extraCost: extra, ...(exp ? { expiresAt: new Date(exp + "T23:59:59+07:00").toISOString() } : {}) }, { silent: true });
+      const r = await post("/assembly-orders", { bundleProductId: pid, qty, unit: cat.byId.get(pid)?.baseUnit ?? "trai", ...(extra != null ? { extraCost: extra } : {}), ...(exp ? { expiresAt: new Date(exp + "T23:59:59+07:00").toISOString() } : {}) }, { silent: true });
       setDone(r); toast(`Đã đóng ${qty} giỏ — ${r.code}`, "ok"); cat.reload();
     } catch (e) { if (e instanceof ApiError) setErr(e.code === "insufficient_stock" ? "Không đủ tồn thành phần để đóng giỏ." : e.message); } finally { setBusy(false); }
   };
@@ -136,12 +86,12 @@ function Assembly({ canWrite }: { canWrite: boolean }) {
         </div>
       </Sheet>
       <div className="stack">
-      <BasketSelect value={pid} onChange={(v) => { setPid(v); setDone(null); }} />
+      <BasketSelect value={pid} onChange={(v) => { setPid(v); setDone(null); setExtra(null); }} />
       <Card title="Lệnh đóng giỏ">
         <div className="stack">
-          <div className="grid2"><Input label="Số giỏ cần đóng" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))} /><MoneyInput label="Chi phí đóng gói thêm (₫)" value={extra} onChange={setExtra} /></div>
+          <div className="grid2"><Input label="Số giỏ cần đóng" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))} /><MoneyInput label="Chi phí đóng gói thêm (₫)" value={extraEff} onChange={setExtra} hint={extra == null && defExtra > 0 ? "Mặc định = chi phí khác của giỏ × số giỏ" : undefined} /></div>
           <Input label="Hạn dùng giỏ (bỏ trống = theo thành phần hết hạn sớm nhất)" type="date" value={exp} min={todayVN()} onChange={(e) => setExp(e.target.value)} />
-          {comp.loading ? <Spinner /> : need.length === 0 ? <Banner>Giỏ này chưa có thành phần — khai báo ở tab “Thành phần”.</Banner> : (
+          {comp.loading ? <Spinner /> : need.length === 0 ? <Banner>Giỏ này chưa có thành phần — khai báo ở tab “Thiết kế giỏ”.</Banner> : (
             <div className="scrollx"><table className="tbl">
               <thead><tr><th>Thành phần</th><th className="r">Cần</th><th className="r">Tồn</th><th /></tr></thead>
               <tbody>{need.map((n) => (
@@ -149,7 +99,7 @@ function Assembly({ canWrite }: { canWrite: boolean }) {
                   <td>{n.short > 0 ? <Badge tone="danger">Thiếu {qtyText(n.short, n.baseUnit)}</Badge> : <Badge tone="ok">Đủ</Badge>}</td></tr>))}</tbody>
             </table></div>
           )}
-          <div className="tiles"><Tile label="Giá vốn thành phần" value={money(compCost)} /><Tile label="Giá vốn / giỏ" value={money(unitCost)} sub={extra ? `gồm ${money(extra)} đóng gói` : undefined} /></div>
+          <div className="tiles"><Tile label="Giá vốn thành phần" value={money(compCost)} /><Tile label="Giá vốn / giỏ" value={money(unitCost)} sub={extraEff ? `gồm ${money(extraEff)} đóng gói` : undefined} /></div>
           {short.length > 0 && <Banner tone="danger">Không đủ tồn: {short.map((s) => s.name).join(", ")}. Hãy nhập thêm hàng hoặc giảm số giỏ.</Banner>}
           {err && <div className="err" role="alert">{err}</div>}
           <Button size="lg" loading={busy} disabled={!canWrite || !pid || need.length === 0 || short.length > 0} onClick={run}>Đóng {qty} giỏ</Button>

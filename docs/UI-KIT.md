@@ -65,3 +65,6 @@ Quy tắc: bộ lọc nặng/tổng hợp tính **ở server** trên toàn bộ 
 
 ## Việc còn lại cho các màn khác (gợi ý thứ tự)
 Đơn sỉ, Đơn online, Khách sỉ, Hoá đơn, Công nợ, Thu chi, Kho/Chứng từ, Hàng hoá, Nhân viên, Bảng công… Mỗi màn: thay tiêu đề trong nội dung bằng `PageHeader`, thêm `FilterBar` + `KpiRow` nếu có số tổng, nâng `DataTable` (sort/hideBelow/phân trang), đổi `Sheet` chi tiết sang `DetailPanel`, thêm `ExportButton`, `emptyState` có nút. Cập nhật e2e chỉ khi giao diện cố ý đổi.
+
+## Màn "Thiết kế giỏ quà" (`src/web/screens/d4/GiftDesigner.tsx`, concept `docs/concept-gio-qua.html`)
+Màn 3 cột (≥1440px: Thêm hàng | Thành phần | Định giá; 1024–1439: 2 cột; <1024: 1 cột, có thanh chốt giá cố định phía trên thanh tab). Dùng `Card`, `Segmented`, `QtyStepper`, `Sheet`, `Badge`, `Banner` có sẵn; lớp riêng `.gd-*` nằm trong `d4.css` (bảng thành phần `.gd-table` — cột "Vốn/đv" ẩn dưới 1600px, "Vốn/đv" + "Tỷ trọng" ẩn trên điện thoại; thanh tỷ trọng giá vốn `.gd-stackbar`; thanh chốt `.gd-mob`). Chưa tách thành phần dùng chung vì chỉ màn này dùng. Phép tính nhanh phía trình duyệt ở `gift-calc.ts` (chỉ để hiển thị khi kéo biên; máy chủ luôn tính lại khi áp giá). E2E: `e2e/gift-designer.mjs`.

@@ -9,6 +9,7 @@ import { parseBody, unitFactor, guarded } from "../services/http";
 import { assemblyStatements, planAssembly } from "../services/bundle-assembly";
 import { assertPeriodOpen } from "../services/period";
 import { assertStmt, onceStmt } from "../services/guard";
+import { extraCostTotal } from "../services/gift";
 
 export const bundleRoutes = new Hono<AppBindings>();
 const isCheckFail = (e: unknown) => /CHECK constraint failed/i.test(String((e as Error)?.message ?? ""));
@@ -112,7 +113,7 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
     bundleProductId: z.number().int().positive(),
     qty: z.number().positive().max(100000),
     unit: z.string().min(1).max(20),
-    extraCost: z.number().int().min(0).default(0),
+    extraCost: z.number().int().min(0).optional(), // bỏ trống = tổng "chi phí khác" của giỏ × số giỏ (màn Thiết kế giỏ quà)
     expiresAt: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "expiresAt không hợp lệ").optional(),
     note: z.string().max(300).optional(),
   }));
@@ -127,6 +128,7 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
   const loc = await db.prepare(`SELECT id FROM locations WHERE store_id = ? AND sellable = 1 ORDER BY id LIMIT 1`).bind(storeId).first<{ id: number }>();
   if (!loc) throw new AppError(422, "no_location", "Cửa hàng chưa có vị trí kho bán được");
 
+  const extraCost = b.extraCost ?? Math.round(((await extraCostTotal(db, b.bundleProductId)) * qtyMilli) / 1000);
   await assertPeriodOpen(db, new Date(), "lệnh đóng giỏ quà"); // K-KHO4: thẻ kho + giá vốn lô giỏ ghi vào kỳ nào thì kỳ đó phải mở
   let plan = await planAssembly(db, b.bundleProductId, qtyMilli, storeId);
   const checkExpiry = () => {
@@ -139,12 +141,12 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
   // lệnh tạo ở trạng thái cancelled (placeholder), batch thành công mới chuyển posted — thất bại thì còn nguyên placeholder
   const row = await db
     .prepare(`INSERT INTO assembly_orders(code, bundle_product_id, qty_milli, extra_cost, expires_at, status, note, created_by) VALUES (?,?,?,?,?,'cancelled',?,?) RETURNING id`)
-    .bind(code, b.bundleProductId, qtyMilli, b.extraCost, null, b.note ?? null, user.id)
+    .bind(code, b.bundleProductId, qtyMilli, extraCost, null, b.note ?? null, user.id)
     .first<{ id: number }>();
   const id = row!.id;
   const build = () => {
     checkExpiry();
-    const total = plan.componentCost + b.extraCost;
+    const total = plan.componentCost + extraCost;
     const unitCost = Math.round((total * 1000) / qtyMilli);
     const expiresAt = b.expiresAt ? new Date(b.expiresAt).toISOString() : plan.earliestExpiry;
     return {
@@ -153,7 +155,7 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
       stmts: [
         db.prepare(`UPDATE assembly_orders SET expires_at = ? WHERE id = ?`).bind(expiresAt, id),
         ...assemblyStatements(db, { assemblyId: id, bundleProductId: b.bundleProductId, locationId: loc.id, qtyMilli, unitCost, expiresAt, plan, userId: user.id }),
-        auditStmt(c, { action: "assembly.post", entity: "assembly_order", entityId: id, after: { code, bundleProductId: b.bundleProductId, qtyMilli, componentCost: plan.componentCost, extraCost: b.extraCost, unitCost } }),
+        auditStmt(c, { action: "assembly.post", entity: "assembly_order", entityId: id, after: { code, bundleProductId: b.bundleProductId, qtyMilli, componentCost: plan.componentCost, extraCost, unitCost } }),
       ],
     };
   };

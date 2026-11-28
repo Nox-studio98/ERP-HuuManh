@@ -39,6 +39,7 @@ import { commissionRoutes } from "./commission";
 import { fundTransferRoutes } from "./fund-transfers";
 import { importRoutes } from "./imports";
 import { posDeliveryRoutes } from "./pos-delivery";
+import { giftRoutes } from "./gift-designer";
 
 /**
  * Đăng ký route các module. Mỗi file export một Hono<AppBindings> mount tại gốc /api/v1
@@ -82,4 +83,5 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", fundTransferRoutes);
   v1.route("/", importRoutes);
   v1.route("/", posDeliveryRoutes);
+  v1.route("/", giftRoutes);
 }
