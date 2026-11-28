@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept — Thiết kế giỏ quà</title>
+<style>
+:root{
+  --bg:#f6f7f2;--surface:#fff;--surface-2:#eef1e9;--text:#1b2420;--muted:#5b6760;--border:#dde3d6;
+  --accent:#1d7f46;--accent-hover:#17693a;--accent-soft:#e2f3e8;--on-accent:#fff;
+  --warn:#a4580a;--warn-soft:#fff1de;--danger:#b3261e;--danger-soft:#fde8e6;--info:#28607f;--info-soft:#e3f0f7;
+  --shadow:0 1px 2px rgba(20,40,28,.06),0 4px 14px rgba(20,40,28,.06);
+  --r-sm:8px;--r-md:12px;--r-lg:18px;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font)}
+.num,.money{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+b{font-weight:600}
+/* khung app */
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--border);padding:16px 12px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:700;padding:4px 8px 16px}
+.brand i{width:30px;height:30px;border-radius:9px;background:var(--accent);display:inline-block}
+.nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:13.5px}
+.nav a.on{background:var(--accent-soft);color:var(--accent-hover);font-weight:600}
+.nav .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:14px 10px 4px}
+main{padding:20px 24px 40px;min-width:0}
+.crumb{font-size:12.5px;color:var(--muted)}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:4px 0 16px}
+.ph h1{font-size:22px;margin:0}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent-hover)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow)}
+.card>.hd{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.card>.hd h3{margin:0;font-size:15px}
+.card>.bd{padding:12px 16px}
+.grid{display:grid;grid-template-columns:270px minmax(0,1fr) 320px;gap:16px;align-items:start}
+.input{width:100%;border:1px solid var(--border);border-radius:10px;padding:9px 12px;font:inherit;background:var(--surface)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12.5px;background:var(--surface)}
+.chip.on{background:var(--text);border-color:var(--text);color:#fff}
+.pl{display:flex;flex-direction:column;gap:6px}
+.pi{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:10px}
+.pi .ph2{width:40px;height:40px;border-radius:8px;display:grid;place-items:center;font-size:20px;background:var(--surface-2)}
+.pi .add{width:30px;height:30px;border-radius:8px;border:0;background:var(--accent-soft);color:var(--accent-hover);font-size:18px;font-weight:700}
+.pi.in{border-color:var(--accent);background:#f7fcf8}
+.pi.in .add{background:var(--accent);color:#fff;font-size:13px}
+.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600}
+.b-warn{background:var(--warn-soft);color:var(--warn)} .b-ok{background:var(--accent-soft);color:var(--accent-hover)} .b-info{background:var(--info-soft);color:var(--info)}
+/* giỏ */
+.basket-hd{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center}
+.cover{width:96px;height:96px;border-radius:14px;background:linear-gradient(135deg,#f3e3c3,#e2c48f);display:grid;place-items:center;font-size:44px}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.seg span{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted)}
+.seg span.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;font-weight:600;padding:8px 6px;border-bottom:1px solid var(--border)}
+td{padding:10px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
+td.r,th.r{text-align:right}
+td:first-child{min-width:150px}
+.qty-cell{white-space:nowrap}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.qty button{width:28px;height:30px;border:0;background:var(--surface-2);font-size:15px}
+.qty input{width:46px;height:30px;border:0;text-align:center;font:inherit;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:9px;background:var(--surface-2);overflow:hidden;width:70px;display:inline-block;vertical-align:middle;margin-right:6px}
+.bar{width:44px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.sec{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;margin:16px 0 4px}
+.x{color:var(--muted);border:0;background:none;font-size:16px}
+/* định giá */
+.price-big{font-size:34px;font-weight:700;letter-spacing:-.01em}
+.stack{display:flex;flex-direction:column;gap:16px}
+.kv{display:flex;justify-content:space-between;padding:5px 0}
+.kv.t{border-top:1px dashed var(--border);margin-top:6px;padding-top:10px;font-weight:700}
+.stackbar{display:flex;height:12px;border-radius:9px;overflow:hidden;margin:10px 0 6px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.slider{position:relative;height:28px;margin:6px 0 2px}
+.slider .tr{position:absolute;top:12px;left:0;right:0;height:5px;border-radius:9px;background:var(--surface-2)}
+.slider .fi{position:absolute;top:12px;left:0;width:58%;height:5px;border-radius:9px;background:var(--accent)}
+.slider .kn{position:absolute;top:4px;left:calc(58% - 10px);width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid var(--accent);box-shadow:var(--shadow)}
+.ticks{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.opt{border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center}
+.opt.on{border-color:var(--accent);background:var(--accent-soft)}
+.opt b{display:block;font-size:15px}
+.note{border-radius:10px;padding:10px 12px;font-size:13px;display:flex;gap:8px}
+.note.warn{background:var(--warn-soft);color:#6d3a06}
+.note.info{background:var(--info-soft);color:#1d4a63}
+.cmp{display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);border-radius:10px;padding:10px 12px;margin-top:10px}
+.mob-bar{display:none}
+.vars{display:flex;gap:8px;flex-wrap:wrap}
+.var{border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:120px}
+.var.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.var b{display:block}
+/* mobile */
+@media (max-width:720px){
+  td:first-child{min-width:0}
+  .vars{display:grid;grid-template-columns:1fr 1fr}
+  .var{min-width:0}
+  .app{grid-template-columns:1fr}
+  .side{display:none}
+  main{padding:12px 16px 120px}
+  .ph h1{font-size:19px}
+  .ph .row .btn:not(.pri){display:none}
+  .grid{grid-template-columns:1fr}
+  .col-cat{order:2}
+  .col-basket{order:1}
+  .col-price{order:3}
+  .hide-m{display:none}
+  .basket-hd{grid-template-columns:64px 1fr}
+  .cover{width:64px;height:64px;font-size:30px}
+  td{padding:9px 4px}
+  .qty input{width:44px}
+  .mob-bar{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:10px 16px 14px;gap:12px;align-items:center;box-shadow:0 -6px 24px rgba(20,40,28,.14)}
+  .mob-bar .m{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .mob-bar .m span{display:block;font-size:11px;color:var(--muted)}
+  .mob-bar .m b{font-size:14px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i></i>Hữu Mạnh ERP</div>
+    <nav class="nav">
+      <div class="grp">Bán hàng</div>
+      <a>Bán tại quầy</a><a>Đơn hàng</a><a>Đơn online</a>
+      <div class="grp">Hàng hoá</div>
+      <a>Sản phẩm</a><a>Bảng giá</a><a class="on">Giỏ quà</a><a>Khuyến mãi</a>
+      <div class="grp">Kho</div>
+      <a>Tồn kho</a><a>Nhập hàng</a><a>Kiểm kê</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="crumb">Giỏ quà › Mẫu giỏ</div>
+    <div class="ph">
+      <h1>Thiết kế giỏ quà</h1>
+      <div class="row">
+        <button class="btn">Nhân bản mẫu</button>
+        <button class="btn">Lưu nháp</button>
+        <button class="btn pri">Lưu &amp; áp giá bán</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- CỘT 1: chọn hàng -->
+      <section class="card col-cat">
+        <div class="hd"><h3>Thêm hàng</h3><span class="small muted">theo giá vốn BQ</span></div>
+        <div class="bd">
+          <input class="input" placeholder="Tìm trái cây, bao bì, thiệp…">
+          <div class="chips"><span class="chip on">Trái cây nhập</span><span class="chip">Trái cây nội</span><span class="chip">Bao bì &amp; giỏ</span><span class="chip">Thiệp, nơ</span><span class="chip">Hàng đóng gói</span></div>
+          <div class="pl">
+            <div class="pi in"><div class="ph2">🍎</div><div><b>Táo Envy New Zealand</b><div class="small muted">Vốn 95.000/kg · tồn 38 kg</div></div><button class="add">✓</button></div>
+            <div class="pi in"><div class="ph2">🍇</div><div><b>Nho mẫu đơn Nhật</b><div class="small muted">Vốn 380.000/kg · tồn 4,8 kg</div></div><button class="add">✓</button></div>
+            <div class="pi in"><div class="ph2">🍐</div><div><b>Lê Hàn Quốc</b><div class="small muted">Vốn 70.000/kg · tồn 22 kg</div></div><button class="add">✓</button></div>
+            <div class="pi in"><div class="ph2">🍊</div><div><b>Cam vàng Úc</b><div class="small muted">Vốn 60.000/kg · tồn 31 kg</div></div><button class="add">✓</button></div>
+            <div class="pi in"><div class="ph2">🥝</div><div><b>Kiwi vàng Zespri</b><div class="small muted">Vốn 150.000/kg · tồn 6 kg · <span style="color:var(--warn)">HSD 02/12</span></div></div><button class="add">✓</button></div>
+            <div class="pi"><div class="ph2">🍒</div><div><b>Cherry Mỹ</b><div class="small muted">Vốn 420.000/kg · tồn 3 kg</div></div><button class="add">+</button></div>
+            <div class="pi"><div class="ph2">🥭</div><div><b>Xoài cát Hoà Lộc</b><div class="small muted">Vốn 55.000/kg · tồn 40 kg</div></div><button class="add">+</button></div>
+            <div class="pi"><div class="ph2">🍓</div><div><b>Dâu tây Hàn Quốc</b><div class="small muted">Vốn 520.000/kg · tồn 2 kg</div></div><button class="add">+</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CỘT 2: thành phần -->
+      <section class="stack col-basket">
+        <div class="card"><div class="bd">
+          <div class="basket-hd">
+            <div class="cover">🧺</div>
+            <div>
+              <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+                <div><div class="small muted">Mẫu giỏ · GQ-TET-M</div><div style="font-size:18px;font-weight:700">Giỏ Tết Phú Quý — size M</div></div>
+                <span class="badge b-info">Áp dụng từ 01/12 · Tết 2027</span>
+              </div>
+            </div>
+          </div>
+          <div class="vars" style="margin-top:14px">
+                <div class="var"><span class="small muted">Size S</span><b class="num">780.000đ</b></div>
+                <div class="var on"><span class="small muted">Size M</span><b class="num">1.100.000đ</b></div>
+                <div class="var"><span class="small muted">Size L</span><b class="num">1.650.000đ</b></div>
+                <button class="btn sm soft">+ Biến thể</button>
+              </div>
+        </div></div>
+
+        <div class="card">
+          <div class="hd"><h3>Thành phần cho 1 giỏ</h3><span class="badge b-ok">Đóng được tối đa 8 giỏ</span></div>
+          <div class="bd" style="padding-top:4px">
+            <div class="sec">Trái cây</div>
+            <table>
+              <thead><tr><th>Mặt hàng</th><th>Số lượng</th><th class="r hide-m">Vốn/đv</th><th class="r">Giá vốn</th><th class="hide-m">Tỷ trọng</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><b>Táo Envy NZ</b><div class="small muted">≈ 6 quả</div></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1,5"><button>+</button></div> <span class="small muted">kg</span></td><td class="r num hide-m">95.000</td><td class="r num">142.500</td><td class="hide-m"><span class="bar"><i style="width:21%"></i></span><span class="small">21%</span></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Nho mẫu đơn Nhật</b><div class="small muted">1 chùm</div></td><td class="qty-cell"><div class="qty"><button>−</button><input value="0,6"><button>+</button></div> <span class="small muted">kg</span></td><td class="r num hide-m">380.000</td><td class="r num">228.000</td><td class="hide-m"><span class="bar"><i style="width:33%"></i></span><span class="small">33%</span></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Lê Hàn Quốc</b><div class="small muted">≈ 2 quả</div></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1,2"><button>+</button></div> <span class="small muted">kg</span></td><td class="r num hide-m">70.000</td><td class="r num">84.000</td><td class="hide-m"><span class="bar"><i style="width:12%"></i></span><span class="small">12%</span></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Cam vàng Úc</b><div class="small muted">≈ 4 quả</div></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1"><button>+</button></div> <span class="small muted">kg</span></td><td class="r num hide-m">60.000</td><td class="r num">60.000</td><td class="hide-m"><span class="bar"><i style="width:9%"></i></span><span class="small">9%</span></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Kiwi vàng Zespri</b><div class="small"><span class="badge b-warn">HSD 02/12</span></div></td><td class="qty-cell"><div class="qty"><button>−</button><input value="0,4"><button>+</button></div> <span class="small muted">kg</span></td><td class="r num hide-m">150.000</td><td class="r num">60.000</td><td class="hide-m"><span class="bar"><i style="width:9%"></i></span><span class="small">9%</span></td><td><button class="x">×</button></td></tr>
+              </tbody>
+            </table>
+            <div class="sec">Bao bì &amp; trang trí</div>
+            <table>
+              <tbody>
+                <tr><td><b>Giỏ mây size M</b></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1"><button>+</button></div> <span class="small muted">cái</span></td><td class="r num hide-m">65.000</td><td class="r num">65.000</td><td class="hide-m"></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Nơ lụa + thiệp chúc Tết</b></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1"><button>+</button></div> <span class="small muted">bộ</span></td><td class="r num hide-m">15.000</td><td class="r num">15.000</td><td class="hide-m"></td><td><button class="x">×</button></td></tr>
+                <tr><td><b>Màng co + giấy rơm lót</b></td><td class="qty-cell"><div class="qty"><button>−</button><input value="1"><button>+</button></div> <span class="small muted">bộ</span></td><td class="r num hide-m">10.000</td><td class="r num">10.000</td><td class="hide-m"></td><td><button class="x">×</button></td></tr>
+              </tbody>
+            </table>
+            <div class="sec">Chi phí khác</div>
+            <table><tbody>
+              <tr><td><b>Công đóng giỏ</b><div class="small muted">Nhập tay, không trừ kho</div></td><td></td><td class="hide-m"></td><td class="r num">20.000</td><td class="hide-m"></td><td><button class="x">×</button></td></tr>
+            </tbody></table>
+            <div class="row" style="margin-top:12px"><button class="btn sm soft">+ Thêm mặt hàng</button><button class="btn sm">+ Chi phí khác</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CỘT 3: định giá -->
+      <section class="stack col-price">
+        <div class="card">
+          <div class="hd"><h3>Giá vốn 1 giỏ</h3><span class="small muted">cập nhật 10:42</span></div>
+          <div class="bd">
+            <div class="stackbar"><i style="width:84%;background:#1d7f46"></i><i style="width:13%;background:#d9a441"></i><i style="width:3%;background:#28607f"></i></div>
+            <div class="legend"><span><i style="background:#1d7f46"></i>Trái cây</span><span><i style="background:#d9a441"></i>Bao bì</span><span><i style="background:#28607f"></i>Công</span></div>
+            <div style="margin-top:10px">
+              <div class="kv"><span class="muted">Trái cây</span><span class="num">574.500</span></div>
+              <div class="kv"><span class="muted">Bao bì &amp; trang trí</span><span class="num">90.000</span></div>
+              <div class="kv"><span class="muted">Công đóng giỏ</span><span class="num">20.000</span></div>
+              <div class="kv t"><span>Tổng giá vốn</span><span class="num">684.500đ</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="hd"><h3>Đặt giá bán</h3></div>
+          <div class="bd">
+            <div class="seg"><span class="on">Biên lãi</span><span>Hệ số</span><span>Nhập giá</span></div>
+            <div class="row" style="justify-content:space-between;margin-top:14px"><span class="muted">Biên lãi mục tiêu</span><b class="num">35%</b></div>
+            <div class="slider"><div class="tr"></div><div class="fi"></div><div class="kn"></div></div>
+            <div class="ticks"><span>10%</span><span>25%</span><span>40%</span><span>60%</span></div>
+            <div class="row" style="justify-content:space-between;margin-top:12px"><span class="muted">Làm tròn</span><div class="seg"><span>1.000</span><span>10.000</span><span class="on">50.000</span></div></div>
+
+            <div style="margin-top:16px" class="small muted">Giá bán đề xuất</div>
+            <div class="price-big num">1.100.000đ</div>
+            <div class="small muted">Giá tính ra 1.053.077đ → làm tròn lên</div>
+
+            <div class="opts">
+              <div class="opt"><span class="small muted">Lãi/giỏ</span><b class="num">415.500</b></div>
+              <div class="opt on"><span class="small muted">Biên thực</span><b class="num">37,8%</b></div>
+              <div class="opt"><span class="small muted">Hệ số</span><b class="num">×1,61</b></div>
+            </div>
+
+            <div class="cmp"><div><div class="small muted">Khách mua lẻ trái cây</div><b class="num">835.500đ</b></div><div style="text-align:right"><div class="small muted">Phần giỏ + gói quà</div><b class="num">264.500đ</b></div></div>
+          </div>
+        </div>
+
+        <div class="note warn"><span>⚠</span><div><b>Kiwi vàng HSD 02/12</b> — giỏ đóng hôm nay hạn tối đa 02/12. Đổi lô hoặc thay bằng Cherry Mỹ để bán đến Tết.</div></div>
+        <div class="note info"><span>ⓘ</span><div>Khi giá vốn thành phần tăng làm biên thực &lt; <b>30%</b>, hệ thống báo trên màn này và ở Báo cáo hàng hoá — giá bán không tự đổi.</div></div>
+        <button class="btn pri" style="width:100%">Đóng 8 giỏ ngay từ kho</button>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="mob-bar">
+  <div class="m"><div><span>Giá vốn</span><b class="num">684.500</b></div><div><span>Giá bán</span><b class="num">1.100.000</b></div><div><span>Biên</span><b class="num" style="color:var(--accent)">37,8%</b></div></div>
+  <button class="btn pri">Lưu</button>
+</div>
+</body>
+</html>
