@@ -14,6 +14,7 @@ import { customerRoutes } from "./customers";
 import { retailCustomerRoutes } from "./retail-customers";
 import { quoteRoutes } from "./quotes";
 import { b2bRoutes } from "./b2b";
+import { bulkImportRoutes } from "./bulk-import";
 import { debtRoutes } from "./debts";
 import { integrationRoutes } from "./integrations";
 import { exportRoutes } from "./exports";
@@ -39,6 +40,8 @@ import { commissionRoutes } from "./commission";
 import { fundTransferRoutes } from "./fund-transfers";
 import { importRoutes } from "./imports";
 import { posDeliveryRoutes } from "./pos-delivery";
+import { giftRoutes } from "./gift-designer";
+import { bulkBatchRoutes } from "./bulk-batch";
 
 /**
  * Đăng ký route các module. Mỗi file export một Hono<AppBindings> mount tại gốc /api/v1
@@ -58,6 +61,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", retailCustomerRoutes);
   v1.route("/", quoteRoutes);
   v1.route("/", b2bRoutes);
+  v1.route("/", bulkImportRoutes);
   v1.route("/", debtRoutes);
   v1.route("/", integrationRoutes);
   v1.route("/", onlineOrderRoutes);
@@ -82,4 +86,6 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", fundTransferRoutes);
   v1.route("/", importRoutes);
   v1.route("/", posDeliveryRoutes);
+  v1.route("/", giftRoutes);
+  v1.route("/", bulkBatchRoutes); // nhập đơn hàng loạt (lô nhiều chi nhánh)
 }

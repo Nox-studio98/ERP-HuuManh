@@ -17,11 +17,11 @@ import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
-  confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, priceLines, storeIdOf, isCheckFail, DATE_RE, type LineIn,
+  cancelOrderStmts, confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, priceLines, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
-import { closeOrderShortagesStmt, deleteOrderShortagesStmts, openShortByLine, openShortLinesFor } from "../services/shortages";
+import { closeOrderShortagesStmt, deleteOrderShortagesStmts, fillShortagesFromStock, linkCoveredShortages, openShortByLine, openShortLinesFor } from "../services/shortages";
 
 export const b2bRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
@@ -111,6 +111,9 @@ const createSchema = z.object({
   lines: z.array(lineIn).min(1).max(200),
   clientUuid: z.string().min(8).max(64),
   creditOverrideApprovalId: z.number().int().positive().optional(),
+  // Nhập hàng loạt (tin nhắn chat): nhớ tên riêng theo khách + gom tên chưa nhận ra
+  aliasesToRemember: z.array(z.object({ alias: z.string().trim().min(1).max(100), productId: z.number().int().positive(), unit: z.string().max(20).nullish() })).max(200).optional(),
+  unmatchedNames: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
 });
 
 b2bRoutes.post("/b2b/orders", requirePerm("b2b.write"), async (c) => {
@@ -172,7 +175,11 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
     after: { addressId: b.addressId ?? o.address_id, deliveryDate: b.deliveryDate ?? o.delivery_date, total, relines: !!b.lines },
   }));
   await db.batch(stmts);
-  if (b.lines && o.status === "confirmed") await confirmOrderFlow(c, oid);
+  if (b.lines && o.status === "confirmed") {
+    await confirmOrderFlow(c, oid);
+    // K-PO1: dòng thiếu mới nối lại với PO đang chạy (liên kết cũ bị xoá cùng dòng cũ), ưu tiên ngày giao sớm
+    await linkCoveredShortages(db, c.get("user").id, b.lines.map((l) => l.productId));
+  }
   return c.json(await loadOrderDetail(db, oid));
 });
 
@@ -182,16 +189,7 @@ b2bRoutes.post("/b2b/orders/:id/cancel", requirePerm("b2b.write"), async (c) => 
   const b = await parse(c, z.object({ reason: z.string().trim().min(3).max(300) }));
   const o = await orderRow(db, oid);
   if (!["new", "confirmed", "preparing", "delivery_failed"].includes(o.status)) throw conflict("order_not_cancellable", `Không huỷ được đơn ${o.status}`, { status: o.status });
-  await db.batch([
-    // Chốt chặn (audit #7): huỷ đồng thời / huỷ song song với giao hàng — đơn phải còn đúng trạng thái đã đọc
-    assertStmt(db, "b2b.cancel", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, oid]),
-    ...(await releaseOrderStmts(db, oid)),
-    closeOrderShortagesStmt(db, oid), // PO: phần thiếu của đơn đóng lại (PO đã đặt vẫn giữ, hàng về thành tồn bán lẻ)
-    db.prepare(`UPDATE deliveries SET status='cancelled' WHERE order_id=? AND status IN ('picking','ready')`).bind(oid),
-    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=? WHERE id=? AND status = ?`).bind(c.get("user").id, b.reason, oid, o.status),
-    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Đơn bị huỷ' WHERE type='order.credit_override' AND ref_type='order' AND ref_id=? AND status='pending'`).bind(String(oid)),
-    auditStmt(c, { action: "b2b_order.cancel", entity: "b2b_order", entityId: o.code, before: { status: o.status }, after: { status: "cancelled" }, reason: b.reason }),
-  ]);
+  await db.batch(await cancelOrderStmts(c, o, b.reason));
   return c.json(await loadOrderDetail(db, oid));
 });
 
@@ -240,6 +238,7 @@ b2bRoutes.get("/deliveries/:id", requirePerm("b2b.view"), async (c) => c.json(aw
 b2bRoutes.post("/b2b/orders/:id/pick", requirePerm("b2b.deliver"), async (c) => {
   const db = c.env.DB;
   const oid = id(c);
+  await fillShortagesFromStock(db, { orderId: oid, actorUserId: c.get("user").id }); // K-PO1b: tồn tự do phủ phần thiếu thì giữ trước khi soạn
   const o = await orderRow(db, oid);
   if (o.status !== "confirmed") throw conflict("invalid_status", "Chỉ soạn hàng cho đơn đã xác nhận (đã giữ tồn)", { status: o.status });
   const open = await db.prepare(`SELECT id FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping')`).bind(oid).first<{ id: number }>();
@@ -404,6 +403,8 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   ).results;
   for (const x of b.lines) if (!olines.some((l) => l.id === x.orderLineId)) throw new AppError(422, "line_not_in_order", "Dòng không thuộc đơn", { orderLineId: x.orderLineId });
   // PO: phần chưa có hàng (so_shortages còn mở) không giao được — chỉ giao phần đã giữ, không lấy trộm tồn tự do của đơn khác
+  // K-PO1b: nếu kho đã có tồn tự do phủ phần thiếu (nhập thường, đơn khác huỷ...) thì giữ luôn cho đơn trước khi kiểm
+  await fillShortagesFromStock(db, { orderId: order.id, actorUserId: user.id });
   const awaiting = await openShortByLine(db, order.id);
 
   const per = olines.map((l) => {

@@ -8,10 +8,11 @@ import { vnDate } from "../lib/time";
 import { can } from "../lib/rbac";
 import { checkCredit, customerDebtStatus, openB2bExposure } from "./debt";
 import { assertStmt } from "./guard";
-import { planReservations, reserveStmts } from "./reservations";
-import { allowShortConfirm, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
+import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
+import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
 import { currentAvgCost, resolvePrice } from "./pricing";
 import { unitFactor } from "./http";
+import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 export type Ctx = Context<AppBindings>;
 
@@ -84,6 +85,40 @@ export function orderLineInsert(db: D1Database, orderCode: string, l: PricedLine
     .bind(orderCode, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.priceListId, l.lineTotal);
 }
 
+export interface OrderInsertInput {
+  code: string; clientUuid: string; storeId: number; customerId: number; total: number; note?: string | null; userId: number;
+  quoteId?: number | null; addressId: number; deliveryDate: string; recurringTemplateId?: number | null; importBatchId?: string | null; items: PricedLine[];
+}
+
+/** Câu lệnh tạo một đơn sỉ ở trạng thái `new` (đơn + dòng). Dùng chung cho đơn lẻ và lô nhiều chi nhánh (bulk-batch.ts). */
+export function orderInsertStmts(db: D1Database, o: OrderInsertInput): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by,
+                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id)
+         VALUES (?,?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.total, o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null),
+    ...o.items.map((i) => orderLineInsert(db, o.code, i)),
+  ];
+}
+
+/** Câu lệnh huỷ một đơn sỉ (nhả giữ tồn, đóng phần thiếu PO, huỷ phiếu giao chưa đi, đóng duyệt hạn mức) — dùng chung cho huỷ đơn lẻ và huỷ cả lô. */
+export async function cancelOrderStmts(c: Ctx, o: { id: number; code: string; status: string }, reason: string): Promise<D1PreparedStatement[]> {
+  const db = c.env.DB;
+  return [
+    // Chốt chặn (audit #7): huỷ đồng thời / huỷ song song với giao hàng — đơn phải còn đúng trạng thái đã đọc
+    assertStmt(db, "b2b.cancel", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, o.id]),
+    ...(await releaseOrderStmts(db, o.id)),
+    closeOrderShortagesStmt(db, o.id), // PO: phần thiếu của đơn đóng lại (PO đã đặt vẫn giữ, hàng về thành tồn bán lẻ)
+    db.prepare(`UPDATE deliveries SET status='cancelled' WHERE order_id=? AND status IN ('picking','ready')`).bind(o.id),
+    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=? WHERE id=? AND status = ?`).bind(c.get("user").id, reason, o.id, o.status),
+    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Đơn bị huỷ' WHERE type='order.credit_override' AND ref_type='order' AND ref_id=? AND status='pending'`).bind(String(o.id)),
+    auditStmt(c, { action: "b2b_order.cancel", entity: "b2b_order", entityId: o.code, before: { status: o.status }, after: { status: "cancelled" }, reason }),
+  ];
+}
+
 export async function loadCustomerForOrder(db: D1Database, customerId: number, addressId: number) {
   const cu = await db
     .prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ?`)
@@ -105,6 +140,10 @@ export interface CreateOrderInput {
   clientUuid: string;
   creditOverrideApprovalId?: number;
   recurringTemplateId?: number;
+  /** Nhập hàng loạt: tên khách gọi → sản phẩm nhân viên đã chọn, lưu thành tên riêng của khách (cùng batch tạo đơn). */
+  aliasesToRemember?: AliasToRemember[];
+  /** Nhập hàng loạt: tên hệ thống chưa nhận ra ngay từ đầu, gom vào "Tên chưa nhận ra". */
+  unmatchedNames?: string[];
 }
 
 /** Tạo đơn sỉ ở trạng thái `new` (chưa giữ tồn). Idempotent theo clientUuid. */
@@ -144,18 +183,20 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
 
   const code = await nextCode(db, "DS");
   const storeId = await storeIdOf(c);
-  const stmts: D1PreparedStatement[] = [
-    db
-      .prepare(
-        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by,
-                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id)
-         VALUES (?,?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?)`,
-      )
-      .bind(code, input.clientUuid, storeId, input.customerId, total, total, input.note ?? null, user.id, input.quoteId ?? null, input.addressId, input.deliveryDate, input.recurringTemplateId ?? null, null),
-    ...items.map((i) => orderLineInsert(db, code, i)),
-  ];
+  const stmts: D1PreparedStatement[] = orderInsertStmts(db, {
+    code, clientUuid: input.clientUuid, storeId, customerId: input.customerId, total, note: input.note, userId: user.id,
+    quoteId: input.quoteId, addressId: input.addressId, deliveryDate: input.deliveryDate, recurringTemplateId: input.recurringTemplateId, items,
+  });
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
   stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, total, lines: items.length, quoteId: input.quoteId ?? null } }));
+  // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
+  const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));
+  if (remember.length) {
+    const nowIso = new Date().toISOString();
+    stmts.push(...rememberAliasStmts(db, input.customerId, user.id, remember, nowIso));
+    stmts.push(auditStmt(c, { action: "customer_alias.remember", entity: "customer", entityId: input.customerId, after: { order: code, aliases: remember.map((a) => ({ alias: a.alias, productId: a.productId, unit: a.unit ?? null })) } }));
+  }
+  if (input.unmatchedNames?.length) stmts.push(...unmatchedStmts(db, input.customerId, input.unmatchedNames, new Date().toISOString()));
   try {
     await db.batch(stmts);
   } catch (e) {
@@ -176,7 +217,7 @@ async function assertOverrideUsable(db: D1Database, approvalId: number, customer
     throw conflict("approval_invalid", "Mã duyệt vượt hạn mức không hợp lệ", { approvalId });
 }
 
-async function findOverride(db: D1Database, order: { id: number; customer_id: number; total: number }, explicitId?: number | null) {
+async function findOverride(db: D1Database, order: { id: number; customer_id: number; total: number; import_batch_id?: string | null }, explicitId?: number | null) {
   const a = explicitId
     ? await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(explicitId).first<any>()
     : await db
@@ -191,7 +232,9 @@ async function findOverride(db: D1Database, order: { id: number; customer_id: nu
   try { payload = JSON.parse(a.payload_json ?? "{}"); } catch { /* bỏ qua */ }
   const ok =
     a.type === "order.credit_override" && a.status === "approved" && payload.customerId === order.customer_id &&
-    (a.ref_id == null || a.ref_id === String(order.id)) && (payload.total ?? 0) >= order.total;
+    // duyệt của cả lô nhiều chi nhánh (bulk-batch.ts): ref_type 'import_batch', payload.batchId = mã lô của đơn
+    (a.ref_id == null || a.ref_id === String(order.id) || (!!order.import_batch_id && a.ref_type === "import_batch" && payload.batchId === order.import_batch_id)) &&
+    (payload.total ?? 0) >= order.total;
   if (!ok) {
     if (explicitId) throw conflict("approval_invalid", "Mã duyệt vượt hạn mức không hợp lệ hoặc không đủ cho giá trị đơn", { approvalId: explicitId });
     return null;
@@ -266,6 +309,8 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
               ),
             ]),
         ...reserveStmts(db, orderId, plans),
+        // K-B2B1: xác nhận lại (vd. sau giao thất bại) khi đã đủ tồn → đóng mọi phần thiếu cũ của đơn; upsert ngay sau đây mở lại đúng dòng còn thiếu
+        db.prepare(`UPDATE so_shortages SET status = 'filled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE order_id = ? AND status = 'open'`).bind(orderId),
         ...shortageUpsertStmts(db, orderId, o.delivery_date ?? null, short),
         db.prepare(`UPDATE orders SET status='confirmed', credit_override_approval_id = COALESCE(?, credit_override_approval_id) WHERE id = ? AND status IN ('new','delivery_failed')`).bind(override, orderId),
         auditStmt(c, {
