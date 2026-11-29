@@ -4,6 +4,7 @@ import { get, items } from "../../api";
 import { Button, Input, Sheet, Spinner, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
+import { copyToClipboard } from "../../lib/share-text";
 
 export type Prod = { id: number; sku: string; name: string; groupId?: number | null; baseUnit: string; sellByWeight?: boolean | number; units?: { unit: string; factorMilli: number }[]; availableMilli?: number; price?: number | null; avgCost?: number | null };
 
@@ -35,12 +36,7 @@ export function downloadCsv(name: string, rows: (string | number | null | undefi
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 export async function copyText(t: string) {
-  try { await navigator.clipboard.writeText(t); toast("Đã sao chép", "ok"); }
-  catch {
-    const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); toast("Đã sao chép", "ok"); } catch { toast("Không sao chép được", "error"); }
-    ta.remove();
-  }
+  if (await copyToClipboard(t)) toast("Đã sao chép", "ok"); else toast("Không sao chép được", "error");
 }
 
 export function Tile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: "ok" | "danger" | "warn" }) {

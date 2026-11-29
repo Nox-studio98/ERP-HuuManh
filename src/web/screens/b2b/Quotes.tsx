@@ -6,6 +6,8 @@ import { toast } from "../../components/toast";
 import { downloadHref, money, todayVN, unitLabel } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
+import { MessageSheet } from "../../components/MessageSheet";
+import { quoteMessage } from "../../lib/message-templates";
 import { CreditBlocked, CustomerSelect, LinesEditor, Lnk, QUOTE_STATUS, ReasonSheet, errCode, linePayload, qparam, qtyU, quoteTone, ymd, type CustomerLite, type EditLine } from "./kit";
 import { ApiError } from "../../api";
 
@@ -102,7 +104,7 @@ function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: 
 function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const can = useCan();
   const qd = useAsync(() => get(`/quotes/${id}`), [id]);
-  const [mode, setMode] = useState<"" | "cancel" | "extend" | "convert">("");
+  const [mode, setMode] = useState<"" | "cancel" | "extend" | "convert" | "msg">("");
   const [busy, setBusy] = useState(false);
   const q = qd.data;
   const reload = () => { qd.reload(); onChanged(); };
@@ -130,6 +132,7 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
           {q.note && <div className="small muted">Ghi chú: {q.note}</div>}
           <div className="row wrap">
             <a className="btn soft" href={downloadHref(`/quotes/${q.id}/pdf`)} target="_blank" rel="noreferrer">Mở PDF báo giá</a>
+            {q.status !== "cancelled" && <Button variant="soft" data-testid="msg-open" onClick={() => setMode("msg")}>Gửi tin nhắn</Button>}
             {q.status === "draft" && can("b2b.write") && <Button loading={busy} onClick={send}>Gửi khách</Button>}
             {["draft", "sent"].includes(q.status) && can("b2b.write") && <Button variant="soft" onClick={() => setMode("convert")}>Chuyển thành đơn</Button>}
             {["draft", "sent", "expired"].includes(q.status) && can("b2b.approve") && <Button variant="ghost" onClick={() => setMode("extend")}>Gia hạn</Button>}
@@ -138,6 +141,7 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
           {q.status === "sent" && <div className="hint">Link PDF gửi khách: <code>/api/v1/quotes/{q.id}/pdf</code></div>}
         </div>
       )}
+      {mode === "msg" && q && <MessageSheet open onClose={() => setMode("")} title={`Gửi báo giá — ${q.code}`} shareTitle={`Báo giá ${q.code}`} build={(shop) => quoteMessage(q, shop)} />}
       {mode === "cancel" && <ReasonSheet title="Huỷ báo giá" confirm="Huỷ báo giá" danger onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/quotes/${id}/cancel`, { reason }); toast("Đã huỷ báo giá", "ok"); setMode(""); reload(); }} />}
       {mode === "extend" && <ExtendSheet id={id} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} />}
       {mode === "convert" && q && <ConvertSheet q={q} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} onExtend={() => setMode("extend")} />}

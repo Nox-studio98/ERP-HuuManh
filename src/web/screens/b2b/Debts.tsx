@@ -6,6 +6,8 @@ import { toast } from "../../components/toast";
 import { METHODS, downloadHref, fmtDateTime, money, num, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
+import { MessageSheet } from "../../components/MessageSheet";
+import { debtReminderMessage } from "../../lib/message-templates";
 import { ADJ_TYPE, Lnk, ReasonSheet, SupplierSelect, CustomerSelect, qparam, ymd } from "./kit";
 
 type PT = "customer" | "supplier";
@@ -158,7 +160,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
   const [from, setFrom] = useState(""), [to, setTo] = useState("");
   const s = useAsync(() => get(`/debts/statements/${pt}/${id}`, { from, to }), [pt, id, from, to]);
   const pays = useAsync(() => get("/debts/payments", { partnerType: pt, partnerId: id, limit: 50 }).then((r) => items<any>(r)), [pt, id]);
-  const [pay, setPay] = useState(false), [adj, setAdj] = useState(false), [rev, setRev] = useState<any>(null);
+  const [pay, setPay] = useState(false), [adj, setAdj] = useState(false), [rev, setRev] = useState<any>(null), [msg, setMsg] = useState(false);
   const d = s.data;
   const csv = downloadHref(`/debts/statements/${pt}/${id}?format=csv${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`);
   const reloadAll = () => { s.reload(); pays.reload(); };
@@ -169,6 +171,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
         <div className="row wrap">
           {can("debt.write") && <Button size="sm" onClick={() => setPay(true)}>{pt === "customer" ? "Thu tiền" : "Trả tiền"}</Button>}
           {can("debt.write") && <Button size="sm" variant="soft" onClick={() => setAdj(true)}>Chiết khấu / xoá nợ / cấn trừ</Button>}
+          {pt === "customer" && <Button size="sm" variant="soft" data-testid="msg-open" onClick={() => setMsg(true)}>Gửi tin nhắn nhắc nợ</Button>}
           {pt === "customer" && <Lnk to={`/customers/${id}`} className="btn ghost sm">Hồ sơ khách</Lnk>}
         </div>
         {tab === "stmt" && (
@@ -211,6 +214,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
           ]} />
         ))}
       </div>
+      {msg && <DebtMessage customerId={id} name={d?.partnerName ?? name ?? ""} onClose={() => setMsg(false)} />}
       {pay && <PaymentSheet partnerType={pt} partnerId={id} partnerName={d?.partnerName ?? name ?? ""} direction={pt === "customer" ? "in" : "out"} onClose={() => setPay(false)} onDone={() => { setPay(false); reloadAll(); }} />}
       {adj && <AdjustSheet partnerType={pt} partnerId={id} partnerName={d?.partnerName ?? name ?? ""} onClose={() => setAdj(false)} onDone={() => { setAdj(false); reloadAll(); }} />}
       {rev && <ReasonSheet title={`Đảo phiếu ${rev.code}`} confirm={`Đảo phiếu ${money(rev.amount)}`} danger onClose={() => setRev(null)} onSubmit={async (reason) => { await post(`/debts/payments/${rev.id}/reverse`, { reason }); toast("Đã đảo phiếu — tạo phiếu đảo ở kỳ hiện tại", "ok"); setRev(null); reloadAll(); }}>
@@ -221,6 +225,16 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
 }
 
 /** Hoá đơn / công nợ còn mở của một đối tác */
+/** Tin nhắc nợ gửi khách: dựng từ các hoá đơn còn nợ (quá hạn / sắp đến hạn) + tài khoản nhận tiền trong Cài đặt. */
+function DebtMessage({ customerId, name, onClose }: { customerId: number; name: string; onClose: () => void }) {
+  const inv = useAsync(() => get("/invoices", { customerId, status: "open", limit: 200 }).then((r) => items<any>(r)), [customerId]);
+  if (inv.loading) return <Sheet portal open onClose={onClose} title={`Nhắc nợ — ${name}`}><Spinner /></Sheet>;
+  const docs = (inv.data ?? []).filter((x) => x.outstanding > 0 && x.kind !== "adjustment").map((x) => ({ code: x.code, issueDate: x.issueDate, dueDate: x.dueDate, outstanding: x.outstanding }));
+  if (!docs.length) return <Sheet portal open onClose={onClose} title={`Nhắc nợ — ${name}`} footer={<Button block size="lg" disabled data-testid="msg-send">Chia sẻ / Sao chép</Button>}><div data-testid="msg-no-debt"><Banner tone="info">Khách không còn nợ</Banner></div></Sheet>;
+  return <MessageSheet open onClose={onClose} title={`Nhắc nợ — ${name}`} shareTitle="Nhắc công nợ"
+    build={(shop) => debtReminderMessage({ customerName: name, docs, shop })} />;
+}
+
 function useOpenDocs(pt: PT, id: number) {
   return useAsync(async (): Promise<any[]> => {
     if (pt === "customer") return items<any>(await get("/invoices", { customerId: id, status: "open", limit: 200 })).map((x) => ({ key: `inv:${x.id}`, invoiceId: x.id, code: x.code, dueDate: x.dueDate, outstanding: x.outstanding, overdueDays: x.overdueDays }));

@@ -118,6 +118,26 @@ try {
   await d.page.getByText("PO này phủ:").first().waitFor();
   assert(await d.page.locator("aside.detail-panel").getByText(so.code).first().isVisible(), "chi tiết PO nêu SO nguồn");
   await shot(d.page, "po-chi-tiet-nhap-1440.png");
+
+  step("Gửi tin nhắn đặt hàng NCC: xem trước, công tắc giá nhập, sao chép");
+  await d.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await d.page.getByTestId("msg-open").click();
+  const mtxt = d.page.getByTestId("msg-text");
+  await mtxt.waitFor();
+  await d.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+  let mv = await mtxt.inputValue();
+  assert(mv.includes(po.code) && mv.includes("đặt hàng"), "tin nhắn PO có mã PO");
+  assert(!mv.includes("₫"), "mặc định KHÔNG kèm giá nhập");
+  await d.page.getByTestId("msg-toggle").check();
+  await d.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.includes("₫"));
+  mv = await mtxt.inputValue();
+  assert(/Tổng: /.test(mv), "bật 'Kèm giá nhập' thì có giá và tổng");
+  console.log("  --- mẫu tin PO ---\n" + mv.split("\n").map((x) => "  | " + x).join("\n"));
+  await shot(d.page, "msg-po-1440.png");
+  await d.page.getByTestId("msg-send").click();
+  await toast(d.page, /Đã sao chép tin nhắn/);
+  assert((await d.page.evaluate(() => navigator.clipboard.readText())) === mv, "clipboard chứa đúng nội dung tin nhắn");
+  await d.page.getByRole("dialog").last().getByRole("button", { name: "Đóng" }).click();
   await go(m.page, "/purchase-orders");
   await m.page.getByText(po.code).locator("visible=true").first().waitFor();
   await shot(m.page, "po-danh-sach-390.png");
@@ -125,6 +145,13 @@ try {
   await m.page.getByText(po.code).locator("visible=true").first().click();
   await m.page.getByRole("dialog").getByText("PO này phủ:").first().waitFor();
   await shot(m.page, "po-chi-tiet-390.png");
+  await m.page.getByTestId("msg-open").click();
+  await m.page.getByTestId("msg-text").waitFor();
+  await m.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+  await m.page.getByTestId("msg-toggle").check();
+  await m.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.includes("₫"));
+  await shot(m.page, "msg-po-390.png");
+  await noOverflow("Sheet tin nhắn PO");
   await m.page.keyboard.press("Escape");
 
   step("Duyệt & gửi NCC → NCC xác nhận (ghi nhận hộ)");

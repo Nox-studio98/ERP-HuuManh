@@ -103,7 +103,7 @@ async function quoteDetail(c: Ctx, id: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT l.*, p.name AS product_name, COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = l.product_id AND pu.unit = l.unit), 1000) AS factor
+        `SELECT l.*, p.name AS product_name, p.sell_by_weight AS by_weight, COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = l.product_id AND pu.unit = l.unit), 1000) AS factor
            FROM quote_lines l JOIN products p ON p.id = l.product_id WHERE l.quote_id = ? ORDER BY l.id`,
       )
       .bind(id)
@@ -116,7 +116,7 @@ async function quoteDetail(c: Ctx, id: number) {
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit,
       qty: l.qty_milli != null ? l.qty_milli / l.factor : null, qtyMilli: l.qty_milli,
-      listPrice: l.list_price, unitPrice: l.unit_price,
+      listPrice: l.list_price, unitPrice: l.unit_price, sellByWeight: !!l.by_weight,
       ...(cost ? { costAtQuote: l.cost_at_quote, marginBp: l.cost_at_quote != null && l.unit_price > 0 ? Math.round(((l.unit_price - l.cost_at_quote) * 10000) / l.unit_price) : null } : {}),
     })),
   };

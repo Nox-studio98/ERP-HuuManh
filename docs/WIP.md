@@ -33,6 +33,11 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 - **Còn lại:** (1) chủ chốt 29/11: không chờ ảnh đo lại, sửa theo phản hồi khách sau khi dùng (mới đo 1 ảnh: 99,6–100% ô số; tên chi nhánh ở dòng tiêu đề chưa đo; không đưa ảnh khách vào repo); (2) deploy: binding `ai` đã khai trong `wrangler.jsonc` (gói Free dùng được, ~50–60 ảnh/ngày miễn phí), kiểm hạn mức Workers AI chung account (có dự án `hatchday`) (`bulk.image_daily_limit` = 10 ảnh/ngày, chủ chốt 29/11); (3) slide hướng dẫn "Ảnh bảng".
 - **Giới hạn đã biết:** Gemma trả kết quả hơi khác giữa các lần chạy; chủ dự án chọn đưa vào dùng rồi sửa theo phản hồi khách.
 
+## 3b. Mẫu tin nhắn Zalo ở 4 chỗ — xong, chờ gộp PR (nhánh `claude/mau-tin-nhan`)
+- Nút **"Gửi tin nhắn"** mở Sheet xem trước (sửa được) + "Chia sẻ / Sao chép" ở: chi tiết **đơn đặt NCC** (công tắc "Kèm giá nhập", chỉ hiện khi có `prices.view_cost`), **đơn sỉ** (xác nhận đơn), **báo giá**, **công nợ theo khách** (nhắc nợ; hết nợ thì hiện "Khách không còn nợ" và không cho gửi).
+- Code: `src/web/lib/message-templates.ts` (hàm thuần, test `test/message-templates.test.ts`), `src/web/lib/share-text.ts`, `src/web/components/MessageSheet.tsx`; route mới `GET /shop-info` (hotline, địa chỉ, tài khoản nhận tiền từ settings `shop.hotline`, `payment.bank_*`).
+- Giả định: hotline/ngân hàng chưa cấu hình thì bỏ dòng; không đưa ghi chú nội bộ của đơn sỉ vào tin; phí khác = tổng trừ tổng dòng.
+
 ## 4. ⏸ Bộ slide hướng dẫn sử dụng — dừng 29/11
 - Artifact (riêng tư, tài khoản cũ): `https://claude.ai/artifact/5eu189UHAuKTASt7AXMjxC` — mới có slide bìa được đăng.
 - **Nguồn đã viết** lưu ở `docs/wip/slides-huong-dan/` (định dạng của loại artifact "Slides"): `deck.json` (thứ tự 43 slide, 9 phần theo vai trò: tổng quan, chủ/quản lý, thu ngân, kho, bán sỉ, online, kế toán, nhân sự, mẹo), `deck.css` (màu và chữ theo app: xanh `#1d7f46`, nền `#f6f7f2`, chữ Be Vietnam Pro), 12 slide chữ đã xong (`cover`, `he-thong`, `vai-tro`, `thiet-lap`, 7 trang mở phần, `meo`).
@@ -63,3 +68,5 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 - Màn nhập Excel nhiều chi nhánh: ô "Mặt hàng" trên desktop hơi chật ở hàng cần chọn sản phẩm.
 - Script chụp ảnh `e2e/ux-audit-shots.mjs`: 4 hộp thoại thanh toán POS (ghi nợ, giao hàng, chuyển khoản, thẻ) không bấm trúng nút.
 - Bộ E2E `pos-kv-b` lỗi khi chạy nối tiếp sau nhiều bộ khác trên cùng DB (chạy riêng DB mới thì đạt).
+
+> Chốt của chủ (30/11): hạn mức công nợ đơn sỉ tính trên tổng ĐÃ GỒM thuế GTGT (`orders.total`), **thay quyết định A-25 cũ** ("không VAT"); mọi nhân viên được bán đúng giá gợi ý từ giá nhập.

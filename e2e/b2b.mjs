@@ -159,6 +159,17 @@ try {
   const pdf = await o.ctx.request.get(BASE + pdfHref, { headers: hdr });
   assert(pdf.status() === 200 && /application\/pdf/.test(pdf.headers()["content-type"]), `GET ${pdfHref} → 200 application/pdf`);
   assert((await pdf.body()).subarray(0, 4).toString() === "%PDF", "nội dung là PDF thật (%PDF)");
+  await o.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await o.page.getByTestId("msg-open").click();
+  await o.page.getByTestId("msg-text").waitFor();
+  await o.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+  const qv = await o.page.getByTestId("msg-text").inputValue();
+  assert(qv.includes(quoteCode) && qv.includes("Hiệu lực đến"), "tin báo giá có mã + hiệu lực");
+  assert(!/vốn|biên|lãi/i.test(qv), "tin báo giá không lộ giá vốn/biên");
+  console.log("  --- mẫu tin báo giá ---\n" + qv.split("\n").map((x) => "  | " + x).join("\n"));
+  await o.page.getByTestId("msg-send").click();
+  await toastOk(o.page, /Đã sao chép tin nhắn/);
+  await dlg(o.page).getByRole("button", { name: "Đóng" }).click();
 
   // ============ 5. Chuyển thành đơn ============
   step("Chuyển báo giá thành đơn → kiểm hạn mức → giữ hàng");
@@ -470,6 +481,35 @@ try {
     if (await nho.count()) await nho.fill("2");
     await dsShot(mb.page, "don-si-du-390.png");
     assert(true, "điện thoại: thẻ dòng hàng, ô số lượng lớn, thanh dưới");
+  }
+
+  step("Tin nhắn xác nhận đơn sỉ + nhắc công nợ");
+  await go(o.page, `/b2b-orders/${order2Id}`);
+  await o.page.getByTestId("msg-open").click();
+  await o.page.getByTestId("msg-text").waitFor();
+  await o.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+  const ov = await o.page.getByTestId("msg-text").inputValue();
+  assert(ov.includes(order2b.code) && ov.includes("Tổng cộng"), "tin xác nhận đơn có mã đơn + tổng");
+  assert(!/vốn|lãi/i.test(ov), "tin đơn sỉ không lộ giá vốn");
+  console.log("  --- mẫu tin đơn sỉ ---\n" + ov.split("\n").map((x) => "  | " + x).join("\n"));
+  await shot(o.page, "msg-b2b-390.png");
+  await o.page.getByTestId("msg-send").click();
+  await toastOk(o.page, /Đã sao chép tin nhắn/);
+  {
+    const od = await newPage(desktop, "owner-desktop-msg");
+    await login(od.page, OWNER.u, OWNER.p);
+    await od.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+    await go(od.page, `/b2b-orders/${order2Id}`);
+    await od.page.getByTestId("msg-open").click();
+    await od.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+    await shot(od.page, "msg-b2b-1440.png");
+    await od.page.getByRole("dialog").last().getByRole("button", { name: "Đóng" }).click();
+    await go(od.page, "/debts");
+    await od.page.locator("tr", { hasText: custName }).first().click();
+    await od.page.getByTestId("msg-open").click();
+    await od.page.getByTestId("msg-no-debt").waitFor();
+    assert(await od.page.getByText("Khách không còn nợ").isVisible() && await od.page.getByTestId("msg-send").isDisabled(), "khách hết nợ: hiện 'Khách không còn nợ', không cho gửi");
+    await shot(od.page, "msg-debt-1440.png");
   }
 
   // ============ 12. Excel ============
