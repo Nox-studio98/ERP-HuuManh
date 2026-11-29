@@ -6,3 +6,6 @@
 6b0376dbfb93d9b86ce918cf6540e769f2220b74:test/ncc-auth.test.ts:generic-api-key:201
 6b0376dbfb93d9b86ce918cf6540e769f2220b74:test/ncc-auth.test.ts:generic-api-key:223
 6b0376dbfb93d9b86ce918cf6540e769f2220b74:test/ncc-auth.test.ts:generic-api-key:226
+
+# Cảnh báo nhầm đã kiểm tra (PR #32): dòng khai báo tham số "b2b.suggest_margin_bp" (% lãi gợi ý giá sỉ) trong settings-registry, không phải bí mật.
+9cdaff7f2618570e6a1b0e312004ff1cbba6766c:src/worker/services/settings-registry.ts:generic-api-key:62
