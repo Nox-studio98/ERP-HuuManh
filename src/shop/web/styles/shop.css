@@ -162,7 +162,7 @@ main:focus { outline: none; }
 
 /* ---------- footer ---------- */
 .foot { margin-top: 24px; background: var(--surface-2); border-top: 1px solid var(--line); padding: 28px 0 32px; color: var(--ink-2); }
-.foot-in { display: grid; gap: 20px; }
+.foot-in { display: grid; gap: 20px; align-items: start; }
 .foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .foot a { color: var(--ink-2); }
 @media (min-width: 720px) { .foot-in { grid-template-columns: minmax(0, 2fr) repeat(auto-fit, minmax(150px, 1fr)); gap: 28px; } }
