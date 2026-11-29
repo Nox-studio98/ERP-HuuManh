@@ -1,10 +1,10 @@
 # Thiết kế: Nhập nhanh đơn sỉ từ tin nhắn Zalo và bảng Excel nhiều chi nhánh
 
 > **Tiến độ (28/11/2026, nhánh `claude/bulk-join`): ĐÃ LÀM — tin nhắn chat, bảng Excel nhiều chi nhánh, quy chuẩn tên gọi, gộp chung trong một màn.**
-> - Màn `/b2b-orders/bulk` (nút "Nhập hàng loạt" ở Đơn sỉ) có 4 thẻ: **Nhập đơn** (nguồn Tin nhắn Zalo · Dán từ Excel; nguồn Ảnh bảng còn là chỗ giữ) · **Quy chuẩn tên gọi** · **Mẫu bảng khách** (`ColumnMapTab`) · **Lô đã nhập** (`BatchesTab`; `?tab=batches&open=<mã lô>` mở thẳng một lô, nút "Xem lô" sau khi tạo cũng đi đường này). Hai nguồn dùng chung thanh dưới dính đáy và thanh bước của khung (`setBar` / `setStep` / `openBatch`).
+> - Màn `/b2b-orders/bulk` (nút "Nhập hàng loạt" ở Đơn sỉ) có 4 thẻ: **Nhập đơn** (nguồn Ảnh bảng · Tin nhắn Zalo · Dán từ Excel) · **Quy chuẩn tên gọi** · **Mẫu bảng khách** (`ColumnMapTab`) · **Lô đã nhập** (`BatchesTab`; `?tab=batches&open=<mã lô>` mở thẳng một lô, nút "Xem lô" sau khi tạo cũng đi đường này). Các nguồn dùng chung thanh dưới dính đáy và thanh bước của khung (`setBar` / `setStep` / `openBatch`).
 > - Bảng Excel dùng bộ khớp tên chung: cột "Mặt hàng" gọi `POST /bulk-import/match`; `ok` tự điền, `guess` có nhãn "đoán", `choose` hiện gợi ý bấm chọn, `missing` chọn sản phẩm có sẵn hoặc tạo nhanh (cùng `QuickProduct` với chế độ chat). ĐVT khách ghi (kg/lạng/g/quả/bìa…) quy đổi ở server theo cùng quy tắc chat (`POST /bulk-import/sheet-units`). Tick "Nhớ cho khách này" → `aliasesToRemember`; tên chưa nhận ra → `unmatchedNames`; cả hai có ở `POST /b2b/orders/batch` (cùng một `db.batch` với lô, có audit).
 > - Migration `0050_name_aliases.sql`, `0051_bulk_batches.sql`; `services/name-match.ts`, `chat-parse.ts`, `bulk-lines.ts`, `sheet-parse.ts`, `bulk-batch.ts`; API: `docs/API-BULK-IMPORT.md`, `docs/API-dot2.md`; test `chat-parse`, `name-match`, `bulk-import`, `sheet-parse`, `bulk-batch`; E2E `e2e/bulk-chat.mjs`, `e2e/bulk-batch.mjs`.
-> - **Còn lại:** nguồn "Ảnh bảng" (chờ ảnh thật của khách, mục 9.4–9.5), hoá đơn VAT gộp theo công ty (mục 9.6), file `.xlsx`, vạch toạ độ cột trên ảnh, AI cho dòng khó (mục 8), `PUT /products/:id/aliases` (thay bằng `/bulk-import/dictionary`).
+> - **Còn lại:** đo độ chính xác nguồn "Ảnh bảng" trên 5–10 ảnh thật (mục 9.8), hoá đơn VAT gộp theo công ty (mục 9.6), file `.xlsx`, vạch toạ độ cột trên ảnh, AI cho dòng khó (mục 8), `PUT /products/:id/aliases` (thay bằng `/bulk-import/dictionary`).
 > - Khác thiết kế gốc: route đọc là `/bulk-import/parse-chat` (không phải `/b2b/orders/parse-message`); tạo SP mới ở UI gọi `/products` + `/prices/bulk`.
 
 > **Trạng thái (26/11/2026): LÀM SAU** — chủ dự án yêu cầu sửa chuẩn mọi phần khác trước. Thiết kế và PoC giữ nguyên ở đây để làm tiếp.
@@ -371,6 +371,10 @@ Khách không dùng Google Sheets, không điền file mẫu; mỗi ngày gửi 
 - Gemma trả kết quả hơi khác giữa các lần chạy (16–22 dòng tự duyệt) — luôn để bước "cần xem".
 - Giới hạn số ảnh/ngày và báo rõ khi hết hạn mức.
 - Màn hình: thiết lập mẫu bảng theo khách; màn duyệt kết quả (tô dòng "cần xem"); tạo một đơn cho mỗi chi nhánh (9.2–9.6).
+
+**Đã làm (30/11/2026) — nguồn "Ảnh bảng" trong màn Nhập đơn hàng loạt:** 4 bước Tải ảnh → Chỉnh vạch & đọc → Duyệt dòng → Tạo đơn. Trình duyệt dò đường kẻ lưới (kéo chỉnh vạch cột; lưu mẫu theo khách), cắt dải, tính mặt nạ ô tô màu; server gọi Gemma 4 (`reasoning_effort: "none"`) rồi hậu xử lý; bảng đọc được đi vào đúng màn duyệt của "Dán từ Excel" (ghép cột ↔ chi nhánh giao, khớp tên, giá, hạn mức công nợ), tạo lô `source: "image"`. Hợp đồng: `docs/API-BULK-IMPORT.md`.
+
+**Quy tắc TỔNG (bắt buộc):** dòng nào cộng các ô không bằng cột TỔNG của khách luôn bị đánh dấu "cần xem" cho người duyệt; máy KHÔNG tự nhận hay tự sửa số. Ô tô màu mà máy không đọc được (dòng chỉ thiếu đúng 1 ô) được điền sẵn theo TỔNG nhưng vẫn là ô "cần xem". Nút Tạo đơn khoá tới khi mọi ô "cần xem" được người duyệt chọn (số máy đọc / số theo TỔNG / nhập tay / để trống) hoặc bấm "giữ nguyên cả dòng" (khi chính cột TỔNG của khách ghi sai). Có test cho quy tắc này (`test/bulk-image.test.ts`) và E2E `e2e/bulk-image.mjs`.
 
 ## 10. Kiểm thử dự kiến
 

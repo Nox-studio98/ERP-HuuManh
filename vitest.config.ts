@@ -8,6 +8,7 @@ export default defineConfig(async () => {
       cloudflareTest({
         main: "./src/worker/index.ts",
         wrangler: { configPath: "./wrangler.jsonc" },
+        remoteBindings: false, // binding AI (Workers AI) luôn là remote: test không gọi mạng, env.AI được mock trong từng test
         miniflare: {
           bindings: { TEST_MIGRATIONS: migrations, BOOTSTRAP_TOKEN: "test-bootstrap-token", APP_ENV: "dev", ATTENDANCE_QR_SECRET: "" }, // không phụ thuộc .dev.vars
         },

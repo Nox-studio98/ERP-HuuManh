@@ -21,17 +21,12 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 5. **Một ngày chốt**: tồn đầu kỳ (phiếu nhập kho theo lô, hạn dùng, giá vốn), công nợ đầu kỳ (Công nợ › Số dư đầu kỳ → **Khoá**), số dư quỹ (Thu chi › phiếu thu khoản mục "Số dư quỹ đầu kỳ").
 6. Kế toán đối chiếu rồi mới bán thật. Chủ dự án có thể gửi file Excel đang dùng → 🤖 chuyển sang mẫu nhập.
 
-## 3. ⏸ AI đọc ảnh bảng (nguồn "Ảnh bảng" của Nhập đơn hàng loạt) — dừng giữa chừng 29/11
-- **Trạng thái:** code đang viết dở, **chưa gộp**, lưu nguyên dạng patch: **`docs/wip/bulk-ocr.patch`** (tạo từ `main` commit `34e13e4`; áp lại bằng `git apply docs/wip/bulk-ocr.patch` trên một nhánh mới). Patch gồm cả mã PoC `tools/ocr-poc/` (Python, không có ảnh khách, token ở dạng `proxy-injected`).
-- **Đã có trong patch:**
-  - Migration `0053_bulk_image.sql`: `customer_image_template` (vạch cột theo khách, tỉ lệ 0..1), `bulk_image_reads` (đếm ảnh/ngày, không lưu ảnh), tham số `bulk.image_daily_limit` (30).
-  - Worker: `services/bulk-image.ts` (`AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"`, `parseTileJson`, `buildGrid` — mặt nạ ô xanh + bù TỔNG + "cần xem", `tilePrompt`, lỗi hạn mức), `routes/bulk-image.ts` (`GET /bulk-import/image-status`, `POST /bulk-import/read-image`, `GET|PUT /bulk-import/image-template`), binding `"ai": { "binding": "AI" }` trong `wrangler.jsonc`, `AI?` trong `env.ts`.
-  - Web: `bulk/ImageMode.tsx` (tải/dán ảnh, dò lưới bằng canvas, cắt dải, mặt nạ xanh), `bulk/ImageReview.tsx`, `bulk/image-grid.ts`; sửa `SheetMode.tsx` để nhận lưới từ ảnh.
-  - Test `test/bulk-image.test.ts` (~38 ca, AI được mock) — **chưa chạy đạt lần nào**.
-- **Lỗi đã biết:** `tsc` báo `ImageMode.tsx(177)`: `setStep` nhận `1|2|3|4` nhưng khung màn (`BulkImport.tsx`) chỉ khai `1|2|3` → mở rộng kiểu bước trong khung.
-- **Còn lại:** sửa tsc; chạy vitest toàn bộ; nối vào `SOURCES` của `BulkImport.tsx` thay placeholder "Ảnh bảng"; E2E `e2e/bulk-image.mjs` (ảnh bảng giả lập render bằng Playwright, mock AI); chụp 1440/390 và tự xem; cập nhật `docs/ZALO-ORDER.md`, `docs/API-BULK-IMPORT.md`; deploy (binding AI dùng được trên gói Free, ~50–60 ảnh/ngày miễn phí).
-- **Giới hạn đã biết của hướng làm:** độ chính xác mới đo trên **1 ảnh thật** (99,6–100% ô số; tên chi nhánh ở dòng tiêu đề chưa đo). Chủ dự án chọn đưa vào dùng rồi sửa theo phản hồi khách. Dòng không khớp TỔNG luôn để người duyệt, không tự nhận. Hạn mức Workers AI tính chung account (có dự án `hatchday`).
-- **Cần từ khách:** 5–10 ảnh thật để đo lại (không đưa ảnh khách vào repo).
+## 3. AI đọc ảnh bảng (nguồn "Ảnh bảng" của Nhập đơn hàng loạt) — code xong, chờ gộp PR + đo ảnh thật (30/11)
+- **Trạng thái:** đã hoàn thiện trên nhánh `claude/bulk-ocr` (PR nháp): migration `0053_bulk_image.sql`, `services/bulk-image.ts` + `routes/bulk-image.ts`, web `bulk/ImageMode.tsx` / `ImageReview.tsx` / `image-grid.ts` / `bulk-image.css`, nối vào `BulkImport.tsx` (nguồn Ảnh bảng, 4 bước), `tools/ocr-poc/` (PoC Python; `truth.json` chỉ số liệu ẩn danh, tên chi nhánh đã thay bằng "Chi nhánh 1…12"). Patch cũ `docs/wip/bulk-ocr.patch` đã xoá.
+- **Kiểm thử:** `test/bulk-image.test.ts` (AI mock) + toàn bộ vitest đạt; E2E `e2e/bulk-image.mjs` (ảnh bảng giả lập render bằng Playwright, AI giả `AI_MOCK=1`, chạy: `AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/e2e-ocr 8911`). Hợp đồng API: `docs/API-BULK-IMPORT.md`; thiết kế: `docs/ZALO-ORDER.md` mục 9.8.
+- **Quy tắc TỔNG:** dòng lệch TỔNG luôn "cần xem", không tự nhận số; ô điền sẵn theo TỔNG cũng phải được người duyệt xác nhận (nút Tạo đơn khoá tới đó).
+- **Còn lại:** (1) chủ chốt 29/11: không chờ ảnh đo lại, sửa theo phản hồi khách sau khi dùng (mới đo 1 ảnh: 99,6–100% ô số; tên chi nhánh ở dòng tiêu đề chưa đo; không đưa ảnh khách vào repo); (2) deploy: binding `ai` đã khai trong `wrangler.jsonc` (gói Free dùng được, ~50–60 ảnh/ngày miễn phí), kiểm hạn mức Workers AI chung account (có dự án `hatchday`) (`bulk.image_daily_limit` = 10 ảnh/ngày, chủ chốt 29/11); (3) slide hướng dẫn "Ảnh bảng".
+- **Giới hạn đã biết:** Gemma trả kết quả hơi khác giữa các lần chạy; chủ dự án chọn đưa vào dùng rồi sửa theo phản hồi khách.
 
 ## 4. ⏸ Bộ slide hướng dẫn sử dụng — dừng 29/11
 - Artifact (riêng tư, tài khoản cũ): `https://claude.ai/artifact/5eu189UHAuKTASt7AXMjxC` — mới có slide bìa được đăng.

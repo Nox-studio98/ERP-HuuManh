@@ -62,7 +62,7 @@ table.bs-g { border-collapse: separate; border-spacing: 0; width: 100%; min-widt
 .bs-ml > div.w { background: var(--warn-soft); margin: 0 calc(-1 * var(--s-4)); padding: 11px var(--s-4); }
 .bs-ml .nm { min-width: 0; }
 .bs-ml .nm b { display: block; overflow-wrap: anywhere; }
-.bs-ml .qty { text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.bs-ml .qty { display: block; border: 0; border-radius: 0; background: none; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
 
 /* danh sách lô / mẫu bảng */
 .bs-detail-orders > div { display: flex; justify-content: space-between; gap: var(--s-3); align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }

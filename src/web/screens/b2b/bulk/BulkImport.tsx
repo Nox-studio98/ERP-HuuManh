@@ -10,7 +10,7 @@ import NamingTab from "./NamingTab";
 import SheetMode from "./SheetMode";
 import BatchesTab from "./BatchesTab";
 import ColumnMapTab from "./ColumnMapTab";
-import { Placeholder } from "./placeholders";
+import ImageMode from "./ImageMode";
 import "./bulk.css";
 
 /**
@@ -19,8 +19,9 @@ import "./bulk.css";
  *
  * Mỗi nguồn là một component trong SOURCES:
  *   - nguồn nhận `SourceProps`: khách đã chọn, ngày giao, địa chỉ mặc định, `setBar` (thanh dưới dính đáy: số dòng,
- *     tạm tính, còn xử lý, nút Tạo đơn), `setStep` (thanh bước 1–3) và `openBatch` (sang thẻ "Lô đã nhập" mở đúng lô).
- *     Nguồn tự tạo đơn khi `bar.onCreate` được bấm. Ảnh bảng còn là chỗ giữ trước (chờ ảnh thật của khách).
+ *     tạm tính, còn xử lý, nút Tạo đơn), `setStep` (thanh bước: 3 bước, riêng Ảnh bảng 4 bước) và `openBatch`
+ *     (sang thẻ "Lô đã nhập" mở đúng lô). Nguồn tự tạo đơn khi `bar.onCreate` được bấm.
+ *   - nguồn: Ảnh bảng (ImageMode, AI đọc ảnh rồi dùng màn duyệt của Dán từ Excel), Tin nhắn Zalo, Dán từ Excel.
  *   - URL `?tab=batches&open=<mã lô>` mở thẳng thẻ Lô đã nhập với lô đó.
  */
 
@@ -37,6 +38,9 @@ export interface BulkBar {
   onCreate: () => void;
 }
 
+/** Số bước trên thanh bước: nguồn ảnh có 4 bước, các nguồn khác 3. */
+export type Step = 1 | 2 | 3 | 4;
+
 export interface SourceProps {
   customerId: number;
   /** Hồ sơ khách đầy đủ (GET /customers/:id: có addresses, customerGroupId, debt…). */
@@ -46,14 +50,14 @@ export interface SourceProps {
   /** Địa chỉ giao đang chọn ở khung (mặc định của khách). Nguồn nhiều chi nhánh tự ghép cột ↔ địa chỉ nên bỏ qua. */
   addressId: string;
   setBar: (b: BulkBar | null) => void;
-  setStep: (s: 1 | 2 | 3) => void;
+  setStep: (s: Step) => void;
   /** Chuyển sang thẻ "Lô đã nhập" và mở đúng lô (sau khi tạo lô, hoặc từ cảnh báo trùng lô). */
   openBatch?: (id: string) => void;
 }
 
 type SourceId = "image" | "chat" | "sheet";
 const SOURCES: { id: SourceId; label: string; el: ComponentType<SourceProps> }[] = [
-  { id: "image", label: "Ảnh bảng", el: Placeholder("Ảnh bảng", "Làm sau — chờ ảnh bảng thật của khách để thử và chỉnh bộ đọc.") },
+  { id: "image", label: "Ảnh bảng", el: ImageMode },
   { id: "chat", label: "Tin nhắn Zalo", el: ChatMode },
   { id: "sheet", label: "Dán từ Excel", el: SheetMode },
 ];
@@ -62,7 +66,7 @@ type TabId = "entry" | "naming" | "templates" | "batches";
 const STEPS: Record<SourceId, string[]> = {
   chat: ["Dán tin nhắn", "Duyệt dòng", "Tạo đơn"],
   sheet: ["Dán bảng", "Duyệt hàng", "Tạo lô đơn"],
-  image: ["Chụp / tải ảnh", "Duyệt dòng", "Tạo đơn"],
+  image: ["Tải ảnh", "Chỉnh vạch & đọc", "Duyệt dòng", "Tạo đơn"],
 };
 
 export default function BulkImport() {
@@ -81,7 +85,7 @@ export default function BulkImport() {
   const [source, setSource] = useState<SourceId>("chat");
   const [addr, setAddr] = useState("");
   const [bar, setBar] = useState<BulkBar | null>(null);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<Step>(1);
 
   const summary = useAsync(() => get("/bulk-import/summary", undefined, { silent: true }).catch(() => null), []);
   const unmatched = summary.data?.unmatched ?? 0;
@@ -108,7 +112,7 @@ export default function BulkImport() {
   return (
     <div className="stack">
       <Back to="/b2b-orders" label="Đơn sỉ" />
-      <PageHeader title="Nhập đơn hàng loạt" subtitle="Dán tin nhắn Zalo hoặc bảng Excel của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn." />
+      <PageHeader title="Nhập đơn hàng loạt" subtitle="Dán tin nhắn Zalo, bảng Excel hoặc tải ảnh bảng của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn." />
       <div className="bk-tabs" role="tablist" aria-label="Nhập đơn hàng loạt">
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
@@ -139,14 +143,14 @@ export default function BulkImport() {
 
           <div className="bk-steps" aria-label="Các bước">
             {STEPS[source].map((s, i) => {
-              const n = (i + 1) as 1 | 2 | 3;
+              const n = (i + 1) as Step;
               const cls = n < step ? "done" : n === step ? "cur" : "";
-              return <span key={s} className={"bk-step " + cls} aria-current={n === step ? "step" : undefined}><span className="n">{n < step ? "✓" : n}</span>{n === 2 && bar ? `Duyệt ${bar.rows} dòng` : s}</span>;
+              return <span key={s} className={"bk-step " + cls} aria-current={n === step ? "step" : undefined}><span className="n">{n < step ? "✓" : n}</span>{n === (source === "image" ? 3 : 2) && bar ? `Duyệt ${bar.rows} dòng` : s}</span>;
             })}
           </div>
 
           {!customer ? (
-            <div className="bk-ph"><b>Chọn khách sỉ để bắt đầu</b><span>Sau đó chọn ngày giao và nguồn đơn (tin nhắn Zalo, bảng Excel).</span></div>
+            <div className="bk-ph"><b>Chọn khách sỉ để bắt đầu</b><span>Sau đó chọn ngày giao và nguồn đơn (ảnh bảng, tin nhắn Zalo, bảng Excel).</span></div>
           ) : (
             <Src key={`${customer.id}:${source}`} customerId={customer.id} customer={customer} deliveryDate={date} addressId={addrId} setBar={setBar} setStep={setStep} openBatch={openBatch} />
           )}

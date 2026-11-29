@@ -41,7 +41,10 @@ app.use(
 const UPLOAD_PATH = /^\/api\/v1\/(products\/\d+\/images|cms\/images)$/;
 const limitDefault = bodyLimit({ maxSize: 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large"); } });
 const limitUpload = bodyLimit({ maxSize: 2.5 * 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large"); } });
-app.use("/api/*", (c, next) => (UPLOAD_PATH.test(c.req.path) ? limitUpload(c, next) : limitDefault(c, next)));
+// Đọc ảnh bảng (Nhập hàng loạt › Ảnh bảng): các dải ảnh dạng data URL, route tự kiểm tổng ≤ 12 MB.
+const IMAGE_READ_PATH = "/api/v1/bulk-import/read-image";
+const limitImageRead = bodyLimit({ maxSize: 13 * 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large", "Ảnh quá lớn — hãy cắt gọn vùng bảng rồi thử lại"); } });
+app.use("/api/*", (c, next) => (c.req.path === IMAGE_READ_PATH ? limitImageRead(c, next) : UPLOAD_PATH.test(c.req.path) ? limitUpload(c, next) : limitDefault(c, next)));
 app.use("/api/*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
