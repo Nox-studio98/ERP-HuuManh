@@ -9,6 +9,8 @@ import { useCan } from "../../store";
 import { SupplierSelect, ymd } from "../b2b/kit";
 import { ProductPicker, type Prod } from "./shared";
 import ReceivePoSheet from "./ReceivePo";
+import { MessageSheet } from "../../components/MessageSheet";
+import { poMessage } from "../../lib/message-templates";
 
 /** Đơn đặt NCC (PO): danh sách + chi tiết + tab "Phần thiếu" (docs/PO-NCC.md mục 6). */
 export const PO_STATUS: Record<string, string> = {
@@ -115,7 +117,7 @@ function PoDetail({ id, onClose, onChanged }: { id: number; onClose: () => void;
   const can = useCan();
   const costVisible = can("prices.view_cost");
   const d = useAsync(() => get(`/purchase-orders/${id}`), [id]);
-  const [mode, setMode] = useState<"" | "edit" | "respond" | "reject_proposal" | "cancel" | "close" | "receive">("");
+  const [mode, setMode] = useState<"" | "edit" | "respond" | "reject_proposal" | "cancel" | "close" | "receive" | "msg">("");
   const [busy, setBusy] = useState("");
   const po = d.data;
   const reload = () => { d.reload(); onChanged(); };
@@ -180,6 +182,7 @@ function PoDetail({ id, onClose, onChanged }: { id: number; onClose: () => void;
           </Card>)}
 
         <div className="row wrap">
+          <Button variant="soft" data-testid="msg-open" onClick={() => setMode("msg")}>Gửi tin nhắn</Button>
           {po.status === "draft" && can("purchasing.write") && <Button variant="soft" onClick={() => setMode("edit")}>Sửa nháp</Button>}
           {(po.status === "draft" || po.status === "pending_approval") && canApprove && (po.status === "draft" || can("purchasing.approve_high")) && <Button loading={busy === "approve"} onClick={() => call("approve", { version: po.version }, "Đã duyệt và gửi NCC")}>Duyệt &amp; gửi NCC</Button>}
           {po.status === "sent" && canApprove && <Button onClick={() => setMode("respond")}>Ghi nhận NCC phản hồi</Button>}
@@ -195,6 +198,8 @@ function PoDetail({ id, onClose, onChanged }: { id: number; onClose: () => void;
           </ol>
         </Card>
       </div>
+      {mode === "msg" && <MessageSheet open onClose={() => setMode("")} title={`Gửi tin nhắn — ${po.code}`} shareTitle={`Đặt hàng ${po.code}`} toggle={costVisible ? { label: "Kèm giá nhập" } : undefined}
+        build={(shop, on) => poMessage(po, { allowCost: costVisible, withPrice: on, shop })} />}
       {mode === "edit" && <PoForm po={po} onClose={() => setMode("")} onSaved={() => { setMode(""); reload(); }} />}
       {mode === "respond" && <RespondSheet po={po} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} />}
       {mode === "reject_proposal" && <ReasonSheet title="Từ chối đề xuất của NCC" confirm="Từ chối đề xuất" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/purchase-orders/${id}/proposal/reject`, { version: po.version, reason }); toast("Đã từ chối đề xuất, PO về trạng thái đã gửi", "ok"); setMode(""); reload(); }} />}

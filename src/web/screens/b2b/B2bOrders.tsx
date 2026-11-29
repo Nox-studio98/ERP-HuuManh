@@ -8,6 +8,8 @@ import Recurring from "./Recurring";
 import BulkImport from "./bulk/BulkImport";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, rangeOf, usePagedList, type DateRange } from "../../components/list";
 import { useCan } from "../../store";
+import { MessageSheet } from "../../components/MessageSheet";
+import { b2bOrderMessage } from "../../lib/message-templates";
 import {
   Back, CreditBlocked, CustomerSelect, DELIVERY_STATUS, waitLabel, EINVOICE, INVOICE_KIND, LinesEditor, Lnk, QUOTE_STATUS, ReasonSheet, deliveryTone, einvTone, linePayload, orderTone, qparam, q3, qtyU, ymd,
   type CustomerLite, type EditLine,
@@ -177,7 +179,7 @@ function OrderForm({ presetCustomerId, onClose, onCreated }: { presetCustomerId?
 function OrderDetail({ id }: { id: number }) {
   const can = useCan();
   const o = useAsync(() => get(`/b2b/orders/${id}`), [id]);
-  const [mode, setMode] = useState<"" | "cancel" | "return" | "edit">("");
+  const [mode, setMode] = useState<"" | "cancel" | "return" | "edit" | "msg">("");
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<any>(null);
   const [stockMsg, setStockMsg] = useState("");
@@ -238,6 +240,7 @@ function OrderDetail({ id }: { id: number }) {
       </Card>
       {d.note && <div className="small muted">Ghi chú: {d.note}</div>}
       <div className="row wrap">
+        {d.status !== "cancelled" && <Button variant="soft" data-testid="msg-open" onClick={() => setMode("msg")}>Gửi tin nhắn</Button>}
         {["new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button loading={busy} onClick={confirm}>Giữ hàng lại</Button>}
         {d.status === "confirmed" && can("b2b.deliver") && <Button loading={busy} onClick={pick}>Soạn hàng</Button>}
         {openDelivery && <Lnk to={`/deliveries/${openDelivery.id}`} className="btn soft">Mở phiếu giao {openDelivery.code}</Lnk>}
@@ -261,6 +264,7 @@ function OrderDetail({ id }: { id: number }) {
           { key: "t", label: "Tổng", right: true, render: (x: any) => <span className="money" style={{ color: x.total < 0 ? "var(--danger)" : undefined }}>{money(x.total)}</span> },
         ]} /></Card>
       )}
+      {mode === "msg" && <MessageSheet open onClose={() => setMode("")} title={`Gửi xác nhận đơn — ${d.code}`} shareTitle={`Xác nhận đơn ${d.code}`} build={(shop) => b2bOrderMessage(d, shop)} />}
       {mode === "cancel" && <ReasonSheet title={`Huỷ đơn ${d.code}`} confirm="Huỷ đơn & nhả hàng" danger onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/b2b/orders/${id}/cancel`, { reason }); toast("Đã huỷ đơn", "ok"); setMode(""); o.reload(); }} />}
       {mode === "return" && <ReturnSheet d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
       {mode === "edit" && <EditSheet d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
