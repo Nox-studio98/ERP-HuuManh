@@ -10,26 +10,33 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {Center} from '@astryxdesign/core/Center';
-import {EnvelopeIcon, CheckCircleIcon, LockClosedIcon} from '@heroicons/react/24/outline';
+import {EnvelopeIcon, CheckCircleIcon, LockClosedIcon, StarIcon, MapPinIcon, ClockIcon} from '@heroicons/react/24/outline';
 import * as stylex from '@stylexjs/stylex';
 import {Grid} from '@astryxdesign/core/Grid';
 import {Stack} from '@astryxdesign/core/Stack';
-import {Art, Container} from '../shell';
+import {Art, Container, H1} from '../shell';
 
-const st = stylex.create({art: {display: {default: 'block', '@media (max-width: 767px)': 'none'}}});
+const st = stylex.create({art: {display: {default: 'block', '@media (max-width: 767px)': 'none'}}, side: {borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'}});
 import {href} from '../router';
 
 export function AuthCard({title, sub, children, foot}: {title: string; sub?: string; children: ReactNode; foot?: ReactNode}) {
   return (
     <Container narrow={960} gap={6}>
-      <Card padding={0} elevation="low">
+      <Card padding={0}>
         <Grid columns={{minWidth: 300, max: 2}} gap={0} align="stretch">
           <VStack gap={5} padding={6}>
-            <VStack gap={1}><Heading level={1}>{title}</Heading>{sub && <Text color="secondary">{sub}</Text>}</VStack>
+            <VStack gap={1}><H1>{title}</H1>{sub && <Text color="secondary">{sub}</Text>}</VStack>
             {children}
             {foot && <Center axis="horizontal"><Text type="supporting" color="secondary">{foot}</Text></Center>}
           </VStack>
-          <Stack xstyle={st.art}><Card padding={0} variant="green" height="100%"><Art kind="tao" ratio={3 / 4} /></Card></Stack>
+          <Stack xstyle={st.art}>
+            <VStack gap={4} padding={6} vAlign="center" height="100%" xstyle={st.side}>
+              <Text type="label" weight="semibold">Tài khoản Rau Huy Hùng</Text>
+              {[[StarIcon, 'Tích điểm mỗi đơn, đổi thành giảm giá'], [MapPinIcon, 'Lưu sổ địa chỉ giao hàng'], [ClockIcon, 'Theo dõi và mua lại đơn nhanh']].map(([ic, t]) => (
+                <HStack key={String(t)} gap={2} align="start"><Icon icon={ic as typeof StarIcon} size="sm" color="accent" /><Text type="supporting" color="secondary">{String(t)}</Text></HStack>
+              ))}
+            </VStack>
+          </Stack>
         </Grid>
       </Card>
     </Container>

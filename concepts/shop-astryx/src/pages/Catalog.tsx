@@ -37,15 +37,13 @@ export function Catalog({empty}: {empty?: boolean}) {
   return (
     <Container gap={6}>
       <PageHead title="Tất cả trái cây" sub={`${list.length} sản phẩm · giao trong ngày tại Hà Nội`} crumbs={[['Trang chủ', '/trang-chu'], ['Sản phẩm']]} />
-      <Card variant="muted">
-        <VStack gap={4}>
-          <TextInput label="Tìm trái cây" isLabelHidden placeholder="Tìm táo, cam, sầu riêng…" value={q} onChange={setQ} startIcon={<Icon icon={MagnifyingGlassIcon} size="sm" />} hasClear type="search" />
-          <Grid columns={{minWidth: 170, max: 4}} gap={3}>
-            <Selector label="Nhóm" placeholder="Tất cả nhóm" hasClear value={group} onChange={setGroup} options={GROUPS.map(g => ({value: g, label: g}))} />
-            <Selector label="Xuất xứ" placeholder="Mọi xuất xứ" hasClear value={origin} onChange={setOrigin} options={ORIGINS.map(g => ({value: g, label: g}))} />
-            <Selector label="Giá mỗi ký" value={price} onChange={v => setPrice(v ?? 'all')} options={[{value: 'all', label: 'Mọi mức giá'}, {value: 'lt100', label: 'Dưới 100.000đ'}, {value: '100-200', label: '100.000đ – 200.000đ'}, {value: 'gt200', label: 'Trên 200.000đ'}]} />
-            <Selector label="Sắp xếp" value={sort} onChange={v => setSort(v ?? 'noi-bat')} options={[{value: 'noi-bat', label: 'Nổi bật'}, {value: 'gia-tang', label: 'Giá thấp đến cao'}, {value: 'gia-giam', label: 'Giá cao đến thấp'}]} />
-          </Grid>
+      <VStack gap={3}>
+        <Grid columns={{minWidth: 150, max: 4}} gap={2}>
+            <Selector label="Nhóm" isLabelHidden placeholder="Nhóm" hasClear value={group} onChange={setGroup} options={GROUPS.map(g => ({value: g, label: g}))} />
+            <Selector label="Xuất xứ" isLabelHidden placeholder="Xuất xứ" hasClear value={origin} onChange={setOrigin} options={ORIGINS.map(g => ({value: g, label: g}))} />
+            <Selector label="Giá mỗi ký" isLabelHidden value={price} onChange={v => setPrice(v ?? 'all')} options={[{value: 'all', label: 'Mọi mức giá'}, {value: 'lt100', label: 'Dưới 100.000đ'}, {value: '100-200', label: '100.000đ – 200.000đ'}, {value: 'gt200', label: 'Trên 200.000đ'}]} />
+            <Selector label="Sắp xếp" isLabelHidden value={sort} onChange={v => setSort(v ?? 'noi-bat')} options={[{value: 'noi-bat', label: 'Nổi bật'}, {value: 'gia-tang', label: 'Giá thấp đến cao'}, {value: 'gia-giam', label: 'Giá cao đến thấp'}]} />
+        </Grid>
           {active > 0 && (
             <HStack gap={2} wrap="wrap" align="center">
               <Icon icon={FunnelIcon} size="sm" color="secondary" />
@@ -55,12 +53,11 @@ export function Catalog({empty}: {empty?: boolean}) {
               <Button label="Xoá bộ lọc" variant="ghost" size="sm" onClick={reset} />
             </HStack>
           )}
-        </VStack>
-      </Card>
+      </VStack>
       {list.length === 0 ? (
         <EmptyState icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title="Không tìm thấy sản phẩm phù hợp" description={`Chưa có kết quả cho “${q || 'bộ lọc hiện tại'}”. Hãy thử từ khoá khác hoặc bỏ bớt bộ lọc.`} actions={<Button size="lg" label="Xoá bộ lọc" variant="primary" onClick={reset} />} />
       ) : (
-        <Grid columns={{minWidth: 220, max: 4}} gap={4}>{list.map(p => <ProductCard key={p.slug} p={p} />)}</Grid>
+        <Grid columns={{minWidth: 160, max: 5}} gap={3}>{list.map(p => <ProductCard key={p.slug} p={p} />)}</Grid>
       )}
     </Container>
   );

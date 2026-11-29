@@ -42,7 +42,7 @@ export const COD_LIMIT = 2000000;
 export const vnd = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))}đ`;
 export const kg = (g: number) => (g >= 1000 ? `${g / 1000} kg`.replace('.', ',') : `${g} g`);
 export const lineTotal = (p: Product, g: number) => (p.byWeight ? Math.round((p.pricePerKg * g) / 1000) : (p.packPrice ?? 0) * g);
-export const priceLabel = (p: Product) => (p.byWeight ? `${vnd(p.pricePerKg)}/kg` : `${vnd(p.packPrice ?? 0)}/${p.unitLabel}`);
+export const priceLabel = (p: Product) => (p.byWeight ? `${vnd(p.pricePerKg)}/kg` : `${vnd(p.packPrice ?? 0)}/hộp`);
 
 export type CartLine = {slug: string; grams: number};
 export const CART: CartLine[] = [
@@ -59,10 +59,10 @@ export const GIFTS = [
 ];
 
 export const ORDERS = [
-  {code: 'RHH-241129-018', date: '29/11/2026', status: 'Đang giao', tone: 'info' as const, total: 612500, items: 3},
-  {code: 'RHH-241122-007', date: '22/11/2026', status: 'Hoàn tất', tone: 'success' as const, total: 328000, items: 2},
-  {code: 'RHH-241110-031', date: '10/11/2026', status: 'Hoàn tất', tone: 'success' as const, total: 904000, items: 5},
-  {code: 'RHH-241102-012', date: '02/11/2026', status: 'Đã huỷ', tone: 'error' as const, total: 154000, items: 1},
+  {code: 'RHH-241129-018', date: '29/11/2026', status: 'Đang giao', tone: 'blue' as const, total: 612500, items: 3},
+  {code: 'RHH-241122-007', date: '22/11/2026', status: 'Hoàn tất', tone: 'green' as const, total: 328000, items: 2},
+  {code: 'RHH-241110-031', date: '10/11/2026', status: 'Hoàn tất', tone: 'green' as const, total: 904000, items: 5},
+  {code: 'RHH-241102-012', date: '02/11/2026', status: 'Đã huỷ', tone: 'red' as const, total: 154000, items: 1},
 ];
 
 export const POSTS: Record<string, {title: string; body: string[]}> = {
@@ -72,9 +72,9 @@ export const POSTS: Record<string, {title: string; body: string[]}> = {
 };
 
 export const NCC_ORDERS = [
-  {code: 'PO-2611-014', date: '28/11/2026', due: '30/11/2026', status: 'Chờ xác nhận', tone: 'warning' as const, total: 18750000},
-  {code: 'PO-2611-012', date: '25/11/2026', due: '27/11/2026', status: 'Đã xác nhận', tone: 'info' as const, total: 9240000},
-  {code: 'PO-2611-009', date: '20/11/2026', due: '22/11/2026', status: 'Đã nhận hàng', tone: 'success' as const, total: 12600000},
+  {code: 'PO-2611-014', date: '28/11/2026', due: '30/11/2026', status: 'Chờ xác nhận', tone: 'orange' as const, total: 18750000},
+  {code: 'PO-2611-012', date: '25/11/2026', due: '27/11/2026', status: 'Đã xác nhận', tone: 'blue' as const, total: 9240000},
+  {code: 'PO-2611-009', date: '20/11/2026', due: '22/11/2026', status: 'Đã nhận hàng', tone: 'green' as const, total: 12600000},
 ];
 export const NCC_LINES = [
   {name: 'Táo Envy New Zealand', qty: 120, unit: 'kg', price: 118000},

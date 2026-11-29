@@ -19,7 +19,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Stepper, Step} from '@astryxdesign/core/Stepper';
 import {MapPinIcon, PlusIcon, StarIcon} from '@heroicons/react/24/outline';
-import {Container, PageHead, TwoCol, DataTable} from '../shell';
+import {Container, PageHead, TwoCol, DataTable, H2, Dash, Metrics} from '../shell';
 import {ORDERS, vnd} from '../data';
 import {go, href} from '../router';
 
@@ -28,11 +28,7 @@ const TABS: [string, string][] = [['tong-quan', 'Tổng quan'], ['don-hang', 'Đ
 function Overview() {
   return (
     <VStack gap={5}>
-      <Grid columns={{minWidth: 100, max: 3}} gap={3}>
-        <Card variant="green" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Điểm tích luỹ</Text><Text type="large" weight="bold">1.240</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Đang xử lý</Text><Text type="large" weight="bold">1 đơn</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Đã mua năm nay</Text><Text type="large" weight="bold">9,8tr</Text></VStack></Card>
-      </Grid>
+      <Metrics items={[{label: 'Điểm tích luỹ', value: '1.240'}, {label: 'Đang xử lý', value: '1 đơn'}, {label: 'Đã mua năm nay', value: '9,8tr'}]} />
       <Card padding={5}>
         <VStack gap={3}>
           <HStack justify="between" align="center"><Heading level={3}>Đơn gần đây</Heading><Button label="Xem tất cả" variant="ghost" size="sm" href={href('/tai-khoan/don-hang')} /></HStack>
@@ -63,7 +59,7 @@ function Orders() {
 export function MyOrderDetail({code}: {code: string}) {
   return (
     <VStack gap={4}>
-      <HStack gap={3} align="center" wrap="wrap"><Button label="Đơn hàng" variant="ghost" size="sm" href={href('/tai-khoan/don-hang')} /><Heading level={2}>{code}</Heading><Badge variant="info" label="Đang giao" /></HStack>
+      <HStack gap={3} align="center" wrap="wrap"><Button label="Đơn hàng" variant="ghost" size="sm" href={href('/tai-khoan/don-hang')} /><H2>{code}</H2><Badge variant="blue" label="Đang giao" /></HStack>
       <Card padding={5}>
         <Stepper activeStep={3} label="Tiến trình đơn" density="compact">
           <Step step={0} label="Đặt hàng" /><Step step={1} label="Xác nhận" /><Step step={2} label="Chuẩn bị" /><Step step={3} label="Đang giao" /><Step step={4} label="Hoàn tất" />
@@ -117,10 +113,10 @@ function Points() {
   const rows = [{d: '29/11', t: 'Đơn RHH-241129-018 (chờ hoàn tất)', p: '+612'}, {d: '22/11', t: 'Đơn RHH-241122-007', p: '+328'}, {d: '15/11', t: 'Dùng điểm cho đơn RHH-241115-004', p: '−200'}, {d: '10/11', t: 'Đơn RHH-241110-031', p: '+904'}];
   return (
     <VStack gap={4}>
-      <Card variant="green" padding={5}>
+      <Card padding={5}>
         <VStack gap={3}>
           <HStack gap={2} align="center"><Icon icon={StarIcon} color="accent" /><Text type="label" weight="semibold">Hạng Thân thiết</Text></HStack>
-          <Text type="display-2" weight="bold">1.240 điểm</Text>
+          <Text type="large" weight="semibold" hasTabularNumbers>1.240 điểm</Text>
           <ProgressBar label="Tiến độ lên hạng Vàng" value={1240} max={2000} hasValueLabel formatValueLabel={(v, m) => `${v}/${m} điểm`} />
           <Text type="supporting" color="secondary">Còn 760 điểm để lên hạng Vàng. 1 điểm = 100đ giảm giá khi thanh toán.</Text>
         </VStack>
@@ -171,10 +167,9 @@ export function AccountPage({tab, code}: {tab: string; code?: string}) {
   return (
     <Container gap={5}>
       <PageHead title="Tài khoản của tôi" sub="Xin chào, Thu Hà" crumbs={[['Trang chủ', '/trang-chu'], ['Tài khoản']]} />
-      <TabList aria-label="Tài khoản" value={tab} onChange={v => go(`/tai-khoan/${v}`)} hasDivider isFullBleed>
-        {TABS.map(([v, l]) => <Tab key={v} value={v} label={l} />)}
-      </TabList>
-      {code ? <MyOrderDetail code={code} /> : tab === 'don-hang' ? <Orders /> : tab === 'dia-chi' ? <Addresses /> : tab === 'diem' ? <Points /> : tab === 'ho-so' ? <Profile /> : <Overview />}
+      <Dash items={TABS.map(([key, label]) => ({key, label, to: `/tai-khoan/${key}`}))} active={tab}>
+        {code ? <MyOrderDetail code={code} /> : tab === 'don-hang' ? <Orders /> : tab === 'dia-chi' ? <Addresses /> : tab === 'diem' ? <Points /> : tab === 'ho-so' ? <Profile /> : <Overview />}
+      </Dash>
     </Container>
   );
 }

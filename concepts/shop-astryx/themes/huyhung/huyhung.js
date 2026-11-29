@@ -31,13 +31,13 @@ export const huyhungTheme = {
     "--font-size-3xl": "2.4375rem",
     "--font-size-4xl": "3.0625rem",
     "--font-size-5xl": "3.8125rem",
-    "--text-heading-1-size": "var(--font-size-2xl)",
+    "--text-heading-1-size": "clamp(1.5rem, 1.2rem + 1vw, 2rem)",
     "--text-heading-1-weight": "var(--font-weight-semibold)",
     "--text-heading-1-leading": "1.4194",
-    "--text-heading-2-size": "var(--font-size-xl)",
+    "--text-heading-2-size": "clamp(1.125rem, 1rem + 0.4vw, 1.375rem)",
     "--text-heading-2-weight": "var(--font-weight-semibold)",
     "--text-heading-2-leading": "1.44",
-    "--text-heading-3-size": "var(--font-size-lg)",
+    "--text-heading-3-size": "1.0625rem",
     "--text-heading-3-weight": "var(--font-weight-semibold)",
     "--text-heading-3-leading": "1.4",
     "--text-heading-4-size": "var(--font-size-base)",
@@ -134,11 +134,11 @@ export const huyhungTheme = {
     "--color-on-error": "light-dark(#ffffff, #000000)",
     "--color-on-warning": "light-dark(#000000, #000000)",
     "--color-info": "light-dark(#2f5d8a, #70b0f1)",
-    "--color-info-muted": "light-dark(#ccd6e0, #89bef43d)",
+    "--color-info-muted": "light-dark(#e9f0f7, #89bef43d)",
     "--color-text-info": "light-dark(#2f5d8a, #b2c9e2)",
-    "--color-text-success": "light-dark(#016531, #90c9a0)",
-    "--color-text-warning": "light-dark(#823c01, #f4a468)",
-    "--color-text-error": "light-dark(#a11711, #f4b5ab)",
+    "--color-text-success": "light-dark(#08723a, #90c9a0)",
+    "--color-text-warning": "light-dark(#a55205, #f4a468)",
+    "--color-text-error": "light-dark(#b3261e, #f4b5ab)",
     "--color-on-info-muted": "light-dark(#1c4368, #b2c9e2)",
     "--color-on-success-muted": "light-dark(#004922, #a4d5b0)",
     "--color-on-warning-muted": "light-dark(#612800, #feb47e)",
@@ -151,11 +151,11 @@ export const huyhungTheme = {
     "--color-background-popover": "light-dark(#ffffff, #1e2016)",
     "--color-background-inverted": "light-dark(#3e481d, #c0cba9)",
     "--color-success": "light-dark(#1d7f46, #1d7f46)",
-    "--color-success-muted": "light-dark(#b2e3be, #90c9a03d)",
+    "--color-success-muted": "light-dark(#e7f3ec, #90c9a03d)",
     "--color-error": "light-dark(#b3261e, #f78677)",
-    "--color-error-muted": "light-dark(#ecccc7, #ff998a3d)",
+    "--color-error-muted": "light-dark(#fbeae8, #ff998a3d)",
     "--color-warning": "light-dark(#b45f06, #b45f06)",
-    "--color-warning-muted": "light-dark(#e6cfc0, #f4a4683d)",
+    "--color-warning-muted": "light-dark(#fbf1de, #f4a4683d)",
     "--color-border": "light-dark(#dce3ce, #c0cba91a)",
     "--color-border-emphasized": "light-dark(#b7c29e, #5a6440)",
     "--color-skeleton": "light-dark(#c0cba9, #5a6440)",
@@ -216,8 +216,8 @@ export const huyhungTheme = {
     "--spacing-11": "4.125rem",
     "--spacing-12": "4.5rem",
     "--radius-inner": "6px",
-    "--radius-element": "12px",
-    "--radius-container": "18px",
+    "--radius-element": "8px",
+    "--radius-container": "12px",
     "--radius-page": "42px",
     "--radius-chat": "28px",
     "--size-element-sm": "36px",
@@ -232,11 +232,11 @@ export const huyhungTheme = {
     "--shadow-inset-warning": "inset 0px 0px 0px 2px #f2c00050",
     "--shadow-inset-error": "inset 0px 0px 0px 2px #fd000050",
     "--focus-outline-color": "light-dark(#1d7f46, #1d7f46)",
-    "--color-icon-success": "light-dark(#016531, #90c9a0)",
+    "--color-icon-success": "light-dark(#08723a, #90c9a0)",
     "--color-border-success": "light-dark(#9dd7ac, #6ab07f)",
-    "--color-icon-warning": "light-dark(#823c01, #f4a468)",
+    "--color-icon-warning": "light-dark(#a55205, #f4a468)",
     "--color-border-warning": "light-dark(#f1b992, #dc8743)",
-    "--color-icon-error": "light-dark(#a11711, #f4b5ab)",
+    "--color-icon-error": "light-dark(#b3261e, #f4b5ab)",
     "--color-border-error": "light-dark(#e7bab3, #ea7768)",
     "--color-on-info": "light-dark(#ffffff, #000000)",
     "--color-icon-info": "light-dark(#2f5d8a, #b2c9e2)",
@@ -340,12 +340,12 @@ export const huyhungTheme = {
     },
     "button": {
       "base": {
-        "borderRadius": "var(--radius-full)"
+        "borderRadius": "8px"
       }
     },
     "card": {
       "base": {
-        "borderRadius": "var(--radius-page)",
+        "borderRadius": "12px",
         "padding": "var(--spacing-3)"
       },
       "variant:blue": {
@@ -489,6 +489,11 @@ export const huyhungTheme = {
         "@light": {
           "backgroundColor": "#f6f7f2"
         }
+      }
+    },
+    "badge": {
+      "base": {
+        "borderRadius": "4px"
       }
     }
   },

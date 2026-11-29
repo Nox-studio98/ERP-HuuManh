@@ -13,7 +13,7 @@ import {Center} from '@astryxdesign/core/Center';
 import {Stepper, Step} from '@astryxdesign/core/Stepper';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {ClipboardDocumentIcon, CheckCircleIcon, ClockIcon, ExclamationTriangleIcon} from '@heroicons/react/24/outline';
-import {Container, PageHead, TwoCol, DataTable} from '../shell';
+import {Container, PageHead, TwoCol, DataTable, H2, H1, Notice} from '../shell';
 import {QrArt} from '../qr';
 import {vnd} from '../data';
 import {href} from '../router';
@@ -67,8 +67,8 @@ export function SuccessPage() {
       <Center axis="horizontal">
         <VStack gap={4} hAlign="center">
           <Icon icon={CheckCircleIcon} size="lg" color="success" />
-          <Heading level={1} justify="center">Đặt hàng thành công</Heading>
-          <Text type="large" color="secondary" justify="center">Cảm ơn bạn! Mã đơn <Text weight="bold" color="primary">RHH-241129-018</Text>. Chúng tôi sẽ gọi xác nhận và giao trong khung 14:00 – 16:00 hôm nay.</Text>
+          <H1>Đặt hàng thành công</H1>
+          <Text type="large" color="secondary" justify="center">Cảm ơn bạn. Mã đơn <Text weight="bold" color="primary">RHH-241129-018</Text>. Chúng tôi sẽ gọi xác nhận và giao trong khung 14:00 – 16:00 hôm nay.</Text>
         </VStack>
       </Center>
       <Card padding={5}>
@@ -79,7 +79,7 @@ export function SuccessPage() {
           <MetadataListItem label="Điểm sẽ nhận">+612 điểm sau khi hoàn tất</MetadataListItem>
         </MetadataList>
       </Card>
-      <Banner status="info" title="Lưu đường dẫn theo dõi đơn" description="Bạn có thể xem trạng thái đơn bất cứ lúc nào, không cần đăng nhập." collapsible={false}><Button label="Theo dõi đơn" size="lg" href={href('/track/k9x2-demo')} /></Banner>
+      <Notice status="info" title="Lưu đường dẫn theo dõi đơn" description="Bạn có thể xem trạng thái đơn bất cứ lúc nào, không cần đăng nhập."><Button label="Theo dõi đơn" size="lg" href={href('/track/k9x2-demo')} /></Notice>
       <HStack gap={3} wrap="wrap" justify="center"><Button size="lg" label="Tiếp tục mua sắm" variant="primary" href={href('/san-pham')} /><Button label="Về trang chủ" variant="ghost" href={href('/trang-chu')} /></HStack>
     </Container>
   );
@@ -103,16 +103,16 @@ export function TrackPage({token}: {token: string}) {
   const [decided, setDecided] = useState(false);
   return (
     <Container gap={6}>
-      <PageHead title="Theo dõi đơn RHH-241129-018" sub={`Mã theo dõi ${token} · Cập nhật lúc 11:05`} end={<Badge variant="info" label="Chuẩn bị" />} />
+      <PageHead title="Theo dõi đơn RHH-241129-018" sub={`Mã theo dõi ${token} · Cập nhật lúc 11:05`} end={<Badge variant="blue" label="Chuẩn bị" />} />
       {!decided ? (
-        <Banner status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Cân thực tế chênh 2,3% so với tạm tính" description="Tổng mới là 593.200đ (giảm 19.300đ). Bạn xác nhận để chúng tôi giao hàng." collapsible={false}><HStack gap={2}><Button label="Đồng ý giá mới" variant="primary" size="lg" onClick={() => setDecided(true)} /><Button label="Huỷ đơn" size="lg" /></HStack></Banner>
+        <Notice status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Cân thực tế chênh 2,3% so với tạm tính" description="Tổng mới là 593.200đ (giảm 19.300đ). Bạn xác nhận để chúng tôi giao hàng."><HStack gap={2}><Button label="Đồng ý giá mới" variant="primary" size="lg" onClick={() => setDecided(true)} /><Button label="Huỷ đơn" size="lg" /></HStack></Notice>
       ) : <Banner status="success" title="Bạn đã xác nhận giá theo cân thực tế" />}
       <TwoCol
         main={
           <>
             <Card padding={5}>
               <VStack gap={4}>
-                <Heading level={2}>Trạng thái đơn hàng</Heading>
+                <H2>Trạng thái đơn hàng</H2>
                 <Stepper orientation="vertical" activeStep={decided ? 3 : 2} label="Tiến trình đơn hàng">
                   {TIMELINE.map(([t, d], i) => <Step key={t} step={i} label={t} description={d || undefined} />)}
                 </Stepper>
@@ -120,7 +120,7 @@ export function TrackPage({token}: {token: string}) {
             </Card>
             <Card padding={5}>
               <VStack gap={4}>
-                <Heading level={2}>Sản phẩm và cân thực tế</Heading>
+                <H2>Sản phẩm và cân thực tế</H2>
                 <DataTable data={ROWS} idKey="name" density="balanced" columns={[
                   {key: 'name', header: 'Sản phẩm'},
                   {key: 'ordered', header: 'Đặt', align: 'end'},

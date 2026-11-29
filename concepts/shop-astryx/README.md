@@ -76,10 +76,10 @@ npx astryx theme add huyhung
 
 | | JS | CSS | Ghi chú |
 |---|---|---|---|
-| Concept, tải trang chủ (JS ban đầu + CSS) | 294 kB (gzip), trang Thanh toán thêm ~110 kB khi vào | 435 kB, **gzip 77 kB** | tổng toàn bộ route khoảng 1.500 kB / gzip 470 kB nếu nạp hết; font woff2 tải theo nhu cầu |
+| Concept, tải trang chủ (JS ban đầu + CSS) | **gzip 304 kB** (trang Thanh toán: 386 kB) | 435 kB, **gzip 78 kB** | tổng mọi route khoảng 1.507 kB chưa nén |
 | Website hiện tại `npm run build:shop` | 359 kB, **gzip 110 kB** (+ NccShell 45 kB, gzip 11 kB) | 37 kB, **gzip 8,5 kB** | |
 
-Sau khi chia route, JS ban đầu của trang chủ concept là **gzip 294 kB** (trước khi chia: 470 kB), vẫn nặng gấp khoảng 2,7 lần website hiện tại (110 kB); CSS nặng gấp 9 lần (77 kB so với 8,5 kB). Nguyên nhân chính: `astryx.css` nạp toàn bộ kiểu của mọi component (434 kB) và các component lớn như `DateInput`, `Calendar`, `Table`. Phần còn lại của JS ban đầu là `AppShell`, `TopNav`, `Card`, `Grid`… dùng ở mọi trang; muốn giảm thêm phải bỏ bớt component nặng khỏi khung chung; CSS không tách được vì là tệp dựng sẵn, đây là rủi ro lớn nhất với website bán hàng ưu tiên tốc độ trên di động (Core Web Vitals).
+Sau khi chia route, JS ban đầu của trang chủ concept là **gzip 304 kB** (trước khi chia: 470 kB), vẫn nặng gấp khoảng 2,7 lần website hiện tại (110 kB); CSS nặng gấp 9 lần (77 kB so với 8,5 kB). Nguyên nhân chính: `astryx.css` nạp toàn bộ kiểu của mọi component (434 kB) và các component lớn như `DateInput`, `Calendar`, `Table`. Phần còn lại của JS ban đầu là `AppShell`, `TopNav`, `Card`, `Grid`… dùng ở mọi trang; muốn giảm thêm phải bỏ bớt component nặng khỏi khung chung; CSS không tách được vì là tệp dựng sẵn, đây là rủi ro lớn nhất với website bán hàng ưu tiên tốc độ trên di động (Core Web Vitals).
 
 ## Rủi ro khi chuyển production
 
@@ -102,3 +102,12 @@ src/pages/*                Home, Catalog, Product, Cart, Checkout, Order (VietQR
 src/data.ts                dữ liệu giả
 themes/huyhung, src/themes theme tuỳ biến
 ```
+
+## Hướng thiết kế "chuyên nghiệp, gọn" (bản chỉnh sau duyệt)
+
+- Thang chữ: H1 32px (24px di động), H2 22px, weight 600, số dùng `tabular-nums`; đặt ở token theme (`--text-heading-*-size`) và hai thành phần `H1`/`H2` trong `src/shell.tsx`.
+- Hình khối: `--radius-element` 8px, bo thẻ 12px (qua `border-radius` của part `card`), nút 8px; viền 1px, không đổ bóng.
+- Màu: xanh `#1d7f46` chỉ cho nút chính, giá, liên kết, mục đang chọn; nền trắng + viền thay các khối xanh nhạt; nhãn trạng thái là chữ nhật nhỏ.
+- Ảnh sản phẩm: minh hoạ phẳng 1:1 nền xám rất nhạt chỉ là **ảnh giữ chỗ**. Bản thật dùng ảnh chụp nền trắng 1200×1200. Banner trang chủ là khối giữ chỗ 1600×600.
+- Khung: thanh tiện ích (hotline, giờ đặt, khu vực giao), header logo + ô tìm kiếm + tài khoản + giỏ, hàng danh mục; di động có header 56px và ô tìm kiếm full-width. Footer đủ cột (cửa hàng, chính sách, hỗ trợ, thanh toán, dòng pháp lý giữ chỗ).
+- Bảng trên di động chuyển thành danh sách (`DataTable`); tài khoản, khách sỉ, NCC dùng bố cục menu trái (`Dash`) và hàng chỉ số (`Metrics`).

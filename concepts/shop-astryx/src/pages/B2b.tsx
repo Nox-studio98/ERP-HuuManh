@@ -13,7 +13,7 @@ import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {BuildingStorefrontIcon, ReceiptPercentIcon, TruckIcon} from '@heroicons/react/24/outline';
-import {Container, PageHead, TwoCol, DataTable} from '../shell';
+import {Container, PageHead, TwoCol, DataTable, H1, Dash, Metrics} from '../shell';
 import {PRODUCTS, vnd, ORDERS} from '../data';
 import {go, href} from '../router';
 
@@ -22,11 +22,11 @@ const WHOLESALE = PRODUCTS.filter(p => p.byWeight && p.stock !== 'het').map((p, 
 export function B2bLanding() {
   return (
     <Container gap={8}>
-      <Card variant="green" padding={6}>
+      <Card padding={6}>
         <Grid columns={{minWidth: 320, max: 2}} gap={6} align="center">
           <VStack gap={4} hAlign="start">
             <Badge variant="green" label="Nhà hàng, quán cà phê, cửa hàng" />
-            <Heading level={1} type="display-3">Trái cây sỉ, giá tốt, giao đều mỗi sáng</Heading>
+            <H1>Trái cây sỉ, giá tốt, giao đều mỗi sáng</H1>
             <Text type="large" color="secondary">Bảng giá sỉ cập nhật mỗi ngày, đặt nhanh theo số ký, công nợ theo tháng.</Text>
             <HStack gap={3} wrap="wrap"><Button label="Đăng ký khách sỉ" variant="primary" size="lg" href={href('/si/dang-ky')} /><Button label="Đăng nhập" size="lg" href={href('/si/dat-hang')} /></HStack>
           </VStack>
@@ -70,14 +70,8 @@ export function B2bOrder({tab = 'dat-hang'}: {tab?: string}) {
   return (
     <Container gap={6}>
       <PageHead title="Khu vực khách sỉ" sub="Nhà hàng Hương Sen · Mã KH S-0042" crumbs={[['Mua sỉ', '/si'], ['Đặt hàng']]} />
-      <Grid columns={{minWidth: 100, max: 3}} gap={3}>
-        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Công nợ</Text><Text type="large" weight="bold">12,5tr</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={1}><Text type="supporting" color="secondary">Hạn mức 30tr</Text><ProgressBar label="Đã dùng hạn mức" isLabelHidden value={12480} max={30000} /><Text type="supporting">Còn 17,5tr</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Hạn thanh toán</Text><Text type="large" weight="bold">05/12</Text></VStack></Card>
-      </Grid>
-      <TabList aria-label="Khách sỉ" value={tab} onChange={v => go(`/si/${v}`)} hasDivider isFullBleed>
-        <Tab value="dat-hang" label="Đặt nhanh" /><Tab value="lich-su" label="Lịch sử đơn" />
-      </TabList>
+      <Metrics items={[{label: 'Công nợ', value: '12,5tr'}, {label: 'Hạn mức', value: '30tr', note: 'Còn 17,5tr'}, {label: 'Hạn thanh toán', value: '05/12'}]} />
+      <Dash items={[{key: 'dat-hang', label: 'Đặt nhanh', to: '/si/dat-hang'}, {key: 'lich-su', label: 'Lịch sử đơn', to: '/si/lich-su'}]} active={tab}>
       {tab === 'lich-su' ? (
         <Card padding={5}><DataTable data={ORDERS} idKey="code" columns={[{key: 'code', header: 'Mã đơn'}, {key: 'date', header: 'Ngày'}, {key: 'status', header: 'Trạng thái', renderCell: (r: typeof ORDERS[number]) => <Badge variant={r.tone} label={r.status} />}, {key: 'total', header: 'Tổng', align: 'end', renderCell: (r: typeof ORDERS[number]) => vnd(r.total * 6)}]} /></Card>
       ) : (
@@ -95,6 +89,7 @@ export function B2bOrder({tab = 'dat-hang'}: {tab?: string}) {
           }
         />
       )}
+      </Dash>
     </Container>
   );
 }

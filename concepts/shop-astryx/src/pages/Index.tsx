@@ -4,7 +4,7 @@ import {Card} from '@astryxdesign/core/Card';
 import {Text, Heading} from '@astryxdesign/core/Text';
 import {Badge} from '@astryxdesign/core/Badge';
 import {List, ListItem} from '@astryxdesign/core/List';
-import {Container, PageHead} from '../shell';
+import {Container, PageHead, H2} from '../shell';
 import {href} from '../router';
 
 export type Entry = {group: string; title: string; sample: string; note?: string};
@@ -18,7 +18,7 @@ export function IndexPage({entries}: {entries: Entry[]}) {
         {Object.keys(NAMES).map(g => (
           <Card key={g} padding={4}>
             <VStack gap={2}>
-              <Heading level={2}>{NAMES[g]}</Heading>
+              <H2>{NAMES[g]}</H2>
               <List hasDividers density="compact">
                 {entries.filter(e => e.group === g).map(e => <ListItem key={e.sample} label={e.title} description={e.sample} href={href(e.sample)} />)}
               </List>

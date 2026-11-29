@@ -1,5 +1,5 @@
 import {useState, type ReactNode} from 'react';
-import {VStack, HStack} from '@astryxdesign/core/Stack';
+import {Stack, VStack, HStack} from '@astryxdesign/core/Stack';
 import {Grid} from '@astryxdesign/core/Grid';
 import {Card} from '@astryxdesign/core/Card';
 import {Text, Heading} from '@astryxdesign/core/Text';
@@ -17,24 +17,32 @@ import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Divider} from '@astryxdesign/core/Divider';
 import {LogoMark} from '../art';
-import {Container, PageHead, TwoCol, DataTable} from '../shell';
+import {Container, PageHead, TwoCol, DataTable, H1, Dash, Metrics, Notice} from '../shell';
 import {NCC_LINES, NCC_ORDERS, vnd} from '../data';
 import * as stylex from '@stylexjs/stylex';
-import {Stack} from '@astryxdesign/core/Stack';
+
 import {href, usePath} from '../router';
 
-const {hide} = stylex.create({hide: {display: {default: 'flex', '@media (max-width: 767px)': 'none'}}});
+const {hdr, mx, row, fill} = stylex.create({
+  hdr: {backgroundColor: 'var(--color-background-surface)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  mx: {width: '100%', maxWidth: 1200, marginInline: 'auto', boxSizing: 'border-box'},
+  row: {minHeight: 56},
+  fill: {flex: 1, minWidth: 0},
+});
 
 export function NccFrame({children}: {children: ReactNode}) {
-  const path = usePath();
   return (
-    <AppShell variant="wash" topNav={
-      <TopNav label="Cổng nhà cung cấp"
-        heading={<TopNavHeading heading="Cổng NCC" subheading="Rau Huy Hùng" logo={<LogoMark size={36} />} headingHref={href('/ncc')} />}
-        centerContent={<><TopNavItem label="Đơn đặt hàng" href={href('/ncc')} isSelected={path === '/ncc' || path.startsWith('/ncc/don')} /><TopNavItem label="Công nợ" href={href('/ncc/cong-no')} isSelected={path === '/ncc/cong-no'} /><TopNavItem label="Thanh toán" href={href('/ncc/thanh-toan')} isSelected={path === '/ncc/thanh-toan'} /></>}
-        endContent={<Stack xstyle={hide}><Button label="Đăng xuất" variant="ghost" href={href('/ncc/dang-nhap')} /></Stack>} />}>
-      {children}
-    </AppShell>
+    <VStack minHeight="100dvh">
+      <Stack as="header" xstyle={hdr}>
+        <HStack paddingInline={4} xstyle={[mx, row]} align="center" justify="between">
+          <Link href={href('/ncc')} color="primary" aria-label="Cổng nhà cung cấp">
+            <HStack gap={2} align="center"><LogoMark size={32} /><VStack gap={0}><Text type="label" weight="semibold" color="primary">Cổng nhà cung cấp</Text><Text type="supporting" color="secondary">Rau Huy Hùng</Text></VStack></HStack>
+          </Link>
+          <Button label="Đăng xuất" variant="ghost" size="sm" href={href('/ncc/dang-nhap')} />
+        </HStack>
+      </Stack>
+      <VStack xstyle={fill}>{children}</VStack>
+    </VStack>
   );
 }
 
@@ -42,9 +50,9 @@ export function NccLogin() {
   const [u, setU] = useState('');
   return (
     <Container narrow={460} gap={6}>
-      <Card padding={6} elevation="low">
+      <Card padding={6}>
         <VStack gap={5}>
-          <VStack gap={1}><Heading level={1}>Đăng nhập nhà cung cấp</Heading><Text color="secondary">Xem đơn đặt hàng, công nợ và thanh toán với Rau Huy Hùng.</Text></VStack>
+          <VStack gap={1}><H1>Đăng nhập nhà cung cấp</H1><Text color="secondary">Xem đơn đặt hàng, công nợ và thanh toán với Rau Huy Hùng.</Text></VStack>
           <FormLayout>
             <TextInput label="Tài khoản" value={u} onChange={setU} autoComplete="username" />
             <TextInput label="Mật khẩu" type="password" value="" onChange={() => {}} autoComplete="current-password" />
@@ -58,9 +66,9 @@ export function NccLogin() {
 
 export function NccOrders() {
   return (
-    <Container gap={6}>
+    <NccPage active="don">
       <PageHead title="Đơn đặt hàng" sub="Các đơn Rau Huy Hùng đã gửi cho bạn — xác nhận số lượng và ngày giao." />
-      <Banner status="warning" title="Có 1 đơn đang chờ bạn xác nhận" description="PO-2611-014 cần giao trước 30/11/2026." collapsible={false}><Button label="Xem đơn" size="lg" href={href('/ncc/don/PO-2611-014')} /></Banner>
+      <Notice status="warning" title="Có 1 đơn đang chờ bạn xác nhận" description="PO-2611-014 cần giao trước 30/11/2026."><Button label="Xem đơn" size="lg" href={href('/ncc/don/PO-2611-014')} /></Notice>
       <Card padding={4}>
         <DataTable data={NCC_ORDERS} idKey="code" hasHover columns={[
           {key: 'code', header: 'Mã đơn', width: 140, renderCell: (r: typeof NCC_ORDERS[number]) => <Link href={href(`/ncc/don/${r.code}`)}><Text textWrap="nowrap" weight="medium">{r.code}</Text></Link>},
@@ -70,7 +78,7 @@ export function NccOrders() {
           {key: 'total', header: 'Giá trị', align: 'end', renderCell: (r: typeof NCC_ORDERS[number]) => <Text weight="medium">{vnd(r.total)}</Text>},
         ]} />
       </Card>
-    </Container>
+    </NccPage>
   );
 }
 
@@ -79,8 +87,8 @@ export function NccDetail({code}: {code: string}) {
   const [done, setDone] = useState(false);
   const total = NCC_LINES.reduce((a, l) => a + l.qty * l.price, 0);
   return (
-    <Container gap={6}>
-      <PageHead title={`Đơn ${code}`} crumbs={[['Đơn đặt hàng', '/ncc'], [code]]} end={<Badge variant={done ? 'info' : 'warning'} label={done ? 'Đã xác nhận' : 'Chờ xác nhận'} />} />
+    <NccPage active="don">
+      <PageHead title={`Đơn ${code}`} crumbs={[['Đơn đặt hàng', '/ncc'], [code]]} end={<Badge variant={done ? 'blue' : 'orange'} label={done ? 'Đã xác nhận' : 'Chờ xác nhận'} />} />
       <TwoCol
         main={
           <Card padding={4}>
@@ -120,9 +128,15 @@ export function NccDetail({code}: {code: string}) {
           <HStack gap={3} justify="end"><Button label="Đóng" onClick={() => setOpen(false)} /><Button size="lg" label="Xác nhận" variant="primary" onClick={() => { setDone(true); setOpen(false); }} /></HStack>
         </VStack>
       </Dialog>
-    </Container>
+    </NccPage>
   );
 }
+
+function NccPage({active, children}: {active: string; children: ReactNode}) {
+  return <Container gap={5}><Dash items={NCC_MENU} active={active}>{children}</Dash></Container>;
+}
+
+const NCC_MENU = [{key: 'don', label: 'Đơn đặt hàng', to: '/ncc'}, {key: 'cong-no', label: 'Công nợ', to: '/ncc/cong-no'}, {key: 'thanh-toan', label: 'Thanh toán', to: '/ncc/thanh-toan'}];
 
 const STATEMENT = [
   {date: '28/11/2026', doc: 'PO-2611-014', note: 'Đơn đặt hàng (chờ giao)', debit: 0, credit: 18750000, bal: 18750000},
@@ -133,13 +147,9 @@ const STATEMENT = [
 
 export function NccDebt() {
   return (
-    <Container gap={6}>
+    <NccPage active="cong-no">
       <PageHead title="Công nợ" sub="Số tiền Rau Huy Hùng còn phải trả bạn, khớp sổ công nợ phải trả." />
-      <Grid columns={{minWidth: 100, max: 3}} gap={3}>
-        <Card variant="green" padding={3}><VStack gap={1}><Text type="supporting" color="secondary">Còn phải trả</Text><Text type="large" weight="bold">28tr</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={1}><Text type="supporting" color="secondary">Đến hạn tuần này</Text><Text type="large" weight="bold">9,24tr</Text></VStack></Card>
-        <Card variant="muted" padding={3}><VStack gap={1}><Text type="supporting" color="secondary">Đã trả tháng này</Text><Text type="large" weight="bold">12,6tr</Text></VStack></Card>
-      </Grid>
+      <Metrics items={[{label: 'Còn phải trả', value: '28tr'}, {label: 'Đến hạn tuần này', value: '9,24tr'}, {label: 'Đã trả tháng này', value: '12,6tr'}]} />
       <Card padding={4}>
         <DataTable data={STATEMENT} idKey="doc" columns={[
           {key: 'date', header: 'Ngày', renderCell: (r: typeof STATEMENT[number]) => <Text textWrap="nowrap">{r.date}</Text>},
@@ -149,7 +159,7 @@ export function NccDebt() {
           {key: 'debit', header: 'Đã trả', align: 'end', renderCell: (r: typeof STATEMENT[number]) => r.debit ? vnd(r.debit) : '—'},
         ]} />
       </Card>
-    </Container>
+    </NccPage>
   );
 }
 
@@ -161,7 +171,7 @@ const PAYS = [
 
 export function NccPayments() {
   return (
-    <Container gap={6}>
+    <NccPage active="thanh-toan">
       <PageHead title="Thanh toán" sub="Các lần Rau Huy Hùng đã thanh toán cho bạn." />
       <Card padding={4}>
         <DataTable data={PAYS} idKey="code" columns={[
@@ -172,6 +182,6 @@ export function NccPayments() {
           {key: 'amount', header: 'Số tiền', align: 'end', renderCell: (r: typeof PAYS[number]) => <Text weight="medium">{vnd(r.amount)}</Text>},
         ]} />
       </Card>
-    </Container>
+    </NccPage>
   );
 }

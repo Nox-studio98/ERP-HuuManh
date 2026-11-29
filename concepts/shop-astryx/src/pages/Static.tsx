@@ -19,7 +19,7 @@ import {Divider} from '@astryxdesign/core/Divider';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {Center} from '@astryxdesign/core/Center';
 import {PhoneIcon, MapPinIcon, ClockIcon, ExclamationTriangleIcon, MagnifyingGlassIcon, CheckIcon, GiftIcon} from '@heroicons/react/24/outline';
-import {Art, Container, PageHead, TwoCol} from '../shell';
+import {Art, Container, PageHead, TwoCol, Notice} from '../shell';
 import {GIFTS, POSTS, vnd} from '../data';
 import {href} from '../router';
 
@@ -53,9 +53,9 @@ export function GiftDetail({slug}: {slug: string}) {
       <Grid columns={{minWidth: 320, max: 2}} gap={6} align="start">
         <Card padding={0}><Art kind={g.kind} ratio={1} /></Card>
         <VStack gap={4}>
-          <Text type="display-3" weight="bold" color="accent">{vnd(g.price)}</Text>
+          <Text type="large" weight="semibold" color="accent" hasTabularNumbers>{vnd(g.price)}</Text>
           <Text color="secondary">{g.desc}</Text>
-          <Card variant="muted" padding={4}>
+          <Card padding={4}>
             <VStack gap={2}>
               <Text type="label" weight="semibold">Thành phần trong giỏ</Text>
               <List hasDividers density="compact">
@@ -63,7 +63,7 @@ export function GiftDetail({slug}: {slug: string}) {
               </List>
             </VStack>
           </Card>
-          <TextArea label="Lời chúc trên thiệp" isOptional value="Chúc gia đình sức khoẻ và bình an!" onChange={() => {}} rows={2} />
+          <TextArea label="Lời chúc trên thiệp" isOptional value="Chúc gia đình sức khoẻ và bình an." onChange={() => {}} rows={2} />
           <HStack gap={3} wrap="wrap"><Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={GiftIcon} size="lg" />} /><Button label="Mua ngay" size="lg" href={href('/thanh-toan')} /></HStack>
           <Banner status="info" title="Có thể đổi thành phần" description="Nhắn cửa hàng nếu muốn đổi loại quả hoặc tăng giảm ngân sách." />
         </VStack>
@@ -95,7 +95,7 @@ export function ContactPage() {
       <TwoCol
         main={
           <Card padding={5}>
-            {sent ? <Banner status="success" title="Đã gửi tin nhắn" description="Cảm ơn bạn! Cửa hàng sẽ liên hệ lại sớm." /> : (
+            {sent ? <Banner status="success" title="Đã gửi tin nhắn" description="Cảm ơn bạn. Cửa hàng sẽ liên hệ lại sớm." /> : (
               <FormLayout>
                 <Grid columns={{minWidth: 220, max: 2}} gap={4}>
                   <TextInput label="Họ và tên" isRequired value="" onChange={() => {}} />
@@ -108,7 +108,7 @@ export function ContactPage() {
           </Card>
         }
         side={
-          <Card padding={5} variant="muted">
+          <Card padding={5}>
             <VStack gap={4}>
               <Item startContent={<Icon icon={PhoneIcon} color="accent" />} label="Hotline" description="0912 345 678 (Zalo)" />
               <Item startContent={<Icon icon={MapPinIcon} color="accent" />} label="Cửa hàng" description="68 Triệu Việt Vương, Hai Bà Trưng, Hà Nội" />
@@ -133,7 +133,7 @@ export function ErrorState() {
   return (
     <Container gap={6}>
       <PageHead title="Trạng thái lỗi" sub="Các thông báo lỗi dùng chung trên website" />
-      <Banner status="error" title="Không tải được danh sách sản phẩm" description="Kết nối mạng không ổn định. Vui lòng thử lại." collapsible={false}><Button label="Thử lại" size="lg" /></Banner>
+      <Notice status="error" title="Không tải được danh sách sản phẩm" description="Kết nối mạng không ổn định. Vui lòng thử lại."><Button label="Thử lại" size="lg" /></Notice>
       <Banner status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Một số mặt hàng trong giỏ đã thay đổi giá" description="Giá mới đã được cập nhật. Xem lại giỏ hàng trước khi thanh toán." />
       <EmptyState icon={<Icon icon={ExclamationTriangleIcon} size="lg" />} title="Đã có lỗi xảy ra" description="Chúng tôi chưa thể xử lý yêu cầu của bạn. Mã lỗi: E-5003." actions={<Button size="lg" label="Tải lại trang" variant="primary" />} />
     </Container>

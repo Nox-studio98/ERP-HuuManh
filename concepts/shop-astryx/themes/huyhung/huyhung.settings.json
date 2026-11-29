@@ -45,6 +45,73 @@
       "thing": "info",
       "value": "#2f5d8a",
       "source": "dial"
+    },
+    {
+      "thing": "--radius-element",
+      "value": "8px",
+      "source": "token"
+    },
+    {
+      "thing": "--radius-container",
+      "value": "12px",
+      "source": "token"
+    },
+    {
+      "thing": "border-radius",
+      "value": "8px",
+      "source": "property",
+      "on": "button"
+    },
+    {
+      "thing": "border-radius",
+      "value": "12px",
+      "source": "property",
+      "on": "card"
+    },
+    {
+      "thing": "--text-heading-1-size",
+      "value": "clamp(1.5rem, 1.2rem + 1vw, 2rem)",
+      "source": "token"
+    },
+    {
+      "thing": "--text-heading-2-size",
+      "value": "clamp(1.125rem, 1rem + 0.4vw, 1.375rem)",
+      "source": "token"
+    },
+    {
+      "thing": "--text-heading-3-size",
+      "value": "1.0625rem",
+      "source": "token"
+    },
+    {
+      "thing": "border-radius",
+      "value": "4px",
+      "source": "property",
+      "on": "badge"
+    },
+    {
+      "thing": "--color-warning-muted",
+      "value": "#fbf1de",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-info-muted",
+      "value": "#e9f0f7",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-success-muted",
+      "value": "#e7f3ec",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-error-muted",
+      "value": "#fbeae8",
+      "source": "token",
+      "mode": "light"
     }
   ],
   "lifted": [],
