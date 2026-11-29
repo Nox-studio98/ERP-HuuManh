@@ -1,0 +1,33 @@
+{
+  "v": 5,
+  "createdOnFiles": { "v": 1, "at": "2026-11-29T06:00:00Z" },
+  "lists": "css",
+  "format": { "v": 1, "shared": ["project/deck.css"] },
+  "title": "Hướng dẫn sử dụng Rau Huy Hùng",
+  "order": [
+    "cover", "he-thong", "vai-tro", "dang-nhap",
+    "sec-chu", "thiet-lap", "nguoi-dung", "hang-hoa", "nhap-excel", "gia", "cai-dat", "dau-ky",
+    "sec-quay", "ban-hang", "thanh-toan", "don-hang", "khach-le", "chot-ca",
+    "sec-kho", "kho", "nhap-kho", "dat-ncc", "gio-qua",
+    "sec-si", "khach-si", "don-si", "nhap-chat", "nhap-excel-cn", "quy-chuan", "soan-giao",
+    "sec-online", "don-online", "website-khach", "quan-ly-web",
+    "sec-tc", "thu-chi", "cong-no", "bao-cao",
+    "sec-ns", "cham-cong", "bang-cham-cong", "luong",
+    "meo"
+  ],
+  "sections": {
+    "s0": { "description": "Hệ thống gồm những gì, ai dùng phần nào, cách đăng nhập", "start": "cover" },
+    "s1": { "description": "Chủ và quản lý: thiết lập ban đầu trước khi bán", "start": "sec-chu" },
+    "s2": { "description": "Thu ngân: bán tại quầy, đơn hàng, chốt ca", "start": "sec-quay" },
+    "s3": { "description": "Thủ kho: tồn kho, nhập hàng, đặt NCC, giỏ quà", "start": "sec-kho" },
+    "s4": { "description": "Bán sỉ: khách sỉ, đơn sỉ, nhập đơn hàng loạt, giao hàng", "start": "sec-si" },
+    "s5": { "description": "Bán online: đơn từ website và quản lý website", "start": "sec-online" },
+    "s6": { "description": "Kế toán: thu chi, công nợ, báo cáo", "start": "sec-tc" },
+    "s7": { "description": "Nhân sự: chấm công, bảng công, lương", "start": "sec-ns" },
+    "s8": { "description": "Mẹo dùng hằng ngày", "start": "meo" }
+  },
+  "faces": {
+    "be-vietnam-pro": { "family": "Be Vietnam Pro", "href": "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" }
+  },
+  "designSystems": []
+}
