@@ -67,6 +67,8 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - name: Migrations production
         run: npx wrangler d1 migrations apply huu-manh-erp-prod --remote
+      - name: Danh mục bắt buộc (cửa hàng, quỹ, khoản mục, bảng giá…; KHÔNG phải dữ liệu mẫu, chạy lại an toàn)
+        run: npx wrangler d1 execute huu-manh-erp-prod --remote --file seed/prod-base.sql
       - name: Font tiếng Việt cho PDF lên R2 production
         run: |
           npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Regular.ttf --remote --content-type font/ttf --file node_modules/@expo-google-fonts/be-vietnam-pro/400Regular/BeVietnamPro_400Regular.ttf

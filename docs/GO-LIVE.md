@@ -15,7 +15,7 @@ Phạm vi đợt này: **dựng production trống** (chưa mở bán). Website 
 | D1 `huu-manh-erp-prod` (APAC) + R2 `huu-manh-erp-files-prod` | ✅ đã tạo (29/11) |
 | `wrangler.jsonc` / `wrangler.shop.jsonc` gốc trỏ D1/R2 production, `routes` tên miền thật (custom domain) | ✅ |
 | Queues | Không dùng (gói Workers Free) — cron `*/5` xử lý job như bản demo |
-| Job CI `deploy-production` (tag `v*`): migrations → font R2 → deploy ERP → secrets → deploy website → smoke test | ✅ |
+| Job CI `deploy-production` (tag `v*`): migrations → danh mục bắt buộc `seed/prod-base.sql` (cửa hàng "Rau Huy Hùng - Cửa hàng 1", vị trí kho, quỹ, khoản mục thu chi, nhóm khách, bảng giá, nhóm hàng, ngày lễ 2026–2027; không có sản phẩm/khách/NCC/giá mẫu) → font R2 → deploy ERP → secrets → deploy website → smoke test | ✅ |
 | Đổi tên hiển thị sang "Rau Huy Hùng" | ✅ |
 
 **Chủ dự án làm (một lần) trước khi tạo tag `v1.0.0`:**
@@ -26,7 +26,7 @@ Phạm vi đợt này: **dựng production trống** (chưa mở bán). Website 
 2. Tạo release tag **`v1.0.0`** trên `main` → job `deploy-production` chạy.
 3. Tạo tài khoản chủ: `POST https://app.rauhuyhung.com/api/auth/bootstrap` với `BOOTSTRAP_TOKEN` (xem `docs/HANDOFF.md`), đăng nhập, đổi mật khẩu; sau đó xoá secret `BOOTSTRAP_TOKEN` của Worker `huu-manh-erp` trên Cloudflare.
 4. Khuyến nghị: Cloudflare Access (Zero Trust) che `app.rauhuyhung.com` cho nhân viên; WAF/rate limit theo `docs/SECOPS.md` mục 3.
-5. Tiếp tục từ **Bước 3** (nạp dữ liệu thật). Không nạp `seed/*.sql`.
+5. Tiếp tục từ **Bước 3** (nạp dữ liệu thật). Không nạp `seed/seed*.sql` (dữ liệu mẫu); chỉ `seed/prod-base.sql` do CI tự chạy. Kiểm tra lại tên cửa hàng, quỹ, ngày lễ trên màn hình sau khi đăng nhập.
 
 ---
 
