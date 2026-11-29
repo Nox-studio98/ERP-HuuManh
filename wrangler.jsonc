@@ -31,7 +31,7 @@
   "routes": [{ "pattern": "app.rauhuyhung.com", "custom_domain": true }],
   "vars": { "APP_ENV": "production", "SHOP_BASE_URL": "https://rauhuyhung.com", "VAPID_SUBJECT": "https://rauhuyhung.com" },
   "observability": { "enabled": true, "head_sampling_rate": 1 },
-  "workers_dev": true,
+  "workers_dev": false, // production: tắt *.workers.dev để không ai vòng qua Cloudflare Access / WAF của tên miền thật
   "env": {
     "staging": {
       "name": "huu-manh-erp-staging",

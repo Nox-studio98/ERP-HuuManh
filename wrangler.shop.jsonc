@@ -33,7 +33,7 @@
   ],
   "vars": { "APP_ENV": "production", "SHOP_BASE_URL": "https://rauhuyhung.com", "TURNSTILE_HOSTNAME": "rauhuyhung.com" },
   "observability": { "enabled": true },
-  "workers_dev": true,
+  "workers_dev": false, // production: tắt *.workers.dev để không ai vòng qua Cloudflare Access / WAF của tên miền thật
   "env": {
     // Staging: D1/R2/Queue RIÊNG của staging — tuyệt đối không trỏ vào dữ liệu production
     "staging": {
