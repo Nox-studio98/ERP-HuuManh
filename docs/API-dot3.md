@@ -75,6 +75,14 @@ Base `/api`. Đơn vị giá hiển thị = đơn vị chính sản phẩm (`bas
 | POST/PUT | /products, /products/:id | products.write | thêm `vatRateBp?` (0/500/800/1000, -1 = KCT, null = theo `product.default_vat_bp`; PUT bỏ trống = giữ nguyên); `GET /products` trả thêm `defaultVatBp` ở cấp ngoài cùng và `vatRateBp` mỗi mặt hàng |
 | POST | /products/:id/images | products.write | upload multipart (jpg/png/webp, ≤ 2 MB, kiểm magic bytes) → R2 `products/<id>/<uuid>.<ext>`; DELETE /products/:id/images/:idx; PUT thứ tự |
 | GET/POST/PUT/DELETE | /cms/banners, /cms/posts | products.write | ảnh upload như trên vào `cms/` |
+| GET/PUT | /cms/site | products.write | Thông tin cửa hàng gom từ `settings` (`shop.*`): `{name, hotline, tagline, zalo, email, address, hours, legalName, taxCode, legalLine, facebookUrl, zaloOaUrl}`; PUT một phần, URL phải `https://` (400), một `db.batch` + audit `cms.site_update` |
+| GET/POST/PUT/DELETE | /cms/pages, /cms/pages/:id | products.write | Trang tĩnh `{title, slug?, bodyMd (≤20.000, không HTML), status draft/published, inFooter, sort?}`; slug chuẩn hoá a-z0-9-, trùng 409 |
+| PUT | /cms/pages/order | products.write | `{ids}` toàn bộ id theo thứ tự (hiển thị ở chân trang) |
+| GET | /cms/home | products.write | `{blocks[{key,enabled,sort,config}], dealProducts, menu, groups, stats}` |
+| PUT | /cms/home/blocks | products.write | `{blocks:[7 khối đủ, đúng thứ tự]}`; `deals.config {title, buttonLabel, productIds ≤10, phải đang bán online}` (400), `promises.config {items: 4 × {title, desc}}` |
+| PUT | /cms/menu | products.write | `{items:[{groupId,label,active}]}` thay toàn bộ; trống = website dùng mọi nhóm |
+| GET | /cms/online-products?q= | products.write | sản phẩm đang bán online (kèm giá online) để chọn vào khối Giá tốt hôm nay |
+| (website) GET | /api/site, /api/pages/:slug, /api/home `blocks` | công khai | `/site`: thông tin công khai + `menu` + `footerPages`, cache 60 giây; `/pages/:slug` chỉ trang published; `/home` giữ `banners/featured/groups/posts` và thêm `blocks[{key,title?,data}]` (chỉ khối bật, đúng thứ tự); sitemap thêm `/trang/<slug>` |
 | GET | /shop-accounts?q=&b2bStatus=pending | customers.view_pii | |
 | POST | /shop-accounts/:id/b2b-link | b2b.approve | `{customerId}` gắn tài khoản với khách sỉ có sẵn → `b2b_status='approved'`, kind b2b (handler approval `shop.b2b_link`) |
 | POST | /me/push-subscriptions | (đăng nhập ERP) | nhân viên nhận push "Đơn online mới" |

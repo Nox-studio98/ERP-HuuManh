@@ -27,7 +27,7 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 - **PR #26** (29/11): gộp 4 cron thành **1** (`COMBINED_CRON` trong `src/worker/scheduled.ts`) vì gói Workers Free giới hạn 5 cron / account; gỡ bản demo.
 - **PR #27** (29/11): script E2E local gọi D1 theo binding `DB`; production `workers_dev: false`; smoke test chấp nhận Cloudflare Access.
 
-Migration mới nhất: **`0054_b2b_vat_branch.sql`** (thuế GTGT theo dòng đơn sỉ, mã khách / mã chi nhánh, gợi ý giá từ giá nhập; PR `claude/don-si-thue-ma`, chỉ tính khi PR được gộp; `0053_bulk_image.sql` thuộc PR `claude/bulk-ocr`). Số tiếp theo: **0055**.
+Migration mới nhất: **`0056_cms_pages_home.sql`** (CMS website: trang tĩnh, khối trang chủ, menu, khoá `shop.*`; PR `claude/cms-website`, chỉ tính khi PR được gộp). Trước đó: `0054_b2b_vat_branch.sql` (thuế GTGT theo dòng đơn sỉ, mã khách / mã chi nhánh, gợi ý giá từ giá nhập; PR `claude/don-si-thue-ma`, chỉ tính khi PR được gộp; `0053_bulk_image.sql` thuộc PR `claude/bulk-ocr`). Số tiếp theo: **0057** (nếu `0055` của PR báo giá chưa gộp thì kiểm tra lại số trên `main`).
 
 ---
 

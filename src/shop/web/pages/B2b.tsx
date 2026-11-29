@@ -54,8 +54,14 @@ function QuickOrder() {
     for (const c of cat.data?.items ?? []) { const v = parseDec(qty[c.id] ?? ""); if (v > 0) out.push({ c, qty: v }); }
     return out;
   }, [cat.data, qty]);
-  const total = lines.reduce((s, l) => s + Math.round(l.c.price * l.qty), 0);
+  // Thuế GTGT theo dòng (cùng công thức máy chủ: làm tròn từng dòng); -1 = không chịu thuế
+  const taxed = lines.map((l) => { const amt = Math.round(l.c.price * l.qty); const bp = l.c.vatRateBp ?? 0; return { amt, bp, vat: bp > 0 ? Math.round((amt * bp) / 10000) : 0 }; });
+  const subtotal = taxed.reduce((s, l) => s + l.amt, 0);
+  const vatTotal = taxed.reduce((s, l) => s + l.vat, 0);
+  const vatRows = [...new Set(taxed.filter((l) => l.bp > 0).map((l) => l.bp))].sort((a, b) => a - b).map((bp) => ({ bp, vat: taxed.filter((l) => l.bp === bp).reduce((s, l) => s + l.vat, 0) }));
+  const total = subtotal + vatTotal;
   const credit = cat.data?.creditStatus;
+  const overLimit = !!credit && credit.creditLimit > 0 && total > Math.max(0, credit.available);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,7 +94,7 @@ function QuickOrder() {
           {credit.overdue && <p className="hint err">Bạn có công nợ quá hạn; đơn mới có thể bị chặn đến khi thanh toán.</p>}
         </section>
       )}
-      {done && <Notice kind="ok">Đã tạo đơn <strong>{done.code}</strong> ({money(done.total)}). <Link to={`/tai-khoan/don-hang/${encodeURIComponent(done.code)}`}>Xem đơn hàng</Link></Notice>}
+      {done && <Notice kind="ok">Đã tạo đơn <strong>{done.code}</strong> (tổng thanh toán {money(done.total)}{done.vatByLine ? <> = tiền hàng {money(done.subtotal)} + thuế GTGT {money(done.vatAmount ?? 0)}</> : null}). <Link to={`/tai-khoan/don-hang/${encodeURIComponent(done.code)}`}>Xem đơn hàng</Link></Notice>}
       <form onSubmit={submit} noValidate>
         <div className="b2b-bar">
           <label className="sr-only" htmlFor="b2b-q">Tìm hàng</label>
@@ -105,7 +111,7 @@ function QuickOrder() {
                   return (
                     <tr key={c.id}>
                       <th scope="row"><span className="n">{c.name}</span>{c.origin && <small className="muted">{c.origin}</small>}</th>
-                      <td className="r">{money(c.price)}<small>/{unitName(c.baseUnit)}</small></td>
+                      <td className="r">{money(c.price)}<small>/{unitName(c.baseUnit)}</small>{(c.vatRateBp ?? 0) > 0 && <small className="muted"> + GTGT {c.vatRateBp! / 100}%</small>}</td>
                       <td className="r"><input aria-label={`Số lượng ${c.name} (${unitName(c.baseUnit)})`} inputMode="decimal" className="qty-in" value={qty[c.id] ?? ""} onChange={(e) => setQty({ ...qty, [c.id]: e.target.value })} placeholder="0" /></td>
                       <td className="r">{v > 0 ? money(Math.round(c.price * v)) : "—"}</td>
                     </tr>
@@ -131,7 +137,15 @@ function QuickOrder() {
           </div>
           {addrs.data && addrs.data.items.length === 0 && <Notice kind="warn">Hồ sơ của bạn chưa có địa chỉ giao hàng. Vui lòng liên hệ cửa hàng để bổ sung.</Notice>}
           {err && <Notice kind="err">{err.msg}</Notice>}
-          <div className="b2b-foot"><span>{lines.length} mặt hàng · <strong>{money(total)}</strong></span><button className="btn lg" type="submit" disabled={busy}>{busy ? "Đang gửi…" : "Đặt hàng sỉ"}</button></div>
+          {lines.length > 0 && (
+            <dl className="totals" data-testid="b2b-totals">
+              <div><dt>Tổng tiền hàng</dt><dd data-testid="b2b-subtotal">{money(subtotal)}</dd></div>
+              {vatRows.map((v) => <div key={v.bp}><dt>Thuế GTGT {v.bp / 100}%</dt><dd>{money(v.vat)}</dd></div>)}
+              <div className="grand"><dt>Tổng thanh toán</dt><dd data-testid="b2b-total">{money(total)}</dd></div>
+            </dl>
+          )}
+          {overLimit && <Notice kind="warn">Tổng thanh toán (đã gồm thuế) {money(total)} vượt phần còn có thể đặt {money(Math.max(0, credit!.available))}. Đơn có thể bị chặn do công nợ.</Notice>}
+          <div className="b2b-foot"><span>{lines.length} mặt hàng · <strong>{money(total)}</strong>{vatTotal > 0 && <small className="muted"> đã gồm thuế</small>}</span><button className="btn lg" type="submit" disabled={busy}>{busy ? "Đang gửi…" : "Đặt hàng sỉ"}</button></div>
         </div>
       </form>
     </div>

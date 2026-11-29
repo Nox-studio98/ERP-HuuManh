@@ -162,10 +162,14 @@ main:focus { outline: none; }
 
 /* ---------- footer ---------- */
 .foot { margin-top: 24px; background: var(--surface-2); border-top: 1px solid var(--line); padding: 28px 0 32px; color: var(--ink-2); }
-.foot-in { display: grid; gap: 20px; }
+.foot-in { display: grid; gap: 20px; align-items: start; }
 .foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .foot a { color: var(--ink-2); }
-@media (min-width: 720px) { .foot-in { grid-template-columns: 2fr 1fr; } }
+@media (min-width: 720px) { .foot-in { grid-template-columns: minmax(0, 2fr) repeat(auto-fit, minmax(150px, 1fr)); gap: 28px; } }
+.foot p { margin: 8px 0 0; max-width: 46ch; }
+.foot .foot-contact { margin-top: 12px; gap: 4px; font-size: .92rem; }
+.foot-legal { display: grid; gap: 4px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
+.static-page :is(h2, h3) { margin-top: 1.4em; }
 
 /* ---------- ảnh ---------- */
 .img { position: relative; overflow: hidden; background: var(--surface-2); }

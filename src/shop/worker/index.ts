@@ -49,7 +49,8 @@ app.use(
 app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large", "Dữ liệu quá lớn"); } }));
 app.use("/api/*", async (c, next) => {
   await next();
-  c.header("Cache-Control", "no-store");
+  // Route công khai không gắn với tài khoản (/site, /pages) tự đặt cache ngắn; còn lại luôn no-store
+  if (!c.res.headers.get("Cache-Control")) c.header("Cache-Control", "no-store");
 });
 app.use("/api/*", rateLimit);
 app.use("/api/*", csrfGuard);

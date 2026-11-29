@@ -74,3 +74,9 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 ## Nợ kỹ thuật: e2e/gaps2.mjs chập chờn ở bước "form xin nghỉ của NV" (30/11)
 - Triệu chứng: assert `form xin nghỉ của NV có loại nghỉ mới từ API` đôi khi thấy danh sách loại nghỉ chưa có "Nghỉ cưới" vừa tạo (chỉ Phép năm, Nghỉ ốm, Nghỉ không lương).
 - Đã kiểm chứng (DB mới mỗi lần): trên `claude/bao-gia-don-lap` bộ smoke → gaps2 đạt; smoke → po → gaps2 lỗi 1 lần, đạt 3 lần; smoke → b2b → gaps2 đạt; trên `origin/main` smoke → po (đã vá) → gaps2 đạt. Không tái hiện ổn định nên coi là chập chờn (nghi đua dữ liệu khi trang NV tải loại nghỉ), không do thay đổi báo giá/đơn lặp. Chưa tìm gốc; việc cần làm: thêm chờ `waitForResponse` /hr/leave-types hoặc làm mới danh sách trước khi assert.
+
+---
+
+## CMS website — Đợt 1B (nhánh `claude/cms-website`, PR nháp)
+- Xong: migration `0056`, API ERP (`/cms/site|pages|home|menu`), website (`/api/site`, `/api/pages/:slug`, `/api/home` `blocks`, sitemap), ERP web 3 tab mới (Thông tin cửa hàng, Trang tĩnh, Trang chủ & menu), website: chân trang từ `/site`, `/trang/:slug`, chip danh mục theo menu. E2E `e2e/cms.mjs` (chạy smoke → cms → shop trên ERP + website cùng DB).
+- Còn: giao diện website mới theo concept (Đợt 2) sẽ dùng `blocks`; khối `reorder` lấy dữ liệu ở trình duyệt; kéo thả chỉ chuột (cảm ứng dùng nút lên/xuống); nội dung 6 trang tĩnh mặc định là bản trung tính, 👤 chủ cần soạn lại số liệu thật (phí giao, hạn mức…); nhập hotline/địa chỉ/MST thật ở tab Thông tin cửa hàng.

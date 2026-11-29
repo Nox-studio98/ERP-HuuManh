@@ -6,16 +6,19 @@ import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { Img, ImagePicker, Markdown, Toggle, ymdShow } from "./kit";
 import { ProductOnline } from "./ProductOnline";
+import { SiteInfoTab } from "./SiteInfo";
+import { PagesTab } from "./SitePages";
+import { HomeTab } from "./SiteHome";
 
 export default function Website() {
-  const [tab, setTab] = useState<"banners" | "posts" | "products">("banners");
+  const [tab, setTab] = useState<"banners" | "posts" | "products" | "info" | "pages" | "home">("banners");
   const can = useCan();
   if (!can("products.write")) return <EmptyState title="Bạn không có quyền quản lý website" />;
   return (
     <div className="stack">
-      <PageHeader subtitle="Nội dung hiển thị trên website bán hàng: banner trang chủ, bài viết và sản phẩm bán online" />
-      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "banners", label: "Banner" }, { v: "posts", label: "Bài viết" }, { v: "products", label: "Sản phẩm online" }]} />
-      {tab === "banners" ? <Banners /> : tab === "posts" ? <Posts /> : <OnlineProducts />}
+      <PageHeader subtitle="Nội dung hiển thị trên website bán hàng: banner, bài viết, sản phẩm bán online, thông tin cửa hàng, trang tĩnh và trang chủ" />
+      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "banners", label: "Banner" }, { v: "posts", label: "Bài viết" }, { v: "products", label: "Sản phẩm online" }, { v: "info", label: "Thông tin cửa hàng" }, { v: "pages", label: "Trang tĩnh" }, { v: "home", label: "Trang chủ & menu" }]} />
+      {tab === "banners" ? <Banners /> : tab === "posts" ? <Posts /> : tab === "products" ? <OnlineProducts /> : tab === "info" ? <SiteInfoTab /> : tab === "pages" ? <PagesTab /> : <HomeTab go={setTab} />}
     </div>
   );
 }

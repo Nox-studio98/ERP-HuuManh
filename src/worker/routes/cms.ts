@@ -3,12 +3,13 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { requirePerm } from "../lib/rbac";
-import { AppError, conflict, notFound } from "../lib/errors";
+import { AppError, badRequest, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { guarded, parseBody } from "../services/http";
 import { normalizeVi } from "../services/online-orders";
 import { resolvePrice } from "../services/pricing";
 import { imageUrl, uniqueSlug, uploadImage } from "../services/online-media";
+import { DEF_BY_KEY, validateSetting } from "../services/settings-registry";
 
 export const cmsRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
@@ -271,4 +272,256 @@ cmsRoutes.delete("/cms/posts/:id", requirePerm("products.write"), async (c) => {
   ]);
   if (before.cover_key?.startsWith("cms/")) await c.env.FILES.delete(before.cover_key).catch(() => undefined);
   return c.json({ ok: true });
+});
+
+// ====================================================================== Thông tin cửa hàng (hiện ở đầu/chân trang website)
+
+const SITE_KEYS = {
+  name: "shop.name", hotline: "shop.hotline", tagline: "shop.tagline", zalo: "shop.zalo", email: "shop.email", address: "shop.address", hours: "shop.hours",
+  legalName: "shop.legal_name", taxCode: "shop.tax_code", legalLine: "shop.legal_line", facebookUrl: "shop.facebook_url", zaloOaUrl: "shop.zalo_oa_url",
+} as const;
+type SiteField = keyof typeof SITE_KEYS;
+
+async function siteInfo(db: D1Database) {
+  const keys = Object.values(SITE_KEYS);
+  const { results } = await db.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(",")})`).bind(...keys).all<{ key: string; value: string }>();
+  const m = new Map(results.map((r) => [r.key, r.value ?? ""]));
+  return Object.fromEntries((Object.keys(SITE_KEYS) as SiteField[]).map((f) => [f, m.get(SITE_KEYS[f]) ?? ""])) as Record<SiteField, string>;
+}
+
+cmsRoutes.get("/cms/site", requirePerm("products.write"), async (c) => c.json(await siteInfo(c.env.DB)));
+
+const siteBody = z.object(Object.fromEntries((Object.keys(SITE_KEYS) as SiteField[]).map((f) => [f, z.string().max(400).optional()]))).strict();
+
+cmsRoutes.put("/cms/site", requirePerm("products.write"), async (c) => {
+  const b = await parseBody(c, siteBody) as Partial<Record<SiteField, string>>;
+  const db = c.env.DB;
+  const before = await siteInfo(db);
+  const next: Partial<Record<SiteField, string>> = {};
+  for (const f of Object.keys(b) as SiteField[]) {
+    const def = DEF_BY_KEY.get(SITE_KEYS[f])!;
+    const r = validateSetting(def, b[f]);
+    if ("error" in r) throw badRequest("invalid_setting", `${def.label}: ${r.error}`);
+    if (r.value !== before[f]) next[f] = r.value;
+  }
+  const changed = Object.keys(next) as SiteField[];
+  if (changed.length) {
+    await guarded(() =>
+      db.batch([
+        ...changed.map((f) => db.prepare(`INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(SITE_KEYS[f], next[f]!)),
+        auditStmt(c, { action: "cms.site_update", entity: "settings", before: Object.fromEntries(changed.map((f) => [SITE_KEYS[f], before[f]])), after: Object.fromEntries(changed.map((f) => [SITE_KEYS[f], next[f]])) }),
+      ]),
+    );
+  }
+  return c.json(await siteInfo(db));
+});
+
+// ====================================================================== Trang tĩnh
+
+/** Markdown của trang tĩnh: văn bản thuần + định dạng đơn giản, không HTML. */
+const pageMd = z.string().max(20_000).refine((t) => !/<\/?[a-zA-Z!][^>]*>/.test(t), "Nội dung không được chứa mã HTML");
+const pageBody = z.object({
+  title: z.string().trim().min(1).max(150),
+  slug: z.string().trim().max(100).nullish(),
+  bodyMd: pageMd,
+  status: z.enum(["draft", "published"]).default("draft"),
+  inFooter: z.boolean().default(false),
+  sort: z.number().int().min(-100000).max(100000).optional(),
+});
+const pageView = (p: any, full = true) => ({
+  id: p.id, slug: p.slug, title: p.title, status: p.status, inFooter: !!p.in_footer, sort: p.sort, updatedAt: p.updated_at, updatedBy: p.updated_by_name ?? null,
+  ...(full ? { bodyMd: p.body_md } : {}),
+});
+const PAGE_SELECT = `SELECT p.*, u.full_name AS updated_by_name FROM cms_pages p LEFT JOIN users u ON u.id = p.updated_by`;
+const cleanSlug = (s: string) => normalizeVi(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+
+async function pageSlug(db: D1Database, wanted: string | null | undefined, title: string, selfId: number | null) {
+  const exists = async (s: string) => !!(await db.prepare(`SELECT 1 AS x FROM cms_pages WHERE slug=? AND id<>?`).bind(s, selfId ?? 0).first());
+  if (wanted?.trim()) {
+    const slug = cleanSlug(wanted);
+    if (!slug || !SLUG.test(slug)) throw new AppError(422, "validation_error", "Đường dẫn chỉ gồm chữ thường, số và dấu gạch ngang");
+    if (await exists(slug)) throw conflict("duplicate_slug", "Đường dẫn này đã được trang khác dùng");
+    return slug;
+  }
+  return uniqueSlug(title, exists, normalizeVi);
+}
+
+cmsRoutes.get("/cms/pages", requirePerm("products.write"), async (c) => {
+  const { results } = await c.env.DB.prepare(`${PAGE_SELECT} ORDER BY p.sort, p.id`).all<any>();
+  return c.json({ items: results.map((p) => pageView(p, false)) });
+});
+cmsRoutes.put("/cms/pages/order", requirePerm("products.write"), async (c) => {
+  const b = await parseBody(c, z.object({ ids: z.array(z.number().int()).min(1).max(100) }));
+  const db = c.env.DB;
+  const all = (await db.prepare(`SELECT id FROM cms_pages ORDER BY sort, id`).all<{ id: number }>()).results.map((r) => r.id);
+  if (b.ids.length !== all.length || new Set(b.ids).size !== all.length || b.ids.some((i) => !all.includes(i))) throw new AppError(422, "validation_error", "Danh sách thứ tự phải gồm đúng các trang hiện có, mỗi trang một lần");
+  await db.batch([
+    ...b.ids.map((pid, i) => db.prepare(`UPDATE cms_pages SET sort=? WHERE id=?`).bind((i + 1) * 10, pid)),
+    auditStmt(c, { action: "cms.page_reorder", entity: "cms_page", before: all, after: b.ids }),
+  ]);
+  const { results } = await db.prepare(`${PAGE_SELECT} ORDER BY p.sort, p.id`).all<any>();
+  return c.json({ items: results.map((p) => pageView(p, false)) });
+});
+cmsRoutes.get("/cms/pages/:id", requirePerm("products.write"), async (c) => {
+  const p = await c.env.DB.prepare(`${PAGE_SELECT} WHERE p.id=?`).bind(id(c)).first<any>();
+  if (!p) throw notFound("page_not_found", "Không tìm thấy trang");
+  return c.json(pageView(p));
+});
+cmsRoutes.post("/cms/pages", requirePerm("products.write"), async (c) => {
+  const b = await parseBody(c, pageBody);
+  const db = c.env.DB;
+  const slug = await pageSlug(db, b.slug, b.title, null);
+  const sort = b.sort ?? ((await db.prepare(`SELECT COALESCE(MAX(sort),0) AS m FROM cms_pages`).first<{ m: number }>())!.m + 10);
+  const now = new Date().toISOString();
+  const [ins] = await guarded(() =>
+    db.batch([
+      db.prepare(`INSERT INTO cms_pages(slug, title, body_md, status, in_footer, sort, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?) RETURNING id`).bind(slug, b.title, b.bodyMd, b.status, b.inFooter ? 1 : 0, sort, now, c.get("user").id),
+      auditStmt(c, { action: "cms.page_create", entity: "cms_page", entityId: slug, after: { slug, title: b.title, status: b.status, inFooter: b.inFooter } }),
+    ]),
+  );
+  const pid = (ins.results[0] as any).id as number;
+  return c.json(pageView((await db.prepare(`${PAGE_SELECT} WHERE p.id=?`).bind(pid).first<any>())!), 201);
+});
+cmsRoutes.put("/cms/pages/:id", requirePerm("products.write"), async (c) => {
+  const pid = id(c);
+  const b = await parseBody(c, pageBody);
+  const db = c.env.DB;
+  const before = await db.prepare(`SELECT * FROM cms_pages WHERE id=?`).bind(pid).first<any>();
+  if (!before) throw notFound("page_not_found", "Không tìm thấy trang");
+  const slug = b.slug?.trim() ? await pageSlug(db, b.slug, b.title, pid) : before.slug;
+  await guarded(() =>
+    db.batch([
+      db.prepare(`UPDATE cms_pages SET slug=?, title=?, body_md=?, status=?, in_footer=?, sort=?, updated_at=?, updated_by=? WHERE id=?`)
+        .bind(slug, b.title, b.bodyMd, b.status, b.inFooter ? 1 : 0, b.sort ?? before.sort, new Date().toISOString(), c.get("user").id, pid),
+      auditStmt(c, { action: "cms.page_update", entity: "cms_page", entityId: pid, before: { slug: before.slug, title: before.title, status: before.status, inFooter: !!before.in_footer }, after: { slug, title: b.title, status: b.status, inFooter: b.inFooter } }),
+    ]),
+  );
+  return c.json(pageView((await db.prepare(`${PAGE_SELECT} WHERE p.id=?`).bind(pid).first<any>())!));
+});
+cmsRoutes.delete("/cms/pages/:id", requirePerm("products.write"), async (c) => {
+  const pid = id(c);
+  const before = await c.env.DB.prepare(`SELECT slug, title, status FROM cms_pages WHERE id=?`).bind(pid).first<any>();
+  if (!before) throw notFound("page_not_found", "Không tìm thấy trang");
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM cms_pages WHERE id=?`).bind(pid),
+    auditStmt(c, { action: "cms.page_delete", entity: "cms_page", entityId: pid, before }),
+  ]);
+  return c.json({ ok: true });
+});
+
+// ====================================================================== Trang chủ: khối + menu danh mục
+
+export const HOME_BLOCK_KEYS = ["banner", "categories", "deals", "featured", "reorder", "promises", "posts"] as const;
+type BlockKey = (typeof HOME_BLOCK_KEYS)[number];
+const blockTitle = z.object({ title: z.string().trim().max(60).optional() }).strict();
+const dealsCfg = z.object({
+  title: z.string().trim().min(1).max(60),
+  buttonLabel: z.string().trim().max(30).default(""),
+  productIds: z.array(z.number().int().positive()).max(100),
+}).strict();
+const promisesCfg = z.object({
+  items: z.array(z.object({ title: z.string().trim().min(1).max(40), desc: z.string().trim().max(140).default("") }).strict()).length(4),
+}).strict();
+const blocksBody = z.object({
+  blocks: z.array(z.object({ key: z.enum(HOME_BLOCK_KEYS), enabled: z.boolean(), config: z.record(z.string(), z.unknown()).default({}) })).length(HOME_BLOCK_KEYS.length),
+});
+
+const parseCfg = (j: string | null) => { try { return j ? (JSON.parse(j) as Record<string, any>) : {}; } catch { return {}; } };
+const ONLINE_OK = `active = 1 AND published_online = 1 AND slug IS NOT NULL AND merged_into IS NULL`;
+
+async function dealProducts(db: D1Database, ids: number[]) {
+  if (!ids.length) return [];
+  const { results } = await db.prepare(`SELECT id, name, sku, slug, images_json, active, published_online FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>();
+  const by = new Map(results.map((r) => [r.id as number, r]));
+  const out = [];
+  for (const pid of ids) {
+    const p = by.get(pid);
+    if (!p) continue;
+    const price = await resolvePrice(db, pid, { channel: "online" }).then((r: any) => (r.unitPrice ?? r.price ?? null) as number | null, () => null);
+    out.push({ id: p.id, name: p.name, sku: p.sku, price, imageUrl: imageUrl(imagesOf(p)[0]), online: !!(p.active && p.published_online && p.slug) });
+  }
+  return out;
+}
+
+async function homeView(db: D1Database) {
+  const [blocks, menu, groups, banners] = await Promise.all([
+    db.prepare(`SELECT key, enabled, sort, config_json FROM cms_home_blocks ORDER BY sort, key`).all<any>(),
+    db.prepare(`SELECT id, group_id, label, sort, active FROM cms_menu ORDER BY sort, id`).all<any>(),
+    db.prepare(`SELECT id, name FROM product_groups ORDER BY name`).all<any>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM cms_banners WHERE active = 1`).first<{ n: number }>(),
+  ]);
+  const out = blocks.results.map((b) => ({ key: b.key as BlockKey, enabled: !!b.enabled, sort: b.sort, config: parseCfg(b.config_json) }));
+  const deals = out.find((b) => b.key === "deals");
+  const posts = await db.prepare(`SELECT COUNT(*) AS n FROM cms_posts WHERE status = 'published'`).first<{ n: number }>();
+  const featured = await db.prepare(`SELECT COUNT(*) AS n FROM products WHERE featured = 1 AND ${ONLINE_OK}`).first<{ n: number }>();
+  return {
+    blocks: out,
+    dealProducts: await dealProducts(db, (deals?.config.productIds as number[] | undefined) ?? []),
+    menu: menu.results.map((m) => ({ id: m.id, groupId: m.group_id, label: m.label, sort: m.sort, active: !!m.active })),
+    groups: groups.results.map((g) => ({ id: g.id, name: g.name })),
+    stats: { activeBanners: banners?.n ?? 0, publishedPosts: posts?.n ?? 0, featuredProducts: featured?.n ?? 0 },
+  };
+}
+
+cmsRoutes.get("/cms/home", requirePerm("products.write"), async (c) => c.json(await homeView(c.env.DB)));
+
+/** Tìm sản phẩm đang bán online để chọn vào khối "Giá tốt hôm nay". */
+cmsRoutes.get("/cms/online-products", requirePerm("products.write"), async (c) => {
+  const q = (c.req.query("q") ?? "").trim().slice(0, 60);
+  const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+  const { results } = await c.env.DB.prepare(`SELECT id FROM products WHERE ${ONLINE_OK} AND (?1 = '' OR name LIKE ?2 ESCAPE '\\' OR sku LIKE ?2 ESCAPE '\\') ORDER BY featured DESC, online_sort, name LIMIT 40`).bind(q, like).all<{ id: number }>();
+  return c.json({ items: await dealProducts(c.env.DB, results.map((r) => r.id)) });
+});
+
+cmsRoutes.put("/cms/home/blocks", requirePerm("products.write"), async (c) => {
+  const b = await parseBody(c, blocksBody);
+  const db = c.env.DB;
+  const keys = b.blocks.map((x) => x.key);
+  if (new Set(keys).size !== keys.length) throw new AppError(422, "validation_error", "Mỗi khối chỉ xuất hiện một lần");
+  const cfgs = new Map<string, Record<string, unknown>>();
+  for (const blk of b.blocks) {
+    let cfg: Record<string, unknown>;
+    if (blk.key === "deals") {
+      const d = dealsCfg.parse(blk.config);
+      if (d.productIds.length > 10) throw badRequest("too_many_products", "Khối Giá tốt hôm nay tối đa 10 sản phẩm");
+      if (new Set(d.productIds).size !== d.productIds.length) throw badRequest("duplicate_products", "Một sản phẩm chỉ được chọn một lần");
+      if (d.productIds.length) {
+        const { results } = await db.prepare(`SELECT id FROM products WHERE id IN (${d.productIds.map(() => "?").join(",")}) AND ${ONLINE_OK}`).bind(...d.productIds).all<{ id: number }>();
+        const ok = new Set(results.map((r) => r.id));
+        const bad = d.productIds.filter((i) => !ok.has(i));
+        if (bad.length) throw badRequest("product_not_online", "Có sản phẩm không còn bán online (hoặc không tồn tại)", { productIds: bad });
+      }
+      cfg = d;
+    } else if (blk.key === "promises") cfg = promisesCfg.parse(blk.config);
+    else cfg = blockTitle.parse(blk.config);
+    cfgs.set(blk.key, cfg);
+  }
+  const before = (await db.prepare(`SELECT key, enabled, sort FROM cms_home_blocks ORDER BY sort`).all<any>()).results;
+  await db.batch([
+    ...b.blocks.map((blk, i) => db.prepare(`INSERT INTO cms_home_blocks(key, enabled, sort, config_json) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET enabled=excluded.enabled, sort=excluded.sort, config_json=excluded.config_json`).bind(blk.key, blk.enabled ? 1 : 0, (i + 1) * 10, JSON.stringify(cfgs.get(blk.key)))),
+    auditStmt(c, { action: "cms.home_blocks_update", entity: "cms_home_blocks", before: before.map((x) => `${x.key}:${x.enabled}`), after: b.blocks.map((x) => `${x.key}:${x.enabled ? 1 : 0}`) }),
+  ]);
+  return c.json(await homeView(db));
+});
+
+const menuBody = z.object({
+  items: z.array(z.object({ groupId: z.number().int().positive(), label: z.string().trim().min(1).max(40), active: z.boolean().default(true) })).max(30),
+});
+cmsRoutes.put("/cms/menu", requirePerm("products.write"), async (c) => {
+  const b = await parseBody(c, menuBody);
+  const db = c.env.DB;
+  const gids = b.items.map((i) => i.groupId);
+  if (new Set(gids).size !== gids.length) throw new AppError(422, "validation_error", "Mỗi nhóm hàng chỉ xuất hiện một lần trong menu");
+  if (gids.length) {
+    const { results } = await db.prepare(`SELECT id FROM product_groups WHERE id IN (${gids.map(() => "?").join(",")})`).bind(...gids).all<{ id: number }>();
+    const ok = new Set(results.map((r) => r.id));
+    if (gids.some((g) => !ok.has(g))) throw notFound("group_not_found", "Có nhóm hàng không tồn tại");
+  }
+  const before = (await db.prepare(`SELECT group_id, label, active FROM cms_menu ORDER BY sort, id`).all<any>()).results;
+  await db.batch([
+    db.prepare(`DELETE FROM cms_menu`),
+    ...b.items.map((i, n) => db.prepare(`INSERT INTO cms_menu(group_id, label, sort, active) VALUES (?,?,?,?)`).bind(i.groupId, i.label, (n + 1) * 10, i.active ? 1 : 0)),
+    auditStmt(c, { action: "cms.menu_update", entity: "cms_menu", before, after: b.items }),
+  ]);
+  return c.json(await homeView(db));
 });

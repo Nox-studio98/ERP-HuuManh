@@ -14,6 +14,8 @@ import { AccountPage } from "./pages/Account";
 import { ForgotPage, LoginPage, RegisterPage, ResetPage, VerifyEmailPage } from "./pages/Auth";
 import { B2bPage } from "./pages/B2b";
 import { PostPage } from "./pages/Post";
+import { StaticPage } from "./pages/Page";
+import { brandName, useSite } from "./lib/site";
 
 // Cổng nhà cung cấp (/ncc): bundle riêng, giao diện/phiên tách hẳn website bán hàng
 const NccApp = lazy(() => import("./pages/ncc/NccShell"));
@@ -75,12 +77,26 @@ function TabBar() {
 }
 
 function Footer() {
+  const site = useSite();
+  const brand = brandName(site);
+  const tel = site?.hotline ? site.hotline.replace(/[^\d+]/g, "") : "";
+  const social = [site?.facebookUrl && { href: site.facebookUrl, label: "Facebook" }, site?.zaloOaUrl && { href: site.zaloOaUrl, label: "Zalo OA" }].filter(Boolean) as { href: string; label: string }[];
+  const legal = site ? [site.legalName, site.taxCode && `MST ${site.taxCode}`].filter(Boolean).join(" · ") : "";
   return (
     <footer className="foot">
       <div className="wrap foot-in">
         <div>
-          <div className="brand sm"><LogoMark size={28} /><span className="brand-name">Rau Huy Hùng</span></div>
+          <div className="brand sm"><LogoMark size={28} /><span className="brand-name">{brand}</span></div>
           <p>Trái cây tươi chọn lọc mỗi ngày, giao tận nhà tại TP. Hà Nội. Rõ nguồn gốc, cân đúng, đổi trả nếu không hài lòng.</p>
+          {(site?.address || site?.hours || site?.hotline || site?.email) && (
+            <ul className="foot-contact" aria-label="Liên hệ">
+              {site.address && <li>{site.address}</li>}
+              {site.hours && <li>Mở cửa {site.hours}</li>}
+              {site.hotline && <li>Hotline <a href={`tel:${tel}`}>{site.hotline}</a></li>}
+              {site.zalo && <li>Zalo {site.zalo}</li>}
+              {site.email && <li><a href={`mailto:${site.email}`}>{site.email}</a></li>}
+            </ul>
+          )}
         </div>
         <ul>
           <li><Link to="/san-pham">Tất cả sản phẩm</Link></li>
@@ -88,7 +104,23 @@ function Footer() {
           <li><Link to="/tai-khoan/don-hang">Đơn hàng của tôi</Link></li>
           <li><Link to="/bai-viet/cach-chon-sau-rieng-ngon">Mẹo chọn trái cây</Link></li>
         </ul>
+        {(site?.footerPages.length ?? 0) > 0 && (
+          <ul aria-label="Chính sách">
+            {site!.footerPages.map((p) => <li key={p.slug}><Link to={`/trang/${p.slug}`}>{p.title}</Link></li>)}
+          </ul>
+        )}
+        {social.length > 0 && (
+          <ul aria-label="Kết nối">
+            {social.map((x) => <li key={x.href}><a href={x.href} target="_blank" rel="noopener noreferrer nofollow">{x.label}</a></li>)}
+          </ul>
+        )}
       </div>
+      {(legal || site?.legalLine) && (
+        <div className="wrap foot-legal">
+          {legal && <span>© {new Date().getFullYear()} {brand} · {legal}</span>}
+          {site?.legalLine && <span>{site.legalLine}</span>}
+        </div>
+      )}
     </footer>
   );
 }
@@ -122,6 +154,7 @@ function Routes(): ReactNode {
   if (path === "/verify-email") return <VerifyEmailPage />;
   if (path === "/si") return <B2bPage />;
   if ((m = match("/bai-viet/:slug", path))) return <PostPage key={m.slug} slug={m.slug} />;
+  if ((m = match("/trang/:slug", path))) return <StaticPage key={m.slug} slug={m.slug} />;
   if (path === "/tai-khoan" || path.startsWith("/tai-khoan/")) return <AccountPage path={path} />;
   return <NotFound />;
 }

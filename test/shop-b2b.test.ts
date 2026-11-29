@@ -118,3 +118,37 @@ describe("B2B from the shop", () => {
     expect((await order(s.headers, { addressId: b2bAddr })).status).toBe(422);
   });
 });
+
+// Hậu quả PR #32 (thuế GTGT theo dòng): đơn sỉ đặt qua website phải cho khách thấy và bị ghi nợ đúng tổng CÓ thuế.
+describe("B2B from the shop: thuế GTGT theo dòng", () => {
+  it("catalog trả thuế suất từng mặt hàng; đơn trả tiền hàng + thuế theo mức + tổng thanh toán; lịch sử khớp", async () => {
+    await db().prepare(`UPDATE products SET vat_rate_bp = 500 WHERE id = 901`).run();
+    const s = await register("vat-b2b@example.com", "Matkhau-123", "0910000031");
+    await approve(s.account.id, b2bCustomer);
+    const cat = await call("GET", "/api/b2b/catalog", undefined, { headers: s.headers });
+    expect(cat.body.items.find((p: any) => p.id === 901).vatRateBp).toBe(500);
+    expect(cat.body.items.find((p: any) => p.id === 902).vatRateBp).toBe(0); // mặc định cửa hàng ở bộ test = 0%
+    const r = await order(s.headers); // 2 thùng = 20 kg × 40.000 = 800.000; thuế 5% = 40.000
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ subtotal: 800000, total: 840000, vatByLine: true, vatAmount: 40000, vatBreakdown: [{ rateBp: 500, base: 800000, vat: 40000 }] });
+    expect(r.body.lines[0]).toMatchObject({ vatRateBp: 500, vatAmount: 40000 });
+    const hist = (await call("GET", "/api/me/orders", undefined, { headers: s.headers })).body.find((o: any) => o.code === r.body.code);
+    expect(hist).toMatchObject({ subtotal: 800000, total: 840000, vatAmount: 40000 });
+    const row = await db().prepare(`SELECT subtotal, total, vat_by_line FROM orders WHERE code = ?`).bind(r.body.code).first<any>();
+    expect(row).toMatchObject({ subtotal: 800000, total: 840000, vat_by_line: 1 });
+    await db().prepare(`UPDATE products SET vat_rate_bp = NULL WHERE id = 901`).run();
+  });
+
+  it("hạn mức công nợ so với tổng CÓ thuế: tiền hàng 800.000 < hạn mức 830.000 < tổng 840.000 → credit_blocked", async () => {
+    await db().prepare(`UPDATE products SET vat_rate_bp = 500 WHERE id = 901`).run();
+    const c = await makeB2bCustomer("B2B-SHOP-VAT", "Quán Hạn Mức Thuế", 830_000);
+    const s = await register("vat-limit@example.com", "Matkhau-123", "0910000032");
+    await approve(s.account.id, c.id);
+    const cat = await call("GET", "/api/b2b/catalog", undefined, { headers: s.headers });
+    expect(cat.body.creditStatus).toMatchObject({ creditLimit: 830000, available: 830000 });
+    const r = await order(s.headers, { addressId: c.addr });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("credit_blocked");
+    await db().prepare(`UPDATE products SET vat_rate_bp = NULL WHERE id = 901`).run();
+  });
+});
