@@ -13,22 +13,22 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "huu-manh-erp",
-      "database_id": "01557b74-7189-49a6-adf5-9591ec6bb3ba",
+      "database_name": "huu-manh-erp-prod",
+      "database_id": "1fbd64c3-7b9d-43d4-848a-8d1d8bccd679",
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "huu-manh-erp-files" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "huu-manh-erp-files-prod" }],
   "triggers": { "crons": ["0 17 * * *", "*/30 * * * *", "*/5 * * * *", "0 1 * * *"] },
-  "queues": {
-    "producers": [{ "binding": "JOBS", "queue": "huu-manh-erp-jobs" }],
-    "consumers": [{ "queue": "huu-manh-erp-jobs", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "huu-manh-erp-jobs-dlq" }]
-  },
+  // Production chạy gói Workers Free: chưa khai báo Queues — job tích hợp do cron "*/5" xử lý trực tiếp
+  // (services/jobs.ts sweepJobs), giống bản demo. Lên gói Paid thì thêm lại producers/consumers "huu-manh-erp-jobs".
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
     { "name": "RATE_LIMITER", "namespace_id": "2102", "simple": { "limit": 300, "period": 60 } }
   ],
-  "vars": { "APP_ENV": "production" },
+  // Production: ERP ở app.rauhuyhung.com (wrangler tự tạo DNS + chứng chỉ trong zone rauhuyhung.com)
+  "routes": [{ "pattern": "app.rauhuyhung.com", "custom_domain": true }],
+  "vars": { "APP_ENV": "production", "SHOP_BASE_URL": "https://rauhuyhung.com", "VAPID_SUBJECT": "https://rauhuyhung.com" },
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "workers_dev": true,
   "env": {
@@ -55,6 +55,7 @@
     },
     "staging": {
       "name": "huu-manh-erp-staging",
+      "routes": [], // không thừa kế tên miền production
       "ratelimits": [
         { "name": "RL_AUTH", "namespace_id": "2105", "simple": { "limit": 10, "period": 60 } },
         { "name": "RATE_LIMITER", "namespace_id": "2106", "simple": { "limit": 300, "period": 60 } }
