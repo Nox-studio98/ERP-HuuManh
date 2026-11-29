@@ -344,7 +344,7 @@ const CUSTOMER_COLS: ColDef[] = [
   { key: "phone", header: "SĐT", aliases: ["Số điện thoại", "Điện thoại"], example: ["0901234567", "0912345678"], hint: "Khách đã có cùng SĐT được coi là trùng khi để trống Mã khách." },
   { key: "email", header: "Email", example: ["", ""], hint: "Tuỳ chọn." },
   { key: "taxCode", header: "Mã số thuế", aliases: ["MST"], example: ["0312345678", ""], hint: "Tuỳ chọn." },
-  { key: "address", header: "Địa chỉ giao hàng", aliases: ["Địa chỉ"], required: true, example: ["12 Nguyễn Huệ, Q1, TP.HCM", "45 Lê Lợi, Q3, TP.HCM"], hint: "Bắt buộc với khách mới (dùng cho giao hàng + địa chỉ xuất hoá đơn)." },
+  { key: "address", header: "Địa chỉ giao hàng", aliases: ["Địa chỉ"], required: true, example: ["12 Tràng Tiền, Hoàn Kiếm, Hà Nội", "45 Kim Mã, Ba Đình, Hà Nội"], hint: "Bắt buộc với khách mới (dùng cho giao hàng + địa chỉ xuất hoá đơn)." },
   { key: "receiver", header: "Người nhận", aliases: ["Người liên hệ"], example: ["Chị Lan", ""], hint: "Để trống: dùng tên khách." },
   { key: "receiverPhone", header: "SĐT người nhận", example: ["", ""], hint: "Để trống: dùng SĐT khách." },
   { key: "creditLimit", header: "Hạn mức nợ", aliases: ["Hạn mức"], example: ["20000000", "0"], hint: "VND. Người không phải chủ chỉ đặt được trong ngưỡng cho phép khi tạo mới." },

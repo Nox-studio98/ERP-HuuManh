@@ -46,7 +46,7 @@ function Hero() {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <p className="eyebrow">Giao trong ngày tại TP. Hồ Chí Minh</p>
+        <p className="eyebrow">Giao trong ngày tại TP. Hà Nội</p>
         <h1>Trái cây tươi,<br />chọn kỹ từng ký.</h1>
         <p className="lead">Nhập mới mỗi sáng, rõ nguồn gốc, cân đúng theo yêu cầu. Đặt trước 90 phút là giao đúng khung giờ bạn chọn.</p>
         <div className="hero-cta">
@@ -64,7 +64,7 @@ function Hero() {
 }
 
 export function Home() {
-  usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hồ Chí Minh.");
+  usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hà Nội.");
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   if (loading) return <div className="wrap page"><Loading /></div>;
   if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;

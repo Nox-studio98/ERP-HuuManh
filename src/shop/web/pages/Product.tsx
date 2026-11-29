@@ -27,7 +27,7 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
 
 export function ProductPage({ slug }: { slug: string }) {
   const { data: p, error, loading, reload } = useAsync(() => api<ProductDetail>(`/products/${encodeURIComponent(slug)}`), [slug]);
-  usePageMeta(p?.name ?? "Sản phẩm", p ? `${p.name}${p.origin ? " — " + p.origin : ""}. ${money(p.price)}/${unitName(p.baseUnit)}. Giao tận nhà tại TP. Hồ Chí Minh.` : undefined);
+  usePageMeta(p?.name ?? "Sản phẩm", p ? `${p.name}${p.origin ? " — " + p.origin : ""}. ${money(p.price)}/${unitName(p.baseUnit)}. Giao tận nhà tại TP. Hà Nội.` : undefined);
   const cart = useCart();
   const [unit, setUnit] = useState<string>("");
   const [qty, setQty] = useState<number | null>(null);
