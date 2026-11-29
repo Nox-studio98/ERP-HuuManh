@@ -76,9 +76,9 @@ try {
   await d2.getByRole("option", { name: new RegExp(cName) }).click();
   await d2.getByRole("button", { name: "T2", exact: true }).click();
   await d2.getByRole("button", { name: "T5", exact: true }).click();
-  await btn(d2, "+ Thêm hàng").click();
-  await page.getByLabel("Tìm hàng", { exact: true }).fill("Táo Envy");
-  await page.getByRole("button", { name: "Chọn Táo Envy" }).first().click();
+  await d2.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
+  await d2.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+  await d2.getByLabel("Số lượng Táo Envy").fill("1");
   await shot("gaps2-recurring-form.png");
   await btn(d2, "Lưu").click();
   await toastOk(/Đã tạo mẫu đơn lặp/);

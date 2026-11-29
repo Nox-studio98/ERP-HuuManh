@@ -9,11 +9,11 @@ import { nextCode } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate } from "../lib/time";
 import { addDays } from "../services/debt";
-import { currentAvgCost, resolvePrice } from "../services/pricing";
+import { currentAvgCost, resolvePrice, suggestFromCost } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { addVnRange, likeOf, pageParams, unitFactor } from "../services/http";
 import { registerApprovalHandler } from "../services/approval-registry";
-import { confirmOrderFlow, createB2bOrder, loadOrderDetail, DATE_RE, type Ctx as C2 } from "../services/b2b-orders";
+import { confirmOrderFlow, createB2bOrder, loadOrderDetail, DATE_RE, vatAmountOf, VAT_RATES_BP, type Ctx as C2 } from "../services/b2b-orders";
 
 export const quoteRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
@@ -37,6 +37,8 @@ const lineSchema = z.object({
   qty: z.number().positive().max(1_000_000).optional(),
   unitPrice: z.number().int().min(0).optional(),
   note: z.string().max(200).optional(),
+  // thuế GTGT dòng (bp): 0/500/800/1000; null hoặc -1 = KCT; bỏ trống = theo mặt hàng rồi tham số mặc định
+  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
 });
 const createSchema = z.object({
   customerId: z.number().int().positive(),
@@ -46,19 +48,32 @@ const createSchema = z.object({
 });
 
 interface BuiltLine {
-  productId: number; unit: string; qtyMilli: number | null; listPrice: number; unitPrice: number; cost: number | null; note: string | null;
+  productId: number; unit: string; qtyMilli: number | null; listPrice: number; unitPrice: number; cost: number | null; note: string | null; vatRateBp: number; vatAmount: number;
 }
 
 async function buildLines(db: D1Database, cu: { id: number; customer_group_id: number | null }, lines: z.infer<typeof lineSchema>[]) {
   const out: BuiltLine[] = [];
+  const defVat = await getSettingInt(db, "product.default_vat_bp", 500);
   for (const l of lines) {
-    const p = await db.prepare(`SELECT id, active FROM products WHERE id = ?`).bind(l.productId).first<any>();
+    const p = await db.prepare(`SELECT id, active, vat_rate_bp FROM products WHERE id = ?`).bind(l.productId).first<any>();
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
     const factor = await unitFactor(db, l.productId, l.unit);
-    const r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cu.id });
+    // chưa có giá bán sỉ: dùng giá gợi ý từ giá nhập làm giá bảng (không ghi vào bảng giá); chưa từng nhập hàng → 422 no_price
+    let listPrice: number;
+    try {
+      listPrice = (await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cu.id })).unitPrice;
+    } catch (e) {
+      const s = e instanceof AppError && e.code === "no_price" ? await suggestFromCost(db, l.productId) : null;
+      if (!s) throw e;
+      listPrice = s.suggested;
+    }
+    const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
+    if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ", { productId: l.productId });
+    const unitPrice = l.unitPrice ?? listPrice;
+    const qtyMilli = l.qty != null ? Math.round(l.qty * factor) : null;
     out.push({
-      productId: l.productId, unit: l.unit, qtyMilli: l.qty != null ? Math.round(l.qty * factor) : null,
-      listPrice: r.unitPrice, unitPrice: l.unitPrice ?? r.unitPrice, cost: await currentAvgCost(db, l.productId), note: l.note ?? null,
+      productId: l.productId, unit: l.unit, qtyMilli, listPrice, unitPrice, cost: await currentAvgCost(db, l.productId), note: l.note ?? null,
+      vatRateBp, vatAmount: qtyMilli != null ? vatAmountOf(lineAmount(unitPrice, qtyMilli), vatRateBp) : 0,
     });
   }
   return out;
@@ -77,10 +92,12 @@ async function needsApproval(db: D1Database, lines: BuiltLine[]) {
 
 const subtotalOf = (lines: BuiltLine[]) => lines.reduce((s, l) => s + (l.qtyMilli != null ? lineAmount(l.unitPrice, l.qtyMilli) : 0), 0);
 
+const vatOfLines = (lines: BuiltLine[]) => lines.reduce((s, l) => s + l.vatAmount, 0);
+
 const lineInsert = (db: D1Database, code: string, l: BuiltLine) =>
   db
-    .prepare(`INSERT INTO quote_lines(quote_id, product_id, unit, qty_milli, list_price, unit_price, cost_at_quote, note) VALUES ((SELECT id FROM quotes WHERE code = ?),?,?,?,?,?,?,?)`)
-    .bind(code, l.productId, l.unit, l.qtyMilli, l.listPrice, l.unitPrice, l.cost, l.note);
+    .prepare(`INSERT INTO quote_lines(quote_id, product_id, unit, qty_milli, list_price, unit_price, cost_at_quote, note, vat_rate_bp, vat_amount) VALUES ((SELECT id FROM quotes WHERE code = ?),?,?,?,?,?,?,?,?,?)`)
+    .bind(code, l.productId, l.unit, l.qtyMilli, l.listPrice, l.unitPrice, l.cost, l.note, l.vatRateBp, l.vatAmount);
 
 async function loadQuote(db: D1Database, id: number) {
   const q = await db
@@ -93,7 +110,7 @@ async function loadQuote(db: D1Database, id: number) {
 
 const head = (q: any) => ({
   id: q.id, code: q.code, customerId: q.customer_id, customerName: q.customer_name, status: effStatus(q.status, q.valid_until),
-  validFrom: q.valid_from, validUntil: q.valid_until, subtotal: q.subtotal, createdAt: q.created_at,
+  validFrom: q.valid_from, validUntil: q.valid_until, subtotal: q.subtotal, vatAmount: q.vat_amount ?? 0, total: q.subtotal + (q.vat_amount ?? 0), vatByLine: !!q.vat_by_line, createdAt: q.created_at,
 });
 
 async function quoteDetail(c: Ctx, id: number) {
@@ -116,7 +133,7 @@ async function quoteDetail(c: Ctx, id: number) {
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit,
       qty: l.qty_milli != null ? l.qty_milli / l.factor : null, qtyMilli: l.qty_milli,
-      listPrice: l.list_price, unitPrice: l.unit_price, sellByWeight: !!l.by_weight,
+      listPrice: l.list_price, unitPrice: l.unit_price, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight,
       ...(cost ? { costAtQuote: l.cost_at_quote, marginBp: l.cost_at_quote != null && l.unit_price > 0 ? Math.round(((l.unit_price - l.cost_at_quote) * 10000) / l.unit_price) : null } : {}),
     })),
   };
@@ -179,8 +196,8 @@ quoteRoutes.post("/quotes", requirePerm("b2b.write"), async (c) => {
   const subtotal = subtotalOf(lines);
   const stmts: D1PreparedStatement[] = [
     db
-      .prepare(`INSERT INTO quotes(code, customer_id, status, valid_from, valid_until, subtotal, note, created_by, approved_by) VALUES (?,?,?,?,?,?,?,?,?)`)
-      .bind(code, b.customerId, pending ? "pending_approval" : "draft", from, addDays(from, validDays), subtotal, b.note ?? null, user.id, reasons.length && !pending ? user.id : null),
+      .prepare(`INSERT INTO quotes(code, customer_id, status, valid_from, valid_until, subtotal, vat_amount, vat_by_line, note, created_by, approved_by) VALUES (?,?,?,?,?,?,?,1,?,?,?)`)
+      .bind(code, b.customerId, pending ? "pending_approval" : "draft", from, addDays(from, validDays), subtotal, vatOfLines(lines), b.note ?? null, user.id, reasons.length && !pending ? user.id : null),
     ...lines.map((l) => lineInsert(db, code, l)),
   ];
   if (pending)
@@ -206,11 +223,15 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
   const stmts: D1PreparedStatement[] = [];
   let status = "draft";
   let subtotal = q.subtotal;
+  let vatAmount = q.vat_amount ?? 0;
+  let vatByLine = q.vat_by_line ?? 0;
   if (b.lines) {
     const cu = await loadB2bCustomer(db, q.customer_id);
     const lines = await buildLines(db, cu, b.lines);
     const reasons = await needsApproval(db, lines);
     subtotal = subtotalOf(lines);
+    vatAmount = vatOfLines(lines);
+    vatByLine = 1;
     if (reasons.length && !can(user.role, "b2b.approve")) {
       status = "pending_approval";
       stmts.push(
@@ -222,7 +243,7 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
   }
   const until = b.validDays ? addDays(q.valid_from, b.validDays) : q.valid_until;
   stmts.push(
-    db.prepare(`UPDATE quotes SET status=?, subtotal=?, note=COALESCE(?, note), valid_until=?, version=version+1, pdf_key=NULL WHERE id=? AND status='draft'`).bind(status, subtotal, b.note ?? null, until, id),
+    db.prepare(`UPDATE quotes SET status=?, subtotal=?, vat_amount=?, vat_by_line=?, note=COALESCE(?, note), valid_until=?, version=version+1, pdf_key=NULL WHERE id=? AND status='draft'`).bind(status, subtotal, vatAmount, vatByLine, b.note ?? null, until, id),
     auditStmt(c, { action: "quote.update", entity: "quote", entityId: q.code, before: { subtotal: q.subtotal, validUntil: q.valid_until }, after: { subtotal, validUntil: until, status } }),
   );
   await db.batch(stmts);
@@ -327,7 +348,8 @@ quoteRoutes.post("/quotes/:id/convert", requirePerm("b2b.write"), async (c) => {
     const override = b.lines?.find((x) => x.productId === l.product_id)?.qty;
     const qty = override ?? (l.qty_milli != null ? l.qty_milli / l.factor : undefined);
     if (qty == null) throw new AppError(422, "qty_required", "Dòng báo giá chưa có số lượng, cần nhập khi chuyển đơn", { productId: l.product_id });
-    return { productId: l.product_id, unit: l.unit, qty };
+    // báo giá có thuế theo dòng → đơn giữ đúng thuế suất của dòng; báo giá cũ → theo hàng / mặc định
+    return { productId: l.product_id, unit: l.unit, qty, ...(q.vat_by_line ? { vatRateBp: l.vat_rate_bp } : {}) };
   });
   const cc = c as unknown as C2;
   const res = await createB2bOrder(cc, {

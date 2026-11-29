@@ -255,6 +255,9 @@ customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
 
 const updateSchema = z.object({
   version: z.number().int().positive(),
+  /** Đổi mã khách (cần quyền duyệt). Trùng khách khác → 409. Mã chi nhánh cũ KHÔNG tự đổi, trừ khi renameBranches = true. */
+  code: codeField(30).optional(),
+  renameBranches: z.boolean().optional(),
   name: z.string().trim().min(1).max(150).optional(),
   taxCode: z.string().trim().max(20).nullish(),
   phone: z.string().trim().max(30).nullish(),
@@ -282,6 +285,11 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
   if ((limitChanged || termsChanged || groupChanged) && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi hạn mức, hạn thanh toán hoặc nhóm khách cần quyền duyệt");
   // A-10: đổi hạn mức / hạn thanh toán phải có lý do; quản lý nâng vượt ngưỡng → yêu cầu duyệt của chủ (các thay đổi khác vẫn lưu ngay)
   if ((limitChanged || termsChanged) && !b.creditReason) throw new AppError(422, "credit_reason_required", "Đổi hạn mức hoặc hạn thanh toán cần nhập lý do");
+  const codeChanged = b.code !== undefined && b.code !== cur.code;
+  if (codeChanged) {
+    if (!can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi mã khách cần quyền duyệt");
+    if (await db.prepare(`SELECT 1 FROM customers WHERE code = ? AND id <> ?`).bind(b.code, id).first()) throw conflict("customer_code_taken", `Mã khách ${b.code} đã có, hãy nhập mã khác`);
+  }
   const th = await creditThresholds(c);
   const needApproval =
     !th.owner &&
@@ -290,6 +298,7 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
     ? { creditLimit: limitChanged && b.creditLimit! > Math.max(th.maxLimit, cur.credit_limit) ? b.creditLimit : undefined, paymentTermsDays: termsChanged && b.paymentTermsDays! > Math.max(th.maxDays, cur.payment_terms_days) ? b.paymentTermsDays : undefined }
     : null;
   const next = {
+    code: codeChanged ? b.code! : cur.code,
     name: b.name ?? cur.name,
     tax_code: b.taxCode !== undefined ? b.taxCode : cur.tax_code,
     phone: b.phone !== undefined ? b.phone : cur.phone,
@@ -302,15 +311,19 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
     owner_user_id: b.ownerUserId !== undefined ? b.ownerUserId : cur.owner_user_id,
     active: b.active !== undefined ? (b.active ? 1 : 0) : cur.active,
   };
-  const pick = (o: any) => ({ name: o.name, tax_code: o.tax_code, billing_address: o.billing_address, customer_group_id: o.customer_group_id, credit_limit: o.credit_limit, payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active });
+  const pick = (o: any) => ({ code: o.code, name: o.name, tax_code: o.tax_code, billing_address: o.billing_address, customer_group_id: o.customer_group_id, credit_limit: o.credit_limit, payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active });
   const res = await db.batch([
     assertStmt(db, "customer.update", `SELECT version = ? FROM customers WHERE id = ?`, [b.version, id]),
     db
       .prepare(
-        `UPDATE customers SET name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, version = version + 1
+        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, version = version + 1
           WHERE id = ? AND version = ?`,
       )
-      .bind(next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, id, b.version),
+      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, id, b.version),
+    // "đổi theo mã khách mới": chỉ chi nhánh có dạng <mã cũ>-CN… được đổi tiền tố; chi nhánh nhập tay mã riêng giữ nguyên
+    ...(codeChanged && b.renameBranches
+      ? [db.prepare(`UPDATE customer_addresses SET code = ? || substr(code, ?) WHERE customer_id = ? AND code LIKE ? ESCAPE '\\'`).bind(next.code, cur.code.length + 1, id, `${cur.code.replace(/[%_\\]/g, "\\$&")}-CN%`)]
+      : []),
     auditStmt(c, { action: "customer.update", entity: "customer", entityId: id, before: pick(cur), after: pick(next), reason: limitChanged || termsChanged ? b.creditReason : undefined }),
     ...(deferred
       ? [
@@ -415,7 +428,7 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
   await db.batch([
     ...(n.is_default ? [db.prepare(`UPDATE customer_addresses SET is_default = 0 WHERE customer_id = ? AND id <> ?`).bind(id, aid)] : []),
     db.prepare(`UPDATE customer_addresses SET code=?, label=?, address=?, receiver_contact_id=?, delivery_note=?, is_default=?, active=? WHERE id=?`).bind(n.code, n.label, n.address, n.receiver_contact_id, n.delivery_note, n.is_default, n.active, aid),
-    auditStmt(c, { action: "customer.address_update", entity: "customer", entityId: id, before: { addressId: aid, label: cur.label, address: cur.address, active: cur.active }, after: { addressId: aid, ...n } }),
+    auditStmt(c, { action: "customer.address_update", entity: "customer", entityId: id, before: { addressId: aid, code: cur.code, label: cur.label, address: cur.address, active: cur.active }, after: { addressId: aid, ...n } }),
   ]);
   return c.json(await customerDetail(c, id));
 });

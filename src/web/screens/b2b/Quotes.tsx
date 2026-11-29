@@ -8,7 +8,8 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { MessageSheet } from "../../components/MessageSheet";
 import { quoteMessage } from "../../lib/message-templates";
-import { CreditBlocked, CustomerSelect, LinesEditor, Lnk, QUOTE_STATUS, ReasonSheet, errCode, linePayload, qparam, qtyU, quoteTone, ymd, type CustomerLite, type EditLine } from "./kit";
+import { CreditBlocked, CustomerSelect, Lnk, QUOTE_STATUS, ReasonSheet, errCode, qparam, qtyU, quoteTone, ymd, type CustomerLite } from "./kit";
+import { OrderLinesGrid, gridPayload, gridPrice, gridTotals, vatLabel, type GridLine } from "./OrderLines";
 import { ApiError } from "../../api";
 
 export default function Quotes() {
@@ -72,26 +73,33 @@ export default function Quotes() {
 function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: number; onClose: () => void; onSaved: (q: any) => void }) {
   const can = useCan();
   const [cust, setCust] = useState<CustomerLite | null>(null);
-  const [lines, setLines] = useState<EditLine[]>([]);
+  const [lines, setLines] = useState<GridLine[]>([]);
   const [days, setDays] = useState(7), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   useAsync(async () => { if (presetCustomerId) { try { setCust(await get(`/customers/${presetCustomerId}`, undefined, { silent: true })); } catch {} } return 1; }, [presetCustomerId]);
   const submit = async () => {
     if (!cust) return;
     setBusy(true);
     try {
-      const q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: linePayload(lines, true) });
+      const q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: gridPayload(lines, true) });
       toast(q.status === "pending_approval" ? "Báo giá giảm sâu / dưới giá vốn — đã gửi chủ duyệt" : `Đã tạo báo giá ${q.code}`, q.status === "pending_approval" ? "info" : "ok");
       onSaved(q);
     } catch {} finally { setBusy(false); }
   };
   return (
-    <Sheet open wide onClose={onClose} title="Tạo báo giá" footer={<Button block size="lg" loading={busy} disabled={!cust || !lines.length || lines.some((l) => l.qty <= 0)} onClick={submit}>Lưu báo giá</Button>}>
+    <Sheet open wide="xl" onClose={onClose} title="Tạo báo giá" footer={
+      <div className="og-save">
+        <div className="og-save-info">
+          {lines.some((l) => !(l.qty > 0)) ? <span className="og-warn" data-testid="missing-count">Còn {lines.filter((l) => !(l.qty > 0)).length} dòng chưa có số lượng</span> : lines.length ? <span className="muted">{lines.length} hàng</span> : null}
+          <span>Tổng có thuế <b className="money">{money(gridTotals(lines).total)}</b></span>
+        </div>
+        <span className="row"><Button variant="ghost" onClick={onClose}>Huỷ</Button><Button loading={busy} disabled={!cust || !lines.length || lines.some((l) => !(l.qty > 0) || gridPrice(l) <= 0)} onClick={submit}>Lưu báo giá</Button></span>
+      </div>}>
       <div className="stack">
         <CustomerSelect value={cust} onChange={(c) => { setCust(c); setLines([]); }} />
         {cust && (
           <>
             <div className="grid2"><Input label="Hiệu lực (ngày)" inputMode="numeric" value={String(days)} onChange={(e) => setDays(Math.max(1, Math.min(365, parseInt(e.target.value) || 1)))} /></div>
-            <LinesEditor lines={lines} setLines={setLines} groupId={cust.customerGroupId} customerId={cust.id} allowPrice showCost={can("prices.view_cost")} />
+            <OrderLinesGrid lines={lines} setLines={(f) => setLines(f)} groupId={cust.customerGroupId} customerId={cust.id} canPrice canCost={can("prices.view_cost")} subtitle={cust.name} />
             <TextArea label="Ghi chú" value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="hint">Giảm giá sâu so với bảng giá hoặc bán dưới giá vốn sẽ cần chủ duyệt trước khi gửi khách.</div>
           </>
@@ -124,11 +132,18 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
           <DataTable rows={q.lines} rowKey={(l: any) => l.id} rowClass={(l: any) => (l.marginBp != null && l.marginBp < 0 ? "bad" : "")} cols={[
             { key: "n", label: "Hàng", title: true, render: (l: any) => <b>{l.productName}</b> },
             { key: "q", label: "SL", right: true, render: (l: any) => (l.qty != null ? qtyU(l.qty, l.unit) : <span className="muted">chưa có</span>) },
-            { key: "lp", label: "Giá bảng", right: true, render: (l: any) => money(l.listPrice) },
+            ...(q.vatByLine && q.lines.every((l: any) => l.unitPrice >= l.listPrice) ? [] : [{ key: "lp", label: "Giá bảng", right: true, render: (l: any) => money(l.listPrice) }]),
             { key: "up", label: "Giá báo", right: true, render: (l: any) => <b className="money" style={{ color: l.unitPrice < l.listPrice ? "var(--warn)" : undefined }}>{money(l.unitPrice)}</b> },
+            ...(q.vatByLine ? [{ key: "v", label: "Thuế", right: true, render: (l: any) => <span className="nw">{vatLabel(l.vatRateBp)}</span> }] : []),
             ...(showCost ? [{ key: "m", label: "Biên", right: true, render: (l: any) => (l.marginBp == null ? "—" : <Badge tone={l.marginBp < 0 ? "danger" : l.marginBp < 1000 ? "warn" : "ok"}>{l.marginBp < 0 ? "Dưới vốn " : ""}{(l.marginBp / 100).toFixed(1)}%</Badge>) }] : []),
           ]} />
-          <div className="totals"><div className="grand"><span>Tạm tính</span><span className="money">{money(q.subtotal)}</span></div></div>
+          {q.vatByLine ? (
+            <div className="og-sum" style={{ marginLeft: "auto" }} data-testid="quote-totals">
+              <div><span>Tổng tiền hàng</span><b className="money">{money(q.subtotal)}</b></div>
+              {quoteVat(q.lines).map(([bp, v]) => <div key={bp}><span>Thuế GTGT {bp / 100}%</span><span className="money">{money(v)}</span></div>)}
+              <div className="og-sum-total"><span>Tổng thanh toán</span><b className="money">{money(q.total)}</b></div>
+            </div>
+          ) : <div className="totals"><div className="grand"><span>Tạm tính</span><span className="money">{money(q.subtotal)}</span></div></div>}
           {q.note && <div className="small muted">Ghi chú: {q.note}</div>}
           <div className="row wrap">
             <a className="btn soft" href={downloadHref(`/quotes/${q.id}/pdf`)} target="_blank" rel="noreferrer">Mở PDF báo giá</a>
@@ -148,6 +163,12 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
     </DetailPanel>
   );
 }
+
+const quoteVat = (lines: any[]) => {
+  const m = new Map<number, number>();
+  for (const l of lines) if (l.vatRateBp > 0) m.set(l.vatRateBp, (m.get(l.vatRateBp) ?? 0) + l.vatAmount);
+  return [...m].sort((a, b) => a[0] - b[0]);
+};
 
 function ExtendSheet({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: () => void }) {
   const [days, setDays] = useState(7);
