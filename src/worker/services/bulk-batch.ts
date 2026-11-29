@@ -1,5 +1,5 @@
 import type { Ctx } from "./b2b-orders";
-import { cancelOrderStmts, confirmOrderFlow, DATE_RE, loadCustomerForOrder, orderInsertStmts, priceLines, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
+import { cancelOrderStmts, confirmOrderFlow, DATE_RE, loadCustomerForOrder, orderInsertStmts, orderTotals, priceLines, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
 import { AppError, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
@@ -102,10 +102,11 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   }
 
   // giá + quy đổi tính ở server như đơn sỉ thường (priceLines); không nhận giá từ client
-  const priced: { addressId: number; items: PricedLine[]; total: number }[] = [];
+  const priced: { addressId: number; items: PricedLine[]; total: number; subtotal: number }[] = [];
   for (const o of orders) {
     const items = await priceLines(c, customer, mergeLines(o.lines));
-    priced.push({ addressId: o.addressId, items, total: items.reduce((s, i) => s + i.lineTotal, 0) });
+    const t = orderTotals(items);
+    priced.push({ addressId: o.addressId, items, total: t.total, subtotal: t.subtotal });
   }
   const batchTotal = priced.reduce((s, p) => s + p.total, 0);
 
@@ -115,7 +116,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
 
   const batchId = await nextCode(db, "LO");
   const storeId = await storeIdOf(c);
-  const coded = [] as { code: string; clientUuid: string; addressId: number; total: number; items: PricedLine[] }[];
+  const coded = [] as { code: string; clientUuid: string; addressId: number; total: number; subtotal: number; items: PricedLine[] }[];
   for (const p of priced) coded.push({ code: await nextCode(db, "DS"), clientUuid: `${input.clientUuid}:${p.addressId}`, ...p });
 
   const stmts: D1PreparedStatement[] = [];
@@ -140,7 +141,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   for (const o of coded)
     stmts.push(
       ...orderInsertStmts(db, {
-        code: o.code, clientUuid: o.clientUuid, storeId, customerId: input.customerId, total: o.total, userId: user.id,
+        code: o.code, clientUuid: o.clientUuid, storeId, customerId: input.customerId, total: o.total, subtotal: o.subtotal, userId: user.id,
         addressId: o.addressId, deliveryDate: input.deliveryDate, importBatchId: batchId, items: o.items,
       }),
     );

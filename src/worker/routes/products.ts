@@ -4,6 +4,7 @@ import type { AppBindings } from "../env";
 import { requirePerm, can } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, forbidden, notFound } from "../lib/errors";
+import { getSettingInt } from "../services/settings";
 import { assertStmt, onceStmt } from "../services/guard";
 import { nextCode } from "../lib/codes";
 import { currentAvgCost, resolvePrice } from "../services/pricing";
@@ -30,6 +31,8 @@ const productBody = z.object({
   minStockMilli: z.number().int().min(0).default(0),
   barcode: z.string().trim().min(1).max(64).nullish(),
   active: z.boolean().optional(),
+  /** Thuế suất GTGT riêng (bp): 0/500/800/1000, -1 = không chịu thuế (KCT); null = theo tham số product.default_vat_bp. Bỏ trống khi sửa = giữ nguyên. */
+  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
   units: z.array(unitSchema).default([]),
 });
 
@@ -76,6 +79,7 @@ function shape(p: any, units: any[]) {
     shelfLifeDays: p.shelf_life_days,
     minStockMilli: p.min_stock_milli,
     active: !!p.active,
+    vatRateBp: p.vat_rate_bp ?? null,
     mergedInto: p.merged_into ?? null,
     version: p.version,
     updatedAt: p.updated_at,
@@ -128,7 +132,8 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
       return item;
     }),
   );
-  return c.json({ items, nextCursor: results.length > limit ? rows[rows.length - 1].id : null });
+  // defaultVatBp: thuế suất áp cho hàng chưa đặt thuế suất riêng (form sản phẩm + màn tạo đơn sỉ hiển thị)
+  return c.json({ items, nextCursor: results.length > limit ? rows[rows.length - 1].id : null, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
 });
 
 /** Tra cứu theo mã quét. Luôn ghi scan_events (M2-16). Phải đăng ký trước /products/:id. */
@@ -308,10 +313,10 @@ productRoutes.post("/products", requirePerm("products.write"), async (c) => {
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO products(sku, barcode, name, group_id, base_unit, sell_by_weight, origin, shelf_life_days, min_stock_milli, active)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO products(sku, barcode, name, group_id, base_unit, sell_by_weight, origin, shelf_life_days, min_stock_milli, active, vat_rate_bp)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1),
+      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp ?? null),
     // M2-15: không có barcode → sinh mã nội bộ HMP + id (khớp internalBarcode('P', id))
     db.prepare(`UPDATE products SET barcode = 'HMP' || substr('00000000' || id, -8) WHERE sku = ? AND barcode IS NULL`).bind(b.sku),
     ...units.map((u) =>
@@ -346,10 +351,10 @@ productRoutes.put("/products/:id", requirePerm("products.write"), async (c) => {
     db
       .prepare(
         `UPDATE products SET sku=?, barcode=COALESCE(?, barcode), name=?, group_id=?, base_unit=?, sell_by_weight=?, origin=?,
-                shelf_life_days=?, min_stock_milli=?, active=?, version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                shelf_life_days=?, min_stock_milli=?, active=?, vat_rate_bp=?, version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
           WHERE id=? AND version=?`,
       )
-      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, id, b.version),
+      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp === undefined ? (cur.vat_rate_bp ?? null) : b.vatRateBp, id, b.version),
     db
       .prepare(`DELETE FROM product_units WHERE product_id = ? AND unit NOT IN (${units.map(() => "?").join(",")}) AND ${guard}`)
       .bind(id, ...units.map((u) => u.unit), id, newVer),

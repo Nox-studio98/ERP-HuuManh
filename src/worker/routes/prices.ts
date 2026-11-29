@@ -4,8 +4,9 @@ import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
-import { currentAvgCost, resolvePrice } from "../services/pricing";
+import { currentAvgCost, resolvePrice, suggestFromCost } from "../services/pricing";
 import { guarded, parseBody } from "../services/http";
+import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
 
 export const priceRoutes = new Hono<AppBindings>();
@@ -115,6 +116,12 @@ priceRoutes.get("/prices/history", requirePerm("prices.view_sell"), async (c) =>
   return c.json(out);
 });
 
+/** Thuế suất GTGT hiệu lực của mặt hàng (bp, -1 = KCT): riêng của hàng, không có thì theo tham số mặc định. */
+async function productVatBp(db: D1Database, productId: number) {
+  const p = await db.prepare(`SELECT vat_rate_bp FROM products WHERE id = ?`).bind(productId).first<{ vat_rate_bp: number | null }>();
+  return p?.vat_rate_bp ?? (await getSettingInt(db, "product.default_vat_bp", 500));
+}
+
 priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
   const q = z
     .object({
@@ -124,8 +131,22 @@ priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
       customerId: z.coerce.number().int().positive().optional(), // bảng giá riêng theo khách (EC-13)
     })
     .parse(c.req.query());
-  const r = await resolvePrice(c.env.DB, q.productId, { channel: q.channel, customerGroupId: q.customerGroupId, customerId: q.customerId });
-  return c.json(r);
+  const db = c.env.DB;
+  const canCost = can(c.get("user").role, "prices.view_cost");
+  try {
+    const r = await resolvePrice(db, q.productId, { channel: q.channel, customerGroupId: q.customerGroupId, customerId: q.customerId });
+    return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
+  } catch (e) {
+    // Chưa có giá bán: gợi ý từ giá nhập gần nhất + % lãi (không ghi vào bảng giá). Người không có prices.view_cost chỉ thấy giá gợi ý.
+    if (!(e instanceof AppError) || e.code !== "no_price" || q.channel !== "b2b") throw e;
+    const s = await suggestFromCost(db, q.productId);
+    if (!s) throw e;
+    return c.json({
+      unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: await productVatBp(db, q.productId),
+      suggested: s.suggested, marginBp: s.marginBp,
+      ...(canCost ? { lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}),
+    });
+  }
 });
 
 priceRoutes.get("/prices/suggested", requirePerm("prices.view_cost"), async (c) => {

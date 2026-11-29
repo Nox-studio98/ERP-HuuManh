@@ -44,6 +44,8 @@ interface DocLine {
   qtyMilli: number | null;
   unitPrice: number;
   amount: number | null;
+  /** Nhãn thuế suất của dòng ("5%", "KCT"); chỉ hoá đơn tính thuế theo dòng mới có → in thêm cột Thuế. */
+  vat?: string;
 }
 interface DocData {
   title: string;
@@ -93,7 +95,10 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
   const W = 595.28, H = 841.89, M = 40;
   const ink = rgb(0.1, 0.1, 0.12), muted = rgb(0.4, 0.42, 0.46), line = rgb(0.8, 0.82, 0.85);
   // Cột: STT | Tên hàng | ĐVT | SL | Đơn giá | Thành tiền
-  const colW = [28, 205, 45, 60, 80, 97];
+  const hasVat = d.lines.some((l) => l.vat != null);
+  // có cột Thuế (hoá đơn tính thuế theo dòng): STT | Tên hàng | ĐVT | SL | Đơn giá | Thuế | Thành tiền
+  const colW = hasVat ? [26, 158, 40, 56, 80, 44, 111] : [28, 205, 45, 60, 80, 97];
+  const amtCol = colW.length - 1;
   const colX: number[] = [];
   colW.reduce((x, w, i) => ((colX[i] = x), x + w), M);
   const right = (page: PDFPage, text: string, xRight: number, y: number, font: PDFFont, size: number) =>
@@ -120,7 +125,7 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
 
   const header = (p: PDFPage, yy: number) => {
     p.drawRectangle({ x: M, y: yy - 4, width: W - 2 * M, height: 18, color: rgb(0.92, 0.94, 0.96) });
-    const h = ["STT", "Tên hàng", "ĐVT", "SL", "Đơn giá", "Thành tiền"];
+    const h = hasVat ? ["STT", "Tên hàng", "ĐVT", "SL", "Đơn giá", "Thuế", "Thành tiền"] : ["STT", "Tên hàng", "ĐVT", "SL", "Đơn giá", "Thành tiền"];
     h.forEach((t, i) => {
       if (i >= 3) right(p, t, colX[i] + colW[i] - 4, yy, bold, 9.5);
       else p.drawText(t, { x: colX[i] + 4, y: yy, size: 9.5, font: bold, color: ink });
@@ -141,7 +146,8 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
     page.drawText(l.unit, { x: colX[2] + 4, y, size: 9.5, font: regular, color: ink });
     right(page, l.qtyMilli == null ? "-" : fmtQty(l.qtyMilli), colX[3] + colW[3] - 4, y, regular, 9.5);
     right(page, fmtVnd(l.unitPrice), colX[4] + colW[4] - 4, y, regular, 9.5);
-    right(page, l.amount == null ? "-" : fmtVnd(l.amount), colX[5] + colW[5] - 4, y, regular, 9.5);
+    if (hasVat) right(page, l.vat ?? "", colX[5] + colW[5] - 4, y, regular, 9.5);
+    right(page, l.amount == null ? "-" : fmtVnd(l.amount), colX[amtCol] + colW[amtCol] - 4, y, regular, 9.5);
     y -= h;
     page.drawLine({ start: { x: M, y: y + 8 }, end: { x: W - M, y: y + 8 }, thickness: 0.5, color: line });
   });
@@ -154,7 +160,7 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
   d.totals.forEach(([label, v], i) => {
     const f = i === d.totals.length - 1 ? bold : regular;
     const size = i === d.totals.length - 1 ? 11 : 10;
-    page.drawText(label, { x: colX[4] - 40, y, size, font: f, color: ink });
+    page.drawText(label, { x: colX[4] - 40 - (hasVat ? 20 : 0), y, size, font: f, color: ink });
     right(page, `${fmtVnd(v)} đ`, W - M - 4, y, f, size);
     y -= 16;
   });
@@ -215,8 +221,18 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
   const lines: DocLine[] = [];
   for (const l of results) {
     const f = await displayFactor(env, l.product_id, l.unit);
-    lines.push({ name: l.description, unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.amount });
+    lines.push({
+      name: l.description, unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.amount,
+      ...(i.vat_by_line ? { vat: l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+    });
   }
+  // tính thuế theo dòng: gom tiền thuế theo từng mức; đơn cũ giữ một dòng thuế cấp hoá đơn
+  const vatTotals: [string, number][] = [];
+  if (i.vat_by_line) {
+    const byRate = new Map<number, number>();
+    for (const l of results) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
+    for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) vatTotals.push([`Thuế GTGT ${bp / 100}%`, v]);
+  } else if (i.vat_amount) vatTotals.push([`Thuế GTGT (${i.vat_rate_bp / 100}%)`, i.vat_amount]);
   const buyer = i.buyer_name ?? i.customer_name;
   const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
   return render(env, {
@@ -230,7 +246,7 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
     lines,
     totals: [
       ["Cộng tiền hàng", i.subtotal],
-      ...(i.vat_amount ? ([[`Thuế GTGT (${i.vat_rate_bp / 100}%)`, i.vat_amount]] as [string, number][]) : []),
+      ...vatTotals,
       ["Tổng thanh toán", i.total],
     ],
     note: i.note,

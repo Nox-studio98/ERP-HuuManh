@@ -24,7 +24,11 @@ const contactSchema = z.object({
   role: z.string().trim().max(50).nullish(),
   isReceiver: z.boolean().default(false),
 });
+const codeField = (max: number) =>
+  z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]*$/, "Mã chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới").min(2).max(max);
 const addressSchema = z.object({
+  /** Mã chi nhánh nhập tay (trống = tự sinh <mã khách>-CN01, -CN02…). Không trùng trong cùng khách. */
+  code: codeField(40).nullish(),
   label: z.string().trim().min(1).max(60),
   address: z.string().trim().min(3).max(300),
   receiverContactIndex: z.number().int().min(0).optional(),
@@ -33,6 +37,8 @@ const addressSchema = z.object({
 });
 
 const createSchema = z.object({
+  /** Mã khách nhập tay (trống = tự sinh KH-0007). Không trùng khách khác. */
+  code: codeField(30).nullish(),
   name: z.string().trim().min(1).max(150),
   type: z.literal("b2b").default("b2b"),
   taxCode: z.string().trim().max(20).nullish(),
@@ -88,6 +94,16 @@ async function nextCustomerCode(db: D1Database) {
   return `KH-${String(r!.seq).padStart(4, "0")}`;
 }
 
+/** Mã chi nhánh kế tiếp của khách: <mã khách>-CN01, -CN02… (bỏ qua số đã dùng, kể cả mã nhập tay trong `taken`). */
+function nextBranchCode(customerCode: string, taken: Set<string>) {
+  let n = 1;
+  for (const t of taken) {
+    const m = t.startsWith(`${customerCode}-CN`) ? /^\d+$/.exec(t.slice(customerCode.length + 3)) : null;
+    if (m) n = Math.max(n, Number(m[0]) + 1);
+  }
+  return `${customerCode}-CN${String(n).padStart(2, "0")}`;
+}
+
 const SEL = `SELECT cu.*, g.name AS group_name, u.full_name AS owner_name
                FROM customers cu LEFT JOIN customer_groups g ON g.id = cu.customer_group_id LEFT JOIN users u ON u.id = cu.owner_user_id`;
 
@@ -105,7 +121,7 @@ const contactShape = (r: any, pii: boolean) => ({
   id: r.id, name: r.name, phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii), role: r.role, isReceiver: !!r.is_receiver, active: !!r.active,
 });
 const addressShape = (r: any) => ({
-  id: r.id, label: r.label, address: r.address, receiverContactId: r.receiver_contact_id, deliveryNote: r.delivery_note, isDefault: !!r.is_default, active: !!r.active,
+  id: r.id, code: r.code ?? null, label: r.label, address: r.address, receiverContactId: r.receiver_contact_id, deliveryNote: r.delivery_note, isDefault: !!r.is_default, active: !!r.active,
 });
 
 async function loadCustomer(db: D1Database, id: number) {
@@ -182,7 +198,25 @@ customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
   if (overLimit && !b.creditReason) throw new AppError(422, "credit_reason_required", "Hạn mức / hạn thanh toán vượt ngưỡng cho phép, cần nhập lý do để gửi chủ duyệt", { maxLimit: th.maxLimit, maxDays: th.maxDays });
   const startLimit = overLimit ? Math.min(b.creditLimit, th.maxLimit) : b.creditLimit;
   const startDays = overLimit ? Math.min(b.paymentTermsDays, th.maxDays) : b.paymentTermsDays;
-  const code = await nextCustomerCode(db);
+  // Mã khách: nhập tay (kiểm trùng) hoặc tự sinh KH-xxxx (bỏ qua số đã bị mã nhập tay chiếm)
+  let code: string;
+  if (b.code) {
+    if (await db.prepare(`SELECT 1 FROM customers WHERE code = ?`).bind(b.code).first()) throw conflict("customer_code_taken", `Mã khách ${b.code} đã có, hãy nhập mã khác hoặc để trống để hệ thống tự sinh`);
+    code = b.code;
+  } else {
+    code = await nextCustomerCode(db);
+    for (let i = 0; i < 50 && (await db.prepare(`SELECT 1 FROM customers WHERE code = ?`).bind(code).first()); i++) code = await nextCustomerCode(db);
+  }
+  // Mã chi nhánh: nhập tay (kiểm trùng trong phiếu) hoặc tự sinh theo mã khách
+  const manual = b.addresses.map((a) => a.code).filter((x): x is string => !!x);
+  if (new Set(manual).size !== manual.length) throw conflict("branch_code_taken", "Hai chi nhánh trùng mã, hãy đổi mã");
+  const taken = new Set(manual);
+  const branchCodes = b.addresses.map((a) => {
+    if (a.code) return a.code;
+    const c2 = nextBranchCode(code, taken);
+    taken.add(c2);
+    return c2;
+  });
   const firstReceiver = b.contacts.findIndex((x) => x.isReceiver);
   const defaultIdx = Math.max(0, b.addresses.findIndex((a) => a.isDefault));
   const byCode = `(SELECT id FROM customers WHERE code = ?)`;
@@ -201,10 +235,10 @@ customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
     ...b.addresses.map((a, i) =>
       db
         .prepare(
-          `INSERT INTO customer_addresses(customer_id, label, address, receiver_contact_id, delivery_note, is_default)
-           VALUES (${byCode},?,?,(SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1 OFFSET ?),?,?)`,
+          `INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default)
+           VALUES (${byCode},?,?,?,(SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1 OFFSET ?),?,?)`,
         )
-        .bind(code, a.label, a.address, code, a.receiverContactIndex ?? firstReceiver, a.deliveryNote ?? null, i === defaultIdx ? 1 : 0),
+        .bind(code, branchCodes[i], a.label, a.address, code, a.receiverContactIndex ?? firstReceiver, a.deliveryNote ?? null, i === defaultIdx ? 1 : 0),
     ),
     auditStmt(c, { action: "customer.create", entity: "customer", entityId: code, after: { name: b.name, creditLimit: startLimit, paymentTermsDays: startDays, requestedCreditLimit: b.creditLimit, requestedPaymentTermsDays: b.paymentTermsDays, customerGroupId: b.customerGroupId }, reason: b.creditReason }),
   ];
@@ -332,8 +366,11 @@ customerRoutes.put("/customers/:id/contacts/:cid", requirePerm("b2b.write"), asy
 customerRoutes.post("/customers/:id/addresses", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
-  await loadCustomer(db, id);
+  const cu = await loadCustomer(db, id);
   const b = await parse(c, addressSchema.extend({ receiverContactId: z.number().int().positive().optional() }));
+  const existing = new Set((await db.prepare(`SELECT code FROM customer_addresses WHERE customer_id = ? AND code IS NOT NULL`).bind(id).all<{ code: string }>()).results.map((x) => x.code));
+  if (b.code && existing.has(b.code)) throw conflict("branch_code_taken", `Mã chi nhánh ${b.code} đã có trong khách này`);
+  const branchCode = b.code ?? nextBranchCode(cu.code, existing);
   if (b.receiverContactId) {
     const ct = await db.prepare(`SELECT id FROM customer_contacts WHERE id = ? AND customer_id = ?`).bind(b.receiverContactId, id).first();
     if (!ct) throw new AppError(422, "contact_not_found", "Người nhận không thuộc khách hàng");
@@ -341,11 +378,11 @@ customerRoutes.post("/customers/:id/addresses", requirePerm("b2b.write"), async 
   const stmts = [
     ...(b.isDefault ? [db.prepare(`UPDATE customer_addresses SET is_default = 0 WHERE customer_id = ?`).bind(id)] : []),
     db
-      .prepare(`INSERT INTO customer_addresses(customer_id, label, address, receiver_contact_id, delivery_note, is_default) VALUES (?,?,?,?,?,?)`)
-      .bind(id, b.label, b.address, b.receiverContactId ?? null, b.deliveryNote ?? null, b.isDefault ? 1 : 0),
-    auditStmt(c, { action: "customer.address_add", entity: "customer", entityId: id, after: { label: b.label, address: b.address } }),
+      .prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default) VALUES (?,?,?,?,?,?,?)`)
+      .bind(id, branchCode, b.label, b.address, b.receiverContactId ?? null, b.deliveryNote ?? null, b.isDefault ? 1 : 0),
+    auditStmt(c, { action: "customer.address_add", entity: "customer", entityId: id, after: { code: branchCode, label: b.label, address: b.address } }),
   ];
-  await db.batch(stmts);
+  await guarded(() => db.batch(stmts), "Mã chi nhánh đã có trong khách này");
   return c.json(await customerDetail(c, id), 201);
 });
 
@@ -356,7 +393,10 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
   const cur = await db.prepare(`SELECT * FROM customer_addresses WHERE id = ? AND customer_id = ?`).bind(aid, id).first<any>();
   if (!cur) throw notFound("address_not_found", "Không tìm thấy địa chỉ");
   const b = await parse(c, addressSchema.partial().extend({ active: z.boolean().optional(), receiverContactId: z.number().int().positive().nullish() }));
+  if (b.code && b.code !== cur.code && (await db.prepare(`SELECT 1 FROM customer_addresses WHERE customer_id = ? AND code = ? AND id <> ?`).bind(id, b.code, aid).first()))
+    throw conflict("branch_code_taken", `Mã chi nhánh ${b.code} đã có trong khách này`);
   const n = {
+    code: b.code ?? cur.code,
     label: b.label ?? cur.label,
     address: b.address ?? cur.address,
     receiver_contact_id: b.receiverContactId !== undefined ? b.receiverContactId : cur.receiver_contact_id,
@@ -374,7 +414,7 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
   }
   await db.batch([
     ...(n.is_default ? [db.prepare(`UPDATE customer_addresses SET is_default = 0 WHERE customer_id = ? AND id <> ?`).bind(id, aid)] : []),
-    db.prepare(`UPDATE customer_addresses SET label=?, address=?, receiver_contact_id=?, delivery_note=?, is_default=?, active=? WHERE id=?`).bind(n.label, n.address, n.receiver_contact_id, n.delivery_note, n.is_default, n.active, aid),
+    db.prepare(`UPDATE customer_addresses SET code=?, label=?, address=?, receiver_contact_id=?, delivery_note=?, is_default=?, active=? WHERE id=?`).bind(n.code, n.label, n.address, n.receiver_contact_id, n.delivery_note, n.is_default, n.active, aid),
     auditStmt(c, { action: "customer.address_update", entity: "customer", entityId: id, before: { addressId: aid, label: cur.label, address: cur.address, active: cur.active }, after: { addressId: aid, ...n } }),
   ]);
   return c.json(await customerDetail(c, id));

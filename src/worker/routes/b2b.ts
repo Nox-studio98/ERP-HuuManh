@@ -17,7 +17,7 @@ import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
-  cancelOrderStmts, confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, priceLines, storeIdOf, isCheckFail, DATE_RE, type LineIn,
+  cancelOrderStmts, confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
@@ -37,6 +37,8 @@ const lineIn = z.object({
   unit: z.string().min(1).max(20),
   qty: z.number().positive().max(1_000_000),
   unitPrice: z.number().int().min(0).max(10_000_000_000).optional(),
+  // Thuế GTGT của dòng (bp): 0/500/800/1000; null hoặc -1 = không chịu thuế (KCT, lưu -1). Bỏ trống = theo mặt hàng rồi tham số mặc định.
+  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
 });
 
 async function orderRow(db: D1Database, oid: number) {
@@ -149,10 +151,11 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   const cust = await loadCustomerForOrder(db, o.customer_id, b.addressId ?? o.address_id);
   const stmts: D1PreparedStatement[] = [];
   let total = o.total;
+  let subtotal = o.subtotal;
   if (b.lines) {
     const ql = o.quote_id ? (await db.prepare(`SELECT product_id, unit_price FROM quote_lines WHERE quote_id = ?`).bind(o.quote_id).all<any>()).results : undefined;
     const items = await priceLines(c, cust, b.lines as LineIn[], ql);
-    total = items.reduce((s, i) => s + i.lineTotal, 0);
+    ({ total, subtotal } = orderTotals(items));
     // nhả giữ cũ, bỏ dòng cũ (lịch sử nằm ở audit), thêm dòng mới; đơn quay về `new` để kiểm hạn mức + giữ lại
     stmts.push(
       ...(await releaseOrderStmts(db, oid)),
@@ -165,14 +168,14 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   stmts.unshift(assertStmt(db, "b2b.update", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, oid]));
   stmts.push(
     db
-      .prepare(`UPDATE orders SET address_id=?, delivery_date=?, note=?, subtotal=?, total=?, status=? WHERE id=?`)
-      .bind(b.addressId ?? o.address_id, b.deliveryDate ?? o.delivery_date, b.note ?? o.note, total, total, b.lines ? "new" : o.status, oid),
+      .prepare(`UPDATE orders SET address_id=?, delivery_date=?, note=?, subtotal=?, total=?, status=?, vat_by_line = CASE WHEN ? = 1 THEN 1 ELSE vat_by_line END WHERE id=?`)
+      .bind(b.addressId ?? o.address_id, b.deliveryDate ?? o.delivery_date, b.note ?? o.note, subtotal, total, b.lines ? "new" : o.status, b.lines ? 1 : 0, oid),
   );
   if (addressChanged) stmts.push(db.prepare(`UPDATE deliveries SET address_id=? WHERE order_id=? AND status IN ('picking','ready')`).bind(b.addressId, oid));
   stmts.push(auditStmt(c, {
     action: "b2b_order.update", entity: "b2b_order", entityId: o.code,
     before: { addressId: o.address_id, deliveryDate: o.delivery_date, total: o.total, status: o.status },
-    after: { addressId: b.addressId ?? o.address_id, deliveryDate: b.deliveryDate ?? o.delivery_date, total, relines: !!b.lines },
+    after: { addressId: b.addressId ?? o.address_id, deliveryDate: b.deliveryDate ?? o.delivery_date, subtotal, total, relines: !!b.lines },
   }));
   await db.batch(stmts);
   if (b.lines && o.status === "confirmed") {
@@ -452,6 +455,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   }
 
   let subtotal = 0;
+  let vatTotal = 0;
   let costTotal = 0;
   const invLines = [];
   for (const x of per) {
@@ -459,11 +463,13 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
     const alloc = allocByLine.get(l.id) ?? [];
     const amount = lineAmount(l.unit_price, x.delivered);
     const cost = allocationCost(alloc);
+    const vat = vatAmountOf(amount, l.vat_rate_bp ?? 0); // đơn cũ: vat_rate_bp = 0 → không đổi
     subtotal += amount;
+    vatTotal += vat;
     costTotal += cost;
     for (const a of alloc) stmts.push(db.prepare(`INSERT INTO order_line_lots(order_line_id, lot_id, qty_milli, unit_cost) VALUES (?,?,?,?)`).bind(l.id, a.lotId, a.qtyMilli, a.unitCost));
     stmts.push(
-      db.prepare(`UPDATE order_lines SET line_total = ?, cost_amount = ? WHERE id = ?`).bind(amount, cost, l.id),
+      db.prepare(`UPDATE order_lines SET line_total = ?, vat_amount = ?, cost_amount = ? WHERE id = ?`).bind(amount, vat, cost, l.id),
       db.prepare(`UPDATE delivery_lines SET delivered_milli = ?, rejected_milli = ?, reject_reason = ? WHERE delivery_id = ? AND order_line_id = ?`).bind(x.delivered, x.rejected, x.reason, did, l.id),
     );
     if (x.delivered > 0)
@@ -475,20 +481,25 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   let backorderCode: string | null = null;
   if (wantBackorder && shortLines.length) {
     backorderCode = await nextCode(db, "DS");
-    const bl = shortLines.map((x) => ({ productId: x.line.product_id, unit: x.line.unit, qtyMilli: x.line.qty_milli - x.delivered - x.rejected, unitPrice: x.line.unit_price, priceListId: x.line.price_list_id ?? null }));
-    const bTotal = bl.reduce((s, l) => s + lineAmount(l.unitPrice, l.qtyMilli), 0);
+    const bl = shortLines.map((x) => {
+      const qtyMilli = x.line.qty_milli - x.delivered - x.rejected;
+      const vatRateBp = x.line.vat_rate_bp ?? 0;
+      const lineTotal = lineAmount(x.line.unit_price, qtyMilli);
+      return { productId: x.line.product_id, unit: x.line.unit, qtyMilli, unitPrice: x.line.unit_price, priceListId: x.line.price_list_id ?? null, lineTotal, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp) };
+    });
+    const bt = orderTotals(bl);
     const when = order.delivery_date && order.delivery_date >= vnDate() ? order.delivery_date : vnDate();
     stmts.push(
       db
-        .prepare(`INSERT INTO orders(code, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by, quote_id, address_id, delivery_date, backorder_of_order_id) VALUES (?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?)`)
-        .bind(backorderCode, order.store_id, order.customer_id, bTotal, bTotal, `Giao bổ sung phần còn thiếu của ${order.code}`, user.id, order.quote_id ?? null, order.address_id, when, order.id),
-      ...bl.map((l) => orderLineInsert(db, backorderCode!, { ...l, lineTotal: lineAmount(l.unitPrice, l.qtyMilli) })),
+        .prepare(`INSERT INTO orders(code, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by, quote_id, address_id, delivery_date, backorder_of_order_id, vat_by_line) VALUES (?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?)`)
+        .bind(backorderCode, order.store_id, order.customer_id, bt.subtotal, bt.total, `Giao bổ sung phần còn thiếu của ${order.code}`, user.id, order.quote_id ?? null, order.address_id, when, order.id, order.vat_by_line ?? 0),
+      ...bl.map((l) => orderLineInsert(db, backorderCode!, l)),
     );
   }
   stmts.push(
     closeOrderShortagesStmt(db, order.id), // đơn hoàn tất: phần chưa giao (nếu có) thành đơn bổ sung, không còn chờ hàng
     db.prepare(`UPDATE deliveries SET status='delivered', delivered_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), receiver_name=? WHERE id=? AND status IN ('ready','shipping')`).bind(b.receiverName, did),
-    db.prepare(`UPDATE orders SET status='completed', subtotal=?, total=?, cost_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`).bind(subtotal, subtotal, costTotal, order.id),
+    db.prepare(`UPDATE orders SET status='completed', subtotal=?, total=?, cost_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`).bind(subtotal, subtotal + vatTotal, costTotal, order.id),
   );
   let inv: Awaited<ReturnType<typeof invoiceStmts>> | null = null;
   if (invLines.length) {

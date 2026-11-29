@@ -5,6 +5,9 @@ export interface EInvoiceLine {
   qtyMilli: number; // milli đơn vị `unit`
   unitPrice: number; // VND / đơn vị chính (theo bảng invoice_lines)
   amount: number; // thành tiền (có thể âm với hoá đơn điều chỉnh giảm)
+  /** Hoá đơn tính thuế theo dòng: thuế suất (bp, -1 = KCT) và tiền thuế của dòng. Bỏ trống = suy từ thuế suất cấp hoá đơn. */
+  vatRateBp?: number;
+  vatAmount?: number;
 }
 
 export interface EInvoiceDoc {

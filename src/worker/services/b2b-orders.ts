@@ -4,13 +4,14 @@ import { AppError, conflict, forbidden, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
 import { lineAmount } from "../lib/money";
+import { getSettingInt } from "./settings";
 import { vnDate } from "../lib/time";
 import { can } from "../lib/rbac";
 import { checkCredit, customerDebtStatus, openB2bExposure } from "./debt";
 import { assertStmt } from "./guard";
 import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
-import { currentAvgCost, resolvePrice } from "./pricing";
+import { currentAvgCost, resolvePrice, suggestFromCost } from "./pricing";
 import { unitFactor } from "./http";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
@@ -24,6 +25,8 @@ export interface LineIn {
   unit: string;
   qty: number;
   unitPrice?: number;
+  /** Thuế suất GTGT của dòng (bp): 0/500/800/1000; -1 = không chịu thuế (KCT). Bỏ trống = theo mặt hàng, rồi theo tham số mặc định. */
+  vatRateBp?: number | null;
 }
 
 export interface PricedLine {
@@ -33,6 +36,21 @@ export interface PricedLine {
   unitPrice: number;
   lineTotal: number;
   priceListId: number | null;
+  /** -1 = KCT. Tiền thuế của dòng = round(lineTotal × bp / 10000), KCT/0% = 0. */
+  vatRateBp: number;
+  vatAmount: number;
+}
+
+/** Thuế suất hợp lệ của dòng đơn sỉ (bp). -1 = Không chịu thuế (KCT). */
+export const VAT_RATES_BP = [-1, 0, 500, 800, 1000] as const;
+/** Tiền thuế của một dòng, làm tròn nửa ra xa số 0 (hoá đơn điều chỉnh âm trừ đúng số thuế đã tính lúc bán). */
+export const vatAmountOf = (lineTotal: number, bp: number) => (bp > 0 ? Math.sign(lineTotal) * Math.round((Math.abs(lineTotal) * bp) / 10000) : 0);
+
+/** Tổng đơn: tiền hàng, thuế (cộng theo dòng đã làm tròn) và tổng thanh toán. */
+export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
+  const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+  const vat = items.reduce((s, i) => s + i.vatAmount, 0);
+  return { subtotal, vat, total: subtotal + vat };
 }
 
 export async function storeIdOf(c: Ctx) {
@@ -52,8 +70,9 @@ export async function priceLines(
   const db = c.env.DB;
   const role = c.get("user").role;
   const out: PricedLine[] = [];
+  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
   for (const l of lines) {
-    const p = await db.prepare(`SELECT id, active FROM products WHERE id = ?`).bind(l.productId).first<{ id: number; active: number }>();
+    const p = await db.prepare(`SELECT id, active, vat_rate_bp FROM products WHERE id = ?`).bind(l.productId).first<{ id: number; active: number; vat_rate_bp: number | null }>();
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
     const factor = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
@@ -65,13 +84,23 @@ export async function priceLines(
       if (!ql) throw new AppError(422, "line_not_in_quote", "Mặt hàng không nằm trong báo giá", { productId: l.productId });
       unitPrice = ql.unit_price;
     } else {
-      const r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
-      priceListId = r.priceListId;
-      unitPrice = l.unitPrice ?? r.unitPrice;
-      if (l.unitPrice != null && l.unitPrice !== r.unitPrice && !can(role, "b2b.approve"))
+      let r: Awaited<ReturnType<typeof resolvePrice>> | null = null;
+      try {
+        r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
+      } catch (e) {
+        // Chưa có giá bán sỉ: nhận giá nhập tay của người có quyền duyệt, hoặc đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên
+        if (!(e instanceof AppError) || e.code !== "no_price" || l.unitPrice == null) throw e;
+        if (!can(role, "b2b.approve") && (await suggestFromCost(db, l.productId))?.suggested !== l.unitPrice) throw e;
+      }
+      priceListId = r?.priceListId ?? null;
+      unitPrice = l.unitPrice ?? r!.unitPrice;
+      if (r && l.unitPrice != null && l.unitPrice !== r.unitPrice && !can(role, "b2b.approve"))
         throw forbidden("price_override_forbidden", "Đổi giá khác bảng giá cần quyền duyệt");
     }
-    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal: lineAmount(unitPrice, qtyMilli), priceListId });
+    const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
+    if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10% hoặc KCT)", { productId: l.productId });
+    const lineTotal = lineAmount(unitPrice, qtyMilli);
+    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal, priceListId, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp) });
   }
   return out;
 }
@@ -79,14 +108,15 @@ export async function priceLines(
 export function orderLineInsert(db: D1Database, orderCode: string, l: PricedLine) {
   return db
     .prepare(
-      `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, line_total)
-       VALUES ((SELECT id FROM orders WHERE code = ?), ?,?,?,?,?,?)`,
+      `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, line_total, vat_rate_bp, vat_amount)
+       VALUES ((SELECT id FROM orders WHERE code = ?), ?,?,?,?,?,?,?,?)`,
     )
-    .bind(orderCode, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.priceListId, l.lineTotal);
+    .bind(orderCode, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.priceListId, l.lineTotal, l.vatRateBp, l.vatAmount);
 }
 
 export interface OrderInsertInput {
-  code: string; clientUuid: string; storeId: number; customerId: number; total: number; note?: string | null; userId: number;
+  /** total = tổng thanh toán (tiền hàng + thuế); subtotal = tiền hàng (mặc định = total). */
+  code: string; clientUuid: string; storeId: number; customerId: number; total: number; subtotal?: number; note?: string | null; userId: number;
   quoteId?: number | null; addressId: number; deliveryDate: string; recurringTemplateId?: number | null; importBatchId?: string | null; items: PricedLine[];
 }
 
@@ -96,10 +126,10 @@ export function orderInsertStmts(db: D1Database, o: OrderInsertInput): D1Prepare
     db
       .prepare(
         `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by,
-                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id)
-         VALUES (?,?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?,?)`,
+                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id, vat_by_line)
+         VALUES (?,?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?,?,1)`,
       )
-      .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.total, o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null),
+      .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.subtotal ?? o.total, o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null),
     ...o.items.map((i) => orderLineInsert(db, o.code, i)),
   ];
 }
@@ -172,7 +202,7 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   if (input.creditOverrideApprovalId) await assertOverrideUsable(db, input.creditOverrideApprovalId, input.customerId);
 
   const items = await priceLines(c, customer, input.lines, quoteLines);
-  const total = items.reduce((s, i) => s + i.lineTotal, 0);
+  const { subtotal, total } = orderTotals(items);
 
   const warnings: { productId: number; marginBp: number }[] = [];
   if (input.quoteId)
@@ -184,11 +214,11 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   const code = await nextCode(db, "DS");
   const storeId = await storeIdOf(c);
   const stmts: D1PreparedStatement[] = orderInsertStmts(db, {
-    code, clientUuid: input.clientUuid, storeId, customerId: input.customerId, total, note: input.note, userId: user.id,
+    code, clientUuid: input.clientUuid, storeId, customerId: input.customerId, total, subtotal, note: input.note, userId: user.id,
     quoteId: input.quoteId, addressId: input.addressId, deliveryDate: input.deliveryDate, recurringTemplateId: input.recurringTemplateId, items,
   });
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
-  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, total, lines: items.length, quoteId: input.quoteId ?? null } }));
+  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, quoteId: input.quoteId ?? null } }));
   // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
   const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));
   if (remember.length) {
@@ -253,7 +283,7 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
   if (!o) throw notFound("order_not_found", "Không tìm thấy đơn sỉ");
   if (o.status !== "new" && o.status !== "delivery_failed") throw conflict("invalid_status", `Đơn đang ở trạng thái ${o.status}`, { status: o.status });
 
-  // A-25: hạn mức nợ so theo tổng đơn CHƯA VAT (chủ đã chốt giữ nguyên), xem checkCredit
+  // Hạn mức nợ so theo orders.total = tổng thanh toán (đã gồm thuế GTGT theo dòng với đơn mới; đơn cũ không có thuế theo dòng nên không đổi), xem checkCredit
   const chk = await checkCredit(db, o.customer_id, o.total, orderId);
   let override: number | null = null;
   if (!chk.ok) {
@@ -363,14 +393,14 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const awaiting = shorts.filter((x) => x.status === "open" && x.qtyMilli > 0);
   return {
     id: o.id, code: o.code, customerId: o.customer_id, customerName: o.customer_name, status: o.status,
-    deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, note: o.note,
+    deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, vatAmount: o.total - o.subtotal, vatByLine: !!o.vat_by_line, note: o.note,
     addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, quoteId: o.quote_id,
     creditOverrideApprovalId: o.credit_override_approval_id, recurringTemplateId: o.recurring_template_id,
     createdAt: o.created_at, completedAt: o.completed_at,
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,
-      unitPrice: l.unit_price, lineTotal: l.line_total, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
+      unitPrice: l.unit_price, lineTotal: l.line_total, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
       shortMilli: shortOf(l.id)?.qtyMilli ?? 0, poCode: shortOf(l.id)?.poCode ?? null, poStatus: shortOf(l.id)?.poStatus ?? null, poExpectedDate: shortOf(l.id)?.poExpectedDate ?? null,
     })),
     awaitingStock: awaiting.length > 0,

@@ -23,6 +23,8 @@ export async function seedBase() {
     db.prepare(`INSERT INTO locations(id, store_id, code, name, sellable) VALUES (1,1,'QUAY','Quầy',1),(2,1,'HONG','Khu hàng hỏng',0)`),
     db.prepare(`INSERT INTO funds(id, store_id, code, name, type) VALUES (1,1,'TM-CH1','Tiền mặt quầy','cash'),(2,1,'NH-VCB','Ngân hàng','bank')`),
     db.prepare(`INSERT INTO customer_groups(id, code, name) VALUES (1,'le','Khách lẻ'),(2,'si_1','Sỉ cấp 1')`),
+    // Các test cũ giả định đơn sỉ không có thuế: đặt thuế suất mặc định = 0%. Test thuế theo dòng tự đặt thuế suất từng dòng / từng mặt hàng.
+    db.prepare(`UPDATE settings SET value = '0' WHERE key = 'product.default_vat_bp'`),
     db.prepare(`INSERT INTO price_lists(id, name, channel, kind, priority) VALUES (1,'Giá chung','all','base',0)`),
     db.prepare(`INSERT INTO product_groups(id, name) VALUES (1,'Trái cây nhập'),(2,'Trái cây nội')`),
     db.prepare(

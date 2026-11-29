@@ -71,7 +71,7 @@ Quy tắc bắt buộc: không có endpoint sửa tồn trực tiếp; lô `expi
 | GET | /prices/history?productId= | prices.view_sell | M3-04 giá bán theo thời gian; nếu có prices.view_cost thì kèm giá mua theo lô/NCC (M3-05) |
 | POST | /prices/bulk | prices.write | M3-03 `{priceListId, effectiveFrom?, items:[{productId, unitPrice}], note?}`; mỗi item: dòng giá cũ đang hiệu lực được set `effective_to = effectiveFrom` khi dòng mới có hiệu lực (giữ lịch sử, không UPDATE giá cũ). Nếu người tạo không có prices.approve → status `pending` + approvals (M3-09). Giá mới < avgCost → cảnh báo `belowCost:[productId]` trong response. |
 | POST | /prices/:id/approve, /prices/:id/reject | prices.approve | |
-| GET | /prices/quote?productId=&channel=&customerGroupId= | prices.view_sell | dùng `resolvePrice` |
+| GET | /prices/quote?productId=&channel=&customerGroupId=&customerId= | prices.view_sell | dùng `resolvePrice`; trả thêm `source:'price_list'` và `vatRateBp` (thuế suất hiệu lực của hàng, -1 = KCT). **Chỉ `channel=b2b`, khi chưa có giá bán** (đáng lẽ 422 `no_price`) mà mặt hàng đã từng nhập (có `lots.unit_cost`): trả `source:'suggested'`, `suggested = làm tròn LÊN nghìn(giá nhập lô mới nhất × (1 + b2b.suggest_margin_bp/10000))` (mặc định lãi 15%), `unitPrice = suggested`, `marginBp`; **chỉ khi có `prices.view_cost`** mới kèm `lastCost`, `lot:{code,receivedAt}`, `supplier`. Không ghi vào bảng giá. Chưa từng nhập hàng → vẫn 422 `no_price`. |
 | GET | /prices/suggested?groupId= | prices.view_cost | M3-07 avgCost × (1 + target_margin_bp/10000) |
 
 ## Bán hàng tại quầy — `routes/pos.ts` (M1)

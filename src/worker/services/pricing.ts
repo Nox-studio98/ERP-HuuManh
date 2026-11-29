@@ -1,4 +1,5 @@
 import { AppError } from "../lib/errors";
+import { getSettingInt } from "./settings";
 
 export type Channel = "pos" | "online" | "b2b";
 
@@ -53,4 +54,30 @@ export async function currentAvgCost(db: D1Database, productId: number) {
     .bind(productId)
     .first<{ c: number | null }>();
   return r?.c ?? null;
+}
+
+/** Làm tròn LÊN nghìn đồng (gợi ý giá không bao giờ thấp hơn giá nhập + % lãi). */
+export const roundUpThousand = (v: number) => Math.ceil(v / 1000) * 1000;
+
+/**
+ * Gợi ý giá sỉ cho mặt hàng chưa có giá bán: giá nhập gần nhất (lots.unit_cost của lô mới nhất, như gợi ý đặt hàng)
+ * × (1 + % lãi ở setting b2b.suggest_margin_bp), làm tròn lên nghìn. Chưa từng nhập hàng → null. Chỉ là gợi ý, không ghi bảng giá.
+ */
+export async function suggestFromCost(db: D1Database, productId: number) {
+  const lot = await db
+    .prepare(
+      `SELECT l.unit_cost, l.lot_code, l.received_at, s.name AS supplier_name FROM lots l LEFT JOIN suppliers s ON s.id = l.supplier_id
+        WHERE l.product_id = ? AND l.unit_cost > 0 ORDER BY l.received_at DESC, l.id DESC LIMIT 1`,
+    )
+    .bind(productId)
+    .first<{ unit_cost: number; lot_code: string | null; received_at: string; supplier_name: string | null }>();
+  if (!lot) return null;
+  const marginBp = await getSettingInt(db, "b2b.suggest_margin_bp", 1500);
+  return {
+    lastCost: lot.unit_cost,
+    marginBp,
+    suggested: roundUpThousand((lot.unit_cost * (10000 + marginBp)) / 10000),
+    lot: { code: lot.lot_code, receivedAt: lot.received_at },
+    supplier: lot.supplier_name,
+  };
 }
