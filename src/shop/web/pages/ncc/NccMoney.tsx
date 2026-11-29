@@ -21,7 +21,7 @@ export function NccDebtPage() {
   const s = data?.summary;
   return (
     <div className="ncc-page">
-      <div className="ncc-head"><div><h1>Công nợ</h1><p className="muted">Số tiền Hữu Mạnh còn phải trả bạn, hoá đơn mua và sao kê theo khoảng ngày. Số liệu lấy trực tiếp từ sổ công nợ của cửa hàng.</p></div></div>
+      <div className="ncc-head"><div><h1>Công nợ</h1><p className="muted">Số tiền Rau Huy Hùng còn phải trả bạn, hoá đơn mua và sao kê theo khoảng ngày. Số liệu lấy trực tiếp từ sổ công nợ của cửa hàng.</p></div></div>
       {loading && !data ? <Loading /> : error || !data || !s ? <ErrorBox error={error} onRetry={reload} /> : (
         <>
           <dl className="ncc-kpis">
@@ -134,7 +134,7 @@ export function NccPaymentsPage() {
   const rows = [...(data?.items ?? []), ...extra];
   return (
     <div className="ncc-page">
-      <div className="ncc-head"><div><h1>Thanh toán</h1><p className="muted">Các lần Hữu Mạnh đã thanh toán cho bạn.</p></div></div>
+      <div className="ncc-head"><div><h1>Thanh toán</h1><p className="muted">Các lần Rau Huy Hùng đã thanh toán cho bạn.</p></div></div>
       <dl className="ncc-kpis two">
         <div><dt>Số lần thanh toán{qs ? " (trong khoảng lọc)" : ""}</dt><dd>{data?.summary.count ?? "—"}</dd></div>
         <div><dt>Tổng đã thanh toán{qs ? " (trong khoảng lọc)" : ""}</dt><dd data-testid="pay-total">{data ? money(data.summary.amount) : "—"}</dd></div>

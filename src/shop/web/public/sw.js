@@ -1,4 +1,4 @@
-/* Service worker cửa hàng Hữu Mạnh.
+/* Service worker cửa hàng Rau Huy Hùng.
  * - App shell (index.html + file băm trong /assets/): cache khi dùng lần đầu, mở lại được khi mất mạng.
  * - Ảnh /img/: stale-while-revalidate (giới hạn số ảnh).
  * - KHÔNG BAO GIỜ cache /api/* (giá, tồn, đơn hàng luôn lấy mới từ server).
@@ -68,9 +68,9 @@ self.addEventListener("fetch", (e) => {
 
 self.addEventListener("push", (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Hữu Mạnh", body: e.data ? e.data.text() : "" }; }
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Rau Huy Hùng", body: e.data ? e.data.text() : "" }; }
   e.waitUntil(
-    self.registration.showNotification(d.title || "Hữu Mạnh", {
+    self.registration.showNotification(d.title || "Rau Huy Hùng", {
       body: d.body || "", tag: d.tag || undefined, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: d.url || "/" },
     }),
   );

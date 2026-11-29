@@ -189,7 +189,7 @@ try {
   await page.locator(".pcard").first().waitFor();
   const featured = await page.locator(".pcard").count();
   assert(featured >= 1, `trang chủ có ${featured} sản phẩm nổi bật`);
-  assert((await page.title()).includes("Hữu Mạnh"), "tiêu đề trang chứa tên cửa hàng");
+  assert((await page.title()).includes("Rau Huy Hùng"), "tiêu đề trang chứa tên cửa hàng");
   assert((await page.locator('meta[name="description"]').getAttribute("content")).length > 20, "có meta description");
   await noHScroll(page, "trang chủ");
   await shot(page, "shop-home.png");
@@ -476,7 +476,7 @@ try {
   // ================= 12. PWA =================
   step("PWA: manifest, service worker không cache /api");
   const mf = await (await fetch(SHOP + "/manifest.webmanifest")).json();
-  assert(mf.name === "Hữu Mạnh" && mf.icons.length >= 3, "manifest có tên “Hữu Mạnh” và biểu tượng");
+  assert(mf.name === "Rau Huy Hùng" && mf.icons.length >= 3, "manifest có tên “Rau Huy Hùng” và biểu tượng");
   const sw = await (await fetch(SHOP + "/sw.js")).text();
   assert(/startsWith\("\/api\/"\)/.test(sw) && /\/img\//.test(sw), "sw.js bỏ qua /api/*, cache ảnh /img/");
   const csp = (await fetch(SHOP + "/")).headers.get("content-security-policy") ?? "";

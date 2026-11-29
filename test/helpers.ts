@@ -19,7 +19,7 @@ export async function seedBase() {
   pwHash ??= await hashPassword(PASSWORD);
   const roles: Role[] = ["owner", "manager", "cashier", "warehouse", "accountant", "online_staff"];
   await db.batch([
-    db.prepare(`INSERT INTO stores(id, code, name) VALUES (1,'CH1','Hữu Mạnh - Cửa hàng 1')`),
+    db.prepare(`INSERT INTO stores(id, code, name) VALUES (1,'CH1','Rau Huy Hùng - Cửa hàng 1')`),
     db.prepare(`INSERT INTO locations(id, store_id, code, name, sellable) VALUES (1,1,'QUAY','Quầy',1),(2,1,'HONG','Khu hàng hỏng',0)`),
     db.prepare(`INSERT INTO funds(id, store_id, code, name, type) VALUES (1,1,'TM-CH1','Tiền mặt quầy','cash'),(2,1,'NH-VCB','Ngân hàng','bank')`),
     db.prepare(`INSERT INTO customer_groups(id, code, name) VALUES (1,'le','Khách lẻ'),(2,'si_1','Sỉ cấp 1')`),

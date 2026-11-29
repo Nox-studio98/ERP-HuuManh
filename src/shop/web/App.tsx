@@ -29,9 +29,9 @@ function Header() {
   return (
     <header className="top">
       <div className="wrap top-in">
-        <Link to="/" className="brand" aria-label="Hữu Mạnh — trang chủ">
+        <Link to="/" className="brand" aria-label="Rau Huy Hùng — trang chủ">
           <LogoMark size={34} />
-          <span className="brand-name">Hữu Mạnh<small>Trái cây tươi</small></span>
+          <span className="brand-name">Rau Huy Hùng<small>Trái cây tươi</small></span>
         </Link>
         <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/san-pham${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ""}`); }}>
           <Icon n="search" size={20} className="search-ic" />
@@ -79,7 +79,7 @@ function Footer() {
     <footer className="foot">
       <div className="wrap foot-in">
         <div>
-          <div className="brand sm"><LogoMark size={28} /><span className="brand-name">Hữu Mạnh</span></div>
+          <div className="brand sm"><LogoMark size={28} /><span className="brand-name">Rau Huy Hùng</span></div>
           <p>Trái cây tươi chọn lọc mỗi ngày, giao tận nhà tại TP. Hồ Chí Minh. Rõ nguồn gốc, cân đúng, đổi trả nếu không hài lòng.</p>
         </div>
         <ul>

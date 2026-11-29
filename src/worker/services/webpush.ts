@@ -84,7 +84,7 @@ export async function sendWebPush(env: Env, sub: PushSub, message: unknown, now 
   if (!pushConfigured(env)) throw new Error("Chưa cấu hình VAPID");
   const jwk = JSON.parse(env.VAPID_PRIVATE_KEY!) as JsonWebKey;
   const aud = new URL(sub.endpoint).origin;
-  const subject = env.VAPID_SUBJECT ?? (env.SHOP_BASE_URL?.startsWith("https://") ? env.SHOP_BASE_URL : "mailto:admin@huumanh.vn");
+  const subject = env.VAPID_SUBJECT ?? (env.SHOP_BASE_URL?.startsWith("https://") ? env.SHOP_BASE_URL : "mailto:admin@rauhuyhung.com");
   const jwt = await vapidJwt(jwk, aud, subject, now);
   const body = await encryptAes128gcm(enc.encode(JSON.stringify(message)), sub.p256dh, sub.auth);
   const res = await pushTransport.fetch(sub.endpoint, {

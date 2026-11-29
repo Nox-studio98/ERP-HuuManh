@@ -222,7 +222,7 @@ function InviteSheet({ supplier, onClose, onDone }: { supplier: any; onClose: ()
 
 function LinkSheet({ data, shopConfigured, onClose }: { data: { account: any; invite: any; reset?: boolean }; shopConfigured: boolean; onClose: () => void }) {
   const { account: a, invite: i } = data;
-  const msg = `Hữu Mạnh mời ${a.fullName} vào cổng nhà cung cấp. Mở link để đặt mật khẩu (dùng một lần, hết hạn ${fmtDateTime(i.expiresAt)}):\n${i.link ?? i.path}`;
+  const msg = `Rau Huy Hùng mời ${a.fullName} vào cổng nhà cung cấp. Mở link để đặt mật khẩu (dùng một lần, hết hạn ${fmtDateTime(i.expiresAt)}):\n${i.link ?? i.path}`;
   return (
     <Sheet portal open onClose={onClose} title="Link mời đã sẵn sàng" footer={<Button block size="lg" onClick={onClose}>Xong</Button>}>
       <div className="stack" data-testid="portal-link">

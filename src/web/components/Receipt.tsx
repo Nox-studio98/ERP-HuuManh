@@ -10,7 +10,7 @@ export function receiptText(o: ReceiptOrder, names?: Record<number, string>) {
   const L = (o.lines ?? []).map((l: any) => `${lineName(l, names)} ${qtyText(l.qtyShown ?? l.qtyMilli, l.unit)} x ${money(l.priceShown ?? l.unitPrice)} = ${money(l.lineTotal)}`);
   const C = (o.charges ?? []).map((c: any) => `${c.name}: ${money(c.amount)}`);
   const D = o.credit && o.credit.outstanding > 0 ? [`Còn nợ: ${money(o.credit.outstanding)} (hạn ${fmtDate(o.credit.dueDate)})`] : [];
-  return [`Hữu Mạnh — Hoá đơn ${o.code ?? ""}`, fmtDateTime(o.createdAt), ...L, ...C, `Tổng: ${money(o.total)}`, ...D].join("\n");
+  return [`Rau Huy Hùng — Hoá đơn ${o.code ?? ""}`, fmtDateTime(o.createdAt), ...L, ...C, `Tổng: ${money(o.total)}`, ...D].join("\n");
 }
 
 export function Receipt({ order, names, change }: { order: ReceiptOrder; names?: Record<number, string>; change?: number }) {
@@ -26,7 +26,7 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
   return (
     <div className="stack">
       <div className="receipt print-area" aria-label="Hoá đơn">
-        <div style={{ textAlign: "center", fontWeight: 700 }}>CỬA HÀNG TRÁI CÂY HỮU MẠNH</div>
+        <div style={{ textAlign: "center", fontWeight: 700 }}>CỬA HÀNG RAU HUY HÙNG</div>
         <div style={{ textAlign: "center" }}>{o.kind === "return" ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"}</div>
         <hr />
         <div className="l"><span>Số</span><span>{o.code}</span></div>

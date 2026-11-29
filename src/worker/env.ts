@@ -21,7 +21,7 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string; // var: khoá công khai P-256 dạng raw base64url (65 byte)
   VAPID_PRIVATE_KEY?: string; // secret: JWK JSON của khoá riêng P-256
   VAPID_SUBJECT?: string; // var: "mailto:..." hoặc URL https của cửa hàng (claim sub của VAPID)
-  SHOP_BASE_URL?: string; // var: origin website (vd https://huumanh.vn) để dựng link tra cứu trong email
+  SHOP_BASE_URL?: string; // var: origin website (vd https://rauhuyhung.com) để dựng link tra cứu trong email
   // Đợt 4
   ATTENDANCE_QR_SECRET?: string; // secret HMAC sinh mã QR chấm công xoay vòng (M9-13)
   // Audit: Workers Rate Limiting (wrangler "ratelimits"). Bỏ qua khi APP_ENV = 'dev' (test/local).
