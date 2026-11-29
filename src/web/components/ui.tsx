@@ -80,7 +80,7 @@ export function NumberPad({ value, onChange }: { value: number; onChange: (n: nu
   );
 }
 
-export function Sheet({ open, onClose, title, children, footer, wide, portal }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; /** render ra document.body (dùng khi mở từ trong khung chi tiết sticky) */ portal?: boolean }) {
+export function Sheet({ open, onClose, title, children, footer, wide, portal }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean | "xl"; /** render ra document.body (dùng khi mở từ trong khung chi tiết sticky) */ portal?: boolean }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -95,7 +95,7 @@ export function Sheet({ open, onClose, title, children, footer, wide, portal }: 
   if (!open) return null;
   const node = (
     <div className="sheet-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={"sheet" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
+      <div className={"sheet" + (wide ? " wide" : "") + (wide === "xl" ? " xl" : "")} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <header><h2 id={id}>{title}</h2><Button variant="ghost" className="icon-btn" aria-label="Đóng" onClick={onClose}>✕</Button></header>
         <div className="body">{children}</div>
         {footer && <footer>{footer}</footer>}

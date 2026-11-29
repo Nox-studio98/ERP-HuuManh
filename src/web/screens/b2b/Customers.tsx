@@ -86,7 +86,7 @@ function CustomerList() {
 }
 
 type ContactF = { name: string; phone: string; role: string; isReceiver: boolean };
-type AddrF = { label: string; address: string; receiver: number; isDefault: boolean };
+type AddrF = { code: string; label: string; address: string; receiver: number; isDefault: boolean };
 
 function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose: () => void; onSaved: (c: any) => void }) {
   const can = useCan();
@@ -100,14 +100,16 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
     ownerId: customer ? (customer.ownerUserId != null ? String(customer.ownerUserId) : "") : String(user?.id ?? ""),
   });
   const [contacts, setContacts] = useState<ContactF[]>([{ name: "", phone: "", role: "", isReceiver: true }]);
-  const [addrs, setAddrs] = useState<AddrF[]>([{ label: "Cửa hàng", address: "", receiver: 0, isDefault: true }]);
+  const [addrs, setAddrs] = useState<AddrF[]>([{ code: "", label: "Cửa hàng", address: "", receiver: 0, isDefault: true }]);
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const [codeMode, setCodeMode] = useState<"auto" | "manual">("auto"), [code, setCode] = useState("");
+  const codeBase = codeMode === "manual" && code.trim() ? code.trim().toUpperCase() : "KH-xxxx";
   const [creditReason, setCreditReason] = useState(""); // A-10: lý do đổi hạn mức / hạn thanh toán (bắt buộc khi đổi hoặc vượt ngưỡng)
   const creditChanged = edit && (f.creditLimit !== customer.creditLimit || f.terms !== customer.paymentTermsDays);
   const gid = Number(f.groupId || groups[0]?.id);
   const sensitiveLocked = edit && !can("b2b.approve");
   const validNew = contacts.length >= 1 && contacts.every((c) => c.name.trim()) && contacts.some((c) => c.isReceiver) && addrs.length >= 1 && addrs.every((a) => a.label.trim() && a.address.trim().length >= 3);
-  const ok = f.name.trim() && (edit || validNew);
+  const ok = f.name.trim() && (edit || validNew) && (codeMode === "auto" || edit || code.trim().length >= 2);
   const submit = async () => {
     setBusy(true); setErr("");
     try {
@@ -120,10 +122,11 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
         toast(r?.creditApprovalPending ? "Đã lưu; hạn mức / hạn thanh toán vượt ngưỡng đang chờ chủ duyệt" : "Đã lưu khách hàng", r?.creditApprovalPending ? "info" : "ok"); onSaved(r);
       } else {
         const r = await post("/customers", {
+          ...(codeMode === "manual" && code.trim() ? { code: code.trim() } : {}),
           name: f.name.trim(), type: "b2b", taxCode: f.taxCode || undefined, phone: f.phone || undefined, email: f.email || undefined, billingAddress: f.billingAddress || undefined,
           customerGroupId: gid, creditLimit: f.creditLimit, paymentTermsDays: f.terms, ownerUserId: f.ownerId ? Number(f.ownerId) : undefined,
           contacts: contacts.map((c) => ({ name: c.name.trim(), phone: c.phone || undefined, role: c.role || undefined, isReceiver: c.isReceiver })),
-          addresses: addrs.map((a) => ({ label: a.label.trim(), address: a.address.trim(), receiverContactIndex: a.receiver, isDefault: a.isDefault })),
+          addresses: addrs.map((a) => ({ ...(a.code.trim() ? { code: a.code.trim() } : {}), label: a.label.trim(), address: a.address.trim(), receiverContactIndex: a.receiver, isDefault: a.isDefault })),
           ...(creditReason.trim() ? { creditReason: creditReason.trim() } : {}),
         });
         if (r?.creditApprovalPending) toast("Hạn mức / hạn thanh toán vượt ngưỡng đang chờ chủ duyệt, tạm đặt ở mức tối đa được phép", "info");
@@ -137,6 +140,15 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
     <Sheet open wide onClose={onClose} title={edit ? `Sửa ${customer.name}` : "Thêm khách sỉ"} footer={<Button block size="lg" loading={busy} disabled={!ok || (creditChanged && creditReason.trim().length < 3)} onClick={submit}>Lưu khách hàng</Button>}>
       <div className="stack">
         {err && <Banner tone="danger">{err}</Banner>}
+        {!edit && (
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="row between wrap"><span className="lbl small muted">Mã khách</span><Segmented value={codeMode} onChange={setCodeMode} options={[{ v: "auto", label: "Tự sinh" }, { v: "manual", label: "Nhập tay" }]} /></div>
+            {codeMode === "manual"
+              ? <Input label="Nhập mã khách" placeholder="VD: KH-0007" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} hint="Chữ không dấu, số, gạch ngang. Trùng mã khách khác sẽ báo lỗi." />
+              : <div className="hint">Hệ thống tự cấp mã dạng KH-0007 khi lưu.</div>}
+          </div>
+        )}
+        {edit && <div className="muted small">Mã khách: <b>{customer.code}</b></div>}
         <Input label="Tên khách / công ty" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <div className="grid2">
           <Input label="Mã số thuế" value={f.taxCode} onChange={(e) => setF({ ...f, taxCode: e.target.value })} />
@@ -180,7 +192,10 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
               <div className="stack">
                 {addrs.map((a, i) => (
                   <div key={i} className="card flat stack" data-testid="address-row">
-                    <Input label="Tên địa chỉ" value={a.label} onChange={(e) => setA(i, { label: e.target.value })} />
+                    <div className="grid2">
+                      <Input label="Mã chi nhánh" placeholder={`Tự sinh · ${codeBase}-CN${String(i + 1).padStart(2, "0")}`} value={a.code} onChange={(e) => setA(i, { code: e.target.value.toUpperCase() })} />
+                      <Input label="Tên chi nhánh / địa chỉ" value={a.label} onChange={(e) => setA(i, { label: e.target.value })} />
+                    </div>
                     <Input label="Địa chỉ" value={a.address} onChange={(e) => setA(i, { address: e.target.value })} />
                     <Select label="Người nhận" value={String(a.receiver)} onChange={(e) => setA(i, { receiver: Number(e.target.value) })}>{contacts.map((c, j) => <option key={j} value={j}>{c.name || `Liên hệ ${j + 1}`}</option>)}</Select>
                     <div className="row between">
@@ -189,7 +204,7 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
                     </div>
                   </div>
                 ))}
-                <Button variant="soft" onClick={() => setAddrs([...addrs, { label: "", address: "", receiver: Math.max(0, contacts.findIndex((c) => c.isReceiver)), isDefault: false }])}>+ Thêm địa chỉ</Button>
+                <Button variant="soft" onClick={() => setAddrs([...addrs, { code: "", label: "", address: "", receiver: Math.max(0, contacts.findIndex((c) => c.isReceiver)), isDefault: false }])}>+ Thêm địa chỉ</Button>
               </div>
             </Card>
           </>
@@ -267,7 +282,7 @@ function InfoTab({ d, reload }: { d: any; reload: () => void }) {
         <div className="stack">
           {d.addresses.map((x: any) => (
             <div key={x.id} className="row between" style={{ opacity: x.active ? 1 : 0.5, alignItems: "flex-start" }}>
-              <div><b>{x.label}</b> {x.isDefault && <Badge tone="info">Mặc định</Badge>} {!x.active && <Badge>Ngừng</Badge>}<div className="small">{x.address}</div>
+              <div>{x.code && <span className="muted small nw">{x.code} · </span>}<b>{x.label}</b> {x.isDefault && <Badge tone="info">Mặc định</Badge>} {!x.active && <Badge>Ngừng</Badge>}<div className="small">{x.address}</div>
                 <div className="small muted">Nhận: {d.contacts.find((c: any) => c.id === x.receiverContactId)?.name ?? "—"}{x.deliveryNote ? ` · ${x.deliveryNote}` : ""}</div></div>
               {can("b2b.write") && <Button size="sm" variant="ghost" onClick={() => toggle("addresses", x)}>{x.active ? "Ngừng" : "Bật lại"}</Button>}
             </div>
@@ -289,10 +304,10 @@ function AddContact({ id, onClose, onDone }: { id: number; onClose: () => void; 
   );
 }
 function AddAddress({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ label: "", address: "", receiverContactId: String(d.contacts.find((c: any) => c.isReceiver && c.active)?.id ?? ""), deliveryNote: "", isDefault: false }), [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ code: "", label: "", address: "", receiverContactId: String(d.contacts.find((c: any) => c.isReceiver && c.active)?.id ?? ""), deliveryNote: "", isDefault: false }), [busy, setBusy] = useState(false);
   return (
-    <Sheet open onClose={onClose} title="Thêm địa chỉ giao" footer={<Button block loading={busy} disabled={!f.label.trim() || f.address.trim().length < 3} onClick={async () => { setBusy(true); try { await post(`/customers/${d.id}/addresses`, { label: f.label.trim(), address: f.address.trim(), isDefault: f.isDefault, deliveryNote: f.deliveryNote || undefined, ...(f.receiverContactId ? { receiverContactId: Number(f.receiverContactId) } : {}) }); onDone(); } catch {} finally { setBusy(false); } }}>Lưu</Button>}>
-      <div className="stack"><Input label="Tên địa chỉ" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /><Input label="Địa chỉ" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
+    <Sheet open onClose={onClose} title="Thêm địa chỉ giao" footer={<Button block loading={busy} disabled={!f.label.trim() || f.address.trim().length < 3} onClick={async () => { setBusy(true); try { await post(`/customers/${d.id}/addresses`, { ...(f.code.trim() ? { code: f.code.trim() } : {}), label: f.label.trim(), address: f.address.trim(), isDefault: f.isDefault, deliveryNote: f.deliveryNote || undefined, ...(f.receiverContactId ? { receiverContactId: Number(f.receiverContactId) } : {}) }); onDone(); } catch {} finally { setBusy(false); } }}>Lưu</Button>}>
+      <div className="stack"><Input label="Mã chi nhánh" placeholder={`Để trống: tự sinh ${d.code}-CNxx`} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} /><Input label="Tên địa chỉ" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /><Input label="Địa chỉ" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         <Select label="Người nhận" value={f.receiverContactId} onChange={(e) => setF({ ...f, receiverContactId: e.target.value })}>{d.contacts.filter((c: any) => c.active).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
         <TextArea label="Ghi chú giao hàng" value={f.deliveryNote} onChange={(e) => setF({ ...f, deliveryNote: e.target.value })} />
         <label className="row" style={{ minHeight: 44 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={f.isDefault} onChange={(e) => setF({ ...f, isDefault: e.target.checked })} /> Đặt làm mặc định</label></div>

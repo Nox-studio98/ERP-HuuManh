@@ -51,7 +51,10 @@ export function poMessage(po: any, o: PoMessageOpts): string {
 export function b2bOrderMessage(d: any, shop?: ShopInfo | null): string {
   const lines: any[] = d.lines ?? [];
   const sum = lines.reduce((s, l) => s + (l.lineTotal ?? 0), 0);
-  const fee = (d.total ?? sum) - sum;
+  const vatByLine = !!d.vatByLine; // đơn thuế theo dòng: chênh giữa tổng và tiền hàng là thuế GTGT, không phải phí khác
+  const fee = vatByLine ? 0 : (d.total ?? sum) - sum;
+  const vatRates = new Map<number, number>();
+  for (const l of lines) if ((l.vatRateBp ?? 0) > 0) vatRates.set(l.vatRateBp, (vatRates.get(l.vatRateBp) ?? 0) + (l.vatAmount ?? 0));
   const place = d.address ? ` tại ${d.addressLabel ? `${d.addressLabel} — ` : ""}${d.address}` : d.addressLabel ? ` tại ${d.addressLabel}` : "";
   const byWeight = lines.some((l) => l.sellByWeight);
   const terms = Number(d.paymentTermsDays) || 0;
@@ -59,6 +62,8 @@ export function b2bOrderMessage(d: any, shop?: ShopInfo | null): string {
     `${BRAND} xác nhận đơn ${d.code}${d.customerName ? ` — ${d.customerName}` : ""}`,
     `Giao: ${fmtDay(d.deliveryDate)}${place}`,
     ...lines.map((l, i) => `${i + 1}. ${l.productName} — ${qtyU(l.qty, l.unit)} x ${money(l.unitPrice)}/${unitLabel(l.unit)} = ${money(l.lineTotal)}`),
+    vatByLine && `Tổng tiền hàng: ${money(d.subtotal ?? sum)}`,
+    ...(vatByLine ? [...vatRates].sort((a, b) => a[0] - b[0]).map(([bp, v]) => `Thuế GTGT ${bp / 100}%: ${money(v)}`) : []),
     fee > 0 && `Phí khác: ${money(fee)}`,
     `Tổng cộng: ${money(d.total)}`,
     byWeight && WEIGHT_NOTE,

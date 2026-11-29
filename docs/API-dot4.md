@@ -135,7 +135,7 @@ Hook cron có sẵn (điền nội dung, KHÔNG sửa `scheduled.ts`): `services
 | GET | /reports/cash-flow?from=&to=&fundId= | reports.view | M6-07 `{opening, inflows:[{category, amount}], outflows:[...], closing, byFund:[...]}` từ payments + cash_vouchers + debt_payments |
 | GET | /reports/pnl-by-channel?from=&to= | reports.view | M6-06 doanh thu/giá vốn/lãi gộp theo kênh + chi phí trực tiếp (cash_vouchers.channel) + chi phí chung phân bổ theo `cost_allocation_rules` (revenue_share hoặc fixed_bp) |
 | GET/PUT | /cost-allocation-rules | finance.write | |
-| GET | /reports/vat?period= | reports.view | M6-08 đầu ra (invoices vat_amount) / đầu vào (supplier_bills vat_amount) / phải nộp [Cần xác nhận hình thức kinh doanh] |
+| GET | /reports/vat?period= | reports.view | M6-08 đầu ra (invoices vat_amount; hoá đơn tính thuế theo dòng được tách theo thuế suất từng dòng, `rateBp` = -1 là KCT) / đầu vào (supplier_bills vat_amount) / phải nộp [Cần xác nhận hình thức kinh doanh] |
 | GET/PUT | /budgets?period= | finance.view / finance.write | M6-10 |
 | GET | /reports/budget-vs-actual?period= | reports.view | thực tế theo category/line vs ngân sách, chênh lệch % |
 | — | `services/recurring-cron.ts` | — | M4-08 điền `generateRecurringOrders`: với mẫu active có weekday của **ngày mai**, `last_generated_for` ≠ ngày mai → tạo đơn qua `createB2bOrder` + `confirmOrderFlow` (ngữ cảnh user hệ thống, role manager, KHÔNG vượt hạn mức — bị chặn thì để đơn `new` + approval như bình thường), idempotent bằng clientUuid `recurring:<id>:<date>` |

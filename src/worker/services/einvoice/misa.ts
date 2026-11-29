@@ -68,8 +68,8 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
       Quantity: l.qtyMilli / 1000,
       UnitPrice: l.unitPrice,
       Amount: l.amount,
-      VATRateName: `${inv.vatRateBp / 100}%`,
-      VATAmount: inv.subtotal ? Math.round((l.amount * inv.vatAmount) / inv.subtotal) : 0,
+      VATRateName: l.vatRateBp != null ? (l.vatRateBp < 0 ? "KCT" : `${l.vatRateBp / 100}%`) : `${inv.vatRateBp / 100}%`,
+      VATAmount: l.vatAmount != null ? l.vatAmount : inv.subtotal ? Math.round((l.amount * inv.vatAmount) / inv.subtotal) : 0,
     })),
   };
 }

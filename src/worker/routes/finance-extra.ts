@@ -107,10 +107,16 @@ financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) =>
   const byRate = (
     await db
       .prepare(
-        `SELECT vat_rate_bp AS rateBp, COUNT(*) AS count, SUM(subtotal) AS base, SUM(vat_amount) AS vat
-           FROM invoices WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?
-            AND NOT EXISTS (SELECT 1 FROM orders po WHERE po.id = invoices.order_id AND po.channel = 'pos')
-          GROUP BY vat_rate_bp ORDER BY vat_rate_bp`,
+        // Hoá đơn cũ: một thuế suất ở cấp hoá đơn. Hoá đơn đơn sỉ tính thuế theo dòng (vat_by_line = 1): tách theo thuế suất từng dòng (-1 = KCT).
+        `SELECT rateBp, COUNT(DISTINCT invId) AS count, SUM(base) AS base, SUM(vat) AS vat FROM (
+           SELECT vat_rate_bp AS rateBp, id AS invId, subtotal AS base, vat_amount AS vat
+             FROM invoices WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?1 AND vat_by_line = 0
+              AND NOT EXISTS (SELECT 1 FROM orders po WHERE po.id = invoices.order_id AND po.channel = 'pos')
+           UNION ALL
+           SELECT il.vat_rate_bp, il.invoice_id, il.amount, il.vat_amount
+             FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
+            WHERE i.status <> 'cancelled' AND i.is_opening = 0 AND substr(i.issue_date,1,7) = ?1 AND i.vat_by_line = 1
+         ) GROUP BY rateBp ORDER BY rateBp`,
       )
       .bind(period)
       .all<{ rateBp: number; count: number; base: number; vat: number }>()

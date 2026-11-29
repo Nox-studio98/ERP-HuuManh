@@ -52,6 +52,30 @@ const order = {
 };
 
 describe("b2bOrderMessage", () => {
+  it("đơn thuế theo dòng: Tổng tiền hàng, từng mức Thuế GTGT, Tổng cộng; không coi thuế là phí khác", () => {
+    const vo = {
+      code: "DS-0001", customerName: "KH A", deliveryDate: "2026-12-01", vatByLine: true, subtotal: 961_000, total: 1_019_730,
+      lines: [
+        { productName: "Táo", qty: 3, unit: "kg", unitPrice: 143_000, lineTotal: 429_000, vatRateBp: 500, vatAmount: 21_450 },
+        { productName: "Nho", qty: 2, unit: "kg", unitPrice: 233_000, lineTotal: 466_000, vatRateBp: 800, vatAmount: 37_280 },
+        { productName: "Xoài", qty: 1.5, unit: "kg", unitPrice: 44_000, lineTotal: 66_000, vatRateBp: -1, vatAmount: 0 },
+      ],
+    };
+    const t = b2bOrderMessage(vo, shop);
+    expect(t).toContain("Tổng tiền hàng: 961.000 ₫");
+    expect(t).toContain("Thuế GTGT 5%: 21.450 ₫");
+    expect(t).toContain("Thuế GTGT 8%: 37.280 ₫");
+    expect(t).toContain("Tổng cộng: 1.019.730 ₫");
+    expect(t).not.toContain("Phí khác");
+    expect(t).not.toMatch(/vốn|lãi/i);
+    expect(t.indexOf("Tổng tiền hàng")).toBeLessThan(t.indexOf("Thuế GTGT 5%"));
+    expect(t.indexOf("Thuế GTGT 8%")).toBeLessThan(t.indexOf("Tổng cộng"));
+  });
+  it("đơn cũ (không vatByLine) giữ như cũ, không có dòng thuế", () => {
+    const t = b2bOrderMessage(order, shop);
+    expect(t).not.toContain("Thuế GTGT");
+    expect(t).not.toContain("Tổng tiền hàng");
+  });
   it("đủ mã, ngày giao, địa chỉ, dòng hàng, phí khác, tổng, công nợ, hotline", () => {
     const t = b2bOrderMessage(order, shop);
     expect(t).toContain("xác nhận đơn SO-0042 — Nhà hàng Hoa Sen");

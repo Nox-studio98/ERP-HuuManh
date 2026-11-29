@@ -3,7 +3,7 @@ import { nextCode } from "../lib/codes";
 import { vnDate } from "../lib/time";
 import { addDays } from "./debt";
 import { getSettingInt } from "./settings";
-import type { Ctx } from "./b2b-orders";
+import { vatAmountOf, type Ctx } from "./b2b-orders";
 
 export interface InvoiceLineIn {
   orderLineId: number;
@@ -13,6 +13,9 @@ export interface InvoiceLineIn {
   qtyMilli: number; // âm với hoá đơn điều chỉnh giảm
   unitPrice: number;
   amount: number; // âm với hoá đơn điều chỉnh giảm
+  /** Chỉ dùng khi đơn tính thuế theo dòng; tự lấy từ dòng đơn (invoiceStmts) nếu bỏ trống. -1 = KCT. */
+  vatRateBp?: number;
+  vatAmount?: number;
 }
 
 /** Job outbox theo mã hoá đơn (hoá đơn chưa có id khi dựng batch). Cùng bảng/định dạng với outbox.enqueueJobStmt. */
@@ -45,12 +48,24 @@ export async function invoiceStmts(
   const addr = !cu?.billing_address
     ? await db.prepare(`SELECT a.address FROM orders o JOIN customer_addresses a ON a.id = o.address_id WHERE o.id = ?`).bind(p.orderId).first<{ address: string }>()
     : null;
-  const vatBp = await getSettingInt(db, "invoice.vat_rate_bp", 0);
+  // Đơn tính thuế theo dòng (vat_by_line = 1): thuế từng dòng hoá đơn theo thuế suất của dòng đơn; tiền thuế gom theo mức.
+  // Đơn cũ (vat_by_line = 0): giữ nguyên cách cũ — một thuế suất ở cấp hoá đơn (setting invoice.vat_rate_bp).
+  const byLine = ((await db.prepare(`SELECT vat_by_line FROM orders WHERE id = ?`).bind(p.orderId).first<{ vat_by_line: number }>())?.vat_by_line ?? 0) === 1;
+  const rateOfLine = new Map<number, number>();
+  if (byLine) for (const r of (await db.prepare(`SELECT id, vat_rate_bp FROM order_lines WHERE order_id = ?`).bind(p.orderId).all<{ id: number; vat_rate_bp: number }>()).results) rateOfLine.set(r.id, r.vat_rate_bp);
+  const lines = p.lines.map((l) => {
+    if (!byLine) return { ...l, vatRateBp: 0, vatAmount: 0 };
+    const bp = l.vatRateBp ?? rateOfLine.get(l.orderLineId) ?? 0;
+    return { ...l, vatRateBp: bp, vatAmount: l.vatAmount ?? vatAmountOf(l.amount, bp) }; // điều chỉnh giảm: amount âm → thuế âm
+  });
+  const taxRates = [...new Set(lines.filter((l) => l.vatRateBp > 0).map((l) => l.vatRateBp))];
+  // thuế suất cấp hoá đơn: đơn cũ = setting; đơn theo dòng = mức duy nhất nếu chỉ có một mức, ngược lại 0 (chi tiết nằm ở dòng)
+  const vatBp = byLine ? (taxRates.length === 1 ? taxRates[0] : 0) : await getSettingInt(db, "invoice.vat_rate_bp", 0);
   const auto = (await getSettingInt(db, "einvoice.auto_issue_b2b", 1)) === 1;
   const issueDate = vnDate();
   const dueDate = p.dueDate ?? addDays(issueDate, cu?.payment_terms_days ?? 0);
-  const subtotal = p.lines.reduce((s, l) => s + l.amount, 0);
-  const vat = Math.round((subtotal * vatBp) / 10000);
+  const subtotal = lines.reduce((s, l) => s + l.amount, 0);
+  const vat = byLine ? lines.reduce((s, l) => s + l.vatAmount, 0) : Math.round((subtotal * vatBp) / 10000);
   const total = subtotal + vat;
   const code = await nextCode(db, "HDB");
   const jobType = p.kind === "adjustment" ? "einvoice.adjust" : "einvoice.issue";
@@ -58,20 +73,20 @@ export async function invoiceStmts(
     db
       .prepare(
         `INSERT INTO invoices(code, kind, original_invoice_id, customer_id, order_id, delivery_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total,
-                              einvoice_status, buyer_name, buyer_tax_code, buyer_address, buyer_email, note, created_by)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                              einvoice_status, buyer_name, buyer_tax_code, buyer_address, buyer_email, note, created_by, vat_by_line)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         code, p.kind, p.originalInvoiceId ?? null, p.customerId, p.orderId, p.deliveryId ?? null, issueDate, dueDate, subtotal, vatBp, vat, total,
-        auto ? "queued" : "none", cu?.name ?? null, cu?.tax_code ?? null, cu?.billing_address ?? addr?.address ?? null, cu?.email ?? null, p.note ?? null, user.id,
+        auto ? "queued" : "none", cu?.name ?? null, cu?.tax_code ?? null, cu?.billing_address ?? addr?.address ?? null, cu?.email ?? null, p.note ?? null, user.id, byLine ? 1 : 0,
       ),
-    ...p.lines.map((l) =>
+    ...lines.map((l) =>
       db
         .prepare(
-          `INSERT INTO invoice_lines(invoice_id, order_line_id, product_id, description, unit, qty_milli, unit_price, amount)
-           VALUES ((SELECT id FROM invoices WHERE code = ?), ?,?,?,?,?,?,?)`,
+          `INSERT INTO invoice_lines(invoice_id, order_line_id, product_id, description, unit, qty_milli, unit_price, amount, vat_rate_bp, vat_amount)
+           VALUES ((SELECT id FROM invoices WHERE code = ?), ?,?,?,?,?,?,?,?,?)`,
         )
-        .bind(code, l.orderLineId, l.productId, l.description, l.unit, l.qtyMilli, l.unitPrice, l.amount),
+        .bind(code, l.orderLineId, l.productId, l.description, l.unit, l.qtyMilli, l.unitPrice, l.amount, l.vatRateBp, l.vatAmount),
     ),
   ];
   if (auto) stmts.push(enqueueJobByInvoiceCode(db, jobType, code));

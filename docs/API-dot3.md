@@ -72,6 +72,7 @@ Base `/api`. Đơn vị giá hiển thị = đơn vị chính sản phẩm (`bas
 | — | khớp sao kê | — | mở rộng nhập sao kê (Đợt 2) để tự khớp nội dung chứa mã đơn `DH...` với payment_intents pending đúng số tiền |
 | GET/POST/PUT | /delivery-zones, /delivery-slots | orders.online.manage (ghi: approvals.decide) | |
 | GET/PUT | /products/:id/online | products.write | `{slug, description, publishedOnline, featured, allowPreorder, onlineSort, onlineStepMilli}`; slug tự sinh từ tên (normalizeVi) nếu trống |
+| POST/PUT | /products, /products/:id | products.write | thêm `vatRateBp?` (0/500/800/1000, -1 = KCT, null = theo `product.default_vat_bp`; PUT bỏ trống = giữ nguyên); `GET /products` trả thêm `defaultVatBp` ở cấp ngoài cùng và `vatRateBp` mỗi mặt hàng |
 | POST | /products/:id/images | products.write | upload multipart (jpg/png/webp, ≤ 2 MB, kiểm magic bytes) → R2 `products/<id>/<uuid>.<ext>`; DELETE /products/:id/images/:idx; PUT thứ tự |
 | GET/POST/PUT/DELETE | /cms/banners, /cms/posts | products.write | ảnh upload như trên vào `cms/` |
 | GET | /shop-accounts?q=&b2bStatus=pending | customers.view_pii | |

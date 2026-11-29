@@ -11,9 +11,10 @@ import { useCan } from "../../store";
 import { MessageSheet } from "../../components/MessageSheet";
 import { b2bOrderMessage } from "../../lib/message-templates";
 import {
-  Back, CreditBlocked, CustomerSelect, DELIVERY_STATUS, waitLabel, EINVOICE, INVOICE_KIND, LinesEditor, Lnk, QUOTE_STATUS, ReasonSheet, deliveryTone, einvTone, linePayload, orderTone, qparam, q3, qtyU, ymd,
-  type CustomerLite, type EditLine,
+  Back, CreditBlocked, CustomerSelect, DELIVERY_STATUS, waitLabel, EINVOICE, INVOICE_KIND, Lnk, QUOTE_STATUS, ReasonSheet, deliveryTone, einvTone, orderTone, qparam, q3, qtyU, ymd,
+  type CustomerLite,
 } from "./kit";
+import { OrderLinesGrid, gridPayload, gridPrice, gridTotals, lineFor, vatLabel, type GridLine } from "./OrderLines";
 
 export default function B2bOrders() {
   const path = usePath();
@@ -89,7 +90,7 @@ function OrderForm({ presetCustomerId, onClose, onCreated }: { presetCustomerId?
   const can = useCan();
   const [cust, setCust] = useState<any>(null);
   const [mode, setMode] = useState<"lines" | "quote">("lines");
-  const [lines, setLines] = useState<EditLine[]>([]);
+  const [lines, setLines] = useState<GridLine[]>([]);
   const [addr, setAddr] = useState(""), [date, setDate] = useState(todayVN(1)), [note, setNote] = useState("");
   const [quoteId, setQuoteId] = useState(""), [qtys, setQtys] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
@@ -109,6 +110,20 @@ function OrderForm({ presetCustomerId, onClose, onCreated }: { presetCustomerId?
     return [...items<any>(a), ...items<any>(b)];
   }, [cust?.id]);
   const quote = useAsync(() => (quoteId ? get(`/quotes/${quoteId}`) : Promise.resolve(null)), [quoteId]);
+  const recent = useAsync(async () => (cust ? items<any>(await get(`/customers/${cust.id}/history`, undefined, { silent: true }).then((r) => r?.orders ?? [])).slice(0, 5) : []), [cust?.id]);
+
+  const copyOrder = async (o: any) => {
+    try {
+      const d = await get(`/b2b/orders/${o.id}`, undefined, { silent: true });
+      const ids = [...new Set<number>(d.lines.map((l: any) => l.productId))];
+      const ps = items<any>(await get("/products", { ids: ids.join(","), limit: 100 }, { silent: true }));
+      // số lượng + thuế suất của dòng giữ nguyên (đơn cũ chưa có thuế theo dòng: theo hàng), giá tính lại theo hiện tại
+      const made = (await Promise.all(d.lines.map(async (l: any) => { const p = ps.find((x: any) => x.id === l.productId && x.active); return p ? lineFor(p, { groupId: cust.customerGroupId, customerId: cust.id }, { qty: l.qty, unit: l.unit, ...(d.vatByLine ? { vat: l.vatRateBp } : {}) }) : null; }))).filter(Boolean) as GridLine[];
+      const skipped = d.lines.length - made.length;
+      setLines((prev) => [...prev, ...made]); setMode("lines");
+      toast(`Đã sao chép ${made.length} hàng từ ${o.code}${skipped ? ` (bỏ ${skipped} hàng đã ngừng bán)` : ""}`, "ok");
+    } catch { toast("Không sao chép được đơn này", "error"); }
+  };
 
   const fail = async (e: unknown) => {
     if (e instanceof ApiError) {
@@ -128,47 +143,85 @@ function OrderForm({ presetCustomerId, onClose, onCreated }: { presetCustomerId?
         const r = await post(`/quotes/${quote.data.id}/convert`, { addressId: Number(addrId), deliveryDate: date, note: note || undefined, clientUuid: uid, lines: Object.entries(qtys).filter(([, v]) => v > 0).map(([k, v]) => ({ productId: Number(k), qty: v })) }, { silent: true });
         toast(`Đã tạo đơn ${r.code}`, "ok"); onCreated(r.id);
       } else {
-        const r = await post("/b2b/orders", { customerId: cust.id, addressId: Number(addrId), deliveryDate: date, note: note || undefined, lines: linePayload(lines, can("b2b.approve")), clientUuid: uid }, { silent: true });
+        const r = await post("/b2b/orders", { customerId: cust.id, addressId: Number(addrId), deliveryDate: date, note: note || undefined, lines: gridPayload(lines, can("b2b.approve")), clientUuid: uid }, { silent: true });
         toast(`Đã tạo đơn ${r.code}${r.status === "confirmed" ? " và giữ hàng" : ""}`, "ok"); onCreated(r.id);
       }
     } catch (e) { await fail(e); } finally { setBusy(false); }
   };
-  const ready = cust && addrId && date && (mode === "lines" ? lines.length > 0 && lines.every((l) => l.qty > 0) : quote.data && quote.data.lines.every((l: any) => l.qty != null || qtys[l.productId] > 0));
+  const missing = lines.filter((l) => !(l.qty > 0)).length;
+  const noPrice = lines.filter((l) => l.qty > 0 && gridPrice(l) <= 0).length;
+  const totals = gridTotals(lines);
+  const ready = cust && addrId && date && (mode === "lines" ? lines.length > 0 && missing === 0 && noPrice === 0 : quote.data && quote.data.lines.every((l: any) => l.qty != null || qtys[l.productId] > 0));
+  const dbt = cust?.debt;
+  const footer = !res ? (
+    <div className="og-save">
+      <div className="og-save-info">
+        {mode === "lines" && missing > 0 ? <span className="og-warn" data-testid="missing-count">Còn {missing} dòng chưa có số lượng</span> : mode === "lines" && noPrice > 0 ? <span className="og-warn">{noPrice} dòng chưa có giá</span> : mode === "lines" && lines.length > 0 ? <span className="muted">{lines.length} hàng</span> : null}
+        {mode === "lines" && <span>Tổng thanh toán <b className="money">{money(totals.total)}</b></span>}
+      </div>
+      <span className="row"><Button variant="ghost" onClick={onClose}>Huỷ</Button><Button loading={busy} disabled={!ready} onClick={submit}>Lưu</Button></span>
+    </div>
+  ) : undefined;
   return (
-    <Sheet open wide onClose={onClose} title="Tạo đơn sỉ" footer={!res ? <Button block size="lg" loading={busy} disabled={!ready} onClick={submit}>Tạo đơn & giữ hàng</Button> : undefined}>
+    <Sheet open wide="xl" onClose={onClose} title="Tạo đơn bán sỉ" footer={footer}>
       {res?.kind === "blocked" ? (
         <CreditBlocked details={res.details} orderLink={res.orderId ? <Button onClick={() => onCreated(res.orderId!)}>Mở đơn đã tạo</Button> : undefined} />
       ) : res?.kind === "stock" ? (
         <div className="stack"><Banner>Đơn đã tạo nhưng <b>không đủ tồn khả dụng</b> để giữ hàng. Nhập thêm hàng rồi bấm "Giữ hàng lại" trên đơn.</Banner>{res.orderId && <Button onClick={() => onCreated(res.orderId!)}>Mở đơn</Button>}</div>
       ) : (
-        <div className="stack">
-          <CustomerSelect value={cust} onChange={pickCustomer} />
-          {cust && (
-            <>
-              {cust.debt?.overdueAmount > 0 && <Banner>Khách đang có nợ quá hạn {money(cust.debt.overdueAmount)} — đơn mới sẽ phải chờ chủ duyệt.</Banner>}
-              <Select label="Địa chỉ giao" value={addrId} onChange={(e) => setAddr(e.target.value)}>{addrs.map((a: any) => <option key={a.id} value={a.id}>{a.label} — {a.address}</option>)}</Select>
-              <Input label="Ngày giao" type="date" min={todayVN()} value={date} onChange={(e) => setDate(e.target.value)} />
-              <Segmented value={mode} onChange={setMode} options={[{ v: "lines", label: "Nhập hàng" }, { v: "quote", label: "Từ báo giá" }]} />
-              {mode === "lines" ? (
-                <LinesEditor lines={lines} setLines={setLines} groupId={cust.customerGroupId} customerId={cust.id} allowPrice={can("b2b.approve")} showCost={false} />
-              ) : (
-                <div className="stack">
-                  {quotes.loading ? <Spinner /> : !(quotes.data ?? []).length ? <EmptyState title="Khách chưa có báo giá còn hiệu lực" /> : (
-                    <Select label="Báo giá" value={quoteId} onChange={(e) => { setQuoteId(e.target.value); setQtys({}); }}>
-                      <option value="">— Chọn báo giá —</option>{(quotes.data ?? []).map((q: any) => <option key={q.id} value={q.id}>{q.code} · {QUOTE_STATUS[q.status]} · {money(q.subtotal)}</option>)}
-                    </Select>
-                  )}
-                  {quote.data && quote.data.lines.map((l: any) => (
-                    <div key={l.id} className="card flat row between wrap">
-                      <div><b>{l.productName}</b><div className="small muted">Giá báo {money(l.unitPrice)}/{unitLabel(l.unit)}</div></div>
-                      {l.qty != null ? <b>{qtyU(l.qty, l.unit)}</b> : <div style={{ width: 130 }}><DecInput label={`SL (${unitLabel(l.unit)})`} value={qtys[l.productId] ?? ""} onChange={(n) => setQtys({ ...qtys, [l.productId]: n })} /></div>}
-                    </div>
-                  ))}
+        <div className={"of-layout" + (cust ? " has-side" : "")}>
+          <div className="stack of-main">
+            <div className="of-head">
+              <div className="stack" style={{ flex: 1, minWidth: 0 }}>
+                <div className="of-title">Thông tin khách và phiếu</div>
+                <CustomerSelect value={cust} onChange={pickCustomer} />
+                {cust && <div className="muted small">{cust.groupName ? `Nhóm giá: ${cust.groupName}` : null}{dbt ? ` · Dư nợ ${money(dbt.balance)} / hạn mức ${money(dbt.creditLimit)}` : null}</div>}
+              </div>
+              {mode === "lines" && cust && <div className="of-total"><span className="muted small">Tổng tiền thanh toán</span><b className="money">{money(totals.total)}</b></div>}
+            </div>
+            {cust && (
+              <>
+                {cust.debt?.overdueAmount > 0 && <Banner>Khách đang có nợ quá hạn {money(cust.debt.overdueAmount)} — đơn mới sẽ phải chờ chủ duyệt.</Banner>}
+                <div className="grid2">
+                  <Select label="Chi nhánh / địa chỉ giao" value={addrId} onChange={(e) => setAddr(e.target.value)}>{addrs.map((a: any) => <option key={a.id} value={a.id}>{a.code ? `${a.code} · ` : ""}{a.label} — {a.address}</option>)}</Select>
+                  <Input label="Ngày giao" type="date" min={todayVN()} value={date} onChange={(e) => setDate(e.target.value)} />
                 </div>
-              )}
-              <TextArea label="Ghi chú" value={note} onChange={(e) => setNote(e.target.value)} />
-              <div className="hint">Trình tự: kiểm tra hạn mức & nợ quá hạn rồi mới giữ tồn theo lô (FEFO).</div>
-            </>
+                <Segmented value={mode} onChange={setMode} options={[{ v: "lines", label: "Nhập hàng" }, { v: "quote", label: "Từ báo giá" }]} />
+                {mode === "lines" ? (
+                  <OrderLinesGrid lines={lines} setLines={(f) => setLines(f)} groupId={cust.customerGroupId} customerId={cust.id} canPrice={can("b2b.approve")} canCost={can("prices.view_cost")}
+                    subtitle={`${cust.name}${cust.groupName ? ` · Nhóm giá ${cust.groupName}` : ""}`} />
+                ) : (
+                  <div className="stack">
+                    {quotes.loading ? <Spinner /> : !(quotes.data ?? []).length ? <EmptyState title="Khách chưa có báo giá còn hiệu lực" /> : (
+                      <Select label="Báo giá" value={quoteId} onChange={(e) => { setQuoteId(e.target.value); setQtys({}); }}>
+                        <option value="">— Chọn báo giá —</option>{(quotes.data ?? []).map((q: any) => <option key={q.id} value={q.id}>{q.code} · {QUOTE_STATUS[q.status]} · {money(q.subtotal)}</option>)}
+                      </Select>
+                    )}
+                    {quote.data && quote.data.lines.map((l: any) => (
+                      <div key={l.id} className="card flat row between wrap">
+                        <div><b>{l.productName}</b><div className="small muted">Giá báo {money(l.unitPrice)}/{unitLabel(l.unit)}</div></div>
+                        {l.qty != null ? <b>{qtyU(l.qty, l.unit)}</b> : <div style={{ width: 130 }}><DecInput label={`SL (${unitLabel(l.unit)})`} value={qtys[l.productId] ?? ""} onChange={(n) => setQtys({ ...qtys, [l.productId]: n })} /></div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <TextArea label="Diễn giải / ghi chú" value={note} onChange={(e) => setNote(e.target.value)} />
+                <div className="hint">Trình tự: kiểm tra hạn mức & nợ quá hạn rồi mới giữ tồn theo lô (FEFO). Hạn mức tính theo tổng thanh toán (đã gồm thuế).</div>
+              </>
+            )}
+          </div>
+          {cust && (
+            <aside className="of-side" aria-label="Phiếu gần đây của khách">
+              <div className="of-title">Phiếu gần đây của khách</div>
+              <div className="muted small">{cust.name} · {recent.data?.length ?? 0} đơn mới nhất</div>
+              {recent.loading ? <Spinner /> : !(recent.data ?? []).length ? <div className="hint">Khách chưa có đơn sỉ nào.</div> : (recent.data ?? []).map((o: any) => (
+                <div key={o.id} className="of-recent" data-testid="recent-order">
+                  <div className="row between"><b className="nw">{o.code}</b><Badge tone={orderTone(o.status)}>{ORDER_STATUS[o.status] ?? o.status}</Badge></div>
+                  <div className="row between small"><span className="muted">{ymd(o.createdAt)}</span><span className="money">{money(o.total)}</span></div>
+                  <Button size="sm" variant="soft" onClick={() => copyOrder(o)}>Sao chép</Button>
+                </div>
+              ))}
+            </aside>
           )}
         </div>
       )}
@@ -235,8 +288,16 @@ function OrderDetail({ id }: { id: number }) {
           { key: "q", label: "SL", right: true, render: (l: any) => qtyU(l.qty, l.unit) },
           { key: "p", label: "Đơn giá", right: true, render: (l: any) => <span className="money">{money(l.unitPrice)}</span> },
           { key: "r", label: "Giữ tồn", render: rs },
+          ...(d.vatByLine ? [{ key: "v", label: "Thuế", right: true, render: (l: any) => <span className="nw">{vatLabel(l.vatRateBp)}{l.vatAmount ? <span className="muted"> · {money(l.vatAmount)}</span> : null}</span> }] : []),
           { key: "t", label: "Thành tiền", right: true, render: (l: any) => <span className="money">{money(l.lineTotal)}</span> },
         ]} />
+        {d.vatByLine && (
+          <div className="og-sum" style={{ marginLeft: "auto", marginTop: 12 }} data-testid="order-totals">
+            <div><span>Tổng tiền hàng</span><b className="money">{money(d.subtotal)}</b></div>
+            {vatByRate(d.lines).map(([bp, v]) => <div key={bp}><span>Thuế GTGT {bp / 100}%</span><span className="money">{money(v)}</span></div>)}
+            <div className="og-sum-total"><span>Tổng thanh toán</span><b className="money">{money(d.total)}</b></div>
+          </div>
+        )}
       </Card>
       {d.note && <div className="small muted">Ghi chú: {d.note}</div>}
       <div className="row wrap">
@@ -271,6 +332,12 @@ function OrderDetail({ id }: { id: number }) {
     </div>
   );
 }
+
+const vatByRate = (lines: any[]) => {
+  const m = new Map<number, number>();
+  for (const l of lines) if (l.vatRateBp > 0) m.set(l.vatRateBp, (m.get(l.vatRateBp) ?? 0) + l.vatAmount);
+  return [...m].sort((a, b) => a[0] - b[0]);
+};
 
 function EditSheet({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
   const cu = useAsync(() => get(`/customers/${d.customerId}`), [d.customerId]);

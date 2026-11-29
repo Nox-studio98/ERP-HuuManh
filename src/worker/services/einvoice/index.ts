@@ -26,12 +26,12 @@ export async function getProvider(env: Env): Promise<EInvoiceProvider> {
 export async function loadInvoiceDoc(db: D1Database, invoiceId: number): Promise<(EInvoiceDoc & { status: string; einvoiceStatus: string; originalInvoiceId: number | null }) | null> {
   const i = await db.prepare(`SELECT * FROM invoices WHERE id = ?`).bind(invoiceId).first<any>();
   if (!i) return null;
-  const { results } = await db.prepare(`SELECT description, unit, qty_milli, unit_price, amount FROM invoice_lines WHERE invoice_id = ? ORDER BY id`).bind(invoiceId).all<any>();
+  const { results } = await db.prepare(`SELECT description, unit, qty_milli, unit_price, amount, vat_rate_bp, vat_amount FROM invoice_lines WHERE invoice_id = ? ORDER BY id`).bind(invoiceId).all<any>();
   return {
     id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, subtotal: i.subtotal, vatRateBp: i.vat_rate_bp, vatAmount: i.vat_amount, total: i.total,
     buyerName: i.buyer_name, buyerTaxCode: i.buyer_tax_code, buyerAddress: i.buyer_address, buyerEmail: i.buyer_email, note: i.note,
     einvoiceNo: i.einvoice_no, einvoiceSeries: i.einvoice_series,
-    lines: results.map((l) => ({ description: l.description, unit: l.unit, qtyMilli: l.qty_milli, unitPrice: l.unit_price, amount: l.amount })),
+    lines: results.map((l) => ({ description: l.description, unit: l.unit, qtyMilli: l.qty_milli, unitPrice: l.unit_price, amount: l.amount, ...(i.vat_by_line ? { vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount } : {}) })),
     status: i.status, einvoiceStatus: i.einvoice_status, originalInvoiceId: i.original_invoice_id,
   };
 }
