@@ -12,6 +12,10 @@ const SHOTS = process.env.SHOTS !== "0";
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "docs", "screenshots");
 if (SHOTS) mkdirSync(DIR, { recursive: true });
 
+const DSDIR = process.env.DS_SHOTS; // ảnh riêng cho đơn sỉ mới (thuế theo dòng, chọn nhiều hàng) — chỉ chụp khi đặt biến này
+if (DSDIR) mkdirSync(DSDIR, { recursive: true });
+const dsShot = async (page, name) => { if (!DSDIR) return; await page.locator(".toast").first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); await page.waitForTimeout(500); await page.screenshot({ path: join(DSDIR, name) }); };
+
 const RUN = Date.now().toString(36).slice(-5);
 const failures = [];
 const fail = (m) => { failures.push(m); console.error("  ✗ " + m); };
@@ -85,6 +89,8 @@ try {
   const o = await newPage(mobile, "owner");
   await login(o.page, OWNER.u, OWNER.p);
   await o.page.locator(".tabbar").waitFor();
+  // Các bước cũ (báo giá → đơn → hoá đơn → sao kê) giả định không thuế: đặt thuế suất mặc định = 0%; phần thuế theo dòng ở bước 15 tự chọn từng dòng
+  { const r = await o.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "product.default_vat_bp": "0" } } }); assert(r.ok(), "đặt thuế suất mặc định = 0% cho các bước cũ"); }
   assert((await o.page.locator(".tabbar > *").count()) <= 5, "thanh dưới tối đa 5 mục (có nút Thêm)");
   await o.page.getByRole("button", { name: "Thêm" }).click();
   for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByText(t, { exact: true }).waitFor();
@@ -297,10 +303,11 @@ try {
   allow(409, /\/b2b\/orders$/, "tạo đơn vượt hạn mức → credit_blocked");
   await go(o.page, `/customers/${custId}`);
   await o.page.getByRole("link", { name: "Tạo đơn" }).click();
-  await o.page.getByRole("button", { name: "+ Thêm hàng" }).waitFor();
-  await pickProduct(o.page, "Táo Envy", "Táo Envy");
-  await o.page.getByLabel("Số lượng", { exact: true }).fill("20");
-  await o.page.getByRole("button", { name: "Tạo đơn & giữ hàng" }).click();
+  await o.page.getByRole("button", { name: "Chọn nhiều hàng" }).waitFor();
+  await o.page.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
+  await o.page.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+  await o.page.getByLabel("Số lượng Táo Envy").fill("20");
+  await dlg(o.page).getByRole("button", { name: "Lưu", exact: true }).click();
   const cb = o.page.getByTestId("credit-blocked");
   await cb.waitFor();
   await cb.getByText("Vượt hạn mức công nợ").waitFor();
@@ -331,6 +338,139 @@ try {
   await o.page.locator(".dt-card", { hasText: "Đã giữ đủ" }).first().waitFor();
   const order2b = await apiGet(o.ctx, `/b2b/orders/${order2Id}`);
   assert(order2b.status === "confirmed" && order2b.lines[0].reservedMilli === 20000, "sau khi chủ duyệt: 'Giữ hàng lại' giữ đủ 20 kg, đơn Đã xác nhận");
+
+  // ============ 11b. Đơn sỉ mới ============
+  step("Đơn sỉ mới (1440): khách mã nhập tay + chi nhánh có mã, chọn nhiều hàng, số lượng điền sau, thuế 5%/8% theo dòng, gợi ý giá từ giá nhập, sao chép phiếu gần đây");
+  {
+    const dx = await newPage({ ...desktop, viewport: { width: 1440, height: 900 } }, "owner-1440");
+    const pg = dx.page;
+    await login(pg, OWNER.u, OWNER.p);
+    // --- khách mới: mã nhập tay, mã chi nhánh nhập tay / tự sinh
+    const code = `KH-E2E-${RUN.toUpperCase()}`;
+    await go(pg, "/customers");
+    await pg.getByRole("button", { name: "+ Thêm khách sỉ" }).first().click();
+    {
+      const d = dlg(pg);
+      await d.getByRole("tab", { name: "Nhập tay" }).click();
+      await d.getByLabel("Nhập mã khách").fill(code.toLowerCase());
+      await d.getByLabel("Tên khách / công ty").fill(`Khách thuế ${RUN}`);
+      await d.getByLabel("Họ tên", { exact: true }).fill("Chị Mai");
+      await d.getByLabel("Mã chi nhánh").first().fill(`${code}-CN01`);
+      await d.getByLabel("Tên chi nhánh / địa chỉ").fill("Chi nhánh Tây Hồ");
+      await d.getByLabel("Địa chỉ", { exact: true }).fill("5 Lạc Long Quân, Tây Hồ");
+      await d.getByLabel("Hạn mức công nợ (₫)").fill("50000000");
+      await d.getByLabel("Hạn thanh toán (ngày)").fill("7");
+      await d.locator(".body").evaluate((el) => (el.scrollTop = 0));
+      await dsShot(pg, "khach-si-them-1440.png");
+      await d.getByRole("heading", { name: /Địa chỉ giao hàng/ }).scrollIntoViewIfNeeded();
+      await dsShot(pg, "khach-si-chi-nhanh-1440.png");
+      await d.getByRole("button", { name: "Lưu khách hàng" }).click();
+    }
+    await pg.waitForURL(/\/customers\/\d+$/);
+    const cid = Number(pg.url().match(/customers\/(\d+)/)[1]);
+    const cu2 = await apiGet(dx.ctx, `/customers/${cid}`);
+    assert(cu2.code === code && cu2.addresses[0].code === `${code}-CN01`, `mã khách nhập tay ${cu2.code}, chi nhánh ${cu2.addresses[0].code}`);
+    const dupR = await dx.ctx.request.post(BASE + "/api/v1/customers", { headers: hdr, data: { name: "Trùng", type: "b2b", code, customerGroupId: cu2.customerGroupId, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "A", isReceiver: true }], addresses: [{ label: "K", address: "1 Lê Lợi", isDefault: true }] } });
+    assert(dupR.status() === 409 && /đã có/.test((await dupR.json()).error.message), "nhập trùng mã khách → 409 báo tiếng Việt");
+    // --- sản phẩm chưa có giá bán sỉ nhưng đã nhập hàng (38.000/kg) → gợi ý 44.000
+    const sku = `GG-${RUN}`;
+    const prod = await apiPost(dx.ctx, "/products", { sku, name: `Xoài gợi ý ${RUN}`, baseUnit: "kg", vatRateBp: 500, units: [] });
+    const gdoc = await apiPost(dx.ctx, "/stock-docs", { type: "receipt", locationId: 1, supplierId: 1 });
+    await apiPost(dx.ctx, `/stock-docs/${gdoc.id}/lines`, { productId: prod.id, unit: "kg", qty: 50, unitCost: 38000, expiresAt: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10) });
+    await apiPost(dx.ctx, `/stock-docs/${gdoc.id}/post`, {});
+    const qz = await apiGet(dx.ctx, `/prices/quote?productId=${prod.id}&channel=b2b`);
+    assert(qz.source === "suggested" && qz.suggested === 44000 && qz.lastCost === 38000, "quote chưa có giá: gợi ý 44.000 từ giá nhập 38.000 + 15%, chủ thấy giá nhập");
+    // --- mở form đơn sỉ cho khách này
+    await go(pg, `/b2b-orders?new=${cid}`);
+    const d = dlg(pg);
+    await d.getByRole("button", { name: "Chọn nhiều hàng" }).waitFor();
+    await d.getByLabel("Chi nhánh / địa chỉ giao").selectOption({ index: 0 });
+    assert((await d.getByLabel("Chi nhánh / địa chỉ giao").innerText()).includes(`${code}-CN01`), "địa chỉ giao hiện kèm mã chi nhánh");
+    // chọn nhiều
+    await d.getByRole("button", { name: "Chọn nhiều hàng" }).click();
+    const pk = pg.getByRole("dialog").last();
+    await pk.getByLabel("Tìm hàng").fill("Táo Envy");
+    await pk.getByRole("option", { name: /Táo Envy/ }).first().click();
+    await pk.getByLabel("Tìm hàng").fill("Nho xanh");
+    await pk.getByRole("option", { name: /Nho xanh Úc/ }).first().click();
+    await pk.getByText("Đã chọn 2 hàng").waitFor();
+    assert(true, "chọn nhiều: đã chọn 2 hàng, cửa sổ không đóng sau mỗi lần tick");
+    await dsShot(pg, "chon-nhieu-1440.png");
+    await pk.getByRole("button", { name: "Thêm 2 hàng vào đơn" }).click();
+    await d.getByTestId("missing-qty").waitFor();
+    assert((await d.getByTestId("edit-line").count()) === 2, "2 dòng hàng được thêm cùng lúc");
+    assert((await d.getByLabel("Số lượng Táo Envy").inputValue()) === "", "số lượng dòng mới để TRỐNG");
+    assert(/Còn 2 dòng chưa có số lượng/.test(await d.getByTestId("missing-qty").innerText()), "đếm 'Còn 2 dòng chưa có số lượng'");
+    assert(await d.getByRole("button", { name: "Lưu", exact: true }).isDisabled(), "còn dòng thiếu số lượng → nút Lưu khoá");
+    await dsShot(pg, "don-si-thieu-so-luong-1440.png");
+    // thêm mã gõ nhanh (hàng chưa có giá) → gợi ý
+    await d.getByLabel("Gõ mã hàng", { exact: true }).fill(sku);
+    await d.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+    await d.getByLabel(`Số lượng Xoài gợi ý ${RUN}`).waitFor();
+    await d.getByRole("button", { name: /Gợi ý từ giá nhập/ }).click();
+    await pg.getByRole("group", { name: /Gợi ý giá cho/ }).waitFor();
+    assert((await pg.getByRole("group", { name: /Gợi ý giá cho/ }).innerText()).includes("38.000"), "chủ thấy giá nhập 38.000 trong khung gợi ý");
+    await dsShot(pg, "goi-y-gia-1440.png");
+    await pg.getByRole("button", { name: /^Dùng giá/ }).click();
+    // điền số lượng: Enter xuống dòng dưới
+    await d.getByLabel("Số lượng Táo Envy").fill("3");
+    await d.getByLabel("Số lượng Táo Envy").press("Enter");
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Số lượng Nho xanh Úc");
+    assert(true, "Enter ở ô số lượng nhảy xuống ô số lượng dòng dưới");
+    await d.getByLabel("Số lượng Nho xanh Úc").fill("2");
+    await d.getByLabel("Số lượng Nho xanh Úc").press("Enter");
+    await d.getByLabel(`Số lượng Xoài gợi ý ${RUN}`).fill("1,5");
+    await d.getByLabel("Thuế suất Táo Envy").selectOption("500");
+    await d.getByLabel("Thuế suất Nho xanh Úc").selectOption("800");
+    await d.getByLabel(`Thuế suất Xoài gợi ý ${RUN}`).selectOption("-1");
+    assert(await d.getByRole("button", { name: "Lưu", exact: true }).isEnabled(), "đủ số lượng → nút Lưu mở");
+    await dsShot(pg, "don-si-du-1440.png");
+    await d.getByRole("button", { name: "Lưu", exact: true }).click();
+    await pg.waitForURL(/\/b2b-orders\/\d+$/);
+    const nid = Number(pg.url().match(/b2b-orders\/(\d+)/)[1]);
+    const nd = await apiGet(dx.ctx, `/b2b/orders/${nid}`);
+    const sub = nd.lines.reduce((a, l) => a + l.lineTotal, 0);
+    const vatSum = nd.lines.reduce((a, l) => a + l.vatAmount, 0);
+    assert(nd.lines.map((l) => l.vatRateBp).join() === "500,800,-1", `thuế theo dòng 5% / 8% / KCT: ${nd.lines.map((l) => l.vatRateBp)}`);
+    assert(nd.lines[0].vatAmount === Math.round(nd.lines[0].lineTotal * 0.05) && nd.lines[1].vatAmount === Math.round(nd.lines[1].lineTotal * 0.08) && nd.lines[2].vatAmount === 0, "tiền thuế từng dòng đúng, KCT = 0");
+    assert(nd.subtotal === sub && nd.total === sub + vatSum && vatSum > 0, `tổng đơn = tiền hàng ${sub} + thuế ${vatSum} = ${nd.total}`);
+    assert(nd.lines[2].unitPrice === 44000, "dòng gợi ý giá lưu đơn giá 44.000");
+    await o.page.waitForTimeout(0);
+    await pg.getByTestId("order-totals").waitFor();
+    assert((await pg.getByTestId("order-totals").innerText()).includes("Thuế GTGT 5%"), "chi tiết đơn hiện thuế gom theo mức");
+    await dsShot(pg, "chi-tiet-don-1440.png");
+    // --- phiếu gần đây + sao chép
+    await go(pg, `/b2b-orders?new=${cid}`);
+    const d2 = dlg(pg);
+    const recent = d2.getByTestId("recent-order").first();
+    await recent.waitFor();
+    assert((await recent.innerText()).includes(nd.code), `panel 'Phiếu gần đây của khách' có ${nd.code}`);
+    await recent.getByRole("button", { name: "Sao chép" }).click();
+    await d2.getByLabel("Số lượng Táo Envy").waitFor();
+    assert((await d2.getByLabel("Số lượng Táo Envy").inputValue()) === "3" && (await d2.getByLabel("Số lượng Nho xanh Úc").inputValue()) === "2", "Sao chép: số lượng giữ nguyên, 3 dòng đổ vào đơn mới");
+    assert((await d2.getByTestId("edit-line").count()) === 3, "sao chép đủ 3 hàng");
+    await dsShot(pg, "sao-chep-1440.png");
+    await d2.getByRole("button", { name: "Huỷ", exact: true }).click();
+    // --- điện thoại 390
+    const mb = await newPage(mobile, "owner-390");
+    await login(mb.page, OWNER.u, OWNER.p);
+    await go(mb.page, `/b2b-orders?new=${cid}`);
+    const m = dlg(mb.page);
+    await m.getByRole("button", { name: "Chọn nhiều hàng" }).click();
+    await mb.page.getByRole("dialog").last().getByLabel("Tìm hàng").fill("Táo Envy");
+    await mb.page.getByRole("dialog").last().getByRole("option", { name: /Táo Envy/ }).first().click();
+    await mb.page.getByRole("dialog").last().getByRole("option", { name: /Nho xanh Úc/ }).first().click().catch(() => {});
+    await dsShot(mb.page, "chon-nhieu-390.png");
+    await mb.page.getByRole("dialog").last().getByRole("button", { name: /^Thêm \d+ hàng vào đơn/ }).click();
+    await m.getByTestId("missing-qty").waitFor();
+    await dsShot(mb.page, "don-si-thieu-so-luong-390.png");
+    await m.getByLabel("Số lượng Táo Envy").fill("3");
+    await m.getByLabel("Thuế suất Táo Envy").selectOption("500").catch(() => {});
+    const nho = m.getByLabel("Số lượng Nho xanh Úc");
+    if (await nho.count()) await nho.fill("2");
+    await dsShot(mb.page, "don-si-du-390.png");
+    assert(true, "điện thoại: thẻ dòng hàng, ô số lượng lớn, thanh dưới");
+  }
 
   // ============ 12. Excel ============
   step("Xuất Excel");

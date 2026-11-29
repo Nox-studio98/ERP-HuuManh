@@ -62,14 +62,14 @@ export default function Products() {
             { key: "l", label: "", render: (p) => <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setLabel(p); }}>Tem</Button> },
           ]} />
       )}
-      {edit && <ProductForm p={edit === "new" ? null : edit} groups={groups.data ?? []} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
+      {edit && <ProductForm p={edit === "new" ? null : edit} groups={groups.data ?? []} defVatBp={list.extra?.defaultVatBp ?? 500} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
       {label && <LabelSheet p={label} onClose={() => setLabel(null)} />}
     </div>
   );
 }
 
-function ProductForm({ p, groups, onClose, onSaved }: { p: Product | null; groups: { id: number; name: string }[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ groupId: p?.groupId ? String(p.groupId) : "", sku: p?.sku ?? "", name: p?.name ?? "", baseUnit: p?.baseUnit ?? "kg", sellByWeight: !!p?.sellByWeight, origin: p?.origin ?? "", barcode: p?.barcode ?? "", shelfLifeDays: p?.shelfLifeDays ?? ("" as number | ""), minStock: p?.minStockMilli != null ? p.minStockMilli / 1000 : ("" as number | "") });
+function ProductForm({ p, groups, defVatBp, onClose, onSaved }: { p: Product | null; groups: { id: number; name: string }[]; defVatBp: number; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ groupId: p?.groupId ? String(p.groupId) : "", sku: p?.sku ?? "", name: p?.name ?? "", baseUnit: p?.baseUnit ?? "kg", sellByWeight: !!p?.sellByWeight, origin: p?.origin ?? "", barcode: p?.barcode ?? "", shelfLifeDays: p?.shelfLifeDays ?? ("" as number | ""), minStock: p?.minStockMilli != null ? p.minStockMilli / 1000 : ("" as number | ""), vat: ((p as any)?.vatRateBp == null ? "" : String((p as any).vatRateBp)) as string });
   const [units, setUnits] = useState<UnitRow[]>((p?.units ?? []).filter((u) => u.unit !== p?.baseUnit).map((u) => ({ unit: u.unit, factor: u.factorMilli / 1000, barcode: u.barcode ?? "" })));
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"info" | "online">("info");
@@ -82,6 +82,7 @@ function ProductForm({ p, groups, onClose, onSaved }: { p: Product | null; group
       ...(f.groupId ? { groupId: Number(f.groupId) } : {}), sku: f.sku.trim(), name: f.name.trim(), baseUnit: f.baseUnit, sellByWeight: f.sellByWeight,
       ...(f.origin ? { origin: f.origin } : {}), ...(f.barcode ? { barcode: f.barcode } : {}),
       ...(typeof f.shelfLifeDays === "number" ? { shelfLifeDays: f.shelfLifeDays } : {}), ...(typeof f.minStock === "number" ? { minStockMilli: Math.round(f.minStock * 1000) } : {}),
+      vatRateBp: f.vat === "" ? null : Number(f.vat), // "" = theo mặc định
       units: [{ unit: f.baseUnit, factorMilli: 1000 }, ...units.filter((u) => u.unit && Number(u.factor) > 0).map((u) => ({ unit: u.unit, factorMilli: Math.round(Number(u.factor) * 1000), ...(u.barcode ? { barcode: u.barcode } : {}) }))],
     };
     try {
@@ -101,6 +102,11 @@ function ProductForm({ p, groups, onClose, onSaved }: { p: Product | null; group
           <Input label="Xuất xứ" value={f.origin} onChange={(e) => set("origin", e.target.value)} />
         </div>
         <label className="row" style={{ minHeight: 44 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={f.sellByWeight} onChange={(e) => set("sellByWeight", e.target.checked)} /> Bán theo cân (nhập kg lẻ)</label>
+        <Select label="Thuế suất GTGT" value={f.vat} onChange={(e) => set("vat", e.target.value)} data-testid="vat-select">
+          <option value="">Theo mặc định ({defVatBp / 100}%)</option>
+          <option value="0">0%</option><option value="500">5%</option><option value="800">8%</option><option value="1000">10%</option><option value="-1">Không chịu thuế (KCT)</option>
+        </Select>
+        <div className="hint" style={{ marginTop: -8 }}>Dùng khi lập đơn sỉ: mỗi dòng hàng tự lấy thuế suất này, đổi được ngay trên đơn. Tham số mặc định chỉnh ở Cài đặt.</div>
         <Input label="Mã vạch" value={f.barcode} onChange={(e) => set("barcode", e.target.value)} hint="Để trống: hệ thống tự sinh mã nội bộ." />
         <div className="grid2">
           <DecInput label="Hạn dùng (ngày)" value={f.shelfLifeDays} onChange={(n) => set("shelfLifeDays", n)} />

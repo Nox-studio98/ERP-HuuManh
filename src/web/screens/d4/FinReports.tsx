@@ -180,7 +180,7 @@ function Vat({ period }: { period: string }) {
       <div className="tiles"><Tile label="Thuế đầu ra" value={money(d.output.vat)} sub={`${d.output.count} hoá đơn bán`} /><Tile label="Thuế đầu vào" value={money(d.input.vat)} sub={`${d.input.count} hoá đơn mua`} /><Tile label={d.payable >= 0 ? "Tạm tính phải nộp" : "Được khấu trừ"} value={money(Math.abs(d.payable))} tone={d.payable >= 0 ? "warn" : "ok"} /><Tile label="Doanh thu chịu thuế" value={money(d.output.base)} /></div>
       <Card title="Đầu ra theo thuế suất">
         {d.output.byRate.length === 0 ? <div className="muted">Không có hoá đơn bán trong kỳ.</div> : <div className="scrollx"><table className="tbl"><thead><tr><th>Thuế suất</th><th className="r">Số HĐ</th><th className="r">Doanh thu</th><th className="r">Thuế</th></tr></thead>
-          <tbody>{d.output.byRate.map((x: any) => <tr key={x.rateBp}><td>{bpPct(x.rateBp)}</td><td className="r">{x.count}</td><td className="r">{money(x.base)}</td><td className="r">{money(x.vat)}</td></tr>)}</tbody></table></div>}
+          <tbody>{d.output.byRate.map((x: any) => <tr key={x.rateBp}><td>{x.rateBp < 0 ? "Không chịu thuế" : bpPct(x.rateBp)}</td><td className="r">{x.count}</td><td className="r">{money(x.base)}</td><td className="r">{money(x.vat)}</td></tr>)}</tbody></table></div>}
       </Card>
       <Card title="Đầu vào (hoá đơn nhà cung cấp)"><div className="totals"><div><span className="muted">Tổng giá trị</span><span className="money">{money(d.input.total)}</span></div><div><span className="muted">Thuế GTGT đầu vào</span><span className="money">{money(d.input.vat)}</span></div></div></Card>
       <Banner tone="info">{d.notice}</Banner>
