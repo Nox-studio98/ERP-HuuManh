@@ -1,0 +1,32 @@
+{
+  "name": "huyhung",
+  "like": "matcha",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "font",
+      "value": "'Be Vietnam Pro', system-ui, sans-serif",
+      "source": "dial"
+    },
+    {
+      "thing": "accent",
+      "value": "#1d7f46",
+      "source": "dial"
+    },
+    {
+      "thing": "--color-background-body",
+      "value": "#f6f7f2",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "background-color",
+      "value": "#f6f7f2",
+      "source": "property",
+      "on": "app-shell",
+      "mode": "light"
+    }
+  ],
+  "lifted": [],
+  "palette": "9cfc6c1e5940d69cc7828f36c4eabf7ff8d894604256584fdaf3b24eaefe87ad"
+}

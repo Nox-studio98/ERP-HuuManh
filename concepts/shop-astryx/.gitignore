@@ -1,0 +1,7 @@
+node_modules
+dist
+ref
+themes/*/preview*.png
+themes/*/preview.html
+themes/*/sheet*.html
+themes/*/*.png
