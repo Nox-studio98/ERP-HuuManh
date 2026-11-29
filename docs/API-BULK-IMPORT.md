@@ -39,7 +39,7 @@ Model: `@cf/google/gemma-4-26b-a4b-it`, `reasoning_effort: "none"`, `temperature
 
 **Quy tắc TỔNG (không tự nhận số):** dòng cộng các ô không khớp cột TỔNG → mọi ô có số của dòng là `review` (kèm `suggest` = TỔNG − các ô còn lại); ô tô màu mà model không đọc được và là ô duy nhất thiếu → số điền sẵn theo TỔNG nhưng vẫn `review` (`machine = null`); giao diện khoá nút Tạo đơn tới khi người duyệt chọn/nhập từng ô (hoặc "giữ nguyên cả dòng"). Tạo đơn dùng `POST /b2b/orders/batch` với `source: "image"` — số lượng vẫn do server kiểm.
 
-**Hạn mức:** `bulk.image_daily_limit` (Cài đặt › Bán hàng & giá, mặc định 30 ảnh/ngày giờ VN, cho cả cửa hàng). Giữ chỗ trong một `db.batch` với `assertStmt` nên gửi song song không vượt; lần lỗi (`failed`) không tính.
+**Hạn mức:** `bulk.image_daily_limit` (Cài đặt › Bán hàng & giá, mặc định 10 ảnh/ngày giờ VN (chủ chốt 29/11), cho cả cửa hàng). Giữ chỗ trong một `db.batch` với `assertStmt` nên gửi song song không vượt; lần lỗi (`failed`) không tính.
 
 | Lỗi | Mã | Khi |
 |---|---|---|

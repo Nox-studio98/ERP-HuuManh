@@ -325,7 +325,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db().prepare(`DELETE FROM bulk_image_reads`).run();
-  await setLimit(30);
+  await setLimit(10);
   setAi(aiOk([{ name: "Cà", total: 3, qty: [1, 2] }, { name: "Bí", total: 4, qty: [4, null] }]));
 });
 
@@ -338,7 +338,7 @@ describe("POST /bulk-import/read-image", () => {
     expect(r.body.rows.map((x: any) => x.cells)).toEqual([[1, 2], [4, null]]);
     expect(r.body.rows.every((x: any) => !x.review)).toBe(true);
     expect(r.body.usedToday).toBe(1);
-    expect(r.body.dailyLimit).toBe(30);
+    expect(r.body.dailyLimit).toBe(10);
     expect(r.body.neurons).toBe(30);
     expect((await testEnv.FILES.list()).objects.length).toBe(before);
     const a = await db().prepare(`SELECT after_json FROM audit_log WHERE action='bulk.image_read' ORDER BY id DESC LIMIT 1`).first<any>();
@@ -367,7 +367,7 @@ describe("POST /bulk-import/read-image", () => {
     expect(r.body.error.message).toMatch(/Dán từ Excel/);
     expect((await db().prepare(`SELECT COUNT(*) n FROM bulk_image_reads`).first<any>()).n).toBe(0);
     const st = await api("owner", "GET", "/api/v1/bulk-import/image-status");
-    expect(st.body).toMatchObject({ aiConfigured: false, usedToday: 0, dailyLimit: 30 });
+    expect(st.body).toMatchObject({ aiConfigured: false, usedToday: 0, dailyLimit: 10 });
   });
 
   it("kiểm tra đầu vào (zod): ảnh không phải data URL, cột vượt số chi nhánh, mặt nạ sai kích thước, khách không tồn tại", async () => {

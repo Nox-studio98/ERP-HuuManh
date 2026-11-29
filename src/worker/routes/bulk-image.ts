@@ -17,7 +17,7 @@ import { AiQuotaError, MAX_TILES, buildGrid, readTile, type AiRunner, type TileI
 
 export const bulkImageRoutes = new Hono<AppBindings>();
 
-const DEFAULT_DAILY_LIMIT = 30;
+const DEFAULT_DAILY_LIMIT = 10;
 const MAX_TILE_BYTES = 2_500_000; // chuỗi data URL của một dải
 const MAX_TOTAL_BYTES = 12_000_000;
 const MAX_BRANCHES = 40;

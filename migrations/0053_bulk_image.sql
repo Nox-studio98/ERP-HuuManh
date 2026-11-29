@@ -25,4 +25,4 @@ CREATE TABLE bulk_image_reads (
 CREATE INDEX idx_bulk_image_reads_day ON bulk_image_reads(day, status);
 
 INSERT OR IGNORE INTO settings(key, value, note) VALUES
-  ('bulk.image_daily_limit', '30', 'Nhập hàng loạt: số ảnh bảng tối đa được đọc bằng AI mỗi ngày (giờ VN) cho cả cửa hàng');
+  ('bulk.image_daily_limit', '10', 'Nhập hàng loạt: số ảnh bảng tối đa được đọc bằng AI mỗi ngày (giờ VN) cho cả cửa hàng');
