@@ -334,7 +334,7 @@ export function CheckoutPage() {
           {!me && ts.node}
           {formErr && <Notice kind="err">{formErr}</Notice>}
           <button className="btn lg block" type="submit" disabled={busy || (!me && !ts.ready)}>{busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(quote?.total ?? subtotal)}`}</button>
-          <p className="muted small center">Bằng việc đặt hàng, bạn đồng ý để Hữu Mạnh liên hệ giao hàng theo thông tin trên.</p>
+          <p className="muted small center">Bằng việc đặt hàng, bạn đồng ý để Rau Huy Hùng liên hệ giao hàng theo thông tin trên.</p>
         </aside>
       </form>
 

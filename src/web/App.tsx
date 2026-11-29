@@ -163,7 +163,7 @@ function Shell() {
   useEffect(() => {
     if (!cur && nav.length && (path === "/" || path === "")) navigate(nav.find((n) => n.path === "/dashboard")?.path ?? nav[0].path, true);
   }, [cur, path, nav.length]); // eslint-disable-line
-  useEffect(() => { document.title = (cur ? cur.label + " · " : "") + "Hữu Mạnh ERP"; }, [cur]);
+  useEffect(() => { document.title = (cur ? cur.label + " · " : "") + "Rau Huy Hùng ERP"; }, [cur]);
   const setColl = (v: boolean) => { setCollapsed(v); lsSet("hm_sb_collapsed", v ? "1" : "0"); };
   const toggleGroup = (g: string) => setClosedGroups((c) => { const n = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; lsSet("hm_nav_closed", JSON.stringify(n)); return n; });
   const toggleFav = (p: string) => setFavs((c) => { const n = c.includes(p) ? c.filter((x) => x !== p) : [...c, p]; lsSet("hm_nav_fav", JSON.stringify(n)); return n; });
@@ -205,7 +205,7 @@ function Shell() {
     <div className={"shell" + (collapsed ? " sb-collapsed" : "")}>
       <nav className={"sidebar" + (collapsed ? " collapsed" : "")} aria-label="Điều hướng chính">
         <div className="brand">
-          <img src="/icon.svg" alt="" /><span className="brand-name">Hữu Mạnh</span>
+          <img src="/icon.svg" alt="" /><span className="brand-name">Rau Huy Hùng</span>
           <button type="button" className="sidebar-toggle" onClick={() => setColl(!collapsed)} aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} title={collapsed ? "Mở rộng" : "Thu gọn"}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={collapsed ? "M13 6l6 6-6 6M5 6l6 6-6 6" : "M11 6l-6 6 6 6M19 6l-6 6 6 6"} /></svg>
           </button>
@@ -214,7 +214,7 @@ function Shell() {
         {groups(visible).map(({ g, items }) => sideGroup(g, items, g))}
       </nav>
       <header className="topbar">
-        <h1>{cur?.label ?? "Hữu Mạnh"}</h1>
+        <h1>{cur?.label ?? "Rau Huy Hùng"}</h1>
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
         <ShiftIndicator path={path} />
         <SyncBadge />

@@ -52,9 +52,9 @@ export const useQuery = () => {
 /** document.title + meta description cho từng trang. */
 export function usePageMeta(title: string, description?: string) {
   useEffect(() => {
-    document.title = title ? `${title} · Hữu Mạnh` : "Hữu Mạnh — Trái cây tươi giao tận nhà";
+    document.title = title ? `${title} · Rau Huy Hùng` : "Rau Huy Hùng — Trái cây tươi giao tận nhà";
     let m = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (!m) { m = document.createElement("meta"); m.name = "description"; document.head.appendChild(m); }
-    m.content = description ?? "Trái cây tươi chọn lọc mỗi ngày, giao nhanh tại TP. Hồ Chí Minh. Hữu Mạnh — tươi ngon, rõ nguồn gốc.";
+    m.content = description ?? "Trái cây tươi chọn lọc mỗi ngày, giao nhanh tại TP. Hồ Chí Minh. Rau Huy Hùng — tươi ngon, rõ nguồn gốc.";
   }, [title, description]);
 }

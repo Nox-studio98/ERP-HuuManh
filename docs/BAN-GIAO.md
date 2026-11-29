@@ -6,6 +6,8 @@ Tài liệu này dành cho **người/tài khoản tiếp nhận** (kể cả m�
 
 ## 1. Trạng thái nhanh
 
+> **Đổi thương hiệu (29/11/2026):** tên hiển thị đã đổi từ "Hữu Mạnh" sang **"Rau Huy Hùng"** (giao diện, phiếu in, PDF, email, thông báo đẩy, cổng NCC, website). Tên miền production: website `https://rauhuyhung.com`, ERP `https://app.rauhuyhung.com`. Định danh kỹ thuật (Worker `huu-manh-*`, D1/R2, package) và bản demo `*.noxelis.co` giữ nguyên. Migration `0052_brand_rau_huy_hung.sql` chỉ đổi giá trị mặc định cũ. Dòng tagline "Trái cây tươi" giữ nguyên.
+
 | Hạng mục | Trạng thái | Ở đâu |
 |---|---|---|
 | `main` | Gồm mọi thứ tới PR #22 (Bảng chấm công + tài liệu bàn giao), gộp ngày 26/11/2026 | `origin/main` |

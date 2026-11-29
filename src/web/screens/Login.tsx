@@ -15,7 +15,7 @@ export default function Login() {
       <form className="card stack" onSubmit={submit} aria-labelledby="lt">
         <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 8 }}>
           <img className="logo" src="/icon.svg" alt="" />
-          <h1 id="lt">Hữu Mạnh ERP</h1>
+          <h1 id="lt">Rau Huy Hùng ERP</h1>
           <div className="muted small">Đăng nhập để bắt đầu ca làm việc</div>
         </div>
         <Input label="Tên đăng nhập" value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" autoCapitalize="none" required />

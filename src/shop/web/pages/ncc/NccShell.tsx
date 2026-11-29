@@ -23,9 +23,9 @@ const safeNext = (n: string | null) => (n && /^\/ncc(\/|$|\?)/.test(n) && !/^\/n
 
 function Brand({ sub }: { sub?: string }) {
   return (
-    <Link to="/ncc" className="brand" aria-label="Hữu Mạnh — cổng nhà cung cấp">
+    <Link to="/ncc" className="brand" aria-label="Rau Huy Hùng — cổng nhà cung cấp">
       <LogoMark size={34} />
-      <span className="brand-name">Hữu Mạnh<small>{sub ?? "Cổng nhà cung cấp"}</small></span>
+      <span className="brand-name">Rau Huy Hùng<small>{sub ?? "Cổng nhà cung cấp"}</small></span>
     </Link>
   );
 }
@@ -76,7 +76,7 @@ function AuthShell({ title, sub, children }: { title: string; sub?: string; chil
           {sub && <p className="muted">{sub}</p>}
           {children}
         </div>
-        <p className="ncc-auth-foot muted small">Cổng dành riêng cho nhà cung cấp của Hữu Mạnh. Chưa có tài khoản? Vui lòng liên hệ cửa hàng để được mời.</p>
+        <p className="ncc-auth-foot muted small">Cổng dành riêng cho nhà cung cấp của Rau Huy Hùng. Chưa có tài khoản? Vui lòng liên hệ cửa hàng để được mời.</p>
       </div>
     </div>
   );
@@ -105,7 +105,7 @@ function LoginPage() {
     } catch (x) { setErr(errMsg(x)); ts.reset(); } finally { setBusy(false); }
   };
   return (
-    <AuthShell title="Đăng nhập" sub="Xem đơn đặt hàng, công nợ và thanh toán với Hữu Mạnh.">
+    <AuthShell title="Đăng nhập" sub="Xem đơn đặt hàng, công nợ và thanh toán với Rau Huy Hùng.">
       <form onSubmit={submit} noValidate>
         <Field id="ncc-email" label="Email">{(p) => <input {...p} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
         <Field id="ncc-pw" label="Mật khẩu">{(p) => <input {...p} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>

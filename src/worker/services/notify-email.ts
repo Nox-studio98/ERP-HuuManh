@@ -19,7 +19,7 @@ const wrap76 = (s: string) => s.replace(/(.{76})/g, "$1\r\n");
 
 /** Dựng thư RFC 822 tối thiểu (UTF-8, text/plain, base64). Chống chèn header bằng cách bỏ CR/LF trong mọi trường. */
 export function buildRfc822(m: { from: string; to: string; subject: string; text: string; messageId?: string; date?: Date }) {
-  const id = m.messageId ?? `${crypto.randomUUID()}@${header(m.from).split("@")[1]?.replace(/[^\w.-]/g, "") || "huumanh.vn"}`;
+  const id = m.messageId ?? `${crypto.randomUUID()}@${header(m.from).split("@")[1]?.replace(/[^\w.-]/g, "") || "rauhuyhung.com"}`;
   return [
     `From: ${header(m.from)}`,
     `To: ${header(m.to)}`,
@@ -60,7 +60,7 @@ export const cloudflareSender = {
 export async function sendEmail(env: Env, msg: EmailMsg): Promise<{ provider: string; sent: boolean }> {
   const provider = await setting(env.DB, "notify.email_provider", "fake");
   if (provider === "cloudflare") {
-    const from = await setting(env.DB, "notify.email_from", "Hữu Mạnh <no-reply@huumanh.vn>");
+    const from = await setting(env.DB, "notify.email_from", "Rau Huy Hùng <no-reply@rauhuyhung.com>");
     await cloudflareSender.send(env, from, msg);
     await sysAudit(env.DB, { action: "notify.email", entity: "email", after: { provider, template: msg.template, to: maskEmail(msg.to), ...msg.ref } });
     return { provider, sent: true };

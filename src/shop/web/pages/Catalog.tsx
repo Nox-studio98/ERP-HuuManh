@@ -18,7 +18,7 @@ export function Catalog() {
   const [inStock, setInStock] = useState(false);
   const groups = useAsync(() => api<Home>("/home").then((h) => h.groups), []);
   const gName = groups.data?.find((g) => String(g.id) === groupId)?.name;
-  usePageMeta(q ? `Tìm “${q}”` : gName ?? "Tất cả trái cây", q ? `Kết quả tìm kiếm “${q}” tại Hữu Mạnh` : `Mua ${gName ?? "trái cây"} tươi tại Hữu Mạnh, giao tận nhà.`);
+  usePageMeta(q ? `Tìm “${q}”` : gName ?? "Tất cả trái cây", q ? `Kết quả tìm kiếm “${q}” tại Rau Huy Hùng` : `Mua ${gName ?? "trái cây"} tươi tại Rau Huy Hùng, giao tận nhà.`);
 
   const [items, setItems] = useState<Card[]>([]);
   const [next, setNext] = useState<string | null>(null);
