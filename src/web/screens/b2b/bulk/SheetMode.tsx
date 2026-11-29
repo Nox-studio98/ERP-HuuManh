@@ -2,7 +2,7 @@ import "./bulk.css";
 import "./bulk-sheet.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, post } from "../../../api";
-import { Badge, Banner, Button, Card, Input, Sheet } from "../../../components/ui";
+import { Badge, Banner, Button, Card, Input, Sheet, Spinner } from "../../../components/ui";
 import { toast } from "../../../components/toast";
 import { money, unitLabel, uuid } from "../../../format";
 import { useCan } from "../../../store";
@@ -11,6 +11,8 @@ import { ProductPicker, reloadCatalog, type Prod } from "../../d4/shared";
 import { QuickProduct, storedUnit } from "./QuickProduct";
 import { UnitFix } from "./ChatMode";
 import type { SourceProps } from "./BulkImport";
+import ImageReview from "./ImageReview";
+import type { ImageSession } from "./image-grid";
 
 /** Kết quả `POST /bulk-import/parse-sheet` (đã camelize). */
 export type SheetColumn = {
@@ -34,7 +36,8 @@ type Match = { status: "ok" | "guess" | "choose" | "missing"; productId?: number
 type Price = { unitPrice: number | null; factorMilli: number };
 type Created = { batchId: string; creditBlocked: boolean; approvalId: number | null; total: number; orders: { id: number; code: string; addressId: number; status: string; total: number }[] };
 
-export type SheetModeProps = SourceProps;
+/** `image` có mặt khi bảng đến từ nguồn "Ảnh bảng" (ImageMode): bảng đã đọc sẵn, ô được tô màu theo độ chắc chắn và có bước duyệt ô "cần xem". */
+export type SheetModeProps = SourceProps & { image?: ImageSession };
 
 const ckey = (p: number, u: string) => `${p}|${u}`;
 const lineAmt = (price: number, qty: number, factor: number) => Math.round((price * Math.round(qty * factor)) / 1000);
@@ -58,7 +61,7 @@ async function matchAll(customerId: number, names: string[]): Promise<Map<string
 /** Tên ĐVT khách ghi → mã đơn vị gợi ý khi tạo nhanh sản phẩm. */
 const guessStored = (u: string | null) => (u ? storedUnit(u.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim().toLowerCase()) : undefined);
 
-export default function SheetMode({ customerId, deliveryDate, setBar, setStep, openBatch }: SheetModeProps) {
+export default function SheetMode({ customerId, deliveryDate, setBar, setStep, openBatch, image }: SheetModeProps) {
   const can = useCan();
   const canCreate = can("products.write") && can("prices.write");
   const [tsv, setTsv] = useState("");
@@ -79,21 +82,56 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   const [dup, setDup] = useState<any[] | null>(null);
   const [done, setDone] = useState<Created | null>(null);
   const uuidRef = useRef(uuid());
+  // nguồn Ảnh bảng: ô nhân viên đã xử lý (`${line}:${cột}`), dòng giữ nguyên theo ảnh, ô đang mở để duyệt, ảnh gốc thu gọn / phóng to
+  const [imgDecided, setImgDecided] = useState<Record<string, boolean>>({});
+  const [imgAccepted, setImgAccepted] = useState<Record<number, boolean>>({});
+  const [reviewKey, setReviewKey] = useState<{ line: number; col: number } | null>(null);
+  const [showImg, setShowImg] = useState(false);
+  const [bigImg, setBigImg] = useState(false);
+  const [parseFailed, setParseFailed] = useState(false);
 
   // đổi khách / ngày giao → bỏ kết quả cũ (bảng ghép theo khách)
   useEffect(() => { setParsed(null); setDone(null); setDup(null); }, [customerId]);
 
-  const readSheet = async () => {
-    if (!tsv.trim()) return toast("Hãy dán bảng từ Excel / Google Sheets vào ô trên", "error");
-    setParsing(true);
+  const readSheet = async (text = tsv) => {
+    if (!text.trim()) return toast("Hãy dán bảng từ Excel / Google Sheets vào ô trên", "error");
+    setParsing(true); setParseFailed(false);
     try {
-      const r = await post<Parsed>("/bulk-import/parse-sheet", { customerId, tsv });
+      const r = await post<Parsed>("/bulk-import/parse-sheet", { customerId, tsv: text });
       setParsed(r);
       setChoice(Object.fromEntries(r.columns.map((c) => [c.index, c.status === "skipped" ? "skip" : c.addressId])));
       setProd({}); setPrices({}); setMatches({}); setPicked({}); setDone(null); setDup(null); uuidRef.current = uuid();
       setMobCol(r.columns[0]?.index ?? null);
+      setImgDecided({}); setImgAccepted({}); setReviewKey(null);
       void autoMatch(r.rows);
-    } catch { /* toast do api() hiển thị */ } finally { setParsing(false); }
+    } catch { setParseFailed(true); /* toast do api() hiển thị */ } finally { setParsing(false); }
+  };
+  // nguồn Ảnh bảng: bảng đã có sẵn → đi thẳng qua parse-sheet (cùng luồng với dán từ Excel)
+  useEffect(() => { if (image) { setTsv(image.tsv); void readSheet(image.tsv); } }, [image]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- nguồn Ảnh bảng: trạng thái ô và việc cần xem ----------
+  const metaOf = (line: number, col: number) => image?.cells[`${line}:${col}`];
+  /** Cột (theo thứ tự trong `parsed.columns`) có ô "cần xem" ở dòng này. */
+  const reviewCols = (r: SheetRow, cols: SheetColumn[]) => (image ? cols.filter((c) => metaOf(r.line, c.index)?.state === "review") : []);
+  /** Dòng còn việc: có ô cần xem và (còn ô trống chưa quyết hoặc cộng các ô vẫn lệch TỔNG), trừ khi nhân viên đã giữ nguyên dòng. */
+  const rowNeeds = (r: SheetRow, cols: SheetColumn[]) => {
+    if (!image || imgAccepted[r.line]) return false;
+    const rc = reviewCols(r, cols);
+    if (!rc.length) return false;
+    return r.totalMismatch || rc.some((c) => !imgDecided[`${r.line}:${c.index}`] && (r.cells[cols.indexOf(c)] == null || !!metaOf(r.line, c.index)?.prefilled));
+  };
+  /** Ô đang hiện màu cam "cần xem". */
+  const cellOpen = (r: SheetRow, c: SheetColumn, cols: SheetColumn[]) => metaOf(r.line, c.index)?.state === "review" && !imgDecided[`${r.line}:${c.index}`] && rowNeeds(r, cols);
+  /** Sửa một ô (nhân viên chọn / nhập số), tính lại cộng dòng và đối chiếu TỔNG. */
+  const setCell = (line: number, col: number, value: number | null) => {
+    setParsed((p) => p && ({ ...p, rows: p.rows.map((r) => {
+      if (r.line !== line) return r;
+      const i = p.columns.findIndex((c) => c.index === col);
+      const cells = r.cells.slice(); cells[i] = value;
+      const sum = r3(cells.reduce<number>((a, v) => a + (v ?? 0), 0));
+      return { ...r, cells, sum, totalMismatch: r.declaredTotal != null && Math.abs(r.declaredTotal - sum) > 0.0005 };
+    }) }));
+    setImgDecided((d) => ({ ...d, [`${line}:${col}`]: true }));
   };
 
   /** Khớp tên hàng của bảng bằng bộ khớp tên chung (tên riêng của khách → từ điển → quy tắc → gần đúng): ok/guess tự điền. */
@@ -147,11 +185,12 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
       for (const l of lines) { const pr = prices[ckey(l.p.id, l.p.unit)]; if (pr?.unitPrice == null) { priced = false; continue; } amount += lineAmt(pr.unitPrice, l.qty, pr.factorMilli); }
       return { col: c, addressId: choice[c.index] as number, lines, amount, priced, lineCount: parsed.rows.filter((r) => r.cells[i] != null).length };
     }).filter((o) => o.lineCount > 0);
-    const blocking = unmapped.length + dupCols.length + unlinked.length + unitIssues.length + noPrice.length;
+    const imgRows = image ? parsed.rows.filter((r) => rowNeeds(r, cols)) : [];
+    const blocking = unmapped.length + dupCols.length + unlinked.length + unitIssues.length + noPrice.length + imgRows.length;
     const total = orders.reduce((s, o) => s + o.amount, 0);
     const items = parsed.rows.filter(hasQty).length;
-    return { cols, active, unmapped, skipped, dupCols, unlinked, unitIssues, noPrice, orders, blocking, total, items, ci, hasQty };
-  }, [parsed, choice, prod, prices]);
+    return { cols, active, unmapped, skipped, dupCols, unlinked, unitIssues, noPrice, orders, blocking, total, items, ci, hasQty, imgRows };
+  }, [parsed, choice, prod, prices, imgDecided, imgAccepted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // giá bán của khách cho các (sản phẩm, đơn vị) đã chọn
   useEffect(() => {
@@ -211,7 +250,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
         return [{ columnNorm: c.norm, columnLabel: c.header, addressId: v === "skip" ? null : v }];
       });
       const r = await post<Created & { replay: boolean }>("/b2b/orders/batch", {
-        customerId, deliveryDate, source: "sheet", clientUuid: uuidRef.current, allowDuplicate,
+        customerId, deliveryDate, source: image ? "image" : "sheet", clientUuid: uuidRef.current, allowDuplicate,
         orders: model.orders.map((o) => ({ addressId: o.addressId, lines: o.lines.map((l) => ({ productId: l.p.id, unit: l.p.unit, qty: l.qty })) })),
         columnsToRemember: remember,
         ...(aliases.length ? { aliasesToRemember: aliases } : {}), ...(unmatchedNames.length ? { unmatchedNames } : {}),
@@ -241,17 +280,22 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   useEffect(() => () => setBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- giao diện ----------
-  if (done) return <Result done={done} parsed={parsed} onOpen={openBatch} onAgain={() => { setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
+  if (done) return <Result done={done} parsed={parsed} onOpen={openBatch} onAgain={() => { if (image) return image.onRetake(); setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
 
   const paste = (
     <Card title="Dán bảng khách gửi">
       <div className="stack bs-paste">
         <p className="hint" style={{ margin: 0 }}>Mở file Excel / Google Sheets của khách, chọn cả vùng ô (gồm dòng tiêu đề), copy rồi dán vào đây. Hàng = mặt hàng, cột = chi nhánh; ô trống là không đặt.</p>
         <textarea aria-label="Bảng dán từ Excel" value={tsv} onChange={(e) => setTsv(e.target.value)} placeholder={"TÊN NVL\tĐVT GỌI HÀNG\tTỔNG SL\tXã Đàn\tLáng Hạ\nBắp cải trắng\tkg\t4\t3.\t1."} />
-        <div className="row wrap"><Button loading={parsing} onClick={readSheet}>Đọc bảng</Button>{parsed && <Button variant="ghost" onClick={() => setTsv("")}>Xoá ô dán</Button>}</div>
+        <div className="row wrap"><Button loading={parsing} onClick={() => void readSheet()}>Đọc bảng</Button>{parsed && <Button variant="ghost" onClick={() => setTsv("")}>Xoá ô dán</Button>}</div>
       </div>
     </Card>
   );
+  if (image && (!parsed || !model)) {
+    return parseFailed
+      ? <Card title="Không dựng được bảng từ ảnh"><div className="stack"><Banner tone="danger">Bảng đọc từ ảnh không dùng được (xem thông báo lỗi ở trên). Hãy đọc lại ảnh khác hoặc dùng “Dán từ Excel”.</Banner><div><Button onClick={image.onRetake}>Đọc ảnh khác</Button></div></div></Card>
+      : <Card title="Đang dựng bảng…"><Spinner /></Card>;
+  }
   if (!parsed || !model) return paste;
 
   const totalBad = parsed.rows.filter((r) => r.totalMismatch).length;
@@ -276,13 +320,17 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   const shownCols = model.cols.filter((c) => choice[c.index] !== "skip");
   const orderOf = (c: SheetColumn) => model.orders.find((o) => o.col.index === c.index);
   const todo: ReactNode[] = [];
+  model.imgRows.forEach((r) => {
+    const open = parsed.columns.filter((c) => cellOpen(r, c, parsed.columns));
+    todo.push(<div key={"v" + r.line}><i>!</i><span><b>{r.name}</b>: {open.length > 1 ? `${open.length} ô` : open[0] ? `ô “${open[0].header}”` : "dòng"} cần xem{r.declaredTotal != null && r.totalMismatch ? ` — TỔNG ${q3(r.declaredTotal)}, cộng các ô được ${q3(r.sum)}` : ""}. <button className="bs-linkbtn" onClick={() => open[0] && openReview(r, open[0])}>Xem ảnh</button></span></div>);
+  });
   model.unmapped.forEach((c) => todo.push(<div key={"u" + c.index}><i>!</i><span>Cột <b>“{c.header}”</b> chưa ghép chi nhánh — chọn chi nhánh, thêm mới hoặc bỏ cột.</span></div>));
   model.dupCols.forEach((c) => todo.push(<div key={"d" + c.index}><i>!</i><span>Cột <b>“{c.header}”</b> trùng chi nhánh với một cột khác — mỗi chi nhánh chỉ một đơn.</span></div>));
   model.unlinked.slice(0, 6).forEach((r) => todo.push(<div key={"p" + r.line}><i>!</i><span>Chọn sản phẩm cho <b>“{r.name}”</b>. <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>Chọn</button></span></div>));
   if (model.unlinked.length > 6) todo.push(<div key="pm" className="n"><i>…</i><span>và {model.unlinked.length - 6} mặt hàng khác chưa chọn sản phẩm</span></div>);
   model.unitIssues.forEach((r) => todo.push(<div key={"i" + r.line}><i>!</i><span><b>{prod[r.line].name}</b>: {prod[r.line].issue}</span></div>));
   model.noPrice.forEach((r) => todo.push(<div key={"n" + r.line}><i>!</i><span><b>{prod[r.line].name}</b> chưa có giá bán cho khách này.</span></div>));
-  parsed.rows.filter((r) => r.totalMismatch).slice(0, 5).forEach((r) => todo.push(<div key={"t" + r.line} className="i"><i>ⓘ</i><span><b>{r.name}</b>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</span></div>));
+  parsed.rows.filter((r) => r.totalMismatch && !(image && model.imgRows.includes(r))).slice(0, 5).forEach((r) => todo.push(<div key={"t" + r.line} className="i"><i>ⓘ</i><span><b>{r.name}</b>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</span></div>));
   if (totalBad > 5) todo.push(<div key="tm" className="i"><i>ⓘ</i><span>và {totalBad - 5} hàng lệch TỔNG khác</span></div>);
   parsed.warnings.filter((w) => ["bad_cell", "negative_cell", "no_name", "header_guess", "duplicate_column"].includes(w.kind)).slice(0, 4).forEach((w, i) => todo.push(<div key={"w" + i} className="i"><i>ⓘ</i><span>{w.message}</span></div>));
   parsed.droppedEmptyColumns.forEach((h) => todo.push(<div key={"e" + h} className="i"><i>ⓘ</i><span>Cột “{h}” trống cả cột — đã bỏ qua.</span></div>));
@@ -320,17 +368,35 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   const unitText = (r: SheetRow) => { const p = prod[r.line]; return !p?.unit ? r.unit ?? "" : p.mult !== 1 ? r.unit ?? "" : unitLabel(p.unit); };
   const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <>{unitText(r) || "—"}{p.unit && p.mult !== 1 && <span className="alias" title={`Quy ra ${unitLabel(p.unit)}`}>→ {unitLabel(p.unit)} (×{String(p.mult).replace(".", ",")})</span>}</> : <>{r.unit ?? "—"}</>; };
   const colMoney = (o?: { amount: number; priced: boolean }) => (o ? (o.priced ? money(o.amount) : <span className="muted" title="Còn dòng chưa có giá / chưa chọn sản phẩm">≥ {money(o.amount)}</span>) : "—");
+  const imgStat = (() => {
+    const st = { ok: 0, review: 0 };
+    if (!image) return st;
+    for (const r of parsed.rows) for (const c of parsed.columns) {
+      const m = metaOf(r.line, c.index);
+      if (!m) continue;
+      if (cellOpen(r, c, parsed.columns)) st.review++;
+      else st.ok++;
+    }
+    return st;
+  })();
+  const openReview = (r: SheetRow, c: SheetColumn) => setReviewKey({ line: r.line, col: c.index });
+  /** Ô có hiện trong danh sách theo chi nhánh (điện thoại): có số, hoặc là ô cần xem chưa có số. */
+  const shows = (r: SheetRow, c: SheetColumn) => r.cells[model.ci(c)] != null || cellOpen(r, c, parsed.columns);
   const nOk = parsed.rows.filter((r) => model.hasQty(r) && prod[r.line]).length;
   const nChoose = model.unlinked.filter((r) => matches[r.line]?.status === "choose").length;
   const activeMob = model.cols.find((c) => c.index === mobCol) ?? model.cols[0];
 
   return (
     <div className="bs">
-      <Card title="Bảng khách gửi" actions={<Button variant="ghost" size="sm" onClick={() => { setParsed(null); }}>Dán lại</Button>}>
+      <Card title={image ? "Bảng đọc từ ảnh" : "Bảng khách gửi"} actions={image ? <Button variant="ghost" size="sm" onClick={image.onRetake}>Đọc ảnh khác</Button> : <Button variant="ghost" size="sm" onClick={() => { setParsed(null); }}>Dán lại</Button>}>
         <div className="bs-badges">
           <Badge tone="ok">{parsed.rows.length} mặt hàng</Badge><Badge tone="info">{parsed.columns.length} cột chi nhánh</Badge>
           {model.unmapped.length > 0 && <Badge tone="warn">{model.unmapped.length} cột chưa ghép</Badge>}
           {totalBad > 0 && <Badge tone="danger">{totalBad} hàng lệch TỔNG</Badge>}
+          {image && <>
+            <Badge tone="ok">{imgStat.ok} ô đọc chắc</Badge>
+            {model.imgRows.length > 0 ? <Badge tone="warn">{imgStat.review} ô cần xem · {model.imgRows.length} dòng</Badge> : <Badge tone="ok">Không còn ô cần xem</Badge>}
+          </>}
           {matching ? <Badge tone="info">Đang khớp tên hàng…</Badge> : <>
             {nOk > 0 && <Badge tone="ok">{nOk} hàng đã khớp sản phẩm</Badge>}
             {nChoose > 0 && <Badge tone="warn">{nChoose} hàng cần chọn loại</Badge>}
@@ -358,7 +424,17 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
                         <td className="c1">{prodCell(r)}</td>
                         <td className="unit">{unitCell(r)}</td>
                         <td className={"tot " + (r.declaredTotal == null ? "" : r.totalMismatch ? "bad" : "ok")}>{r.declaredTotal == null ? "—" : <>{q3(r.declaredTotal)}{r.totalMismatch && <span className="small"> ≠ {q3(r.sum)}</span>}</>}</td>
-                        {shownCols.map((c) => { const v = r.cells[model.ci(c)]; return <td key={c.index} className={v == null ? "e" : ""}>{v == null ? "—" : q3(v)}</td>; })}
+                        {shownCols.map((c) => {
+                          const v = r.cells[model.ci(c)];
+                          const m = metaOf(r.line, c.index);
+                          const rev = !!m && cellOpen(r, c, parsed.columns);
+                          const cls = (v == null && !rev ? "e" : "") + (rev ? " st-review" : "");
+                          return (
+                            <td key={c.index} className={cls.trim()} title={rev && m?.prefilled ? "Máy điền sẵn theo cột TỔNG — cần bạn xác nhận" : undefined}>
+                              {rev ? <button className="bs-cellbtn" aria-label={`Cần xem: ${r.name}, ${c.header}`} onClick={() => openReview(r, c)}>{v == null ? "?" : q3(v)}</button> : v == null ? "—" : q3(v)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>
@@ -369,6 +445,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
                 <span><i style={{ background: "var(--surface)" }}></i>Số khách ghi</span>
                 <span><i style={{ background: "var(--warn-soft)" }}></i>Cột / hàng cần xử lý</span>
                 <span><i style={{ background: "var(--danger-soft)" }}></i>TỔNG khách ghi không khớp các cột</span>
+                {image && <><span><i className="bs-lg-rev"></i>Cần xem — so với ảnh, xác nhận hoặc sửa (kể cả ô máy điền theo TỔNG)</span></>}
               </div>
             </div>
 
@@ -377,7 +454,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
               <div className="bs-chips" role="tablist" aria-label="Chọn chi nhánh">
                 {shownCols.map((c) => { const o = orderOf(c); return (
                   <button key={c.index} role="tab" aria-pressed={activeMob?.index === c.index} className={choice[c.index] == null || model.dupCols.includes(c) ? "warn" : ""} onClick={() => setMobCol(c.index)}>
-                    {c.header}<em>{parsed.rows.filter((r) => r.cells[model.ci(c)] != null).length}</em>
+                    {c.header}<em>{parsed.rows.filter((r) => shows(r, c)).length}</em>
                   </button>
                 ); })}
               </div>
@@ -385,16 +462,19 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
                 <div className="stack" style={{ marginTop: "var(--s-3)" }}>
                   <label className="field"><span className="lbl">Giao tới chi nhánh</span>{colSelect(activeMob)}</label>
                   <div className="bs-ml">
-                    {parsed.rows.filter((r) => r.cells[model.ci(activeMob)] != null).map((r) => {
-                      const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number; const pr = p?.unit ? prices[ckey(p.id, p.unit)] : undefined;
+                    {parsed.rows.filter((r) => shows(r, activeMob)).map((r) => {
+                      const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number | null;
+                      const m = metaOf(r.line, activeMob.index); const rev = !!m && cellOpen(r, activeMob, parsed.columns); const pr = p?.unit ? prices[ckey(p.id, p.unit)] : undefined;
                       return (
-                        <div key={r.line} className={p && !p.issue ? "" : "w"}>
-                          <span className="nm"><b>{p ? p.name : r.name}</b>{p ? <span className="small muted">“{r.name}”{matches[r.line]?.status === "guess" && !picked[r.line] ? " · đoán" : ""}{r.totalMismatch ? " · TỔNG lệch" : ""}</span> : unresolved(r)}{unitFix(r)}</span>
-                          <span className="qty"><b>{q3(v)} {unitText(r)}</b>{pr?.unitPrice != null && p && <span className="small muted" style={{ display: "block" }}>{money(lineAmt(pr.unitPrice, r3(v * p.mult), pr.factorMilli))}</span>}</span>
+                        <div key={r.line} className={(p && !p.issue ? "" : "w") + (rev ? " rev" : "")}>
+                          <span className="nm"><b>{p ? p.name : r.name}</b>{p ? <span className="small muted">“{r.name}”{matches[r.line]?.status === "guess" && !picked[r.line] ? " · đoán" : ""}{r.totalMismatch ? " · TỔNG lệch" : ""}{rev && m?.prefilled ? " · điền theo TỔNG, cần xác nhận" : ""}</span> : unresolved(r)}{unitFix(r)}</span>
+                          <span className="qty">{rev
+                            ? <button className="bs-cellbtn mob" aria-label={`Cần xem: ${r.name}`} onClick={() => openReview(r, activeMob)}><span>{v == null ? "?" : q3(v)} {unitText(r)}</span><small>Cần xem</small></button>
+                            : <><b>{q3(v)} {unitText(r)}</b>{pr?.unitPrice != null && p && v != null && <span className="small muted" style={{ display: "block" }}>{money(lineAmt(pr.unitPrice, r3(v * p.mult), pr.factorMilli))}</span>}</>}</span>
                         </div>
                       );
                     })}
-                    {!parsed.rows.some((r) => r.cells[model.ci(activeMob)] != null) && <p className="hint">Chi nhánh này không có hàng.</p>}
+                    {!parsed.rows.some((r) => shows(r, activeMob)) && <p className="hint">Chi nhánh này không có hàng.</p>}
                   </div>
                   <div className="bs-kv t"><span>Tiền hàng chi nhánh</span><span className="num">{colMoney(orderOf(activeMob))}</span></div>
                 </div>
@@ -423,6 +503,35 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
           </Card>
         </aside>
       </div>
+
+      {image && (
+        <Card title="Ảnh khách gửi" actions={<Button variant="ghost" size="sm" aria-expanded={showImg} onClick={() => setShowImg(!showImg)}>{showImg ? "Thu gọn" : "Xem ảnh"}</Button>}>
+          <div className="hint" style={{ marginBottom: showImg ? "var(--s-2)" : 0 }}>Đọc xong trong {image.seconds} giây · hôm nay đã đọc {image.usedToday}/{image.dailyLimit} ảnh · ảnh chỉ nằm trên máy này, không được lưu.</div>
+          {showImg && (
+            <div className={"bi-thumb" + (bigImg ? " big" : "")}>
+              <img src={image.src} alt="Ảnh bảng khách gửi" />
+              <button className="bs-linkbtn bi-zoom" onClick={() => setBigImg(!bigImg)}>{bigImg ? "Thu nhỏ" : "Phóng to"}</button>
+            </div>
+          )}
+          {image.warnings.length > 0 && <div className="bs-todo" style={{ marginTop: "var(--s-2)" }}>{image.warnings.slice(0, 3).map((w, i) => <div key={i} className="i"><i>ⓘ</i><span>{w}</span></div>)}</div>}
+        </Card>
+      )}
+
+      {image && reviewKey && (() => {
+        const row = parsed.rows.find((r) => r.line === reviewKey.line);
+        const col = parsed.columns.find((c) => c.index === reviewKey.col);
+        const meta = metaOf(reviewKey.line, reviewKey.col);
+        if (!row || !col || !meta) return null;
+        const i = parsed.columns.indexOf(col);
+        const cur = row.cells[i];
+        return (
+          <ImageReview session={image} product={prod[row.line]?.name ?? row.name} branch={col.header} unit={row.unit} meta={meta}
+            total={row.declaredTotal} othersSum={r3(row.sum - (cur ?? 0))}
+            onPick={(v) => { setCell(row.line, col.index, v); setReviewKey(null); }}
+            onAcceptRow={() => { setImgAccepted((m) => ({ ...m, [row.line]: true })); setImgDecided((d) => ({ ...d, [`${row.line}:${col.index}`]: true })); setReviewKey(null); }}
+            onClose={() => setReviewKey(null)} />
+        );
+      })()}
 
       <ProductPicker open={pickLine != null} onClose={() => setPickLine(null)} title={`Chọn sản phẩm cho “${parsed.rows.find((r) => r.line === pickLine)?.name ?? ""}”`}
         onPick={(p) => { if (pickLine != null) pickProduct(pickLine, p); setPickLine(null); }} />

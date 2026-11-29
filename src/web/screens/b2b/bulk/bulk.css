@@ -98,3 +98,8 @@
 .bk-alias button:hover { background: var(--danger-soft); color: var(--danger); }
 .bk-ph { display: grid; gap: var(--s-2); padding: var(--s-5) var(--s-4); border: 2px dashed var(--border); border-radius: var(--r-lg); text-align: center; color: var(--muted); background: var(--surface); }
 .bk-ph b { color: var(--text); }
+/* điện thoại: thanh 4 bước (nguồn Ảnh bảng) xếp lưới 2 cột, bỏ đường nối để không gãy dòng lẻ loi */
+@media (max-width: 640px) {
+  .bk-steps:has(.bk-step:nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2) var(--s-3); }
+  .bk-steps:has(.bk-step:nth-child(4)) .bk-step + .bk-step::before { display: none; }
+}
