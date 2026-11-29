@@ -5,10 +5,28 @@ import { announce, useAuth } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
 import { Field, Loading, Notice } from "../ui";
 
-function Shell({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+function Shell({ title, sub, children, mode, next }: { title: string; sub?: string; children: ReactNode; mode?: "login" | "register"; next?: string }) {
+  const q = next && next !== "/tai-khoan" ? `?next=${encodeURIComponent(next)}` : "";
   return (
-    <div className="wrap page auth">
+    <div className={`wrap page auth ${mode ? "" : "single"}`}>
+      {mode && (
+        <section className="auth-aside" aria-label="Lợi ích khi có tài khoản">
+          <h2>Mua trái cây tươi, cân đúng ký</h2>
+          <p>Đăng nhập để theo dõi đơn và tích điểm.</p>
+          <ul>
+            <li><span aria-hidden="true">✓</span><span><b>Theo dõi đơn từng bước</b><small>Xem cân thực tế và phần chênh lệch được hoàn lại</small></span></li>
+            <li><span aria-hidden="true">✓</span><span><b>Lưu địa chỉ, mua lại nhanh</b><small>Đặt lại đơn quen thuộc chỉ vài chạm</small></span></li>
+            <li><span aria-hidden="true">✓</span><span><b>Tích điểm thành viên</b><small>Dùng điểm để giảm cho đơn sau</small></span></li>
+          </ul>
+        </section>
+      )}
       <div className="auth-card">
+        {mode && (
+          <div className="auth-tabs" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+            <Link to={`/dang-nhap${q}`} className={mode === "login" ? "on" : ""} aria-current={mode === "login" ? "page" : undefined}>Đăng nhập</Link>
+            <Link to={`/dang-ky${q}`} className={mode === "register" ? "on" : ""} aria-current={mode === "register" ? "page" : undefined}>Đăng ký</Link>
+          </div>
+        )}
         <h1>{title}</h1>
         {sub && <p className="muted">{sub}</p>}
         {children}
@@ -43,7 +61,7 @@ export function LoginPage() {
     } catch (x) { setErr(errMsg(x)); ts.reset(); } finally { setBusy(false); }
   };
   return (
-    <Shell title="Đăng nhập" sub="Xem đơn hàng, lưu địa chỉ và mua lại nhanh hơn.">
+    <Shell title="Chào mừng quay lại" sub="Xem đơn hàng, lưu địa chỉ và mua lại nhanh hơn." mode="login" next={next}>
       <form onSubmit={submit} noValidate>
         <Field id="lg-email" label="Email">{(p) => <input {...p} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
         <Field id="lg-pw" label="Mật khẩu">{(p) => <input {...p} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
@@ -52,6 +70,7 @@ export function LoginPage() {
         <button className="btn lg block" type="submit" disabled={busy || !ts.ready}>{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
       </form>
       <p className="auth-links"><Link to="/quen-mat-khau">Quên mật khẩu?</Link><span>Chưa có tài khoản? <Link to={`/dang-ky${next !== "/tai-khoan" ? `?next=${encodeURIComponent(next)}` : ""}`}>Đăng ký</Link></span></p>
+      <p className="auth-links" style={{ borderTop: "1px solid var(--line-2)", paddingTop: 14 }}><span>Bạn là nhà hàng, đại lý? <Link to="/si">Mua sỉ</Link></span></p>
     </Shell>
   );
 }
@@ -91,18 +110,19 @@ export function RegisterPage() {
       </Shell>
     );
   return (
-    <Shell title="Tạo tài khoản" sub="Miễn phí, chỉ mất một phút.">
+    <Shell title="Tạo tài khoản" sub="Miễn phí, chỉ mất một phút." mode="register" next={next}>
       <form onSubmit={submit} noValidate>
         <Field id="rg-name" label="Họ và tên" error={errs.fullName}>{(p) => <input {...p} autoComplete="name" value={f.fullName} onChange={set("fullName")} />}</Field>
         <Field id="rg-email" label="Email" error={errs.email}>{(p) => <input {...p} type="email" autoComplete="email" value={f.email} onChange={set("email")} />}</Field>
         <Field id="rg-phone" label="Số điện thoại" error={errs.phone}>{(p) => <input {...p} type="tel" inputMode="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} />}</Field>
         <Field id="rg-pw" label="Mật khẩu" hint="Tối thiểu 8 ký tự." error={errs.password}>{(p) => <input {...p} type="password" autoComplete="new-password" value={f.password} onChange={set("password")} />}</Field>
+        <p className="hint" data-testid="nd13">Theo Nghị định 13/2023/NĐ-CP, chúng tôi chỉ dùng họ tên, email, số điện thoại của bạn để quản lý tài khoản và giao hàng. Bạn có thể yêu cầu xoá dữ liệu bất cứ lúc nào trong mục Tài khoản.</p>
         <label className="check"><input type="checkbox" checked={f.marketingOptIn} onChange={(e) => setF((x) => ({ ...x, marketingOptIn: e.target.checked }))} /> Nhận thông tin khuyến mãi qua email</label>
         {ts.node}
         {err && <Notice kind="err">{err}</Notice>}
         <button className="btn lg block" type="submit" disabled={busy || !ts.ready}>{busy ? "Đang tạo tài khoản…" : "Đăng ký"}</button>
       </form>
-      <p className="auth-links"><span>Đã có tài khoản? <Link to="/dang-nhap">Đăng nhập</Link></span></p>
+      <p className="auth-links"><span>Đã có tài khoản? <Link to={`/dang-nhap${next !== "/tai-khoan" ? `?next=${encodeURIComponent(next)}` : ""}`}>Đăng nhập</Link></span></p>
     </Shell>
   );
 }

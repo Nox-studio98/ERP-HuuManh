@@ -118,7 +118,10 @@ export const useAuth = () => useContext(AuthContext);
 export const LOGGED_FLAG = "hm_shop_in";
 
 /* ---------- vùng giao ---------- */
+const districtSubs = new Set<() => void>();
 export const prefs = {
   getDistrict: () => ls.get("hm_shop_district") ?? "",
-  setDistrict: (d: string) => ls.set("hm_shop_district", d),
+  setDistrict: (d: string) => { ls.set("hm_shop_district", d); districtSubs.forEach((f) => f()); },
 };
+/** Quận/huyện khách chọn ("Giao đến"): dùng chung giữa header, giỏ hàng và thanh toán. */
+export const useDistrict = () => useSyncExternalStore((f) => { districtSubs.add(f); return () => { districtSubs.delete(f); }; }, prefs.getDistrict);

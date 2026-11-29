@@ -4,8 +4,8 @@ const numFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
 const dtFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
 
-/** 125000 → "125.000 ₫" (khoảng trắng không ngắt để không xuống dòng giữa số và ký hiệu). */
-export const money = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : `${vndFmt.format(Math.round(n))} ₫`);
+/** 125000 → "125.000đ" (concept 1: không có khoảng trắng trước "đ"). */
+export const money = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : `${vndFmt.format(Math.round(n))}đ`);
 export const num = (n: number) => numFmt.format(n);
 
 const UNITS: Record<string, string> = { kg: "kg", g: "g", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", tui: "túi", bo: "bó", chum: "chùm" };

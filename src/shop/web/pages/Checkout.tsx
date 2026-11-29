@@ -6,6 +6,7 @@ import { cartSubtotalEst, useDelivery, useQuote } from "../lib/quote";
 import { Link, navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, prefs, ss, unitPriceOf, useAuth, useCart } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
+import { brandName, useSite } from "../lib/site";
 import { Empty, Field, Icon, Img, Loading, Modal, Notice } from "../ui";
 import { DiscountRows, VoucherBox, useVoucher, voucherReason, voucherStore } from "../lib/voucher";
 
@@ -21,6 +22,9 @@ export function CheckoutPage() {
   const cart = useCart();
   const { me, ready, refresh } = useAuth();
   const ts = useTurnstile();
+  const site = useSite();
+  const brand = brandName(site);
+  const privacy = site?.footerPages.find((x) => /bảo mật/i.test(x.title));
 
   const [addrs, setAddrs] = useState<Address[]>([]);
   const [addrId, setAddrId] = useState<number | "new">("new");
@@ -296,7 +300,7 @@ export function CheckoutPage() {
         </div>
 
         <aside className="summary" aria-label="Đơn hàng của bạn">
-          <h2>Đơn hàng ({cart.length})</h2>
+          <h2>Đơn hàng của bạn ({cart.length})</h2>
           <ul className="mini-lines">
             {cart.map((c) => {
               const l = quote?.lines.find((x) => x.productId === c.productId);
@@ -333,8 +337,11 @@ export function CheckoutPage() {
           {quote?.issues.map((i, k) => <p key={k} className={`hint ${i.code === "insufficient" || i.code === "out_of_stock" ? "" : "err"}`}>{i.message}</p>)}
           {!me && ts.node}
           {formErr && <Notice kind="err">{formErr}</Notice>}
-          <button className="btn lg block" type="submit" disabled={busy || (!me && !ts.ready)}>{busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(quote?.total ?? subtotal)}`}</button>
-          <p className="muted small center">Bằng việc đặt hàng, bạn đồng ý để Rau Huy Hùng liên hệ giao hàng theo thông tin trên.</p>
+          <p className="muted small">Bằng việc đặt hàng, bạn đồng ý để {brand} liên hệ giao hàng theo thông tin trên{privacy && <> và <Link to={`/trang/${privacy.slug}`}>{privacy.title.toLowerCase()}</Link></>}.</p>
+          <div className="cart-cta">
+            <span className="cc-t"><small>Tổng cộng</small><strong>{money(quote?.total ?? subtotal)}</strong></span>
+            <button className="btn lg block" type="submit" disabled={busy || (!me && !ts.ready)}>{busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(quote?.total ?? subtotal)}`}</button>
+          </div>
         </aside>
       </form>
 
