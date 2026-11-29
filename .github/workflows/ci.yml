@@ -51,27 +51,57 @@ jobs:
         env: *cf
 
   deploy-production:
+    # Go-live: tạo release có tag v* (vd v1.0.0). App: app.rauhuyhung.com · Website: rauhuyhung.com
+    # D1 huu-manh-erp-prod + R2 huu-manh-erp-files-prod (KHÔNG dùng chung dữ liệu demo, KHÔNG nạp seed).
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-latest
     environment: production # bật "Required reviewers" trong GitHub Environments
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --legacy-peer-deps
-      - run: npx wrangler d1 migrations apply huu-manh-erp --remote
-        env: &cfp
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - run: npm run build
-      - run: npx wrangler deploy
-        env: *cfp
-      - run: npm run build:shop
-      - run: npx wrangler deploy -c wrangler.shop.jsonc
-        env: *cfp
+      - name: Migrations production
+        run: npx wrangler d1 migrations apply huu-manh-erp-prod --remote
+      - name: Danh mục bắt buộc (cửa hàng, quỹ, khoản mục, bảng giá…; KHÔNG phải dữ liệu mẫu, chạy lại an toàn)
+        run: npx wrangler d1 execute huu-manh-erp-prod --remote --file seed/prod-base.sql
+      - name: Font tiếng Việt cho PDF lên R2 production
+        run: |
+          npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Regular.ttf --remote --content-type font/ttf --file node_modules/@expo-google-fonts/be-vietnam-pro/400Regular/BeVietnamPro_400Regular.ttf
+          npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Bold.ttf --remote --content-type font/ttf --file node_modules/@expo-google-fonts/be-vietnam-pro/700Bold/BeVietnamPro_700Bold.ttf
+      - name: Deploy ERP (app.rauhuyhung.com)
+        run: |
+          npm run build
+          npx wrangler deploy
+      - name: Secrets ERP (chỉ đặt khi đã khai báo trong GitHub Environment "production")
+        env:
+          BOOTSTRAP_TOKEN: ${{ secrets.PROD_BOOTSTRAP_TOKEN }}
+          ATTENDANCE_QR_SECRET: ${{ secrets.PROD_ATTENDANCE_QR_SECRET }}
+          VAPID_PRIVATE_KEY: ${{ secrets.PROD_VAPID_PRIVATE_KEY }}
+          SEPAY_WEBHOOK_SECRET: ${{ secrets.PROD_SEPAY_WEBHOOK_SECRET }}
+          SEPAY_API_KEY: ${{ secrets.PROD_SEPAY_API_KEY }}
+        run: |
+          for k in BOOTSTRAP_TOKEN ATTENDANCE_QR_SECRET VAPID_PRIVATE_KEY SEPAY_WEBHOOK_SECRET SEPAY_API_KEY; do
+            if [ -n "${!k}" ]; then printf '%s' "${!k}" | npx wrangler secret put "$k" -c dist/huu_manh_erp/wrangler.json; fi
+          done
+      - name: Deploy website (rauhuyhung.com)
+        run: |
+          VITE_TURNSTILE_SITE_KEY="${{ vars.PROD_TURNSTILE_SITE_KEY }}" npm run build:shop
+          npx wrangler deploy -c dist-shop/huu_manh_shop/wrangler.json
+      - name: Secrets website
+        env:
+          TURNSTILE_SECRET: ${{ secrets.PROD_TURNSTILE_SECRET }}
+        run: |
+          if [ -n "$TURNSTILE_SECRET" ]; then printf '%s' "$TURNSTILE_SECRET" | npx wrangler secret put TURNSTILE_SECRET -c dist-shop/huu_manh_shop/wrangler.json; fi
       - name: Smoke test
-        run: curl -fsS "${{ vars.PROD_URL }}/api/health"
+        run: |
+          sleep 20
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://app.rauhuyhung.com/api/health
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors -o /dev/null https://rauhuyhung.com/
 
   # Bản demo trên *.workers.dev — chạy khi đẩy tag demo-* (vd demo-2026-11-24)
   deploy-demo:

@@ -57,7 +57,7 @@ interface DocData {
 
 export async function shopHeader(env: Env) {
   const s = await env.DB.prepare(`SELECT name, address FROM stores WHERE active=1 ORDER BY id LIMIT 1`).first<{ name: string; address: string | null }>();
-  return { name: s?.name ?? "Hữu Mạnh - Trái cây", address: s?.address ?? "" };
+  return { name: s?.name ?? "Rau Huy Hùng - Trái cây", address: s?.address ?? "" };
 }
 
 /** Hiển thị số lượng/đơn giá theo đúng đơn vị đã bán (quy đổi từ đơn vị chính nếu cần). */
@@ -89,7 +89,7 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
   const { regular, bold } = await loadFonts(env, pdf);
   const shop = await shopHeader(env);
   pdf.setTitle(`${d.title} ${d.code}`);
-  pdf.setProducer("Hữu Mạnh ERP");
+  pdf.setProducer("Rau Huy Hùng ERP");
   const W = 595.28, H = 841.89, M = 40;
   const ink = rgb(0.1, 0.1, 0.12), muted = rgb(0.4, 0.42, 0.46), line = rgb(0.8, 0.82, 0.85);
   // Cột: STT | Tên hàng | ĐVT | SL | Đơn giá | Thành tiền

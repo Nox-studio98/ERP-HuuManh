@@ -58,7 +58,7 @@ export async function notifyOrderStatus(env: Env, orderId: number, payload: { st
       to: email,
       template: "order_status",
       subject: `${title} — ${label}`,
-      text: `Đơn hàng ${o.code} của bạn: ${label}.\nTheo dõi đơn: ${base}${path}\n\nCảm ơn bạn đã mua hàng tại Hữu Mạnh.`,
+      text: `Đơn hàng ${o.code} của bạn: ${label}.\nTheo dõi đơn: ${base}${path}\n\nCảm ơn bạn đã mua hàng tại Rau Huy Hùng.`,
       ref: { orderCode: o.code, status },
     });
     out.email = r.provider;
@@ -90,8 +90,8 @@ export async function notifyEmail(env: Env, payload: { to?: string; template?: s
   if (!payload.to || !payload.template) throw new Error("Job email thiếu người nhận hoặc mẫu");
   const base = (env.SHOP_BASE_URL ?? "").replace(/\/$/, "");
   const defaults: Record<string, { subject: string; line: string; path: string }> = {
-    verify_email: { subject: "Xác minh email tài khoản Hữu Mạnh", line: "Nhấn vào liên kết để xác minh email", path: "/verify-email?token=" },
-    reset_password: { subject: "Đặt lại mật khẩu Hữu Mạnh", line: "Nhấn vào liên kết để đặt lại mật khẩu (hết hạn sau ít phút)", path: "/reset-password?token=" },
+    verify_email: { subject: "Xác minh email tài khoản Rau Huy Hùng", line: "Nhấn vào liên kết để xác minh email", path: "/verify-email?token=" },
+    reset_password: { subject: "Đặt lại mật khẩu Rau Huy Hùng", line: "Nhấn vào liên kết để đặt lại mật khẩu (hết hạn sau ít phút)", path: "/reset-password?token=" },
   };
   const t = defaults[payload.template];
   if (!t) throw new Error(`Mẫu email không hỗ trợ: ${payload.template}`);

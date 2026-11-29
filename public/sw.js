@@ -39,7 +39,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Hữu Mạnh", { body: d.body || "", icon: "/icon.svg", data: { url: d.url || "/online-orders" } }));
+  e.waitUntil(self.registration.showNotification(d.title || "Rau Huy Hùng", { body: d.body || "", icon: "/icon.svg", data: { url: d.url || "/online-orders" } }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

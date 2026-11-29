@@ -64,7 +64,7 @@ function Hero() {
 }
 
 export function Home() {
-  usePageMeta("Trái cây tươi giao tận nhà", "Hữu Mạnh — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hồ Chí Minh.");
+  usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hồ Chí Minh.");
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   if (loading) return <div className="wrap page"><Loading /></div>;
   if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
@@ -72,7 +72,7 @@ export function Home() {
     <div className="wrap page home">
       {data.banners.length ? <Carousel banners={data.banners} /> : <Hero />}
 
-      <ul className="usp" aria-label="Cam kết của Hữu Mạnh">
+      <ul className="usp" aria-label="Cam kết của Rau Huy Hùng">
         <li><Icon n="leaf" size={26} /><div><strong>Tươi mỗi ngày</strong><span>Nhập mới, kiểm độ chín</span></div></li>
         <li><Icon n="truck" size={26} /><div><strong>Giao theo khung giờ</strong><span>Chọn ngày, chọn giờ</span></div></li>
         <li><Icon n="box" size={26} /><div><strong>Cân đúng, chốt theo thực tế</strong><span>Hàng cân tính theo ký thật</span></div></li>

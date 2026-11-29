@@ -121,7 +121,7 @@ describe("static endpoints and security headers", () => {
   it("robots, sitemap and CSP", async () => {
     const r = await call("GET", "/robots.txt");
     expect(r.text).toContain("Disallow: /api/");
-    expect(r.text).toContain("Sitemap: http://localhost/sitemap.xml");
+    expect(r.text).toMatch(/Sitemap: https?:\/\/[^/\s]+\/sitemap\.xml/); // origin theo SHOP_BASE_URL (production: rauhuyhung.com), không có thì theo request
     const s = await call("GET", "/sitemap.xml");
     expect(s.res.headers.get("content-type")).toContain("xml");
     expect(s.text).toContain("cam-sanh");

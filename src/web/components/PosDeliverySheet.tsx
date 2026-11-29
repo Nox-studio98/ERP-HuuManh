@@ -192,7 +192,7 @@ function DeliverySlip({ code, total, cod, prepay, trackingUrl, name, phone, addr
     <>
       <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } }`}</style>
       <div className="receipt print-area" aria-label="Phiếu giao hàng" data-testid="delivery-slip">
-        <div style={{ textAlign: "center", fontWeight: 700 }}>CỬA HÀNG TRÁI CÂY HỮU MẠNH</div>
+        <div style={{ textAlign: "center", fontWeight: 700 }}>CỬA HÀNG RAU HUY HÙNG</div>
         <div style={{ textAlign: "center" }}>PHIẾU GIAO HÀNG</div>
         <hr />
         <div className="l"><span>Mã đơn</span><b>{code}</b></div>

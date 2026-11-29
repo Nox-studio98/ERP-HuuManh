@@ -33,7 +33,7 @@ export async function renderReportPdf(env: Env, report: PdfReport): Promise<Uint
   const { regular, bold } = await loadFonts(env, pdf);
   const shop = await shopHeader(env);
   pdf.setTitle(r.title + (r.code ? ` ${r.code}` : ""));
-  pdf.setProducer("Hữu Mạnh ERP");
+  pdf.setProducer("Rau Huy Hùng ERP");
   const [W, H] = r.landscape ? [841.89, 595.28] : [595.28, 841.89];
   const M = 40, CW = W - 2 * M;
   let page: PDFPage = pdf.addPage([W, H]);

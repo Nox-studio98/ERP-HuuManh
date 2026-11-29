@@ -6,6 +6,30 @@ Ký hiệu: 👤 = chủ cửa hàng / người phụ trách dự án làm · �
 
 ---
 
+## Trạng thái go-live (29/11/2026) — tên miền rauhuyhung.com, thương hiệu "Rau Huy Hùng"
+
+Phạm vi đợt này: **dựng production trống** (chưa mở bán). Website `https://rauhuyhung.com` (+ `www`), ERP `https://app.rauhuyhung.com`.
+
+| Việc | Trạng thái |
+|---|---|
+| D1 `huu-manh-erp-prod` (APAC) + R2 `huu-manh-erp-files-prod` | ✅ đã tạo (29/11) |
+| `wrangler.jsonc` / `wrangler.shop.jsonc` gốc trỏ D1/R2 production, `routes` tên miền thật (custom domain) | ✅ |
+| Queues | Không dùng (gói Workers Free) — cron `*/5` xử lý job như bản demo |
+| Job CI `deploy-production` (tag `v*`): migrations → danh mục bắt buộc `seed/prod-base.sql` (cửa hàng "Rau Huy Hùng - Cửa hàng 1", vị trí kho, quỹ, khoản mục thu chi, nhóm khách, bảng giá, nhóm hàng, ngày lễ 2026–2027; không có sản phẩm/khách/NCC/giá mẫu) → font R2 → deploy ERP → secrets → deploy website → smoke test | ✅ |
+| Đổi tên hiển thị sang "Rau Huy Hùng" | ✅ |
+
+**Chủ dự án làm (một lần) trước khi tạo tag `v1.0.0`:**
+1. GitHub → Settings → Environments → `production`:
+   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (như bản demo), `PROD_BOOTSTRAP_TOKEN` (chuỗi ngẫu nhiên dài, dùng 1 lần để tạo tài khoản chủ), `PROD_ATTENDANCE_QR_SECRET` (chuỗi ngẫu nhiên). Khi có: `PROD_TURNSTILE_SECRET`, `PROD_SEPAY_WEBHOOK_SECRET`, `PROD_SEPAY_API_KEY`, `PROD_VAPID_PRIVATE_KEY`.
+   - Variables: `PROD_TURNSTILE_SITE_KEY` (Turnstile thật cho rauhuyhung.com — tạo ở Cloudflare → Turnstile). Chưa có thì website vẫn chạy nhưng **không đặt hàng được** (đúng ý: chưa mở bán).
+   - Bật "Required reviewers" cho environment `production`.
+2. Tạo release tag **`v1.0.0`** trên `main` → job `deploy-production` chạy.
+3. Tạo tài khoản chủ: `POST https://app.rauhuyhung.com/api/auth/bootstrap` với `BOOTSTRAP_TOKEN` (xem `docs/HANDOFF.md`), đăng nhập, đổi mật khẩu; sau đó xoá secret `BOOTSTRAP_TOKEN` của Worker `huu-manh-erp` trên Cloudflare.
+4. Khuyến nghị: Cloudflare Access (Zero Trust) che `app.rauhuyhung.com` cho nhân viên; WAF/rate limit theo `docs/SECOPS.md` mục 3.
+5. Tiếp tục từ **Bước 3** (nạp dữ liệu thật). Không nạp `seed/seed*.sql` (dữ liệu mẫu); chỉ `seed/prod-base.sql` do CI tự chạy. Kiểm tra lại tên cửa hàng, quỹ, ngày lễ trên màn hình sau khi đăng nhập.
+
+---
+
 ## Bước 0 — Điều kiện tiên quyết
 
 | # | Việc | Ai | Ghi chú |

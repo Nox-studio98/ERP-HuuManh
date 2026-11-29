@@ -51,7 +51,7 @@ async function decryptPush(body: Uint8Array, r: Receiver): Promise<string> {
 
 let vapid: { pub: string; jwk: JsonWebKey };
 const withVapid = (extra: Partial<Env> = {}) =>
-  Object.assign({}, testEnv, { VAPID_PUBLIC_KEY: vapid.pub, VAPID_PRIVATE_KEY: JSON.stringify(vapid.jwk), SHOP_BASE_URL: "https://huumanh.test", ...extra }) as Env;
+  Object.assign({}, testEnv, { VAPID_PUBLIC_KEY: vapid.pub, VAPID_PRIVATE_KEY: JSON.stringify(vapid.jwk), SHOP_BASE_URL: "https://rauhuyhung.test", ...extra }) as Env;
 
 const origFetch = pushTransport.fetch;
 afterEach(() => { pushTransport.fetch = origFetch; });
@@ -114,11 +114,11 @@ describe("web push: RFC 8291 aes128gcm", () => {
 
   it("VAPID JWT is ES256 and verifies with the public key", async () => {
     const now = Date.UTC(2026, 10, 23, 3, 0, 0);
-    const jwt = await vapidJwt(vapid.jwk, "https://push.example.com", "mailto:ops@huumanh.test", now);
+    const jwt = await vapidJwt(vapid.jwk, "https://push.example.com", "mailto:ops@rauhuyhung.test", now);
     const [h, p, s] = jwt.split(".");
     expect(JSON.parse(dec.decode(b64uDecode(h)))).toEqual({ typ: "JWT", alg: "ES256" });
     const claims = JSON.parse(dec.decode(b64uDecode(p)));
-    expect(claims).toEqual({ aud: "https://push.example.com", exp: Math.floor(now / 1000) + 12 * 3600, sub: "mailto:ops@huumanh.test" });
+    expect(claims).toEqual({ aud: "https://push.example.com", exp: Math.floor(now / 1000) + 12 * 3600, sub: "mailto:ops@rauhuyhung.test" });
     const pub = await crypto.subtle.importKey("raw", b64uDecode(vapid.pub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
     expect(b64uDecode(s).length).toBe(64);
     expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, b64uDecode(s), enc.encode(`${h}.${p}`))).toBe(true);
@@ -229,7 +229,7 @@ describe("job notify.email + provider", () => {
   });
 
   it("cloudflare provider hands a UTF-8 RFC822 message to the EMAIL binding", async () => {
-    await testEnv.DB.prepare(`INSERT OR REPLACE INTO settings(key, value) VALUES ('notify.email_provider','cloudflare'),('notify.email_from','Hữu Mạnh <no-reply@huumanh.test>')`).run();
+    await testEnv.DB.prepare(`INSERT OR REPLACE INTO settings(key, value) VALUES ('notify.email_provider','cloudflare'),('notify.email_from','Rau Huy Hùng <no-reply@rauhuyhung.test>')`).run();
     const sent: { from: string; to: string; raw: string }[] = [];
     const env = withVapid({ EMAIL: { send: async (m: any) => { sent.push({ from: m.from, to: m.to, raw: m.raw }); } } as any });
     const orig = cloudflareSender.send;
@@ -248,16 +248,16 @@ describe("job notify.email + provider", () => {
     }
     void viaReal;
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ from: "Hữu Mạnh <no-reply@huumanh.test>", to: "khach@example.com" });
+    expect(sent[0]).toMatchObject({ from: "Rau Huy Hùng <no-reply@rauhuyhung.test>", to: "khach@example.com" });
   });
 
   it("buildRfc822 encodes UTF-8 and cannot be header-injected", () => {
-    const raw = buildRfc822({ from: "Shop <a@huumanh.vn>", to: "x@example.com\r\nBcc: evil@example.com", subject: "Đơn hàng\r\nX-Evil: 1", text: "Xin chào Việt Nam", messageId: "id1@huumanh.vn", date: new Date(Date.UTC(2026, 10, 23)) });
+    const raw = buildRfc822({ from: "Shop <a@rauhuyhung.com>", to: "x@example.com\r\nBcc: evil@example.com", subject: "Đơn hàng\r\nX-Evil: 1", text: "Xin chào Việt Nam", messageId: "id1@rauhuyhung.com", date: new Date(Date.UTC(2026, 10, 23)) });
     const [head, body] = raw.split("\r\n\r\n");
     expect(head).not.toMatch(/^Bcc:/m);
     expect(head).not.toMatch(/^X-Evil:/m);
     expect(head).toContain("Content-Type: text/plain; charset=UTF-8");
-    expect(head).toContain("Message-ID: <id1@huumanh.vn>");
+    expect(head).toContain("Message-ID: <id1@rauhuyhung.com>");
     const subj = /Subject: =\?UTF-8\?B\?(.+)\?=/.exec(head)![1];
     expect(dec.decode(Uint8Array.from(atob(subj), (c) => c.charCodeAt(0)))).toBe("Đơn hàng X-Evil: 1");
     expect(dec.decode(Uint8Array.from(atob(body.replace(/\s/g, "")), (c) => c.charCodeAt(0)))).toBe("Xin chào Việt Nam");

@@ -52,7 +52,7 @@ export function NccOrdersPage() {
   const dirty = !!(status || from || to || q.trim());
   return (
     <div className="ncc-page">
-      <div className="ncc-head"><div><h1>Đơn đặt hàng</h1><p className="muted">Các đơn Hữu Mạnh đã gửi cho bạn. Xác nhận, đề xuất sửa hoặc từ chối ngay trên đây.</p></div></div>
+      <div className="ncc-head"><div><h1>Đơn đặt hàng</h1><p className="muted">Các đơn Rau Huy Hùng đã gửi cho bạn. Xác nhận, đề xuất sửa hoặc từ chối ngay trên đây.</p></div></div>
       {sum && (
         <dl className="ncc-kpis">
           <div className={sum.awaitingYou ? "hot" : ""}><dt>Chờ bạn xác nhận</dt><dd>{sum.awaitingYou}</dd></div>
@@ -75,7 +75,7 @@ export function NccOrdersPage() {
       </div>
       {loading && !data ? <Loading /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
         <Empty title={dirty ? "Không có đơn nào khớp bộ lọc" : "Chưa có đơn đặt hàng"} art>
-          <p>{dirty ? "Thử bỏ bớt bộ lọc." : "Khi Hữu Mạnh gửi đơn đặt hàng, đơn sẽ hiện ở đây."}</p>
+          <p>{dirty ? "Thử bỏ bớt bộ lọc." : "Khi Rau Huy Hùng gửi đơn đặt hàng, đơn sẽ hiện ở đây."}</p>
         </Empty>
       ) : (
         <>

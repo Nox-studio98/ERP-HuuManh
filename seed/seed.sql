@@ -7,7 +7,7 @@ PRAGMA foreign_keys = ON;
 
 -- ===== Cửa hàng & vị trí =====
 INSERT OR IGNORE INTO stores (id, code, name, address, active)
-VALUES (1, 'CH1', 'Hữu Mạnh - Cửa hàng 1', NULL, 1);
+VALUES (1, 'CH1', 'Rau Huy Hùng - Cửa hàng 1', NULL, 1);
 
 INSERT OR IGNORE INTO locations (id, store_id, code, name, sellable) VALUES
   (1, 1, 'QUAY',    'Quầy',                    1),

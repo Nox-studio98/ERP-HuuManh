@@ -43,7 +43,7 @@ export function PrintButtons({ print, disabled }: { print: (p: Paper) => void; d
   );
 }
 
-export function PrintDoc({ paper, store = "CỬA HÀNG TRÁI CÂY HỮU MẠNH", title, meta, sections, footer }: { paper: Paper; store?: string; title: string; meta?: string; sections: DocSection[]; footer?: ReactNode }) {
+export function PrintDoc({ paper, store = "CỬA HÀNG RAU HUY HÙNG", title, meta, sections, footer }: { paper: Paper; store?: string; title: string; meta?: string; sections: DocSection[]; footer?: ReactNode }) {
   // Khổ 80mm: bỏ ký hiệu ₫ trong bảng cho vừa khổ giấy hẹp
   const cell = (c: ReactNode) => (paper === "80" && typeof c === "string" ? c.replace(/\s*₫/g, "") : c);
   // Portal ra body: không bị lệch vị trí khi nằm trong khung chi tiết (position: sticky)
