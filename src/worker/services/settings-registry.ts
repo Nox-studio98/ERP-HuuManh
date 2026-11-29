@@ -105,6 +105,16 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "payment.bank_account_name", group: "Online/website", label: "Tên chủ tài khoản", help: "Viết hoa không dấu, đúng như ngân hàng.", type: "text", maxLen: 100 },
   { key: "shop.name", group: "Online/website", label: "Tên cửa hàng trên website", help: "Hiển thị trên website bán hàng và email.", type: "text", maxLen: 100 },
   { key: "shop.hotline", group: "Online/website", label: "Hotline", help: "Số điện thoại hiển thị cho khách.", type: "text", maxLen: 30 },
+  { key: "shop.tagline", group: "Online/website", label: "Khẩu hiệu cửa hàng", help: "Hiện dưới tên cửa hàng ở đầu trang website.", type: "text", maxLen: 60, allowEmpty: true },
+  { key: "shop.zalo", group: "Online/website", label: "Số Zalo", help: "Số Zalo nhận tin nhắn của khách, hiện ở chân trang website.", type: "text", maxLen: 30, allowEmpty: true },
+  { key: "shop.email", group: "Online/website", label: "Email liên hệ", help: "Hiện ở chân trang website.", type: "text", maxLen: 100, allowEmpty: true },
+  { key: "shop.address", group: "Online/website", label: "Địa chỉ cửa hàng", help: "Hiện ở chân trang website.", type: "text", maxLen: 200, allowEmpty: true },
+  { key: "shop.hours", group: "Online/website", label: "Giờ mở cửa", help: "Ví dụ: 6:00 – 21:00, hằng ngày.", type: "text", maxLen: 100, allowEmpty: true },
+  { key: "shop.legal_name", group: "Online/website", label: "Tên hộ kinh doanh", help: "Hiện ở chân trang theo quy định về website thương mại điện tử.", type: "text", maxLen: 150, allowEmpty: true },
+  { key: "shop.tax_code", group: "Online/website", label: "Mã số thuế (MST)", help: "Hiện ở chân trang website.", type: "text", maxLen: 20, allowEmpty: true },
+  { key: "shop.legal_line", group: "Online/website", label: "Dòng pháp lý cuối trang", help: "Ví dụ: số đăng ký kinh doanh và nơi cấp. Để trống nếu không cần.", type: "text", maxLen: 250, allowEmpty: true },
+  { key: "shop.facebook_url", group: "Online/website", label: "Liên kết Facebook", help: "Phải bắt đầu bằng https://. Để trống thì chân trang ẩn liên kết.", type: "text", maxLen: 300, allowEmpty: true },
+  { key: "shop.zalo_oa_url", group: "Online/website", label: "Liên kết Zalo OA", help: "Phải bắt đầu bằng https://. Để trống thì chân trang ẩn liên kết.", type: "text", maxLen: 300, allowEmpty: true },
   { key: "fresco.enabled", group: "Online/website", label: "Nhận đơn từ sàn Fresco", help: "Bật khi đã có tài khoản và khoá webhook Fresco.", type: "bool" },
 
   // ===== Thanh toán SePay =====
@@ -236,6 +246,8 @@ export function validateSetting(def: SettingDef, raw: unknown): { value: string 
     case "text": {
       if (s.length > (def.maxLen ?? 200)) return { error: `Tối đa ${def.maxLen ?? 200} ký tự` };
       if (def.key === "payment.bank_account" && s && !/^[0-9A-Za-z]{4,30}$/.test(s)) return { error: "Số tài khoản chỉ gồm chữ số/chữ cái (4–30 ký tự)" };
+      if ((def.key === "shop.facebook_url" || def.key === "shop.zalo_oa_url") && s && !/^https:\/\/[^\s<>"']+$/i.test(s)) return { error: "Liên kết phải bắt đầu bằng https://" };
+      if (def.key === "shop.email" && s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) return { error: "Email không hợp lệ" };
       if (def.key === "shop.name" && !s) return { error: "Không được để trống" };
       if (def.key === "po.cutoff_time" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) return { error: "Giờ chốt dạng HH:MM, ví dụ 03:00" };
       if (def.format === "time") {
