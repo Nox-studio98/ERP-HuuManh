@@ -72,6 +72,12 @@ export function b2bOrderMessage(d: any, shop?: ShopInfo | null): string {
   ]);
 }
 
+function quoteTaxLines(q: any, lines: any[]): string[] {
+  const m = new Map<number, number>();
+  for (const l of lines) if ((l.vatRateBp ?? 0) > 0) m.set(l.vatRateBp, (m.get(l.vatRateBp) ?? 0) + (l.vatAmount ?? 0));
+  return [`Tổng tiền hàng: ${money(q.subtotal)}`, ...[...m].sort((a, b) => a[0] - b[0]).map(([bp, v]) => `Thuế GTGT ${bp / 100}%: ${money(v)}`), `Tổng cộng: ${money(q.total ?? q.subtotal)}`];
+}
+
 /* ------------------------------------------------------------------ 3. Báo giá */
 export function quoteMessage(q: any, shop?: ShopInfo | null): string {
   const lines: any[] = q.lines ?? [];
@@ -80,6 +86,8 @@ export function quoteMessage(q: any, shop?: ShopInfo | null): string {
     `${BRAND} gửi báo giá ${q.code}${q.customerName ? ` — ${q.customerName}` : ""}`,
     q.validUntil && `Hiệu lực đến: ${fmtDay(q.validUntil)}`,
     ...lines.map((l, i) => `${i + 1}. ${l.productName} — ${money(l.unitPrice)}/${unitLabel(l.unit)}${l.qty != null ? ` (SL ${qtyU(l.qty, l.unit)})` : ""}`),
+    // báo giá có thuế theo dòng: nêu tiền hàng, từng mức thuế, tổng (có SL)
+    ...(q.vatByLine && lines.some((l) => l.qty != null) ? quoteTaxLines(q, lines) : []),
     q.note && `Điều kiện: ${q.note}`,
     byWeight && WEIGHT_NOTE,
     `Anh/chị xem giúp em và phản hồi để em lên đơn ạ.${contact(shop)}`,

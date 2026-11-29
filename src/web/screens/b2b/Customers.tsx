@@ -103,19 +103,22 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
   const [addrs, setAddrs] = useState<AddrF[]>([{ code: "", label: "Cửa hàng", address: "", receiver: 0, isDefault: true }]);
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [codeMode, setCodeMode] = useState<"auto" | "manual">("auto"), [code, setCode] = useState("");
+  const [editCode, setEditCode] = useState(customer?.code ?? ""), [renameBr, setRenameBr] = useState(false);
+  const editCodeChanged = edit && editCode.trim().toUpperCase() !== customer.code;
+  const hasPrefixBranches = edit && (customer.addresses ?? []).some((a: any) => a.code?.startsWith(`${customer.code}-CN`));
   const codeBase = codeMode === "manual" && code.trim() ? code.trim().toUpperCase() : "KH-xxxx";
   const [creditReason, setCreditReason] = useState(""); // A-10: lý do đổi hạn mức / hạn thanh toán (bắt buộc khi đổi hoặc vượt ngưỡng)
   const creditChanged = edit && (f.creditLimit !== customer.creditLimit || f.terms !== customer.paymentTermsDays);
   const gid = Number(f.groupId || groups[0]?.id);
   const sensitiveLocked = edit && !can("b2b.approve");
   const validNew = contacts.length >= 1 && contacts.every((c) => c.name.trim()) && contacts.some((c) => c.isReceiver) && addrs.length >= 1 && addrs.every((a) => a.label.trim() && a.address.trim().length >= 3);
-  const ok = f.name.trim() && (edit || validNew) && (codeMode === "auto" || edit || code.trim().length >= 2);
+  const ok = f.name.trim() && (edit || validNew) && (codeMode === "auto" || edit || code.trim().length >= 2) && (!editCodeChanged || editCode.trim().length >= 2);
   const submit = async () => {
     setBusy(true); setErr("");
     try {
       if (edit) {
         const r = await put(`/customers/${customer.id}`, {
-          version: customer.version, name: f.name.trim(), taxCode: f.taxCode || null, phone: f.phone || null, email: f.email || null, billingAddress: f.billingAddress || null,
+          version: customer.version, ...(editCodeChanged ? { code: editCode.trim(), renameBranches: renameBr } : {}), name: f.name.trim(), taxCode: f.taxCode || null, phone: f.phone || null, email: f.email || null, billingAddress: f.billingAddress || null,
           ...(sensitiveLocked ? {} : { customerGroupId: gid, creditLimit: f.creditLimit, paymentTermsDays: f.terms }), ownerUserId: f.ownerId ? Number(f.ownerId) : null,
           ...(creditReason.trim() ? { creditReason: creditReason.trim() } : {}),
         });
@@ -148,7 +151,17 @@ function CustomerForm({ customer, onClose, onSaved }: { customer?: any; onClose:
               : <div className="hint">Hệ thống tự cấp mã dạng KH-0007 khi lưu.</div>}
           </div>
         )}
-        {edit && <div className="muted small">Mã khách: <b>{customer.code}</b></div>}
+        {edit && (
+          <div className="stack" style={{ gap: 6 }}>
+            <Input label="Mã khách" value={editCode} disabled={!can("b2b.approve")} onChange={(e) => setEditCode(e.target.value.toUpperCase())} hint={can("b2b.approve") ? "Đổi mã cần quyền duyệt. Trùng mã khách khác sẽ báo lỗi." : "Đổi mã khách cần quyền duyệt (chủ hoặc quản lý)."} />
+            {editCodeChanged && (
+              <div className="banner" data-testid="code-warn">
+                Đổi mã khách <b>không tự đổi</b> mã chi nhánh đang có (vẫn mang tiền tố {customer.code}-CN…).
+                {hasPrefixBranches && <label className="row" style={{ minHeight: 44, marginTop: 6 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={renameBr} onChange={(e) => setRenameBr(e.target.checked)} /> Đổi luôn mã chi nhánh theo mã khách mới ({editCode.trim() || "…"}-CN…)</label>}
+              </div>
+            )}
+          </div>
+        )}
         <Input label="Tên khách / công ty" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <div className="grid2">
           <Input label="Mã số thuế" value={f.taxCode} onChange={(e) => setF({ ...f, taxCode: e.target.value })} />
@@ -256,6 +269,7 @@ function CustomerDetail({ id }: { id: number }) {
 function InfoTab({ d, reload }: { d: any; reload: () => void }) {
   const can = useCan();
   const [addC, setAddC] = useState(false), [addA, setAddA] = useState(false);
+  const [codeA, setCodeA] = useState<any>(null);
   const toggle = async (kind: "contacts" | "addresses", x: any) => {
     try { await put(`/customers/${d.id}/${kind}/${x.id}`, { active: !x.active }); reload(); } catch { /* toast */ }
   };
@@ -284,14 +298,23 @@ function InfoTab({ d, reload }: { d: any; reload: () => void }) {
             <div key={x.id} className="row between" style={{ opacity: x.active ? 1 : 0.5, alignItems: "flex-start" }}>
               <div>{x.code && <span className="muted small nw">{x.code} · </span>}<b>{x.label}</b> {x.isDefault && <Badge tone="info">Mặc định</Badge>} {!x.active && <Badge>Ngừng</Badge>}<div className="small">{x.address}</div>
                 <div className="small muted">Nhận: {d.contacts.find((c: any) => c.id === x.receiverContactId)?.name ?? "—"}{x.deliveryNote ? ` · ${x.deliveryNote}` : ""}</div></div>
-              {can("b2b.write") && <Button size="sm" variant="ghost" onClick={() => toggle("addresses", x)}>{x.active ? "Ngừng" : "Bật lại"}</Button>}
+              {can("b2b.write") && <span className="row" style={{ gap: 4 }}><Button size="sm" variant="ghost" onClick={() => setCodeA(x)}>Sửa mã</Button><Button size="sm" variant="ghost" onClick={() => toggle("addresses", x)}>{x.active ? "Ngừng" : "Bật lại"}</Button></span>}
             </div>
           ))}
         </div>
       </Card>
       {addC && <AddContact id={d.id} onClose={() => setAddC(false)} onDone={() => { setAddC(false); reload(); }} />}
+      {codeA && <EditBranchCode d={d} a={codeA} onClose={() => setCodeA(null)} onDone={() => { setCodeA(null); reload(); }} />}
       {addA && <AddAddress d={d} onClose={() => setAddA(false)} onDone={() => { setAddA(false); reload(); }} />}
     </div>
+  );
+}
+function EditBranchCode({ d, a, onClose, onDone }: { d: any; a: any; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState(a.code ?? ""), [busy, setBusy] = useState(false);
+  return (
+    <Sheet open onClose={onClose} title={`Sửa mã chi nhánh — ${a.label}`} footer={<Button block loading={busy} disabled={v.trim().length < 2 || v.trim().toUpperCase() === a.code} onClick={async () => { setBusy(true); try { await put(`/customers/${d.id}/addresses/${a.id}`, { code: v.trim() }); toast("Đã đổi mã chi nhánh", "ok"); onDone(); } catch {} finally { setBusy(false); } }}>Lưu</Button>}>
+      <Input label="Mã chi nhánh" value={v} onChange={(e) => setV(e.target.value.toUpperCase())} hint="Không trùng mã chi nhánh khác của khách này. Đơn đã tạo vẫn trỏ đúng địa chỉ." />
+    </Sheet>
   );
 }
 function AddContact({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: () => void }) {

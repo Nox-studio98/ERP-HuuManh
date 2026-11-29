@@ -684,7 +684,7 @@ const recurSchema = z.object({
   customerId: z.number().int().positive(),
   addressId: z.number().int().positive(),
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
-  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000) })).min(1).max(100),
+  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000), vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional() })).min(1).max(100),
   active: z.boolean().optional(),
 });
 

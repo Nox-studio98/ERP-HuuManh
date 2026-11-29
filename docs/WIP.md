@@ -70,3 +70,7 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 - Bộ E2E `pos-kv-b` lỗi khi chạy nối tiếp sau nhiều bộ khác trên cùng DB (chạy riêng DB mới thì đạt).
 
 > Chốt của chủ (30/11): hạn mức công nợ đơn sỉ tính trên tổng ĐÃ GỒM thuế GTGT (`orders.total`), **thay quyết định A-25 cũ** ("không VAT"); mọi nhân viên được bán đúng giá gợi ý từ giá nhập.
+
+## Nợ kỹ thuật: e2e/gaps2.mjs chập chờn ở bước "form xin nghỉ của NV" (30/11)
+- Triệu chứng: assert `form xin nghỉ của NV có loại nghỉ mới từ API` đôi khi thấy danh sách loại nghỉ chưa có "Nghỉ cưới" vừa tạo (chỉ Phép năm, Nghỉ ốm, Nghỉ không lương).
+- Đã kiểm chứng (DB mới mỗi lần): trên `claude/bao-gia-don-lap` bộ smoke → gaps2 đạt; smoke → po → gaps2 lỗi 1 lần, đạt 3 lần; smoke → b2b → gaps2 đạt; trên `origin/main` smoke → po (đã vá) → gaps2 đạt. Không tái hiện ổn định nên coi là chập chờn (nghi đua dữ liệu khi trang NV tải loại nghỉ), không do thay đổi báo giá/đơn lặp. Chưa tìm gốc; việc cần làm: thêm chờ `waitForResponse` /hr/leave-types hoặc làm mới danh sách trước khi assert.

@@ -4,7 +4,8 @@ import { Badge, Button, Card, EmptyState, Input, Select, Sheet, Spinner, useAsyn
 import { toast } from "../../components/toast";
 import { FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput } from "../../components/list";
 import { todayVN } from "../../format";
-import { CustomerSelect, LinesEditor, linePayload, qtyU, ymd, type CustomerLite, type EditLine } from "./kit";
+import { CustomerSelect, qtyU, ymd, type CustomerLite } from "./kit";
+import { OrderLinesGrid, gridPayload, lineFor, vatLabel, type GridLine } from "./OrderLines";
 
 /** Thứ trong tuần theo ISO: 1 = Thứ 2 … 7 = Chủ nhật */
 const WD: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
@@ -47,7 +48,7 @@ export default function Recurring({ tabs }: { tabs?: ReactNode } = {}) {
               <Badge tone={r.active ? "ok" : "warn"}>{r.active ? "Đang chạy" : "Đã tắt"}</Badge>
             </div>
             <div className="small" style={{ marginTop: 4 }}>{wdText(r.weekdays)} · {r.lines.length} mặt hàng{r.lastGeneratedFor ? ` · sinh gần nhất cho ${ymd(r.lastGeneratedFor)}` : ""}</div>
-            <div className="small muted">{r.lines.map((l: any) => `${l.productName ?? "#" + l.productId} ${qtyU(l.qty, l.unit)}`).join(" · ")}</div>
+            <div className="small muted">{r.lines.map((l: any) => `${l.productName ?? "#" + l.productId} ${qtyU(l.qty, l.unit)}${l.vatRateBp != null ? ` (thuế ${vatLabel(l.vatRateBp)})` : ""}`).join(" · ")}</div>
             <div className="row wrap" style={{ marginTop: 8 }}>
               <Button size="sm" variant="soft" onClick={() => setEdit(r)}>Sửa</Button>
               <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => toggle(r)}>{r.active ? "Tắt" : "Bật"}</Button>
@@ -85,7 +86,7 @@ function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => 
   const [addr, setAddr] = useState<string>(tpl ? String(tpl.addressId) : "");
   const [days, setDays] = useState<number[]>(tpl?.weekdays ?? []);
   const [active, setActive] = useState<boolean>(tpl?.active ?? true);
-  const [lines, setLines] = useState<EditLine[]>([]);
+  const [lines, setLines] = useState<GridLine[]>([]);
   const [busy, setBusy] = useState(false);
   const cid: number | undefined = tpl?.customerId ?? cust?.id;
   // Tải khách (để lấy địa chỉ + nhóm giá) và dựng lại dòng hàng khi sửa
@@ -93,11 +94,11 @@ function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => 
     if (!tpl) return null;
     const c = await get(`/customers/${tpl.customerId}`, undefined, { silent: true });
     setCust(c);
-    const built: EditLine[] = [];
+    const built: GridLine[] = [];
     for (const l of tpl.lines) {
       try {
         const p = await get(`/products/${l.productId}`, undefined, { silent: true });
-        built.push({ key: `${l.productId}-${built.length}`, product: p, unit: l.unit, qty: l.qty, unitPrice: 0, listPrice: null });
+        built.push(await lineFor(p, { groupId: c.customerGroupId, customerId: c.id }, { qty: l.qty, unit: l.unit, ...(l.vatRateBp !== undefined ? { vat: l.vatRateBp ?? -1 } : {}) }));
       } catch { /* hàng không còn xem được */ }
     }
     setLines(built);
@@ -114,13 +115,13 @@ function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => 
   const save = async () => {
     setBusy(true);
     try {
-      const body = { addressId: Number(addrId), weekdays: days, lines: linePayload(lines, false), active };
+      const body = { addressId: Number(addrId), weekdays: days, lines: gridPayload(lines, false).map(({ unitPrice: _u, ...rest }: any) => rest), active };
       if (tpl) await put(`/b2b/recurring/${tpl.id}`, body); else await post("/b2b/recurring", { customerId: cid, ...body });
       toast(tpl ? "Đã lưu mẫu đơn lặp" : "Đã tạo mẫu đơn lặp", "ok"); onSaved();
     } catch {} finally { setBusy(false); }
   };
   return (
-    <Sheet open wide onClose={onClose} title={tpl ? "Sửa đơn lặp" : "Mẫu đơn lặp mới"} footer={<Button block size="lg" loading={busy} disabled={!ready} onClick={save}>Lưu</Button>}>
+    <Sheet open wide="xl" onClose={onClose} title={tpl ? "Sửa đơn lặp" : "Mẫu đơn lặp mới"} footer={<Button block size="lg" loading={busy} disabled={!ready} onClick={save}>Lưu</Button>}>
       {boot.loading ? <Spinner /> : (
         <div className="stack">
           {tpl ? <div className="field"><span className="lbl">Khách hàng</span><div className="card flat" style={{ padding: "8px 12px" }}><b>{tpl.customerName}</b></div></div> : <CustomerSelect value={cust} onChange={pick} />}
@@ -133,7 +134,7 @@ function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => 
                 </div>
               </div>
               <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Đang chạy (tự sinh đơn)</label>
-              <LinesEditor lines={lines} setLines={setLines} groupId={cust.customerGroupId} customerId={cust.id} allowPrice={false} showCost={false} />
+              <OrderLinesGrid lines={lines} setLines={(f) => setLines(f)} groupId={cust.customerGroupId} customerId={cust.id} canPrice={false} canCost={false} subtitle={cust.name} />
             </>
           )}
         </div>

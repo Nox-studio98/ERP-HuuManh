@@ -97,14 +97,14 @@ try {
   await noOverflow("Đơn sỉ");
   await go(m.page, "/purchase-orders?tab=short");
   await m.page.getByText(prod.name).locator("visible=true").first().waitFor();
-  await m.page.getByRole("button", { name: "Xem đơn" }).first().click();
+  await m.page.locator("section.card").filter({ hasText: prod.name }).getByRole("button", { name: "Xem đơn" }).locator("visible=true").first().click();
   await shot(m.page, "po-phan-thieu-390.png");
   await noOverflow("Phần thiếu");
 
   step("Màn Đơn đặt NCC: Chốt ngay → PO nháp theo NCC");
   await go(d.page, "/purchase-orders?tab=short");
   await d.page.getByText(prod.name, { exact: false }).first().waitFor();
-  await d.page.getByRole("button", { name: "Xem đơn" }).first().click();
+  await d.page.locator("section.card").filter({ hasText: prod.name }).getByRole("button", { name: "Xem đơn" }).locator("visible=true").first().click();
   await d.page.getByText(so.code).first().waitFor();
   await shot(d.page, "po-phan-thieu-1440.png");
   await d.page.getByRole("tab", { name: "Đơn đặt NCC" }).click();

@@ -155,3 +155,17 @@ describe("GET /shop-info", () => {
     expect((await api("cashier", "GET", "/api/v1/shop-info")).status).toBe(403);
   });
 });
+
+describe("quoteMessage: báo giá có thuế", () => {
+  it("nêu tiền hàng, từng mức thuế và tổng; báo giá cũ không có dòng thuế", () => {
+    const q = {
+      code: "BG-1", customerName: "KH", validUntil: "2026-12-10", vatByLine: true, subtotal: 100_000, total: 105_000,
+      lines: [{ productName: "Táo", unit: "kg", unitPrice: 50_000, qty: 2, vatRateBp: 500, vatAmount: 5_000 }],
+    };
+    const t = quoteMessage(q, shop);
+    expect(t).toContain("Tổng tiền hàng: 100.000 ₫");
+    expect(t).toContain("Thuế GTGT 5%: 5.000 ₫");
+    expect(t).toContain("Tổng cộng: 105.000 ₫");
+    expect(quoteMessage({ ...q, vatByLine: false }, shop)).not.toContain("Thuế GTGT");
+  });
+});

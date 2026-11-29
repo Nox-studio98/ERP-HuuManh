@@ -45,7 +45,7 @@ export async function generateRecurringOrders(env: Env, now = new Date()): Promi
         addressId = (await db.prepare(`SELECT id FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id LIMIT 1`).bind(t.customer_id).first<{ id: number }>())?.id ?? null;
       }
       if (!addressId) throw new AppError(422, "address_not_found", "Mẫu đơn lặp chưa có địa chỉ giao");
-      const lines = (JSON.parse(t.lines_json) as { productId: number; unit: string; qty: number }[]).map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty }));
+      const lines = (JSON.parse(t.lines_json) as { productId: number; unit: string; qty: number; vatRateBp?: number | null }[]).map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty, ...(l.vatRateBp !== undefined ? { vatRateBp: l.vatRateBp } : {}) }));
       const res = await createB2bOrder(ctx, {
         customerId: t.customer_id, addressId, deliveryDate: tomorrow, lines,
         clientUuid: `recurring:${t.id}:${tomorrow}`, recurringTemplateId: t.id, note: `Đơn lặp tự động ngày ${tomorrow}`,

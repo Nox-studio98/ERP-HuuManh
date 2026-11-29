@@ -198,7 +198,16 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     const f = await displayFactor(env, l.product_id, l.unit);
     const unitPrice = Math.round((l.unit_price * f) / 1000);
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
-    lines.push({ name: l.product_name + (l.note ? ` (${l.note})` : ""), unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000) });
+    lines.push({
+      name: l.product_name + (l.note ? ` (${l.note})` : ""), unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
+      ...(q.vat_by_line ? { vat: l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+    });
+  }
+  const qVat: [string, number][] = [];
+  if (q.vat_by_line) {
+    const byRate = new Map<number, number>();
+    for (const l of results) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
+    for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) qVat.push([`Thuế GTGT ${bp / 100}%`, v]);
   }
   return render(env, {
     title: "Báo giá",
@@ -206,7 +215,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     metaLines: [`Ngày: ${fmtDate(q.valid_from)}   Hiệu lực đến: ${fmtDate(q.valid_until)}`],
     partyLines: [`Khách hàng: ${q.customer_name} (${q.customer_code})`, ...(q.tax_code ? [`MST: ${q.tax_code}`] : []), ...(q.billing_address ? [`Địa chỉ: ${q.billing_address}`] : [])],
     lines,
-    totals: [["Cộng tiền hàng", q.subtotal]],
+    totals: q.vat_by_line ? [["Cộng tiền hàng", q.subtotal], ...qVat, ["Tổng thanh toán", q.subtotal + q.vat_amount]] : [["Cộng tiền hàng", q.subtotal]],
     note: q.note,
   });
 }
