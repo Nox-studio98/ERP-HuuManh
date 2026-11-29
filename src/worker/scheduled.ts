@@ -30,7 +30,24 @@ async function step(name: string, fn: () => Promise<unknown>) {
  *  - "0 1 * * *" (08:00 VN): đổi lô giữ tồn xấu (EC-15), sinh đơn lặp, nhắc nợ.
  * D1 Time Travel đã cho khôi phục điểm thời gian 30 ngày; bản xuất R2 là lớp sao lưu thứ hai (yêu cầu chung mục 12).
  */
+/**
+ * Một cron duy nhất cho gói Workers Free (tối đa 5 cron / account, demo + production dùng chung):
+ * "0-59/5 * * * *" chạy mỗi 5 phút và tự chia việc theo giờ UTC của lần chạy — tương đương 4 cron cũ.
+ * Chuỗi khác với "*\/5 * * * *" để bản đang chạy 4 cron cũ không bị chạy trùng việc trong lúc chuyển.
+ */
+export const COMBINED_CRON = "0-59/5 * * * *";
+const asCron = (cron: string): ScheduledController => ({ cron, scheduledTime: Date.now(), noRetry() {} }) as ScheduledController;
+
 export async function runScheduled(event: ScheduledController, env: Env) {
+  if (event.cron === COMBINED_CRON) {
+    const t = new Date(event.scheduledTime || Date.now());
+    const h = t.getUTCHours(), m = t.getUTCMinutes();
+    await runScheduled(asCron("*/5 * * * *"), env);
+    if (m % 30 < 5) await runScheduled(asCron("*/30 * * * *"), env);
+    if (h === 17 && m < 5) await runScheduled(asCron("0 17 * * *"), env);
+    if (h === 1 && m < 5) await runScheduled(asCron("0 1 * * *"), env);
+    return;
+  }
   const now = new Date().toISOString();
   if (event.cron === "*/30 * * * *") {
     await step("sessions", () => env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ? OR revoked_at IS NOT NULL`).bind(now).run());

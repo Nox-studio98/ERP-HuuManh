@@ -88,7 +88,7 @@ E2E (Playwright, 10 bộ, mỗi bộ cần một DB mới): xem lệnh đầy đ
 
 ## Bẫy đã gặp
 
-- `@cloudflare/vite-plugin` chọn môi trường **lúc build** (`CLOUDFLARE_ENV=demo npm run build`). Tham số `wrangler deploy --env` bị bỏ qua.
+- `@cloudflare/vite-plugin` chọn môi trường **lúc build** (`CLOUDFLARE_ENV=staging npm run build`). Tham số `wrangler deploy --env` bị bỏ qua.
 - `wrangler dev` phục vụ bản **đã build**. Sửa code xong phải chạy `npm run build` trước khi khởi động lại.
 - E2E: mỗi bộ chạy trên DB mới. Bộ b2b cần font BeVietnamPro trên R2 local (để in PDF). Bộ hr cần toạ độ cửa hàng.
 - `wrangler dev -c dist/huu_manh_erp/wrangler.json` đọc `.dev.vars` trong `dist/huu_manh_erp/` (không phải gốc repo); thiếu thì bootstrap trả 404. Dùng `scripts/e2e-db.sh` để dựng DB + server cho E2E.
@@ -98,6 +98,7 @@ E2E (Playwright, 10 bộ, mỗi bộ cần một DB mới): xem lệnh đầy đ
 ## Git, PR, deploy
 
 - Làm trên nhánh riêng, mở PR vào `main` và chờ CI xanh (typecheck, vitest, `npm audit`, gitleaks) rồi mới gộp.
-- **Bản demo** (`huumanh.noxelis.co`, `huumanhfruit.noxelis.co`): deploy bằng cách **tạo tag `demo-YYYY-MM-DD` trên GitHub** (Releases → Draft a new release). Phiên Claude Code trên cloud không tạo tag được, nên bước này do người làm.
-- **Production:** chưa có. Làm theo `docs/GO-LIVE.md`, dùng D1/R2 production mới và **không** nạp `seed/*.sql`.
+- **Production** (`app.rauhuyhung.com` = ERP, `rauhuyhung.com` = website; tên hiển thị "Rau Huy Hùng"): deploy bằng cách **tạo release tag `vX.Y.Z` trên GitHub** (Releases → Draft a new release), job `deploy-production` cần duyệt. Phiên Claude Code trên cloud không tạo tag được, nên bước này do người làm. Bản demo `*.noxelis.co` đã gỡ (29/11/2026).
+- Gói Workers Free: tối đa 5 cron / account — Worker ERP chỉ dùng **một** cron (`COMBINED_CRON` trong `src/worker/scheduled.ts`).
+- Dữ liệu production: D1 `huu-manh-erp-prod` + R2 `huu-manh-erp-files-prod` (xem `docs/GO-LIVE.md`); **không** nạp `seed/seed*.sql`, chỉ `seed/prod-base.sql` (CI tự chạy).
 - Có thể chia việc cho agent con: Opus điều phối, Sonnet thực thi theo hướng dẫn, Haiku làm việc ít suy luận (seed, README).
