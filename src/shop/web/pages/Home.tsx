@@ -3,6 +3,7 @@ import { api, type Home as HomeData } from "../lib/api";
 import { FruitArt } from "../lib/art";
 import { fmtDate } from "../lib/format";
 import { Link, usePageMeta } from "../lib/router";
+import { useSite } from "../lib/site";
 import { ErrorBox, Icon, Img, Loading, ProductCard, useAsync } from "../ui";
 
 function Carousel({ banners }: { banners: HomeData["banners"] }) {
@@ -66,6 +67,9 @@ function Hero() {
 export function Home() {
   usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hà Nội.");
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
+  const site = useSite();
+  // Menu danh mục do cửa hàng sắp xếp trong ERP; chưa đặt thì dùng mọi nhóm hàng như trước
+  const chips = site?.menu.length ? site.menu.map((m) => ({ id: m.groupId, name: m.label })) : data?.groups ?? [];
   if (loading) return <div className="wrap page"><Loading /></div>;
   if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
   return (
@@ -78,9 +82,9 @@ export function Home() {
         <li><Icon n="box" size={26} /><div><strong>Cân đúng, chốt theo thực tế</strong><span>Hàng cân tính theo ký thật</span></div></li>
       </ul>
 
-      {data.groups.length > 0 && (
+      {chips.length > 0 && (
         <nav className="chips" aria-label="Nhóm sản phẩm">
-          {data.groups.map((g) => <Link key={g.id} to={`/san-pham?groupId=${g.id}`} className="chip">{g.name}</Link>)}
+          {chips.map((g) => <Link key={g.id} to={`/san-pham?groupId=${g.id}`} className="chip">{g.name}</Link>)}
         </nav>
       )}
 
