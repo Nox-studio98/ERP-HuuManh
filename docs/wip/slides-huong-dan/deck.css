@@ -1,0 +1,82 @@
+/* Rau Huy Hùng — màu và chữ lấy theo chính app (xanh lá trên nền giấy ngà) */
+:root {
+  --ink: #1b2420;
+  --paper: #f6f7f2;
+  --card: #fbfbf8;
+  --green: #1d7f46;
+  --green-dark: #14532f;
+  --green-soft: #e2f3e8;
+  --muted: #4f5b55;
+  --line: #d7ddd0;
+  --warm: #9a5512;
+  --warm-soft: #fff1de;
+}
+
+body { font-family: 'Be Vietnam Pro', Arial, sans-serif; color: var(--ink); }
+
+section {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 128px 128px 160px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  counter-increment: page;
+}
+
+/* Chữ */
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 2px; color: var(--green); text-transform: uppercase; }
+h1 { font-size: 104px; font-weight: 700; line-height: 1.05; letter-spacing: -1px; }
+h2 { font-size: 64px; font-weight: 700; line-height: 1.1; color: var(--ink); }
+h3 { font-size: 36px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+p { font-size: 30px; line-height: 1.45; color: var(--muted); }
+.lead { font-size: 36px; line-height: 1.4; color: var(--muted); }
+.small { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.path { font-size: 24px; font-weight: 600; color: var(--green-dark); background: var(--green-soft); padding: 6px 16px; border-radius: 999px; align-self: flex-start; }
+
+/* Chân trang */
+.foot { position: absolute; left: 128px; bottom: 64px; width: 1664px; font-size: 24px; color: var(--muted); display: flex; justify-content: space-between; }
+
+/* Trang nội dung: chữ trái, ảnh phải */
+.head { display: flex; flex-direction: column; gap: 16px; }
+.duo { display: grid; grid-template-columns: 560px 1040px; gap: 64px; align-items: start; }
+.duo.phone { grid-template-columns: 1000px 360px; gap: 120px; }
+.steps { display: flex; flex-direction: column; gap: 22px; }
+.steps ol { font-size: 30px; line-height: 1.4; color: var(--ink); padding-left: 44px; }
+.steps ol li { margin-bottom: 14px; }
+.steps ul { font-size: 30px; line-height: 1.4; color: var(--ink); padding-left: 40px; }
+.steps ul li { margin-bottom: 14px; }
+.shot { width: 1040px; height: 650px; object-fit: contain; background: var(--card); border: 2px solid var(--line); border-radius: 16px; box-shadow: 0 16px 48px rgba(20, 40, 28, 0.12); }
+.phone-shot { width: 340px; height: 736px; object-fit: contain; background: var(--card); border: 2px solid var(--line); border-radius: 32px; box-shadow: 0 16px 48px rgba(20, 40, 28, 0.14); }
+.note { font-size: 24px; line-height: 1.4; color: var(--warm); background: var(--warm-soft); padding: 16px 22px; border-radius: 12px; }
+
+/* Thẻ */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.cards.three { grid-template-columns: 1fr 1fr 1fr; }
+.card { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 36px; display: flex; flex-direction: column; gap: 16px; }
+.card .big { font-size: 44px; font-weight: 700; color: var(--green); line-height: 1.15; }
+.card p { font-size: 28px; }
+
+/* Bảng */
+table { font-size: 26px; color: var(--ink); width: 1664px; }
+tr.hd { background: var(--green-soft); }
+
+/* Trang mở phần */
+section.divider { background: var(--green); justify-content: center; gap: 28px; }
+.divider .eyebrow { color: var(--green-soft); }
+.divider h2 { font-size: 104px; color: var(--paper); }
+.divider p { font-size: 36px; color: var(--green-soft); width: 1300px; }
+.divider .foot { color: var(--green-soft); }
+
+/* Bìa */
+section.cover { background: var(--ink); justify-content: center; gap: 36px; }
+.cover .eyebrow { color: #8fd6a8; }
+.cover h1 { color: var(--paper); width: 1500px; }
+.cover .lead { color: #c9d6cd; width: 1300px; }
+.cover .domains { display: flex; gap: 24px; }
+.cover .domain { font-size: 30px; font-weight: 600; color: var(--ink); background: var(--green-soft); padding: 14px 26px; border-radius: 999px; }
+
+/* Chuyển động nhẹ khi vào trang */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.shot, .phone-shot, .cards { animation: rise 600ms ease-out both; animation-delay: 150ms; }

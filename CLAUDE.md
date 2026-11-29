@@ -1,4 +1,4 @@
-# CLAUDE.md — ERP Hữu Mạnh
+# CLAUDE.md — ERP Hữu Mạnh (tên hiển thị: Rau Huy Hùng)
 
 Hệ thống ERP cho cửa hàng trái cây Hữu Mạnh gồm 9 module M1–M9. Có hai Worker:
 - **ERP** (`huu-manh-erp`): API Hono trong `src/worker` và PWA React trong `src/web`.
@@ -8,7 +8,7 @@ Nền tảng: Cloudflare Workers, D1 (SQLite), R2, Queues, Cron. Giao diện và
 
 ## Đọc trước khi làm
 
-0. **`docs/BAN-GIAO.md`: bàn giao mới nhất (26/11/2026) — việc đang dở, thứ tự ưu tiên, thiết lập lại khi đổi tài khoản.**
+0. **`docs/BAN-GIAO.md`: bàn giao mới nhất (29/11/2026) — production `rauhuyhung.com` đang chạy, cách deploy, thiết lập lại khi đổi tài khoản. Sau đó `docs/WIP.md`: việc đang dở (AI đọc ảnh — patch `docs/wip/bulk-ocr.patch`, slide hướng dẫn, SePay, nạp dữ liệu thật).**
 1. `docs/HANDOFF.md`: trạng thái dự án, việc còn lại, cách deploy.
 2. `docs/WIP-UX-PC.md`: giao diện PC (đã xong bước 1, 2B, 2C): cách chụp/rà ảnh, quyết định đã chốt, việc nhỏ còn để lại.
 3. `docs/UI-KIT.md`: bộ thành phần giao diện dùng chung (danh sách, bộ lọc, khung chi tiết).
