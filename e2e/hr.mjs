@@ -99,7 +99,7 @@ const NAME_A = `Nguyễn Văn An ${RUN}`, NAME_B = `Trần Thị Bình ${RUN}`, 
 function sql(stmts) {
   const f = join(ROOT, ".wrangler", `hr-e2e-${RUN}.sql`);
   writeFileSync(f, stmts.join(";\n") + ";\n");
-  execFileSync("npx", ["wrangler", "d1", "execute", "huu-manh-erp", "--local", `--persist-to`, PERSIST, `--file=${f}`], { cwd: ROOT, stdio: "pipe" });
+  execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", `--persist-to`, PERSIST, `--file=${f}`], { cwd: ROOT, stdio: "pipe" });
 }
 const startEnd = (d) => ({ s: `${addDays(d, -1)}T23:00:00.000Z`, e: `${d}T07:00:00.000Z` });
 

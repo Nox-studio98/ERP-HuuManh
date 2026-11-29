@@ -27,8 +27,8 @@ const sh = (cmd, args) => execFileSync(cmd, args, { cwd: ROOT, stdio: "pipe", en
 
 step("DB mới: migrations + seed, build, khởi động wrangler dev");
 rmSync(join(ROOT, PERSIST), { recursive: true, force: true });
-sh("npx", ["wrangler", "d1", "migrations", "apply", "huu-manh-erp", "--local", "--persist-to", PERSIST]);
-for (const f of ["seed/seed.sql", "seed/seed-dot3.sql", "seed/seed-dot4.sql"]) sh("npx", ["wrangler", "d1", "execute", "huu-manh-erp", "--local", "--persist-to", PERSIST, `--file=${f}`]);
+sh("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", PERSIST]);
+for (const f of ["seed/seed.sql", "seed/seed-dot3.sql", "seed/seed-dot4.sql"]) sh("npx", ["wrangler", "d1", "execute", "DB", "--local", "--persist-to", PERSIST, `--file=${f}`]);
 if (process.env.SKIP_BUILD !== "1") sh("npm", ["run", "build"]);
 const server = spawn("npx", ["wrangler", "dev", "-c", "dist/huu_manh_erp/wrangler.json", "--port", String(PORT), "--inspector-port", String(INSPECTOR), "--persist-to", PERSIST], { cwd: ROOT, stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-server.pid, "SIGTERM"); } catch {} };

@@ -12,7 +12,7 @@ const OWNER = { u: "chu", p: process.env.OWNER_PASS ?? "ChuCuaHang-2026" };
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 let bad = 0;
 const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) bad++; };
-const sql = (s) => { const f = join(ROOT, ".wrangler", "handover-e2e.sql"); writeFileSync(f, s.join(";\n") + ";\n"); try { execFileSync("npx", ["wrangler", "d1", "execute", "huu-manh-erp", "--local", "--persist-to", PERSIST, `--file=${f}`], { cwd: ROOT, stdio: "pipe" }); } catch (e) { console.error(String(e.stdout) + String(e.stderr)); throw e; } };
+const sql = (s) => { const f = join(ROOT, ".wrangler", "handover-e2e.sql"); writeFileSync(f, s.join(";\n") + ";\n"); try { execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--persist-to", PERSIST, `--file=${f}`], { cwd: ROOT, stdio: "pipe" }); } catch (e) { console.error(String(e.stdout) + String(e.stderr)); throw e; } };
 const browser = await chromium.launch();
 const ctxOpts = (w, h, mobile) => ({ viewport: { width: w, height: h }, deviceScaleFactor: mobile ? 2 : 1, isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
 async function open(w, h, mobile) {
