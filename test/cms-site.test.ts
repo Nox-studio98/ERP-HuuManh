@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { api, testEnv } from "./helpers";
-import { call, seedShop } from "./shop-helpers";
+import { call, register, seedShop } from "./shop-helpers";
 
 const B = "/api/v1/cms";
 const SITE_KEYS = ["shop.tagline", "shop.zalo", "shop.email", "shop.address", "shop.hours", "shop.legal_name", "shop.tax_code", "shop.legal_line", "shop.facebook_url", "shop.zalo_oa_url"];
@@ -177,5 +177,26 @@ describe("khối trang chủ + menu + /home", () => {
     expect(home.body.blocks.find((b: any) => b.key === "categories").data.groups).toEqual([{ id: 2, name: "Cam & Dâu" }]);
     await api("manager", "PUT", `${B}/menu`, { items: [] });
     expect((await call("GET", "/api/site")).body.menu).toEqual([]);
+  });
+});
+
+describe("Cache-Control website", () => {
+  it("/site và /pages/:slug cache ngắn; mọi route theo phiên / cá nhân vẫn no-store", async () => {
+    const cc = (r: { res: Response }) => r.res.headers.get("cache-control") ?? "";
+    expect(cc(await call("GET", "/api/site"))).toMatch(/public, max-age=60/);
+    expect(cc(await call("GET", "/api/pages/gioi-thieu"))).toMatch(/public, max-age=60/);
+    // lỗi 404 của /pages không được cache công khai
+    const nf = await call("GET", "/api/pages/khong-co");
+    expect(nf.status).toBe(404);
+    expect(cc(nf)).toBe("no-store");
+    // route công khai còn lại và route có phiên: no-store
+    for (const p of ["/api/home", "/api/products", "/api/posts/mua-cam", "/api/health"]) expect(cc(await call("GET", p)), p).toBe("no-store");
+    const s = await register(`cache-${Date.now()}@example.com`);
+    for (const p of ["/api/me", "/api/me/addresses", "/api/me/orders"]) {
+      const r = await call("GET", p, undefined, { headers: s.headers });
+      expect(r.status, p).toBe(200);
+      expect(cc(r), p).toBe("no-store");
+    }
+    expect(cc(await call("GET", "/api/me"))).toBe("no-store"); // chưa đăng nhập (401)
   });
 });
