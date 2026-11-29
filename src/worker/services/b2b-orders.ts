@@ -335,7 +335,7 @@ const FACTOR_SQL = `COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE
 export async function loadOrderDetail(db: D1Database, id: number) {
   const o = await db
     .prepare(
-      `SELECT o.*, cu.name AS customer_name, a.label AS address_label, a.address AS address_text
+      `SELECT o.*, cu.name AS customer_name, a.label AS address_label, a.address AS address_text, cu.payment_terms_days AS terms_days
          FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
         WHERE o.id = ? AND o.channel = 'b2b' AND o.kind = 'sale'`,
     )
@@ -345,7 +345,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT ol.*, p.name AS product_name, ${FACTOR_SQL} AS factor,
+        `SELECT ol.*, p.name AS product_name, p.sell_by_weight AS by_weight, ${FACTOR_SQL} AS factor,
                 COALESCE((SELECT SUM(r.qty_milli) FROM reservations r WHERE r.order_line_id = ol.id AND r.status = 'active'), 0) AS reserved_milli,
                 COALESCE((SELECT SUM(dl.delivered_milli) FROM delivery_lines dl WHERE dl.order_line_id = ol.id), 0) AS delivered_milli
            FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
@@ -364,13 +364,13 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   return {
     id: o.id, code: o.code, customerId: o.customer_id, customerName: o.customer_name, status: o.status,
     deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, note: o.note,
-    addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, quoteId: o.quote_id,
+    addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, quoteId: o.quote_id, paymentTermsDays: o.terms_days ?? 0,
     creditOverrideApprovalId: o.credit_override_approval_id, recurringTemplateId: o.recurring_template_id,
     createdAt: o.created_at, completedAt: o.completed_at,
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,
-      unitPrice: l.unit_price, lineTotal: l.line_total, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
+      unitPrice: l.unit_price, lineTotal: l.line_total, sellByWeight: !!l.by_weight, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
       shortMilli: shortOf(l.id)?.qtyMilli ?? 0, poCode: shortOf(l.id)?.poCode ?? null, poStatus: shortOf(l.id)?.poStatus ?? null, poExpectedDate: shortOf(l.id)?.poExpectedDate ?? null,
     })),
     awaitingStock: awaiting.length > 0,
