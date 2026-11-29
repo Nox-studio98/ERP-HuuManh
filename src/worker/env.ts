@@ -24,6 +24,9 @@ export interface Env {
   SHOP_BASE_URL?: string; // var: origin website (vd https://rauhuyhung.com) để dựng link tra cứu trong email
   // Đợt 4
   ATTENDANCE_QR_SECRET?: string; // secret HMAC sinh mã QR chấm công xoay vòng (M9-13)
+  // Nhập đơn hàng loạt › Ảnh bảng: Cloudflare Workers AI (binding "AI" trong wrangler.jsonc). Thiếu (local/test) → route trả 503 ai_not_configured.
+  AI?: Ai;
+  AI_MOCK?: string; // chỉ có tác dụng khi APP_ENV = 'dev' (E2E local): dùng AI giả thay Workers AI. Production bỏ qua.
   // Audit: Workers Rate Limiting (wrangler "ratelimits"). Bỏ qua khi APP_ENV = 'dev' (test/local).
   RL_AUTH?: RateLimiter; // đăng nhập / đặt lại mật khẩu: chặt
   RATE_LIMITER?: RateLimiter; // API chung

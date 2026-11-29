@@ -19,6 +19,8 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "huu-manh-erp-files-prod" }],
+  // Workers AI: đọc ảnh bảng đặt hàng (Nhập đơn hàng loạt › Ảnh bảng). Chỉ gọi khi nhân viên bấm đọc ảnh; thiếu binding → route trả 503.
+  "ai": { "binding": "AI" },
   // Một cron (gói Free giới hạn 5 cron / account): src/worker/scheduled.ts COMBINED_CRON tự chia việc 5 phút / 30 phút / 00:00 VN / 08:00 VN.
   "triggers": { "crons": ["0-59/5 * * * *"] },
   // Production chạy gói Workers Free: chưa khai báo Queues — job tích hợp do cron "*/5" xử lý trực tiếp
