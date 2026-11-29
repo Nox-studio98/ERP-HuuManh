@@ -46,7 +46,7 @@ function Hero() {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <p className="eyebrow">Giao trong ngày tại TP. Hồ Chí Minh</p>
+        <p className="eyebrow">Giao trong ngày tại TP. Hà Nội</p>
         <h1>Trái cây tươi,<br />chọn kỹ từng ký.</h1>
         <p className="lead">Nhập mới mỗi sáng, rõ nguồn gốc, cân đúng theo yêu cầu. Đặt trước 90 phút là giao đúng khung giờ bạn chọn.</p>
         <div className="hero-cta">
