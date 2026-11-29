@@ -14,7 +14,7 @@ Phạm vi đợt này: **dựng production trống** (chưa mở bán). Website 
 |---|---|
 | D1 `huu-manh-erp-prod` (APAC) + R2 `huu-manh-erp-files-prod` | ✅ đã tạo (29/11) |
 | `wrangler.jsonc` / `wrangler.shop.jsonc` gốc trỏ D1/R2 production, `routes` tên miền thật (custom domain) | ✅ |
-| Queues | Không dùng (gói Workers Free) — cron `*/5` xử lý job như bản demo |
+| Queues, cron | Không dùng Queues (gói Workers Free); một cron `0-59/5` (`COMBINED_CRON`) chia việc 5 phút / 30 phút / 00:00 VN / 08:00 VN. Bản demo đã gỡ (29/11). |
 | Job CI `deploy-production` (tag `v*`): migrations → danh mục bắt buộc `seed/prod-base.sql` (cửa hàng "Rau Huy Hùng - Cửa hàng 1", vị trí kho, quỹ, khoản mục thu chi, nhóm khách, bảng giá, nhóm hàng, ngày lễ 2026–2027; không có sản phẩm/khách/NCC/giá mẫu) → font R2 → deploy ERP → secrets → deploy website → smoke test | ✅ |
 | Đổi tên hiển thị sang "Rau Huy Hùng" | ✅ |
 

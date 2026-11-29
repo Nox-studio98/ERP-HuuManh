@@ -3,7 +3,7 @@
  * Khôi phục D1 từ bản sao lưu R2 (services/backup.ts): backups/YYYY-MM-DD/manifest.json + <bảng>.part-NNNN.ndjson.gz.
  * Dùng wrangler (cần đã đăng nhập: `wrangler login` hoặc CLOUDFLARE_API_TOKEN).
  *
- *   node scripts/restore-from-r2.mjs --day 2026-11-24 --db huu-manh-erp [--bucket huu-manh-erp-files] [--local | --remote]
+ *   node scripts/restore-from-r2.mjs --day 2026-11-24 --db huu-manh-erp-staging [--bucket huu-manh-erp-files-prod] [--local | --remote]
  *        [--env demo] [--from-dir ./thu-muc-da-tai] [--out ./restore-tmp] [--max-file-mb 4] [--dry-run]
  *
  * Cách làm: tải manifest + các phần → kiểm sha256 và số dòng → sinh file SQL `INSERT OR REPLACE` theo thứ tự khoá ngoại
@@ -18,7 +18,7 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 
 function parseArgs(argv) {
-  const a = { bucket: "huu-manh-erp-files", out: "./restore-tmp", maxFileMb: 4, remote: true };
+  const a = { bucket: "huu-manh-erp-files-prod", out: "./restore-tmp", maxFileMb: 4, remote: true };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => argv[++i];
