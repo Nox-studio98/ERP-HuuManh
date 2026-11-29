@@ -55,6 +55,6 @@ export function usePageMeta(title: string, description?: string) {
     document.title = title ? `${title} · Rau Huy Hùng` : "Rau Huy Hùng — Trái cây tươi giao tận nhà";
     let m = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (!m) { m = document.createElement("meta"); m.name = "description"; document.head.appendChild(m); }
-    m.content = description ?? "Trái cây tươi chọn lọc mỗi ngày, giao nhanh tại TP. Hồ Chí Minh. Rau Huy Hùng — tươi ngon, rõ nguồn gốc.";
+    m.content = description ?? "Trái cây tươi chọn lọc mỗi ngày, giao nhanh tại TP. Hà Nội. Rau Huy Hùng — tươi ngon, rõ nguồn gốc.";
   }, [title, description]);
 }

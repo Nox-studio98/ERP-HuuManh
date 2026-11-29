@@ -64,7 +64,7 @@ function Hero() {
 }
 
 export function Home() {
-  usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hồ Chí Minh.");
+  usePageMeta("Trái cây tươi giao tận nhà", "Rau Huy Hùng — trái cây tươi nhập mới mỗi ngày, cân đúng, giao đúng khung giờ tại TP. Hà Nội.");
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   if (loading) return <div className="wrap page"><Loading /></div>;
   if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;

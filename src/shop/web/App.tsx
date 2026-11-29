@@ -80,7 +80,7 @@ function Footer() {
       <div className="wrap foot-in">
         <div>
           <div className="brand sm"><LogoMark size={28} /><span className="brand-name">Rau Huy Hùng</span></div>
-          <p>Trái cây tươi chọn lọc mỗi ngày, giao tận nhà tại TP. Hồ Chí Minh. Rõ nguồn gốc, cân đúng, đổi trả nếu không hài lòng.</p>
+          <p>Trái cây tươi chọn lọc mỗi ngày, giao tận nhà tại TP. Hà Nội. Rõ nguồn gốc, cân đúng, đổi trả nếu không hài lòng.</p>
         </div>
         <ul>
           <li><Link to="/san-pham">Tất cả sản phẩm</Link></li>

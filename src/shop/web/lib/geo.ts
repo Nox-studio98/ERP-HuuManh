@@ -3,11 +3,10 @@ import { createElement, useEffect, useState } from "react";
  * Quận/huyện cho ô chọn khu vực giao: lấy từ GET /api/delivery/zones (khu vực cửa hàng cấu hình trong ERP).
  * DISTRICTS chỉ là dự phòng khi API lỗi; server vẫn quyết định vùng có hỗ trợ hay không (zone_unsupported).
  */
-export const PROVINCE = "TP. Hồ Chí Minh";
+export const PROVINCE = "TP. Hà Nội";
 export const DISTRICTS = [
-  "Quận 1", "Quận 3", "Quận 4", "Quận 5", "Quận 6", "Quận 7", "Quận 8", "Quận 10", "Quận 11", "Quận 12",
-  "Bình Thạnh", "Gò Vấp", "Phú Nhuận", "Tân Bình", "Tân Phú", "Bình Tân", "Thủ Đức", "Quận 2", "Quận 9",
-  "Bình Chánh", "Hóc Môn", "Nhà Bè", "Củ Chi", "Cần Giờ",
+  "Ba Đình", "Hoàn Kiếm", "Tây Hồ", "Long Biên", "Cầu Giấy", "Đống Đa",
+  "Hai Bà Trưng", "Hoàng Mai", "Thanh Xuân", "Nam Từ Liêm", "Bắc Từ Liêm", "Hà Đông",
 ];
 
 
