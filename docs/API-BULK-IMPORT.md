@@ -1,4 +1,4 @@
-# API: Nhập đơn hàng loạt (tin nhắn chat, bảng Excel) và Quy chuẩn tên gọi
+# API: Nhập đơn hàng loạt (tin nhắn chat, bảng Excel, ảnh bảng) và Quy chuẩn tên gọi
 
 Tiền tố `/api/v1`. Phản hồi camelCase. Thiết kế: `docs/ZALO-ORDER.md`. Mã: `src/worker/routes/bulk-import.ts`, `services/name-match.ts`, `chat-parse.ts`, `bulk-lines.ts`, `name-aliases.ts`.
 
@@ -25,6 +25,31 @@ Dùng `POST /b2b/orders` hiện có, thêm hai trường tuỳ chọn:
 Chống bấm hai lần: `clientUuid` (phát lại không ghi thêm).
 
 Bảng Excel nhiều chi nhánh: `POST /b2b/orders/batch` (docs/API-dot2.md) nhận **cùng hai trường** `aliasesToRemember` / `unmatchedNames` (giới hạn như trên), ghi trong **cùng `db.batch`** với lô (lô bị từ chối 422/409/403 thì không ghi gì; phát lại cùng `clientUuid` không tăng số lần dùng), kèm audit `customer_alias.remember` (có mã lô). Luồng ở UI: `POST /bulk-import/match` cho cột Mặt hàng (≤100 tên một lần) → `sheet-units` → tạo lô; tên do nhân viên chọn/tạo → `aliasesToRemember` (khi tick "Nhớ cho khách này"), tên có trạng thái khác `ok` → `unmatchedNames`.
+
+## Ảnh bảng: AI đọc ảnh (`routes/bulk-image.ts`, `services/bulk-image.ts`, migration 0053)
+Ảnh **không được lưu** (không R2, không D1): trình duyệt dò lưới, cắt thành các "dải" (cột Tên/ĐVT/TỔNG + tối đa 3 chi nhánh, phóng 3×, data URL png/jpeg/webp) và tính mặt nạ ô tô màu; server chỉ ghi số liệu lần đọc (`bulk_image_reads`) và audit.
+
+| Route | Quyền | Body / Trả |
+|---|---|---|
+| `GET /bulk-import/image-status` | `b2b.write` | `{aiConfigured, usedToday, dailyLimit}` — để giao diện báo trước |
+| `POST /bulk-import/read-image` | `b2b.write` | Body `{customerId, branchCount ≤40, rowCount? ≤200, mask?: string[] ('0'/'1' mỗi dòng, dài = branchCount), tiles: [{image: dataURL ≤2,5 MB, cols: number[] ≤8}] ≤12}` (tổng ≤12 MB; giới hạn body riêng 13 MB cho route này). Trả `{branches[], rows: [{name, unit, total, cells[], states[]('ok'\|'review'\|'empty'), machine[], suggest[], review}], stats, warnings[], ms, neurons, usedToday, dailyLimit}` |
+| `GET/PUT/DELETE /bulk-import/image-template` | xem `b2b.view` / sửa `b2b.write` | mẫu vạch cột theo khách `{leftCols, headerRows, colLines[0..1 tăng dần], refWidth}` (PUT/DELETE ghi cùng `db.batch` với audit) |
+
+Model: `@cf/google/gemma-4-26b-a4b-it`, `reasoning_effort: "none"`, `temperature: 0`; thử lại 2 lần khi 429/408/lỗi JSON.
+
+**Quy tắc TỔNG (không tự nhận số):** dòng cộng các ô không khớp cột TỔNG → mọi ô có số của dòng là `review` (kèm `suggest` = TỔNG − các ô còn lại); ô tô màu mà model không đọc được và là ô duy nhất thiếu → số điền sẵn theo TỔNG nhưng vẫn `review` (`machine = null`); giao diện khoá nút Tạo đơn tới khi người duyệt chọn/nhập từng ô (hoặc "giữ nguyên cả dòng"). Tạo đơn dùng `POST /b2b/orders/batch` với `source: "image"` — số lượng vẫn do server kiểm.
+
+**Hạn mức:** `bulk.image_daily_limit` (Cài đặt › Bán hàng & giá, mặc định 30 ảnh/ngày giờ VN, cho cả cửa hàng). Giữ chỗ trong một `db.batch` với `assertStmt` nên gửi song song không vượt; lần lỗi (`failed`) không tính.
+
+| Lỗi | Mã | Khi |
+|---|---|---|
+| 422 | `validation_error` / `image_too_large` / `payload_too_large` / `customer_not_found` | dữ liệu sai, ảnh quá lớn, khách sỉ không tồn tại |
+| 429 | `image_daily_limit` | hết hạn mức ảnh/ngày |
+| 429 | `ai_quota_exhausted` | Workers AI hết hạn mức miễn phí (đặt lại 07:00 VN) |
+| 502 | `ai_failed` | AI quá tải / không đọc được (hoặc một dải lỗi mà không có mặt nạ) |
+| 503 | `ai_not_configured` | máy chủ không có binding AI — thông báo tiếng Việt gợi ý dùng "Dán từ Excel" |
+
+AI giả cho E2E: chỉ khi `APP_ENV=dev` và `AI_MOCK=1` (`services/bulk-image-mock.ts`); môi trường khác bỏ qua. Chạy: `AI_MOCK=1 bash scripts/e2e-db.sh <thư mục> <cổng>` (script bỏ binding `ai` trong bản build ở `dist/`, không đụng `wrangler.jsonc`).
 
 ## Quy chuẩn tên gọi
 Xem: `b2b.view`. Sửa: `products.write` (chủ, quản lý).

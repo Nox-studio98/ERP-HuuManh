@@ -102,7 +102,7 @@ try {
   await o.page.getByLabel("Bảng dán từ Excel").waitFor();
   ok("nguồn \"Dán từ Excel\" là ô dán bảng nhiều chi nhánh (SheetMode)");
   await o.page.getByRole("tab", { name: "Ảnh bảng" }).click();
-  assert(await o.page.getByTestId("bk-placeholder").isVisible(), "nguồn \"Ảnh bảng\" là chỗ giữ (làm sau)");
+  assert(await o.page.getByText("Kéo ảnh bảng vào đây").isVisible(), "nguồn \"Ảnh bảng\" hiện vùng tải ảnh");
   await o.page.getByRole("tab", { name: "Tin nhắn Zalo" }).click();
   await shot(o.page, "01-khung-man-1440.png");
 

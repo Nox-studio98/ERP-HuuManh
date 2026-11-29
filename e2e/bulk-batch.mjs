@@ -109,7 +109,7 @@ try {
   await d.page.waitForURL(/\/b2b-orders\/bulk$/);
   await pickCustomer(d.page);
   await d.page.getByRole("tab", { name: "Ảnh bảng" }).click();
-  assert(await d.page.getByTestId("bk-placeholder").isVisible(), "nguồn \"Ảnh bảng\" vẫn là chỗ giữ (làm sau)");
+  assert(await d.page.getByText("Kéo ảnh bảng vào đây").isVisible(), "nguồn \"Ảnh bảng\" hiện vùng tải ảnh");
   await d.page.getByRole("tab", { name: "Dán từ Excel" }).click();
   await d.page.getByLabel("Bảng dán từ Excel").fill(TSV);
   await shot(d.page, "01-desktop-dan-bang.png");

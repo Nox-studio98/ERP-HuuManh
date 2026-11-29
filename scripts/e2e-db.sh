@@ -12,6 +12,13 @@ if [ -z "$S" ] || [ -z "$P" ]; then echo "Dùng: bash scripts/e2e-db.sh <thư m�
 [ -d dist/huu_manh_erp ] || { echo "Chưa build: chạy npm run build trước"; exit 1; }
 # wrangler dev chạy bản build trong dist/ → .dev.vars phải nằm cạnh wrangler.json đã build
 cp .dev.vars dist/huu_manh_erp/.dev.vars
+# AI_MOCK=1: dùng AI giả cho nguồn "Ảnh bảng" (binding Workers AI là remote, wrangler dev đòi đăng nhập Cloudflare).
+# Chỉ sửa bản build trong dist/ (không đụng wrangler.jsonc): bỏ binding "ai" và đặt APP_ENV=dev + AI_MOCK=1 trong .dev.vars của dist.
+# Code chỉ bật AI giả khi APP_ENV = dev (src/worker/services/bulk-image-mock.ts); production bỏ qua.
+if [ "${AI_MOCK:-}" = "1" ]; then
+  printf '\nAPP_ENV=dev\nAI_MOCK=1\n' >> dist/huu_manh_erp/.dev.vars
+  node -e 'const f="dist/huu_manh_erp/wrangler.json",fs=require("fs");const c=JSON.parse(fs.readFileSync(f,"utf8"));delete c.ai;fs.writeFileSync(f,JSON.stringify(c))'
+fi
 rm -rf "$S"
 npx wrangler d1 migrations apply DB --local --persist-to "$S" >/dev/null
 for f in seed/seed.sql seed/seed-dot3.sql seed/seed-dot4.sql; do npx wrangler d1 execute DB --local --persist-to "$S" --file "$f" >/dev/null; done

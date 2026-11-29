@@ -18,7 +18,7 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 | Bản đang chạy trên production | Release **`v1.0.1`** (commit `a7e7461`). `main` đã có thêm PR #27 (tắt `*.workers.dev`, sửa smoke test, sửa script E2E local) — **chưa deploy**, lên ở release kế tiếp. |
 | Bản demo `*.noxelis.co` | **Đã gỡ** (29/11): xoá 2 Worker demo + D1 demo, bỏ `env.demo` và job `deploy-demo`. R2 `huu-manh-erp-files` (demo) có thể còn, xoá tay nếu muốn. |
 | Kiểm thử trên `main` | `tsc` sạch; vitest **1271/1271**; E2E 17 bộ ERP + 4 bộ website đạt (lần chạy đủ cuối: trước khi gộp PR #24; các PR sau chỉ đổi cấu hình/cron/tên hiển thị và chạy vitest đủ). |
-| Đang dở / tạm dừng | AI đọc ảnh bảng (patch), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
+| Đang dở / tạm dừng | AI đọc ảnh bảng (code xong ở PR nháp `claude/bulk-ocr`, chờ gộp + đo ảnh thật), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
 
 ### Những gì đã có (tóm tắt theo PR gần đây)
 - **PR #23** (26–28/11): POS kiểu KiotViet đợt A+B (tab nhiều hoá đơn, bán nợ khách lẻ, thu khác, giao hàng tại quầy), báo cáo cuối ngày/ca, khách lẻ, báo cáo bán hàng + hoa hồng, nhập Excel, xuất dùng nội bộ, chuyển quỹ, SePay ↔ sổ quỹ, audit đợt 8–9.
@@ -27,7 +27,7 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 - **PR #26** (29/11): gộp 4 cron thành **1** (`COMBINED_CRON` trong `src/worker/scheduled.ts`) vì gói Workers Free giới hạn 5 cron / account; gỡ bản demo.
 - **PR #27** (29/11): script E2E local gọi D1 theo binding `DB`; production `workers_dev: false`; smoke test chấp nhận Cloudflare Access.
 
-Migration mới nhất: **`0052_brand_rau_huy_hung.sql`**. Số tiếp theo: **0053** (patch AI đọc ảnh đang dùng 0053 — xem `docs/WIP.md`).
+Migration mới nhất: **`0053_bulk_image.sql`** (AI đọc ảnh bảng, PR `claude/bulk-ocr`; chỉ tính khi PR được gộp). Số tiếp theo: **0054**.
 
 ---
 

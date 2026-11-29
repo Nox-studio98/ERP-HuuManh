@@ -8,7 +8,7 @@ Nền tảng: Cloudflare Workers, D1 (SQLite), R2, Queues, Cron. Giao diện và
 
 ## Đọc trước khi làm
 
-0. **`docs/BAN-GIAO.md`: bàn giao mới nhất (29/11/2026) — production `rauhuyhung.com` đang chạy, cách deploy, thiết lập lại khi đổi tài khoản. Sau đó `docs/WIP.md`: việc đang dở (AI đọc ảnh — patch `docs/wip/bulk-ocr.patch`, slide hướng dẫn, SePay, nạp dữ liệu thật).**
+0. **`docs/BAN-GIAO.md`: bàn giao mới nhất (29/11/2026) — production `rauhuyhung.com` đang chạy, cách deploy, thiết lập lại khi đổi tài khoản. Sau đó `docs/WIP.md`: việc đang dở (AI đọc ảnh — code xong ở nhánh `claude/bulk-ocr`, chờ gộp + đo ảnh thật; slide hướng dẫn, SePay, nạp dữ liệu thật).**
 1. `docs/HANDOFF.md`: trạng thái dự án, việc còn lại, cách deploy.
 2. `docs/WIP-UX-PC.md`: giao diện PC (đã xong bước 1, 2B, 2C): cách chụp/rà ảnh, quyết định đã chốt, việc nhỏ còn để lại.
 3. `docs/UI-KIT.md`: bộ thành phần giao diện dùng chung (danh sách, bộ lọc, khung chi tiết).

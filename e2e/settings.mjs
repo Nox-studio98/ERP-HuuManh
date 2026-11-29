@@ -1,7 +1,7 @@
 // E2E màn hình Cài đặt (Tham số / Khoá sổ / Nhật ký): DB mới + build + wrangler dev + giao diện thật.
 // Chạy: node e2e/settings.mjs   (SHOTS=0 để bỏ chụp ảnh; SKIP_BUILD=1 để bỏ qua npm run build)
 import { createRequire } from "node:module";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,12 @@ rmSync(join(ROOT, PERSIST), { recursive: true, force: true });
 sh("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", PERSIST]);
 for (const f of ["seed/seed.sql", "seed/seed-dot3.sql", "seed/seed-dot4.sql"]) sh("npx", ["wrangler", "d1", "execute", "DB", "--local", "--persist-to", PERSIST, `--file=${f}`]);
 if (process.env.SKIP_BUILD !== "1") sh("npm", ["run", "build"]);
+// Binding Workers AI (`ai`) luôn là remote → wrangler dev đòi đăng nhập Cloudflare và không lên được: chỉ bỏ ở bản build trong dist/ (không đụng wrangler.jsonc).
+{
+  const f = join(ROOT, "dist/huu_manh_erp/wrangler.json");
+  const c = JSON.parse(readFileSync(f, "utf8")); delete c.ai; writeFileSync(f, JSON.stringify(c));
+  writeFileSync(join(ROOT, "dist/huu_manh_erp/.dev.vars"), "BOOTSTRAP_TOKEN=local-dev-bootstrap\n");
+}
 const server = spawn("npx", ["wrangler", "dev", "-c", "dist/huu_manh_erp/wrangler.json", "--port", String(PORT), "--inspector-port", String(INSPECTOR), "--persist-to", PERSIST], { cwd: ROOT, stdio: "ignore", detached: true });
 const stop = () => { try { process.kill(-server.pid, "SIGTERM"); } catch {} };
 process.on("exit", stop);
