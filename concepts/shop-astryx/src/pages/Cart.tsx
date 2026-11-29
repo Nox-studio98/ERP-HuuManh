@@ -40,7 +40,7 @@ export function CartPage({empty}: {empty?: boolean}) {
     return (
       <Container gap={6}>
         <PageHead title="Giỏ hàng" />
-        <EmptyState icon={<Icon icon={ShoppingCartIcon} size="lg" />} title="Giỏ hàng đang trống" description="Chọn vài loại trái cây tươi để bắt đầu. Đơn từ 300.000đ được miễn phí giao hàng." actions={<Button label="Mua trái cây" variant="primary" href={href('/san-pham')} />} />
+        <EmptyState icon={<Icon icon={ShoppingCartIcon} size="lg" />} title="Giỏ hàng đang trống" description="Chọn vài loại trái cây tươi để bắt đầu. Đơn từ 300.000đ được miễn phí giao hàng." actions={<Button size="lg" label="Mua trái cây" variant="primary" href={href('/san-pham')} />} />
       </Container>
     );
   return (
@@ -55,7 +55,7 @@ export function CartPage({empty}: {empty?: boolean}) {
             return (
               <Card key={l.slug} padding={3}>
                 <HStack gap={4} align="start">
-                  <VStack width={88}><Card padding={0}><Art seed={p.name} ratio={1} /></Card></VStack>
+                  <VStack width={88}><Card padding={0}><Art kind={p.kind} ratio={1} /></Card></VStack>
                   <VStack gap={2} xstyle={grow}>
                     <HStack justify="between" align="start" gap={2}>
                       <VStack gap={0.5}><Text type="label" weight="semibold">{p.name}</Text><Text type="supporting" color="secondary">{p.byWeight ? `${vnd(p.pricePerKg)}/kg · ${kg(l.grams)}` : `${vnd(p.packPrice ?? 0)}/${p.unitLabel}`}</Text></VStack>

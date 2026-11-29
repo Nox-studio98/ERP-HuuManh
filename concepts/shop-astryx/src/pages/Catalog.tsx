@@ -58,7 +58,7 @@ export function Catalog({empty}: {empty?: boolean}) {
         </VStack>
       </Card>
       {list.length === 0 ? (
-        <EmptyState icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title="Không tìm thấy sản phẩm phù hợp" description={`Chưa có kết quả cho “${q || 'bộ lọc hiện tại'}”. Hãy thử từ khoá khác hoặc bỏ bớt bộ lọc.`} actions={<Button label="Xoá bộ lọc" variant="primary" onClick={reset} />} />
+        <EmptyState icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title="Không tìm thấy sản phẩm phù hợp" description={`Chưa có kết quả cho “${q || 'bộ lọc hiện tại'}”. Hãy thử từ khoá khác hoặc bỏ bớt bộ lọc.`} actions={<Button size="lg" label="Xoá bộ lọc" variant="primary" onClick={reset} />} />
       ) : (
         <Grid columns={{minWidth: 220, max: 4}} gap={4}>{list.map(p => <ProductCard key={p.slug} p={p} />)}</Grid>
       )}

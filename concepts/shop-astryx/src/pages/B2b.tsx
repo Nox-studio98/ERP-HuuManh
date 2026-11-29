@@ -25,7 +25,7 @@ export function B2bLanding() {
       <Card variant="green" padding={6}>
         <Grid columns={{minWidth: 320, max: 2}} gap={6} align="center">
           <VStack gap={4} hAlign="start">
-            <Badge variant="green" label="Dành cho nhà hàng, quán cà phê, cửa hàng" />
+            <Badge variant="green" label="Nhà hàng, quán cà phê, cửa hàng" />
             <Heading level={1} type="display-3">Trái cây sỉ, giá tốt, giao đều mỗi sáng</Heading>
             <Text type="large" color="secondary">Bảng giá sỉ cập nhật mỗi ngày, đặt nhanh theo số ký, công nợ theo tháng.</Text>
             <HStack gap={3} wrap="wrap"><Button label="Đăng ký khách sỉ" variant="primary" size="lg" href={href('/si/dang-ky')} /><Button label="Đăng nhập" size="lg" href={href('/si/dat-hang')} /></HStack>
@@ -70,10 +70,10 @@ export function B2bOrder({tab = 'dat-hang'}: {tab?: string}) {
   return (
     <Container gap={6}>
       <PageHead title="Khu vực khách sỉ" sub="Nhà hàng Hương Sen · Mã KH S-0042" crumbs={[['Mua sỉ', '/si'], ['Đặt hàng']]} />
-      <Grid columns={{minWidth: 160, max: 3}} gap={3}>
-        <Card variant="muted"><VStack gap={1}><Text type="supporting" color="secondary">Công nợ hiện tại</Text><Text type="display-3" weight="bold">12,48tr</Text></VStack></Card>
-        <Card variant="muted"><VStack gap={2}><Text type="supporting" color="secondary">Hạn mức 30.000.000đ</Text><ProgressBar label="Đã dùng hạn mức" isLabelHidden value={12480} max={30000} /><Text type="supporting">Còn 17.520.000đ</Text></VStack></Card>
-        <Card variant="muted"><VStack gap={1}><Text type="supporting" color="secondary">Hạn thanh toán gần nhất</Text><Text type="display-3" weight="bold">05/12</Text></VStack></Card>
+      <Grid columns={{minWidth: 100, max: 3}} gap={3}>
+        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Công nợ</Text><Text type="large" weight="bold">12,5tr</Text></VStack></Card>
+        <Card variant="muted" padding={3}><VStack gap={1}><Text type="supporting" color="secondary">Hạn mức 30tr</Text><ProgressBar label="Đã dùng hạn mức" isLabelHidden value={12480} max={30000} /><Text type="supporting">Còn 17,5tr</Text></VStack></Card>
+        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Hạn thanh toán</Text><Text type="large" weight="bold">05/12</Text></VStack></Card>
       </Grid>
       <TabList aria-label="Khách sỉ" value={tab} onChange={v => go(`/si/${v}`)} hasDivider isFullBleed>
         <Tab value="dat-hang" label="Đặt nhanh" /><Tab value="lich-su" label="Lịch sử đơn" />

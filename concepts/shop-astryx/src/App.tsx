@@ -1,18 +1,40 @@
-import type {ReactNode} from 'react';
+import {lazy, Suspense, type ReactNode} from 'react';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {Center} from '@astryxdesign/core/Center';
 import {match, usePath} from './router';
 import {Shop} from './shell';
-import {Home} from './pages/Home';
-import {Catalog} from './pages/Catalog';
-import {ProductPage} from './pages/Product';
-import {CartPage} from './pages/Cart';
-import {CheckoutPage} from './pages/Checkout';
-import {SuccessPage, TrackPage, VietQrPage} from './pages/Order';
-import {ForgotPage, LoginPage, RegisterPage, ResetPage, VerifyPage} from './pages/Auth';
-import {AccountPage} from './pages/Account';
-import {ContactPage, ErrorState, GiftDetail, GiftList, LoadingState, NotFound, PostPage} from './pages/Static';
-import {B2bLanding, B2bOrder, B2bRegister} from './pages/B2b';
-import {NccDetail, NccFrame, NccLogin, NccOrders} from './pages/Ncc';
 import {IndexPage, type Entry} from './pages/Index';
+
+const Home = lazy(() => import('./pages/Home').then(m => ({default: m.Home})));
+const Catalog = lazy(() => import('./pages/Catalog').then(m => ({default: m.Catalog})));
+const ProductPage = lazy(() => import('./pages/Product').then(m => ({default: m.ProductPage})));
+const CartPage = lazy(() => import('./pages/Cart').then(m => ({default: m.CartPage})));
+const CheckoutPage = lazy(() => import('./pages/Checkout').then(m => ({default: m.CheckoutPage})));
+const SuccessPage = lazy(() => import('./pages/Order').then(m => ({default: m.SuccessPage})));
+const TrackPage = lazy(() => import('./pages/Order').then(m => ({default: m.TrackPage})));
+const VietQrPage = lazy(() => import('./pages/Order').then(m => ({default: m.VietQrPage})));
+const ForgotPage = lazy(() => import('./pages/Auth').then(m => ({default: m.ForgotPage})));
+const LoginPage = lazy(() => import('./pages/Auth').then(m => ({default: m.LoginPage})));
+const RegisterPage = lazy(() => import('./pages/Auth').then(m => ({default: m.RegisterPage})));
+const ResetPage = lazy(() => import('./pages/Auth').then(m => ({default: m.ResetPage})));
+const VerifyPage = lazy(() => import('./pages/Auth').then(m => ({default: m.VerifyPage})));
+const AccountPage = lazy(() => import('./pages/Account').then(m => ({default: m.AccountPage})));
+const ContactPage = lazy(() => import('./pages/Static').then(m => ({default: m.ContactPage})));
+const ErrorState = lazy(() => import('./pages/Static').then(m => ({default: m.ErrorState})));
+const GiftDetail = lazy(() => import('./pages/Static').then(m => ({default: m.GiftDetail})));
+const GiftList = lazy(() => import('./pages/Static').then(m => ({default: m.GiftList})));
+const LoadingState = lazy(() => import('./pages/Static').then(m => ({default: m.LoadingState})));
+const NotFound = lazy(() => import('./pages/Static').then(m => ({default: m.NotFound})));
+const PostPage = lazy(() => import('./pages/Static').then(m => ({default: m.PostPage})));
+const B2bLanding = lazy(() => import('./pages/B2b').then(m => ({default: m.B2bLanding})));
+const B2bOrder = lazy(() => import('./pages/B2b').then(m => ({default: m.B2bOrder})));
+const B2bRegister = lazy(() => import('./pages/B2b').then(m => ({default: m.B2bRegister})));
+const NccDetail = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccDetail})));
+const NccDebt = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccDebt})));
+const NccPayments = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccPayments})));
+const NccFrame = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccFrame})));
+const NccLogin = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccLogin})));
+const NccOrders = lazy(() => import('./pages/Ncc').then(m => ({default: m.NccOrders})));
 
 type Route = Entry & {pattern: string; el: (p: Record<string, string>) => ReactNode; shell?: 'ncc'};
 export const ROUTES: Route[] = [
@@ -56,15 +78,19 @@ export const ROUTES: Route[] = [
   {group: 'D', title: 'Lịch sử đơn sỉ', pattern: '/si/lich-su', sample: '/si/lich-su', el: () => <B2bOrder tab="lich-su" />},
   {group: 'D', title: 'Cổng NCC: đăng nhập', pattern: '/ncc/dang-nhap', sample: '/ncc/dang-nhap', el: () => <NccLogin />, shell: 'ncc'},
   {group: 'D', title: 'Cổng NCC: danh sách đơn', pattern: '/ncc', sample: '/ncc', el: () => <NccOrders />, shell: 'ncc'},
+  {group: 'D', title: 'Cổng NCC: công nợ', pattern: '/ncc/cong-no', sample: '/ncc/cong-no', el: () => <NccDebt />, shell: 'ncc'},
+  {group: 'D', title: 'Cổng NCC: thanh toán', pattern: '/ncc/thanh-toan', sample: '/ncc/thanh-toan', el: () => <NccPayments />, shell: 'ncc'},
   {group: 'D', title: 'Cổng NCC: chi tiết, xác nhận', pattern: '/ncc/don/:code', sample: '/ncc/don/PO-2611-014', el: p => <NccDetail code={p.code} />, shell: 'ncc'},
 ];
+
+const Wait = ({children}: {children: ReactNode}) => <Suspense fallback={<Center axis="both" minHeight="60dvh"><Spinner size="lg" /></Center>}>{children}</Suspense>;
 
 export function App() {
   const path = usePath();
   if (path === '/') return <Shop><IndexPage entries={ROUTES} /></Shop>;
   for (const r of ROUTES) {
     const m = match(r.pattern, path);
-    if (m) return r.shell === 'ncc' ? <NccFrame>{r.el(m)}</NccFrame> : <Shop>{r.el(m)}</Shop>;
+    if (m) return r.shell === 'ncc' ? <NccFrame><Wait>{r.el(m)}</Wait></NccFrame> : <Shop><Wait>{r.el(m)}</Wait></Shop>;
   }
-  return <Shop><NotFound /></Shop>;
+  return <Shop><Wait><NotFound /></Wait></Shop>;
 }

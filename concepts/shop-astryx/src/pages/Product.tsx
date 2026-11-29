@@ -13,7 +13,8 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Collapsible, CollapsibleGroup} from '@astryxdesign/core/Collapsible';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {BellAlertIcon, ShoppingCartIcon, TruckIcon} from '@heroicons/react/24/outline';
-import {Art, Container, PageHead, ProductCard, SectionHead} from '../shell';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Art, Container, PageHead, ProductCard, SectionHead, StickyBuy} from '../shell';
 import {bySlug, kg, lineTotal, PRODUCTS, priceLabel, vnd} from '../data';
 import {href} from '../router';
 
@@ -23,29 +24,29 @@ export function ProductPage({slug}: {slug: string}) {
   const [g, setG] = useState(p.byWeight ? 1000 : 1);
   const [added, setAdded] = useState(false);
   const total = lineTotal(p, g);
+  const narrow = useMediaQuery('(max-width: 767px)');
   return (
     <Container gap={8}>
       <PageHead title={p.name} crumbs={[['Trang chủ', '/trang-chu'], ['Sản phẩm', '/san-pham'], [p.group, `/san-pham?nhom=${encodeURIComponent(p.group)}`], [p.name]]} />
       <Grid columns={{minWidth: 320, max: 2}} gap={6} align="start">
-        <Card padding={0}><Art seed={p.name} ratio={1} /></Card>
+        <Card padding={0}><Art kind={p.kind} ratio={narrow ? 1.8 : 1} /></Card>
         <VStack gap={5}>
-          <HStack gap={2} wrap="wrap">
+          {!narrow && <HStack gap={2} wrap="wrap">
             {p.badge && <Badge variant="green" label={p.badge} />}
             <Badge variant="neutral" label={`Xuất xứ ${p.origin}`} />
             {p.stock === 'sap-het' && <Badge variant="warning" label="Sắp hết" />}
             {out && <Badge variant="neutral" label="Hết hàng" />}
-          </HStack>
+          </HStack>}
           <VStack gap={1}>
             <Text type="display-3" weight="bold" color="accent">{priceLabel(p)}</Text>
-            {p.byWeight && <Text type="supporting" color="secondary">Cân theo ký — giá cuối tính theo cân thực tế khi đóng gói.</Text>}
+            {p.byWeight && <Text type="supporting" color="secondary">{narrow ? `${p.origin} · cân theo ký, giá chốt theo cân thực tế` : 'Cân theo ký — giá cuối tính theo cân thực tế khi đóng gói.'}</Text>}
           </VStack>
-          <Text type="body" color="secondary">{p.desc}</Text>
-          <Divider />
+          {!narrow && <Divider />}
           {out ? (
             <VStack gap={3}>
               <Banner status="warning" title="Sản phẩm tạm hết hàng" description="Dự kiến về hàng cuối tuần. Để lại số điện thoại, chúng tôi nhắn bạn ngay khi có hàng." />
               <HStack gap={3} wrap="wrap">
-                <Button label="Báo tôi khi có hàng" variant="primary" size="lg" icon={<Icon icon={BellAlertIcon} size="sm" />} />
+                <Button label="Báo tôi khi có hàng" variant="primary" size="lg" icon={<Icon icon={BellAlertIcon} size="lg" />} />
                 <Button label="Xem trái cây khác" size="lg" href={href('/san-pham')} />
               </HStack>
             </VStack>
@@ -53,9 +54,9 @@ export function ProductPage({slug}: {slug: string}) {
             <VStack gap={4}>
               {p.byWeight ? (
                 <VStack gap={3}>
-                  <Text type="label" weight="semibold">Chọn khối lượng</Text>
+                  {!narrow && <Text type="label" weight="semibold">Chọn khối lượng</Text>}
                   <SegmentedControl label="Khối lượng" value={String(g)} onChange={v => setG(Number(v))}>
-                    {[500, 1000, 1500, 2000, 3000].map(x => <SegmentedControlItem key={x} label={kg(x)} value={String(x)} />)}
+                    {[500, 1000, 2000, 3000].map(x => <SegmentedControlItem key={x} label={kg(x)} value={String(x)} />)}
                   </SegmentedControl>
                   <NumberInput label="Hoặc nhập số gram" value={g} onChange={setG} min={100} step={100} units="g" isIntegerOnly hasNumberSteppers width={200} />
                 </VStack>
@@ -73,12 +74,13 @@ export function ProductPage({slug}: {slug: string}) {
               </Card>
               {added && <Banner status="success" title="Đã thêm vào giỏ hàng" isDismissable onDismiss={() => setAdded(false)} />}
               <HStack gap={3} wrap="wrap">
-                <Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={ShoppingCartIcon} size="sm" />} onClick={() => setAdded(true)} />
+                <Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={ShoppingCartIcon} size="lg" />} onClick={() => setAdded(true)} />
                 <Button label="Mua ngay" size="lg" href={href('/thanh-toan')} />
               </HStack>
             </VStack>
           )}
           <HStack gap={2} align="center"><Icon icon={TruckIcon} size="sm" color="secondary" /><Text type="supporting" color="secondary">Đặt trước 16:00 — nhận hàng trong ngày tại 12 quận nội thành.</Text></HStack>
+          <Text type="body" color="secondary">{p.desc}</Text>
           <CollapsibleGroup>
             <Collapsible value="a" trigger={<Text type="label" weight="semibold">Thông tin sản phẩm</Text>} defaultIsOpen>
               <MetadataList>
@@ -92,6 +94,7 @@ export function ProductPage({slug}: {slug: string}) {
           </CollapsibleGroup>
         </VStack>
       </Grid>
+      {!out && <StickyBuy><VStack gap={0}><Text type="supporting" color="secondary">{p.byWeight ? `Tạm tính · ${kg(g)}` : 'Thành tiền'}</Text><Text type="large" weight="bold" color="accent">{vnd(total)}</Text></VStack><Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={ShoppingCartIcon} size="lg" />} onClick={() => setAdded(true)} /></StickyBuy>}
       <VStack gap={4}>
         <SectionHead title="Sản phẩm liên quan" />
         <Grid columns={{minWidth: 220, max: 4}} gap={4}>

@@ -31,7 +31,7 @@ export function GiftList() {
         {GIFTS.map(g => (
           <ClickableCard key={g.slug} label={g.name} href={href(`/gio-qua/${g.slug}`)} padding={0}>
             <VStack gap={0}>
-              <Art seed={g.name} />
+              <Art kind={g.kind} />
               <VStack gap={2} padding={4}>
                 <Text type="label" weight="semibold">{g.name}</Text>
                 <Text type="supporting" color="secondary" maxLines={2}>{g.desc}</Text>
@@ -51,7 +51,7 @@ export function GiftDetail({slug}: {slug: string}) {
     <Container gap={6}>
       <PageHead title={g.name} crumbs={[['Trang chủ', '/trang-chu'], ['Giỏ quà', '/gio-qua'], [g.name]]} />
       <Grid columns={{minWidth: 320, max: 2}} gap={6} align="start">
-        <Card padding={0}><Art seed={g.name} ratio={1} /></Card>
+        <Card padding={0}><Art kind={g.kind} ratio={1} /></Card>
         <VStack gap={4}>
           <Text type="display-3" weight="bold" color="accent">{vnd(g.price)}</Text>
           <Text color="secondary">{g.desc}</Text>
@@ -64,7 +64,7 @@ export function GiftDetail({slug}: {slug: string}) {
             </VStack>
           </Card>
           <TextArea label="Lời chúc trên thiệp" isOptional value="Chúc gia đình sức khoẻ và bình an!" onChange={() => {}} rows={2} />
-          <HStack gap={3} wrap="wrap"><Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={GiftIcon} size="sm" />} /><Button label="Mua ngay" size="lg" href={href('/thanh-toan')} /></HStack>
+          <HStack gap={3} wrap="wrap"><Button label="Thêm vào giỏ" variant="primary" size="lg" icon={<Icon icon={GiftIcon} size="lg" />} /><Button label="Mua ngay" size="lg" href={href('/thanh-toan')} /></HStack>
           <Banner status="info" title="Có thể đổi thành phần" description="Nhắn cửa hàng nếu muốn đổi loại quả hoặc tăng giảm ngân sách." />
         </VStack>
       </Grid>
@@ -124,7 +124,7 @@ export function ContactPage() {
 export function NotFound() {
   return (
     <Container gap={6}>
-      <EmptyState icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title="404 — Không tìm thấy trang" description="Đường dẫn này không tồn tại hoặc sản phẩm đã ngừng bán." actions={<HStack gap={3}><Button label="Về trang chủ" variant="primary" href={href('/trang-chu')} /><Button label="Xem sản phẩm" href={href('/san-pham')} /></HStack>} />
+      <EmptyState icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title="404 — Không tìm thấy trang" description="Đường dẫn này không tồn tại hoặc sản phẩm đã ngừng bán." actions={<HStack gap={3}><Button size="lg" label="Về trang chủ" variant="primary" href={href('/trang-chu')} /><Button label="Xem sản phẩm" href={href('/san-pham')} /></HStack>} />
     </Container>
   );
 }
@@ -133,9 +133,9 @@ export function ErrorState() {
   return (
     <Container gap={6}>
       <PageHead title="Trạng thái lỗi" sub="Các thông báo lỗi dùng chung trên website" />
-      <Banner status="error" title="Không tải được danh sách sản phẩm" description="Kết nối mạng không ổn định. Vui lòng thử lại." collapsible={false}><Button label="Thử lại" size="sm" /></Banner>
+      <Banner status="error" title="Không tải được danh sách sản phẩm" description="Kết nối mạng không ổn định. Vui lòng thử lại." collapsible={false}><Button label="Thử lại" size="lg" /></Banner>
       <Banner status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Một số mặt hàng trong giỏ đã thay đổi giá" description="Giá mới đã được cập nhật. Xem lại giỏ hàng trước khi thanh toán." />
-      <EmptyState icon={<Icon icon={ExclamationTriangleIcon} size="lg" />} title="Đã có lỗi xảy ra" description="Chúng tôi chưa thể xử lý yêu cầu của bạn. Mã lỗi: E-5003." actions={<Button label="Tải lại trang" variant="primary" />} />
+      <EmptyState icon={<Icon icon={ExclamationTriangleIcon} size="lg" />} title="Đã có lỗi xảy ra" description="Chúng tôi chưa thể xử lý yêu cầu của bạn. Mã lỗi: E-5003." actions={<Button size="lg" label="Tải lại trang" variant="primary" />} />
     </Container>
   );
 }

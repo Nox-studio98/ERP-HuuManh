@@ -25,8 +25,28 @@
       "source": "property",
       "on": "app-shell",
       "mode": "light"
+    },
+    {
+      "thing": "danger",
+      "value": "#b3261e",
+      "source": "dial"
+    },
+    {
+      "thing": "warning",
+      "value": "#b45f06",
+      "source": "dial"
+    },
+    {
+      "thing": "success",
+      "value": "#1d7f46",
+      "source": "dial"
+    },
+    {
+      "thing": "info",
+      "value": "#2f5d8a",
+      "source": "dial"
     }
   ],
   "lifted": [],
-  "palette": "9cfc6c1e5940d69cc7828f36c4eabf7ff8d894604256584fdaf3b24eaefe87ad"
+  "palette": "74cb8cab313b60eed7a362a2955b02791c30f91e11059ad3e4b72504a526c92b"
 }

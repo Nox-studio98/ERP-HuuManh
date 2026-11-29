@@ -2,7 +2,6 @@ import type {ReactNode} from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {TopNav, TopNavHeading, TopNavItem} from '@astryxdesign/core/TopNav';
-import {NavIcon} from '@astryxdesign/core/NavIcon';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Button} from '@astryxdesign/core/Button';
@@ -18,9 +17,9 @@ import {AspectRatio} from '@astryxdesign/core/AspectRatio';
 import {ClickableCard} from '@astryxdesign/core/ClickableCard';
 import {Breadcrumbs, BreadcrumbItem} from '@astryxdesign/core/Breadcrumbs';
 import {
-  HomeIcon, Squares2X2Icon, ShoppingCartIcon, UserIcon, MagnifyingGlassIcon, SparklesIcon,
+  HomeIcon, Squares2X2Icon, ShoppingCartIcon, UserIcon, MagnifyingGlassIcon, ChevronLeftIcon,
 } from '@heroicons/react/24/outline';
-import {FruitArt} from './art';
+import {FruitArt, LogoMark, type FruitKind} from './art';
 import {CART, type Product, priceLabel} from './data';
 import {href, usePath} from './router';
 
@@ -42,6 +41,10 @@ const s = stylex.create({
 
   dim: {opacity: 0.5},
   grow: {flex: 1, minWidth: 0},
+  onlyDesktop: {display: {default: 'block', '@media (max-width: 767px)': 'none'}},
+  onlyMobile: {display: {default: 'none', '@media (max-width: 767px)': 'block'}},
+  buyBar: {position: 'fixed', insetInline: 0, bottom: 'calc(56px + env(safe-area-inset-bottom))', zIndex: 19, backgroundColor: 'var(--color-background-surface)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border-subtle)', paddingBlock: 'var(--spacing-2)', paddingInline: 'var(--spacing-4)', display: {default: 'none', '@media (max-width: 767px)': 'flex'}},
+  buySpace: {height: 80, display: {default: 'none', '@media (max-width: 767px)': 'block'}},
   scroll: {overflowX: 'auto', width: '100%'},
   minw: {minWidth: 560},
   two: {display: 'grid', alignItems: 'start', gridTemplateColumns: {default: 'minmax(0, 1fr) 380px', '@media (max-width: 899px)': 'minmax(0, 1fr)'}},
@@ -75,7 +78,7 @@ function TabBar() {
           <Link key={t.to} href={href(t.to)} color="inherit" aria-current={on ? 'page' : undefined} {...stylex.props(s.tab, on && s.tabOn)}>
             <Stack xstyle={s.rel}>
               <Icon icon={t.icon} size="md" color="inherit" />
-              {t.badge ? <Stack xstyle={s.badge}><Badge variant="info" label={t.badge} /></Stack> : null}
+              {t.badge ? <Stack xstyle={s.badge}><Badge variant="success" label={t.badge} /></Stack> : null}
             </Stack>
             <Text type="supporting" weight={on ? 'semibold' : 'normal'} color="inherit">{t.label}</Text>
           </Link>
@@ -126,7 +129,7 @@ export function Shop({children}: {children: ReactNode}) {
       topNav={
         <TopNav
           label="Điều hướng chính"
-          heading={<TopNavHeading heading="Rau Huy Hùng" logo={<NavIcon icon={<Icon icon={SparklesIcon} size="sm" />} />} headingHref={href('/trang-chu')} />}
+          heading={<TopNavHeading heading="Rau Huy Hùng" subheading="TRÁI CÂY TƯƠI" logo={<LogoMark size={36} />} headingHref={href('/trang-chu')} />}
           centerContent={
             <>
               <TopNavItem label="Sản phẩm" href={href('/san-pham')} isSelected={path.startsWith('/san-pham')} />
@@ -139,7 +142,7 @@ export function Shop({children}: {children: ReactNode}) {
             <>
               <IconButton label="Tìm trái cây" tooltip="Tìm trái cây" variant="ghost" href={href('/san-pham')} icon={<Icon icon={MagnifyingGlassIcon} size="sm" />} />
               <Stack xstyle={s.desktopOnly}><Button label="Đăng nhập" variant="ghost" href={href('/dang-nhap')} /></Stack>
-              <Stack xstyle={s.desktopOnly}><Button label="Giỏ hàng" variant="primary" href={href('/gio-hang')} icon={<Icon icon={ShoppingCartIcon} size="sm" />} endContent={<Badge label={CART.length} />} /></Stack>
+              <Stack xstyle={s.desktopOnly}><Button label="Giỏ hàng" variant="primary" href={href('/gio-hang')} icon={<Icon icon={ShoppingCartIcon} size="lg" />} endContent={<Badge label={CART.length} />} /></Stack>
             </>
           }
         />
@@ -156,9 +159,18 @@ export function PageHead({title, sub, crumbs, end}: {title: string; sub?: string
   return (
     <VStack gap={3}>
       {crumbs && (
-        <Breadcrumbs variant="supporting">
-          {crumbs.map(([t, to], i) => <BreadcrumbItem key={t} href={to ? href(to) : undefined} isCurrent={i === crumbs.length - 1}>{t}</BreadcrumbItem>)}
-        </Breadcrumbs>
+        <>
+          <Stack xstyle={s.onlyDesktop}>
+            <Breadcrumbs variant="supporting">
+              {crumbs.map(([t, to], i) => <BreadcrumbItem key={t} href={to ? href(to) : undefined} isCurrent={i === crumbs.length - 1}>{t}</BreadcrumbItem>)}
+            </Breadcrumbs>
+          </Stack>
+          {crumbs.length > 1 && (
+            <Stack xstyle={s.onlyMobile}>
+              <Button label={crumbs[crumbs.length - 2][0]} variant="ghost" size="sm" href={href(crumbs[crumbs.length - 2][1] ?? '/trang-chu')} icon={<Icon icon={ChevronLeftIcon} size="sm" />}/>
+            </Stack>
+          )}
+        </>
       )}
       <HStack gap={4} align="center" justify="between">
         <VStack gap={1}>
@@ -184,8 +196,8 @@ export function SectionHead({title, sub, to, cta = 'Xem tất cả'}: {title: st
 }
 
 /** Ảnh minh hoạ trái cây (SVG của website hiện tại) trong khung tỉ lệ. */
-export function Art({seed, ratio = 4 / 3}: {seed: string; ratio?: number}) {
-  return <AspectRatio ratio={ratio}><FruitArt seed={seed} className={stylex.props(s.art).className} /></AspectRatio>;
+export function Art({kind, ratio = 4 / 3}: {kind: FruitKind; ratio?: number}) {
+  return <AspectRatio ratio={ratio}><FruitArt kind={kind} className={stylex.props(s.art).className} /></AspectRatio>;
 }
 
 export function ProductCard({p}: {p: Product}) {
@@ -193,7 +205,7 @@ export function ProductCard({p}: {p: Product}) {
   return (
     <ClickableCard label={`${p.name}, ${priceLabel(p)}`} href={href(`/san-pham/${p.slug}`)} padding={0}>
       <VStack gap={0}>
-        <Stack xstyle={out ? s.dim : undefined}><Art seed={p.name} /></Stack>
+        <Stack xstyle={out ? s.dim : undefined}><Art kind={p.kind} /></Stack>
         <VStack gap={1.5} padding={3}>
           <HStack gap={1.5} wrap="wrap">
             {p.badge && <Badge variant="success" label={p.badge} />}
@@ -226,10 +238,23 @@ export function TwoCol({main, side, gap = 6}: {main: ReactNode; side: ReactNode;
 
 /** Bảng dữ liệu: trên màn hẹp cuộn ngang trong khung thay vì bẻ chữ số. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function DataTable({minWidth = 560, ...props}: any) {
+export function DataTable({minWidth = 560, columns, ...props}: any) {
+  // Ô không tự định nghĩa renderCell thì không ngắt dòng (ngày, mã, số tiền).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cols = columns.map((c: any) => (c.renderCell ? c : {...c, renderCell: (r: any) => <Text textWrap="nowrap">{r[c.key]}</Text>}));
   return (
     <Stack xstyle={s.scroll}>
-      <Stack xstyle={s.minw} style={{minWidth}}><Table {...props} /></Stack>
+      <Stack xstyle={s.minw} style={{minWidth}}><Table columns={cols} {...props} /></Stack>
     </Stack>
+  );
+}
+
+/** Thanh hành động dính trên di động, nằm ngay trên thanh điều hướng đáy. */
+export function StickyBuy({children}: {children: ReactNode}) {
+  return (
+    <>
+      <Stack xstyle={s.buySpace} />
+      <HStack xstyle={s.buyBar} gap={3} align="center" justify="between">{children}</HStack>
+    </>
   );
 }

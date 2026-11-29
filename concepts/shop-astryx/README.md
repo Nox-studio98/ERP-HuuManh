@@ -14,7 +14,7 @@ npm run preview                    # http://127.0.0.1:8931/
 npm run dev                        # chạy dev
 ```
 
-Mở `#/` để xem mục lục 41 màn theo nhóm A–D. Mỗi màn có URL hash riêng, ví dụ `#/thanh-toan?loi=cod`. Dưới 768px có thanh điều hướng đáy (Trang chủ, Sản phẩm, Giỏ hàng, Tài khoản).
+Mở `#/` để xem mục lục 43 màn theo nhóm A–D. Mỗi màn có URL hash riêng, ví dụ `#/thanh-toan?loi=cod`. Dưới 768px có thanh điều hướng đáy (Trang chủ, Sản phẩm, Giỏ hàng, Tài khoản).
 
 ## Map màn hình → template Astryx → component chính
 
@@ -38,7 +38,7 @@ Template lấy bằng `astryx build` / `astryx template <tên>` làm khung; nộ
 | Liên hệ | contact-form | `FormLayout`, `TextInput`, `TextArea`, `Item` | templates/contact-form |
 | 404, lỗi, đang tải | (không có template) | `EmptyState`, `Banner`, `Skeleton`, `Spinner` | components/EmptyState, components/Skeleton |
 | Khách sỉ `/si`, đăng ký, đặt nhanh, công nợ | centered-hero + table-page | `Table` + `NumberInput` trong ô, `ProgressBar` (hạn mức), `TabList` | templates/table-page, templates/table-filter |
-| Cổng NCC `/ncc` (đăng nhập, danh sách đơn, chi tiết) | login-card + table-filter + detail-page | `AppShell`+`TopNav` riêng, `Table`, `Dialog`, `DateInput`, `MetadataList` | templates/login-card, templates/detail-page |
+| Cổng NCC `/ncc` (đăng nhập, danh sách đơn, chi tiết, công nợ, thanh toán) | login-card + table-filter + detail-page | `AppShell`+`TopNav` riêng, `Table`, `Dialog`, `DateInput`, `MetadataList` | templates/login-card, templates/detail-page |
 
 Đã xem nhưng chưa dùng: `Carousel` (nên dùng cho thư viện ảnh sản phẩm khi có ảnh thật), `Drawer`/`BottomSheet` (bộ lọc trên di động nếu bộ lọc nhiều hơn), `Pagination` (khi danh mục quá 24 sản phẩm), `Toast` (báo "đã thêm vào giỏ"). Astryx **không có Rating**: nếu cần đánh giá sao phải tự làm.
 
@@ -68,16 +68,18 @@ npx astryx theme add huyhung
 - Nguồn theme: `themes/huyhung/` (cài đặt `huyhung.settings.json`); bản build dùng trong app: `src/themes/huyhung/`, nối vào app qua `src/astryx-themes.js`. Muốn đổi thì chạy lại lệnh `set`, rồi `npm run build`.
 - Font **Be Vietnam Pro** nạp bằng `@fontsource/be-vietnam-pro` (có tập ký tự tiếng Việt, tự host, không gọi Google Fonts lúc chạy). Font tiêu đề Playwrite của matcha không có dấu tiếng Việt nên đã thay. `huyhung.fonts.css` vẫn nhập thêm font của matcha (Playwrite, DM Sans, JetBrains Mono) vì theme `extends` matcha: nên dọn khi làm bản thật để bớt tải font.
 - Quy ước đã giữ: chỉ dùng component, `Stack/Grid`, token; layout đặc thù viết bằng `stylex.create` với token `var(--...)`. Ngoại lệ: hai file SVG minh hoạ (`art.tsx`, `qr.tsx`) có mã màu cố định.
-- Điểm còn yếu của theme: biến thể `Badge error` của matcha cho màu đỏ chói chữ tối (tương phản kém), nên concept tránh dùng nó. Cần chỉnh `--color-background-error` trong theme trước khi dùng thật.
+- Màu trạng thái đã chỉnh để đạt tương phản AA (chữ trên nền đặc ≥ 4,5:1): `danger #b3261e`, `warning #b45f06`, `success #1d7f46` (trùng màu thương hiệu), `info #2f5d8a`, đặt bằng `theme editor set huyhung danger|warning|success|info …`. Badge số giỏ dùng `success` (nền xanh thương hiệu, chữ trắng); nhãn "Còn chỗ", "Sắp đầy" dùng biến thể nhạt `green`, `orange`.
+- Logo: `LogoMark` copy từ website hiện tại (biểu tượng quả + chữ "Rau Huy Hùng", dòng "TRÁI CÂY TƯƠI" qua `TopNavHeading subheading`).
+- Ảnh minh hoạ: mỗi sản phẩm/danh mục gán loại hình tường minh (`kind` trong `src/data.ts`: tao, le, cherry, cam, buoi, nho-tim, nho-xanh, xoai, thanh-long, sau-rieng, viet-quat), không còn hash theo tên.
 
 ## Kích thước bundle (đo ngày 29/11/2026)
 
 | | JS | CSS | Ghi chú |
 |---|---|---|---|
-| Concept (41 màn trong một bundle) | 1.506 kB, **gzip 470 kB** | 435 kB, **gzip 77 kB** | thêm font woff2 tải theo nhu cầu (Be Vietnam Pro 4 độ đậm × vài tập ký tự) |
+| Concept, tải trang chủ (JS ban đầu + CSS) | 294 kB (gzip), trang Thanh toán thêm ~110 kB khi vào | 435 kB, **gzip 77 kB** | tổng toàn bộ route khoảng 1.500 kB / gzip 470 kB nếu nạp hết; font woff2 tải theo nhu cầu |
 | Website hiện tại `npm run build:shop` | 359 kB, **gzip 110 kB** (+ NccShell 45 kB, gzip 11 kB) | 37 kB, **gzip 8,5 kB** | |
 
-Concept nặng gấp khoảng 4 lần về JS và 9 lần về CSS (gzip). Nguyên nhân chính: `astryx.css` nạp toàn bộ kiểu của mọi component (434 kB) và các component lớn như `DateInput`, `Calendar`, `Table`. Chia route bằng `React.lazy` và chỉ nhập component thật sự dùng sẽ giảm JS ban đầu; CSS không tách được vì là tệp dựng sẵn, đây là rủi ro lớn nhất với website bán hàng ưu tiên tốc độ trên di động (Core Web Vitals).
+Sau khi chia route, JS ban đầu của trang chủ concept là **gzip 294 kB** (trước khi chia: 470 kB), vẫn nặng gấp khoảng 2,7 lần website hiện tại (110 kB); CSS nặng gấp 9 lần (77 kB so với 8,5 kB). Nguyên nhân chính: `astryx.css` nạp toàn bộ kiểu của mọi component (434 kB) và các component lớn như `DateInput`, `Calendar`, `Table`. Phần còn lại của JS ban đầu là `AppShell`, `TopNav`, `Card`, `Grid`… dùng ở mọi trang; muốn giảm thêm phải bỏ bớt component nặng khỏi khung chung; CSS không tách được vì là tệp dựng sẵn, đây là rủi ro lớn nhất với website bán hàng ưu tiên tốc độ trên di động (Core Web Vitals).
 
 ## Rủi ro khi chuyển production
 
@@ -93,7 +95,7 @@ Concept nặng gấp khoảng 4 lần về JS và 9 lần về CSS (gzip). Nguy�
 ## Cấu trúc
 
 ```
-src/main.tsx, App.tsx      khởi động, hash router, bảng route (41 màn)
+src/main.tsx, App.tsx      khởi động, hash router, bảng route (43 màn)
 src/shell.tsx              khung AppShell/TopNav, tab bar đáy, Container, TwoCol, DataTable, ProductCard
 src/pages/*                Home, Catalog, Product, Cart, Checkout, Order (VietQR/thành công/theo dõi),
                            Auth, Account, Static (giỏ quà, bài viết, liên hệ, 404, lỗi, tải), B2b, Ncc, Index

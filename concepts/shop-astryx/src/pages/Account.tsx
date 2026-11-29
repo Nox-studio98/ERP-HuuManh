@@ -5,10 +5,12 @@ import {Card} from '@astryxdesign/core/Card';
 import {Text, Heading} from '@astryxdesign/core/Text';
 import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
+import {Link} from '@astryxdesign/core/Link';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Avatar} from '@astryxdesign/core/Avatar';
 import {Divider} from '@astryxdesign/core/Divider';
+import {List, ListItem} from '@astryxdesign/core/List';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {FormLayout} from '@astryxdesign/core/FormLayout';
@@ -21,20 +23,22 @@ import {Container, PageHead, TwoCol, DataTable} from '../shell';
 import {ORDERS, vnd} from '../data';
 import {go, href} from '../router';
 
-const TABS: [string, string][] = [['tong-quan', 'Tổng quan'], ['don-hang', 'Đơn hàng'], ['dia-chi', 'Địa chỉ'], ['diem', 'Điểm tích luỹ'], ['ho-so', 'Thông tin cá nhân']];
+const TABS: [string, string][] = [['tong-quan', 'Tổng quan'], ['don-hang', 'Đơn hàng'], ['dia-chi', 'Địa chỉ'], ['diem', 'Điểm'], ['ho-so', 'Hồ sơ']];
 
 function Overview() {
   return (
     <VStack gap={5}>
-      <Grid columns={{minWidth: 200, max: 3}} gap={4}>
-        <Card variant="green"><VStack gap={1}><Text type="supporting" color="secondary">Điểm tích luỹ</Text><Text type="display-3" weight="bold">1.240</Text><Text type="supporting">≈ 124.000đ giảm giá</Text></VStack></Card>
-        <Card variant="muted"><VStack gap={1}><Text type="supporting" color="secondary">Đơn đang xử lý</Text><Text type="display-3" weight="bold">1</Text><Text type="supporting">RHH-241129-018</Text></VStack></Card>
-        <Card variant="muted"><VStack gap={1}><Text type="supporting" color="secondary">Đã mua năm nay</Text><Text type="display-3" weight="bold">9,8tr</Text><Text type="supporting">24 đơn hàng</Text></VStack></Card>
+      <Grid columns={{minWidth: 100, max: 3}} gap={3}>
+        <Card variant="green" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Điểm tích luỹ</Text><Text type="large" weight="bold">1.240</Text></VStack></Card>
+        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Đang xử lý</Text><Text type="large" weight="bold">1 đơn</Text></VStack></Card>
+        <Card variant="muted" padding={3}><VStack gap={0.5}><Text type="supporting" color="secondary">Đã mua năm nay</Text><Text type="large" weight="bold">9,8tr</Text></VStack></Card>
       </Grid>
       <Card padding={5}>
         <VStack gap={3}>
           <HStack justify="between" align="center"><Heading level={3}>Đơn gần đây</Heading><Button label="Xem tất cả" variant="ghost" size="sm" href={href('/tai-khoan/don-hang')} /></HStack>
-          <OrdersTable rows={ORDERS.slice(0, 3)} />
+          <List hasDividers>
+            {ORDERS.slice(0, 3).map(o => <ListItem key={o.code} label={o.code} description={`${o.date} · ${o.status}`} href={href(`/tai-khoan/don-hang/${o.code}`)} endContent={<Text weight="medium">{vnd(o.total)}</Text>} />)}
+          </List>
         </VStack>
       </Card>
     </VStack>
@@ -44,7 +48,7 @@ function Overview() {
 function OrdersTable({rows}: {rows: typeof ORDERS}) {
   return (
     <DataTable data={rows} idKey="code" hasHover columns={[
-      {key: 'code', header: 'Mã đơn', renderCell: (r: typeof ORDERS[number]) => <Button label={r.code} variant="ghost" size="sm" href={href(`/tai-khoan/don-hang/${r.code}`)} />},
+      {key: 'code', header: 'Mã đơn', width: 170, renderCell: (r: typeof ORDERS[number]) => <Link href={href(`/tai-khoan/don-hang/${r.code}`)}><Text textWrap="nowrap" weight="medium">{r.code}</Text></Link>},
       {key: 'date', header: 'Ngày đặt'},
       {key: 'status', header: 'Trạng thái', renderCell: (r: typeof ORDERS[number]) => <Badge variant={r.tone} label={r.status} />},
       {key: 'total', header: 'Tổng tiền', align: 'end', renderCell: (r: typeof ORDERS[number]) => <Text weight="medium">{vnd(r.total)}</Text>},
@@ -75,7 +79,7 @@ export function MyOrderDetail({code}: {code: string}) {
           </MetadataList>
           <Divider />
           <HStack justify="between"><Text color="secondary">Tổng (theo cân thực tế)</Text><Text type="large" weight="bold" color="accent">{vnd(593200)}</Text></HStack>
-          <HStack gap={3} wrap="wrap"><Button label="Theo dõi đơn" variant="primary" href={href('/track/k9x2-demo')} /><Button label="Mua lại" /><Button label="Huỷ đơn" variant="destructive" /></HStack>
+          <HStack gap={3} wrap="wrap"><Button size="lg" label="Theo dõi đơn" variant="primary" href={href('/track/k9x2-demo')} /><Button label="Mua lại" /><Button size="lg" label="Huỷ đơn" variant="destructive" /></HStack>
         </VStack>
       </Card>
     </VStack>
@@ -86,14 +90,14 @@ function Addresses() {
   const [open, setOpen] = useState(false);
   return (
     <VStack gap={4}>
-      <HStack justify="between" align="center"><Heading level={3}>Sổ địa chỉ</Heading><Button label="Thêm địa chỉ" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setOpen(true)} /></HStack>
+      <HStack justify="between" align="center"><Heading level={3}>Sổ địa chỉ</Heading><Button label="Thêm địa chỉ" icon={<Icon icon={PlusIcon} size="lg" />} onClick={() => setOpen(true)} /></HStack>
       <Grid columns={{minWidth: 280, max: 2}} gap={4}>
         {[['Nhà riêng', '12 ngõ 34 Trần Thái Tông, Cầu Giấy', true], ['Văn phòng', 'Tầng 8, 68 Triệu Việt Vương, Hai Bà Trưng', false]].map(([l, a, d]) => (
           <Card key={String(l)} padding={4}>
             <VStack gap={3}>
               <HStack gap={2} align="center"><Icon icon={MapPinIcon} size="sm" color="accent" /><Text type="label" weight="semibold">{l}</Text>{d && <Badge variant="green" label="Mặc định" />}</HStack>
               <Text color="secondary">{a}</Text>
-              <HStack gap={2}><Button label="Sửa" size="sm" /><Button label="Xoá" size="sm" variant="ghost" /></HStack>
+              <HStack gap={2}><Button label="Sửa" size="lg" /><Button label="Xoá" size="sm" variant="ghost" /></HStack>
             </VStack>
           </Card>
         ))}
@@ -102,7 +106,7 @@ function Addresses() {
         <DialogHeader title="Thêm địa chỉ" />
         <VStack gap={4} padding={4}>
           <FormLayout><TextInput label="Tên gợi nhớ" value="" onChange={() => {}} /><TextInput label="Địa chỉ" value="" onChange={() => {}} /></FormLayout>
-          <Button label="Lưu địa chỉ" variant="primary" onClick={() => setOpen(false)} />
+          <Button size="lg" label="Lưu địa chỉ" variant="primary" onClick={() => setOpen(false)} />
         </VStack>
       </Dialog>
     </VStack>
@@ -141,14 +145,14 @@ function Profile() {
             <TextInput label="Số điện thoại" value="0912 345 678" onChange={() => {}} type="tel" />
             <TextInput label="Email" value="ha.nguyen@example.com" onChange={() => {}} isReadOnly description="Email đã xác thực." />
           </FormLayout>
-          <Button label="Lưu thay đổi" variant="primary" />
+          <Button size="lg" label="Lưu thay đổi" variant="primary" />
         </VStack>
       </Card>
       <Card padding={5}>
         <VStack gap={3}>
           <Heading level={3}>Xoá tài khoản</Heading>
           <Text color="secondary">Theo Nghị định 13/2023/NĐ-CP, bạn có quyền yêu cầu xoá dữ liệu cá nhân. Lịch sử đơn được ẩn danh để phục vụ kế toán; điểm tích luỹ sẽ mất.</Text>
-          <HStack><Button label="Xoá tài khoản của tôi" variant="destructive" onClick={() => setDel(true)} /></HStack>
+          <HStack><Button size="lg" label="Xoá tài khoản của tôi" variant="destructive" onClick={() => setDel(true)} /></HStack>
         </VStack>
       </Card>
       <Dialog isOpen={del} onOpenChange={setDel} width={440}>
@@ -156,7 +160,7 @@ function Profile() {
         <VStack gap={4} padding={4}>
           <Banner status="error" title="Không thể hoàn tác" description="Nhập mật khẩu để xác nhận xoá vĩnh viễn tài khoản." />
           <TextInput label="Mật khẩu" type="password" value="" onChange={() => {}} />
-          <HStack gap={3} justify="end"><Button label="Giữ tài khoản" onClick={() => setDel(false)} /><Button label="Xoá vĩnh viễn" variant="destructive" onClick={() => setDel(false)} /></HStack>
+          <HStack gap={3} justify="end"><Button label="Giữ tài khoản" onClick={() => setDel(false)} /><Button size="lg" label="Xoá vĩnh viễn" variant="destructive" onClick={() => setDel(false)} /></HStack>
         </VStack>
       </Dialog>
     </VStack>

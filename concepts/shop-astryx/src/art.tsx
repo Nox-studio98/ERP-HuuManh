@@ -14,11 +14,18 @@ const PALETTES = [
 ];
 
 /** Minh hoạ trái cây dùng khi sản phẩm chưa có ảnh (SVG, xác định theo tên → mỗi sản phẩm một màu/hình riêng). */
-export function FruitArt({ seed, className }: { seed: string; className?: string }) {
-  const h = strHash(seed || "x");
-  const p = PALETTES[h % PALETTES.length];
-  const v = Math.floor(h / 7) % 5;
-  const id = `fa${h}`;
+export type FruitKind = "tao" | "le" | "cherry" | "viet-quat" | "cam" | "buoi" | "nho-tim" | "nho-xanh" | "xoai" | "thanh-long" | "sau-rieng";
+// Loại hình minh hoạ gán tường minh (hình dạng v, bảng màu p) thay cho hash theo tên.
+const KINDS: Record<FruitKind, { v: number; p: number }> = {
+  tao: { v: 0, p: 0 }, le: { v: 1, p: 4 }, cherry: { v: 3, p: 0 }, "viet-quat": { v: 3, p: 3 },
+  cam: { v: 2, p: 2 }, buoi: { v: 2, p: 1 }, "nho-tim": { v: 3, p: 3 }, "nho-xanh": { v: 3, p: 4 },
+  xoai: { v: 1, p: 1 }, "thanh-long": { v: 4, p: 5 }, "sau-rieng": { v: 5, p: 4 },
+};
+export function FruitArt({ kind, className }: { kind: FruitKind; className?: string }) {
+  const k = KINDS[kind];
+  const p = PALETTES[k.p];
+  const v = k.v;
+  const id = `fa${kind}`;
   return (
     <svg className={className} viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <defs>
@@ -67,6 +74,16 @@ export function FruitArt({ seed, className }: { seed: string; className?: string
             </g>
           ))}
           <path d="M190 120c10-26 34-36 56-30-6 24-30 40-56 30z" fill={`url(#${id}l)`} />
+        </g>
+      )}
+      {v === 5 && (
+        <g>
+          <ellipse cx="200" cy="170" rx="96" ry="84" fill={`url(#${id}f)`} />
+          {Array.from({ length: 14 }).map((_, i) => (
+            <path key={i} d="M-9 -84L0 -104L9 -84z" fill={p.b} transform={`translate(200 170) rotate(${i * (360 / 14)}) scale(1 0.95)`} />
+          ))}
+          <ellipse cx="170" cy="140" rx="14" ry="26" fill="#fff" opacity=".3" transform="rotate(20 170 140)" />
+          <path d="M200 86c0-18 10-30 22-36" stroke="#6b4a2a" strokeWidth="7" strokeLinecap="round" fill="none" />
         </g>
       )}
       {v === 4 && (

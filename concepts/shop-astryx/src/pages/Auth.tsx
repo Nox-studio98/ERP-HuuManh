@@ -29,7 +29,7 @@ export function AuthCard({title, sub, children, foot}: {title: string; sub?: str
             {children}
             {foot && <Center axis="horizontal"><Text type="supporting" color="secondary">{foot}</Text></Center>}
           </VStack>
-          <Stack xstyle={st.art}><Card padding={0} variant="green" height="100%"><Art seed={title} ratio={3 / 4} /></Card></Stack>
+          <Stack xstyle={st.art}><Card padding={0} variant="green" height="100%"><Art kind="tao" ratio={3 / 4} /></Card></Stack>
         </Grid>
       </Card>
     </Container>
@@ -106,7 +106,7 @@ export function VerifyPage() {
       <VStack gap={4} hAlign="center">
         <Icon icon={CheckCircleIcon} size="lg" color="success" />
         <Banner status="success" title="Email của bạn đã được xác thực" description="Tài khoản đã sẵn sàng. Bạn có thể đăng nhập và bắt đầu tích điểm." />
-        <HStack gap={3} wrap="wrap"><Button label="Đăng nhập" variant="primary" href={href('/dang-nhap')} /><Button label="Gửi lại email xác thực" variant="ghost" /></HStack>
+        <HStack gap={3} wrap="wrap"><Button size="lg" label="Đăng nhập" variant="primary" href={href('/dang-nhap')} /><Button label="Gửi lại email xác thực" variant="ghost" /></HStack>
       </VStack>
     </AuthCard>
   );

@@ -1,25 +1,28 @@
 // Dữ liệu giả tiếng Việt cho concept — đơn vị tiền: VND nguyên; khối lượng: gram.
+import type {FruitKind} from './art';
 export type Product = {
+  kind: FruitKind;
   slug: string; name: string; group: string; origin: string; pricePerKg: number;
   byWeight: boolean; stock: 'con' | 'sap-het' | 'het'; desc: string; badge?: string; unitLabel?: string; packPrice?: number;
 };
 
 export const GROUPS = ['Táo & Lê', 'Quả mọng', 'Cam quýt', 'Nhiệt đới', 'Nho'] as const;
+export const GROUP_KIND: Record<string, FruitKind> = {'Táo & Lê': 'tao', 'Quả mọng': 'cherry', 'Cam quýt': 'cam', 'Nhiệt đới': 'xoai', 'Nho': 'nho-tim'};
 export const ORIGINS = ['New Zealand', 'Mỹ', 'Việt Nam', 'Úc', 'Hàn Quốc'] as const;
 
 export const PRODUCTS: Product[] = [
-  {slug: 'tao-envy-new-zealand', name: 'Táo Envy New Zealand', group: 'Táo & Lê', origin: 'New Zealand', pricePerKg: 154000, byWeight: true, stock: 'con', badge: 'Bán chạy', desc: 'Táo Envy giòn, ngọt đậm và thơm nhẹ, ruột trắng ngà ít thâm. Nhập khẩu chính ngạch, tuyển chọn quả đều tay.'},
-  {slug: 'cherry-my', name: 'Cherry Mỹ', group: 'Quả mọng', origin: 'Mỹ', pricePerKg: 389000, byWeight: true, stock: 'sap-het', badge: 'Theo mùa', desc: 'Cherry đỏ sẫm, vỏ căng bóng, vị ngọt thanh đầu lưỡi. Bảo quản mát, ngon nhất trong 3 ngày.'},
-  {slug: 'sau-rieng-ri6', name: 'Sầu riêng Ri6', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 135000, byWeight: true, stock: 'con', badge: 'Mới về', desc: 'Sầu riêng Ri6 cơm vàng dày, hạt lép, béo ngậy. Chọn trái chín tới, cân theo ký thực tế khi bóc.'},
-  {slug: 'buoi-dien', name: 'Bưởi Diễn', group: 'Cam quýt', origin: 'Việt Nam', pricePerKg: 48000, byWeight: true, stock: 'con', desc: 'Bưởi Diễn Hà Nội múi hồng nhạt, ráo, ngọt thanh, ít đắng. Giao nguyên quả hoặc tách múi theo yêu cầu.'},
-  {slug: 'cam-vinh', name: 'Cam Vinh', group: 'Cam quýt', origin: 'Việt Nam', pricePerKg: 52000, byWeight: true, stock: 'con', desc: 'Cam Vinh vỏ mỏng, mọng nước, vị ngọt đậm hậu chua nhẹ. Thích hợp ép nước.'},
-  {slug: 'xoai-cat-hoa-loc', name: 'Xoài cát Hoà Lộc', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 95000, byWeight: true, stock: 'con', badge: 'Đặc sản', desc: 'Xoài cát Hoà Lộc thơm lừng, thịt dày mịn, ngọt lịm. Giao quả chín tới, ăn ngay hoặc để 1–2 ngày.'},
-  {slug: 'nho-mau-don', name: 'Nho mẫu đơn', group: 'Nho', origin: 'Hàn Quốc', pricePerKg: 320000, byWeight: true, stock: 'con', badge: 'Cao cấp', desc: 'Nho mẫu đơn (Shine Muscat) xanh vàng, không hạt, ăn được cả vỏ, thơm mùi hoa nhài.'},
-  {slug: 'le-nam-phi', name: 'Lê Nam Phi', group: 'Táo & Lê', origin: 'Úc', pricePerKg: 82000, byWeight: true, stock: 'het', desc: 'Lê giòn mát, ngọt dịu, rất hợp để hầm hoặc ăn tươi. Tạm hết hàng, dự kiến về cuối tuần.'},
-  {slug: 'viet-quat-my', name: 'Việt quất Mỹ (hộp 125g)', group: 'Quả mọng', origin: 'Mỹ', pricePerKg: 0, byWeight: false, stock: 'con', unitLabel: 'hộp 125g', packPrice: 69000, desc: 'Việt quất hộp 125g, quả to đều, phủ phấn trắng tự nhiên, vị chua ngọt cân bằng.'},
-  {slug: 'thanh-long-ruot-do', name: 'Thanh long ruột đỏ', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 58000, byWeight: true, stock: 'con', desc: 'Thanh long ruột đỏ Bình Thuận, thịt đỏ tươi, ngọt mát, nhiều chất chống oxy hoá.'},
-  {slug: 'nho-den-uc', name: 'Nho đen không hạt Úc', group: 'Nho', origin: 'Úc', pricePerKg: 168000, byWeight: true, stock: 'con', desc: 'Nho đen Úc không hạt, quả tròn căng, vị ngọt đậm, vỏ mỏng.'},
-  {slug: 'tao-fuji-han', name: 'Táo Fuji Hàn Quốc', group: 'Táo & Lê', origin: 'Hàn Quốc', pricePerKg: 125000, byWeight: true, stock: 'con', desc: 'Táo Fuji quả to, giòn, ngọt đậm nhiều nước.'},
+  {slug: 'tao-envy-new-zealand', kind: 'tao', name: 'Táo Envy New Zealand', group: 'Táo & Lê', origin: 'New Zealand', pricePerKg: 154000, byWeight: true, stock: 'con', badge: 'Bán chạy', desc: 'Táo Envy giòn, ngọt đậm và thơm nhẹ, ruột trắng ngà ít thâm. Nhập khẩu chính ngạch, tuyển chọn quả đều tay.'},
+  {slug: 'cherry-my', kind: 'cherry', name: 'Cherry Mỹ', group: 'Quả mọng', origin: 'Mỹ', pricePerKg: 389000, byWeight: true, stock: 'sap-het', badge: 'Theo mùa', desc: 'Cherry đỏ sẫm, vỏ căng bóng, vị ngọt thanh đầu lưỡi. Bảo quản mát, ngon nhất trong 3 ngày.'},
+  {slug: 'sau-rieng-ri6', kind: 'sau-rieng', name: 'Sầu riêng Ri6', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 135000, byWeight: true, stock: 'con', badge: 'Mới về', desc: 'Sầu riêng Ri6 cơm vàng dày, hạt lép, béo ngậy. Chọn trái chín tới, cân theo ký thực tế khi bóc.'},
+  {slug: 'buoi-dien', kind: 'buoi', name: 'Bưởi Diễn', group: 'Cam quýt', origin: 'Việt Nam', pricePerKg: 48000, byWeight: true, stock: 'con', desc: 'Bưởi Diễn Hà Nội múi hồng nhạt, ráo, ngọt thanh, ít đắng. Giao nguyên quả hoặc tách múi theo yêu cầu.'},
+  {slug: 'cam-vinh', kind: 'cam', name: 'Cam Vinh', group: 'Cam quýt', origin: 'Việt Nam', pricePerKg: 52000, byWeight: true, stock: 'con', desc: 'Cam Vinh vỏ mỏng, mọng nước, vị ngọt đậm hậu chua nhẹ. Thích hợp ép nước.'},
+  {slug: 'xoai-cat-hoa-loc', kind: 'xoai', name: 'Xoài cát Hoà Lộc', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 95000, byWeight: true, stock: 'con', badge: 'Đặc sản', desc: 'Xoài cát Hoà Lộc thơm lừng, thịt dày mịn, ngọt lịm. Giao quả chín tới, ăn ngay hoặc để 1–2 ngày.'},
+  {slug: 'nho-mau-don', kind: 'nho-xanh', name: 'Nho mẫu đơn', group: 'Nho', origin: 'Hàn Quốc', pricePerKg: 320000, byWeight: true, stock: 'con', badge: 'Cao cấp', desc: 'Nho mẫu đơn (Shine Muscat) xanh vàng, không hạt, ăn được cả vỏ, thơm mùi hoa nhài.'},
+  {slug: 'le-nam-phi', kind: 'le', name: 'Lê Nam Phi', group: 'Táo & Lê', origin: 'Úc', pricePerKg: 82000, byWeight: true, stock: 'het', desc: 'Lê giòn mát, ngọt dịu, rất hợp để hầm hoặc ăn tươi. Tạm hết hàng, dự kiến về cuối tuần.'},
+  {slug: 'viet-quat-my', kind: 'viet-quat', name: 'Việt quất Mỹ (hộp 125g)', group: 'Quả mọng', origin: 'Mỹ', pricePerKg: 0, byWeight: false, stock: 'con', unitLabel: 'hộp 125g', packPrice: 69000, desc: 'Việt quất hộp 125g, quả to đều, phủ phấn trắng tự nhiên, vị chua ngọt cân bằng.'},
+  {slug: 'thanh-long-ruot-do', kind: 'thanh-long', name: 'Thanh long ruột đỏ', group: 'Nhiệt đới', origin: 'Việt Nam', pricePerKg: 58000, byWeight: true, stock: 'con', desc: 'Thanh long ruột đỏ Bình Thuận, thịt đỏ tươi, ngọt mát, nhiều chất chống oxy hoá.'},
+  {slug: 'nho-den-uc', kind: 'nho-tim', name: 'Nho đen không hạt Úc', group: 'Nho', origin: 'Úc', pricePerKg: 168000, byWeight: true, stock: 'con', desc: 'Nho đen Úc không hạt, quả tròn căng, vị ngọt đậm, vỏ mỏng.'},
+  {slug: 'tao-fuji-han', kind: 'tao', name: 'Táo Fuji Hàn Quốc', group: 'Táo & Lê', origin: 'Hàn Quốc', pricePerKg: 125000, byWeight: true, stock: 'con', desc: 'Táo Fuji quả to, giòn, ngọt đậm nhiều nước.'},
 ];
 export const bySlug = (s: string) => PRODUCTS.find(p => p.slug === s) ?? PRODUCTS[0];
 
@@ -49,10 +52,10 @@ export const CART: CartLine[] = [
 ];
 
 export const GIFTS = [
-  {slug: 'gio-qua-an-nhien', name: 'Giỏ quà An Nhiên', price: 690000, desc: 'Giỏ mây 6 loại trái cây theo mùa, phù hợp thăm hỏi, biếu tặng.', items: [['Táo Envy New Zealand', '1 kg'], ['Cam Vinh', '1 kg'], ['Nho mẫu đơn', '500 g'], ['Xoài cát Hoà Lộc', '1 kg'], ['Lê Nam Phi', '500 g'], ['Việt quất Mỹ', '1 hộp']]},
-  {slug: 'hop-qua-tan-gia', name: 'Hộp quà Tân gia', price: 890000, desc: 'Hộp gỗ cao cấp, nho – cherry – táo nhập khẩu, kèm thiệp viết tay.', items: [['Cherry Mỹ', '500 g'], ['Nho đen không hạt Úc', '1 kg'], ['Táo Fuji Hàn Quốc', '1 kg'], ['Việt quất Mỹ', '2 hộp']]},
-  {slug: 'gio-qua-suc-khoe', name: 'Giỏ quà Sức khoẻ', price: 520000, desc: 'Trái cây nhiều vitamin C và chất xơ, hợp tặng người lớn tuổi, người ốm.', items: [['Cam Vinh', '2 kg'], ['Bưởi Diễn', '1 quả'], ['Thanh long ruột đỏ', '1 kg']]},
-  {slug: 'gio-qua-tet', name: 'Giỏ quà Tết Đoàn viên', price: 1290000, desc: 'Set 8 loại quả cao cấp, đóng hộp sang trọng, giao đúng giờ.', items: [['Táo Envy New Zealand', '2 kg'], ['Nho mẫu đơn', '1 kg'], ['Cherry Mỹ', '500 g'], ['Xoài cát Hoà Lộc', '1 kg'], ['Sầu riêng Ri6', '1 kg']]},
+  {slug: 'gio-qua-an-nhien', kind: 'cam' as FruitKind, name: 'Giỏ quà An Nhiên', price: 690000, desc: 'Giỏ mây 6 loại trái cây theo mùa, phù hợp thăm hỏi, biếu tặng.', items: [['Táo Envy New Zealand', '1 kg'], ['Cam Vinh', '1 kg'], ['Nho mẫu đơn', '500 g'], ['Xoài cát Hoà Lộc', '1 kg'], ['Lê Nam Phi', '500 g'], ['Việt quất Mỹ', '1 hộp']]},
+  {slug: 'hop-qua-tan-gia', kind: 'cherry' as FruitKind, name: 'Hộp quà Tân gia', price: 890000, desc: 'Hộp gỗ cao cấp, nho – cherry – táo nhập khẩu, kèm thiệp viết tay.', items: [['Cherry Mỹ', '500 g'], ['Nho đen không hạt Úc', '1 kg'], ['Táo Fuji Hàn Quốc', '1 kg'], ['Việt quất Mỹ', '2 hộp']]},
+  {slug: 'gio-qua-suc-khoe', kind: 'buoi' as FruitKind, name: 'Giỏ quà Sức khoẻ', price: 520000, desc: 'Trái cây nhiều vitamin C và chất xơ, hợp tặng người lớn tuổi, người ốm.', items: [['Cam Vinh', '2 kg'], ['Bưởi Diễn', '1 quả'], ['Thanh long ruột đỏ', '1 kg']]},
+  {slug: 'gio-qua-tet', kind: 'tao' as FruitKind, name: 'Giỏ quà Tết Đoàn viên', price: 1290000, desc: 'Set 8 loại quả cao cấp, đóng hộp sang trọng, giao đúng giờ.', items: [['Táo Envy New Zealand', '2 kg'], ['Nho mẫu đơn', '1 kg'], ['Cherry Mỹ', '500 g'], ['Xoài cát Hoà Lộc', '1 kg'], ['Sầu riêng Ri6', '1 kg']]},
 ];
 
 export const ORDERS = [

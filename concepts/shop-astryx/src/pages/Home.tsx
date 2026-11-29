@@ -8,7 +8,7 @@ import {Badge} from '@astryxdesign/core/Badge';
 import {ClickableCard} from '@astryxdesign/core/ClickableCard';
 import {TruckIcon, ScaleIcon, ShieldCheckIcon, SparklesIcon, GiftIcon, ArrowRightIcon} from '@heroicons/react/24/outline';
 import {Art, Container, ProductCard, SectionHead} from '../shell';
-import {GIFTS, GROUPS, PRODUCTS, vnd} from '../data';
+import {GIFTS, GROUPS, GROUP_KIND, PRODUCTS, vnd} from '../data';
 import {href} from '../router';
 
 const PROMISES = [
@@ -29,10 +29,10 @@ export function Home() {
             <Text type="large" color="secondary">Tuyển chọn từ nhà vườn Việt Nam và nhập khẩu chính ngạch. Đặt trước 16:00, nhận hàng trong ngày.</Text>
             <HStack gap={3} wrap="wrap">
               <Button label="Mua trái cây" variant="primary" size="lg" href={href('/san-pham')} endContent={<Icon icon={ArrowRightIcon} color="inherit" />} />
-              <Button label="Xem giỏ quà" size="lg" href={href('/gio-qua')} icon={<Icon icon={GiftIcon} size="sm" />} />
+              <Button label="Xem giỏ quà" size="lg" href={href('/gio-qua')} icon={<Icon icon={GiftIcon} size="lg" />} />
             </HStack>
           </VStack>
-          <Card padding={0} variant="transparent"><Art seed="Táo Envy New Zealand" ratio={5 / 4} /></Card>
+          <Card padding={0} variant="transparent"><Art kind="tao" ratio={5 / 4} /></Card>
         </Grid>
       </Card>
 
@@ -42,7 +42,7 @@ export function Home() {
           {GROUPS.map(g => (
             <ClickableCard key={g} label={g} href={href(`/san-pham?nhom=${encodeURIComponent(g)}`)} padding={0}>
               <VStack gap={0}>
-                <Art seed={g} ratio={3 / 2} />
+                <Art kind={GROUP_KIND[g]} ratio={3 / 2} />
                 <VStack padding={3}><Text type="label" weight="semibold">{g}</Text></VStack>
               </VStack>
             </ClickableCard>
@@ -75,7 +75,7 @@ export function Home() {
           {GIFTS.map(g => (
             <ClickableCard key={g.slug} label={g.name} href={href(`/gio-qua/${g.slug}`)} padding={0}>
               <VStack gap={0}>
-                <Art seed={g.name} />
+                <Art kind={g.kind} />
                 <VStack gap={1} padding={3}>
                   <Text type="label" weight="semibold">{g.name}</Text>
                   <Text type="large" weight="bold" color="accent">{vnd(g.price)}</Text>

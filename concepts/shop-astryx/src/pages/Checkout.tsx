@@ -47,7 +47,7 @@ export function CheckoutPage() {
   const districts = [...DISTRICTS.map(d => ({value: d, label: d})), ...(loi === 'khu-vuc' ? [{value: 'Gia Lâm', label: 'Gia Lâm'}] : [])];
   const bodies = [
     <FormLayout key="0">
-      <Banner status="info" title="Bạn đang đặt hàng không cần tài khoản" description="Đăng nhập để dùng sổ địa chỉ, tích điểm và xem lịch sử đơn." collapsible={false}><Button label="Đăng nhập" size="sm" href={href('/dang-nhap')} /></Banner>
+      <Banner status="info" title="Bạn đang đặt hàng không cần tài khoản" description="Đăng nhập để dùng sổ địa chỉ, tích điểm và xem lịch sử đơn." collapsible={false}><Button label="Đăng nhập" size="lg" href={href('/dang-nhap')} /></Banner>
       <Grid columns={{minWidth: 220, max: 2}} gap={4}>
         <TextInput label="Họ và tên" isRequired value={name} onChange={setName} autoComplete="name" />
         <TextInput label="Số điện thoại" isRequired type="tel" inputMode="tel" value={phone} onChange={setPhone} autoComplete="tel" />
@@ -60,12 +60,12 @@ export function CheckoutPage() {
     </FormLayout>,
     <VStack gap={5} key="1">
       <SegmentedControl label="Ngày giao" layout="fill" value={day} onChange={setDay}>
-        <SegmentedControlItem value="hom-nay" label="Hôm nay 29/11" />
-        <SegmentedControlItem value="ngay-mai" label="Ngày mai 30/11" />
-        <SegmentedControlItem value="ngay-kia" label="Thứ Ba 01/12" />
+        <SegmentedControlItem value="hom-nay" label="Hôm nay" />
+        <SegmentedControlItem value="ngay-mai" label="Ngày mai" />
+        <SegmentedControlItem value="ngay-kia" label="01/12" />
       </SegmentedControl>
       <RadioList label="Khung giờ giao" isLabelHidden value={slot} onChange={setSlot}>
-        {SLOTS.map(x => <RadioListItem key={x.v} value={x.v} label={x.label} isDisabled={x.note === 'Đã đầy'} endContent={<Badge variant={x.note === 'Còn chỗ' ? 'success' : x.note === 'Sắp đầy' ? 'warning' : 'neutral'} label={x.note} />} />)}
+        {SLOTS.map(x => <RadioListItem key={x.v} value={x.v} label={x.label} isDisabled={x.note === 'Đã đầy'} endContent={<Badge variant={x.note === 'Còn chỗ' ? 'green' : x.note === 'Sắp đầy' ? 'orange' : 'neutral'} label={x.note} />} />)}
       </RadioList>
       <Text type="supporting" color="secondary">Giao tới quận {dist}. Shipper gọi trước 15 phút khi gần đến.</Text>
     </VStack>,
@@ -74,7 +74,7 @@ export function CheckoutPage() {
         <RadioListItem value="vietqr" label="Chuyển khoản VietQR (khuyên dùng)" description="Quét mã bằng ứng dụng ngân hàng, xác nhận tự động trong vài giây." />
         <RadioListItem value="cod" label="Thanh toán khi nhận hàng (COD)" description={`Áp dụng cho đơn đến ${vnd(COD_LIMIT)}.`} />
       </RadioList>
-      {codBlocked && <Banner status="error" title="Đơn vượt hạn mức COD" description={`Đơn từ ${vnd(COD_LIMIT)} trở lên chỉ thanh toán bằng chuyển khoản VietQR.`} collapsible={false}><Button label="Chuyển sang VietQR" size="sm" onClick={() => setPay('vietqr')} /></Banner>}
+      {codBlocked && <Banner status="error" title="Đơn vượt hạn mức COD" description={`Đơn từ ${vnd(COD_LIMIT)} trở lên chỉ thanh toán bằng chuyển khoản VietQR.`} collapsible={false}><Button label="Chuyển sang VietQR" size="lg" onClick={() => setPay('vietqr')} /></Banner>}
       <Divider />
       <Switch label="Dùng 120 điểm thành viên (giảm 12.000đ)" description="Đăng nhập để sử dụng điểm tích luỹ." value={points} onChange={setPoints} isDisabled />
     </VStack>,
@@ -125,7 +125,7 @@ export function CheckoutPage() {
                 const p = bySlug(l.slug);
                 return (
                   <HStack key={l.slug} gap={3} align="center">
-                    <VStack width={56}><Card padding={0}><Art seed={p.name} ratio={1} /></Card></VStack>
+                    <VStack width={56}><Card padding={0}><Art kind={p.kind} ratio={1} /></Card></VStack>
                     <VStack gap={0.5} xstyle={grow}><Text type="label" maxLines={1}>{p.name}</Text><Text type="supporting" color="secondary">{p.byWeight ? kg(l.grams) : `${l.grams} ${p.unitLabel}`}</Text></VStack>
                     <Text weight="medium">{vnd(lineTotal(p, l.grams))}</Text>
                   </HStack>

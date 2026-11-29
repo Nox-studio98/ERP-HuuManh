@@ -56,7 +56,7 @@ export function VietQrPage() {
           </VStack>
         </Card>
       </Grid>
-      <HStack gap={3} wrap="wrap"><Button label="Theo dõi đơn hàng" variant="primary" href={href('/track/k9x2-demo')} /><Button label="Về trang chủ" variant="ghost" href={href('/trang-chu')} /></HStack>
+      <HStack gap={3} wrap="wrap"><Button size="lg" label="Theo dõi đơn hàng" variant="primary" href={href('/track/k9x2-demo')} /><Button label="Về trang chủ" variant="ghost" href={href('/trang-chu')} /></HStack>
     </Container>
   );
 }
@@ -79,8 +79,8 @@ export function SuccessPage() {
           <MetadataListItem label="Điểm sẽ nhận">+612 điểm sau khi hoàn tất</MetadataListItem>
         </MetadataList>
       </Card>
-      <Banner status="info" title="Lưu đường dẫn theo dõi đơn" description="Bạn có thể xem trạng thái đơn bất cứ lúc nào, không cần đăng nhập." collapsible={false}><Button label="Theo dõi đơn" size="sm" href={href('/track/k9x2-demo')} /></Banner>
-      <HStack gap={3} wrap="wrap" justify="center"><Button label="Tiếp tục mua sắm" variant="primary" href={href('/san-pham')} /><Button label="Về trang chủ" variant="ghost" href={href('/trang-chu')} /></HStack>
+      <Banner status="info" title="Lưu đường dẫn theo dõi đơn" description="Bạn có thể xem trạng thái đơn bất cứ lúc nào, không cần đăng nhập." collapsible={false}><Button label="Theo dõi đơn" size="lg" href={href('/track/k9x2-demo')} /></Banner>
+      <HStack gap={3} wrap="wrap" justify="center"><Button size="lg" label="Tiếp tục mua sắm" variant="primary" href={href('/san-pham')} /><Button label="Về trang chủ" variant="ghost" href={href('/trang-chu')} /></HStack>
     </Container>
   );
 }
@@ -103,9 +103,9 @@ export function TrackPage({token}: {token: string}) {
   const [decided, setDecided] = useState(false);
   return (
     <Container gap={6}>
-      <PageHead title="Theo dõi đơn RHH-241129-018" sub={`Mã theo dõi ${token} · Cập nhật lúc 11:05`} end={<Badge variant="info" label="Đang chuẩn bị" />} />
+      <PageHead title="Theo dõi đơn RHH-241129-018" sub={`Mã theo dõi ${token} · Cập nhật lúc 11:05`} end={<Badge variant="info" label="Chuẩn bị" />} />
       {!decided ? (
-        <Banner status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Cân thực tế chênh 2,3% so với tạm tính" description="Tổng mới là 593.200đ (giảm 19.300đ). Bạn xác nhận để chúng tôi giao hàng." collapsible={false}><HStack gap={2}><Button label="Đồng ý giá mới" variant="primary" size="sm" onClick={() => setDecided(true)} /><Button label="Huỷ đơn" size="sm" /></HStack></Banner>
+        <Banner status="warning" icon={<Icon icon={ExclamationTriangleIcon} size="sm" />} title="Cân thực tế chênh 2,3% so với tạm tính" description="Tổng mới là 593.200đ (giảm 19.300đ). Bạn xác nhận để chúng tôi giao hàng." collapsible={false}><HStack gap={2}><Button label="Đồng ý giá mới" variant="primary" size="lg" onClick={() => setDecided(true)} /><Button label="Huỷ đơn" size="lg" /></HStack></Banner>
       ) : <Banner status="success" title="Bạn đã xác nhận giá theo cân thực tế" />}
       <TwoCol
         main={

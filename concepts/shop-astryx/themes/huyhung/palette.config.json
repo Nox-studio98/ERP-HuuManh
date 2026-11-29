@@ -20,6 +20,70 @@
           "policy": "exact"
         }
       ]
+    },
+    {
+      "id": "success",
+      "name": "Success",
+      "seed": "#1d7f46",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 45,
+          "color": "#1d7f46",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 45,
+          "color": "#1d7f46",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "warning",
+      "name": "Warning",
+      "seed": "#b45f06",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 50,
+          "color": "#b45f06",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 50,
+          "color": "#b45f06",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "danger",
+      "name": "Danger",
+      "seed": "#b3261e",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 40,
+          "color": "#b3261e",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "info",
+      "name": "Info",
+      "seed": "#2f5d8a",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 35,
+          "color": "#2f5d8a",
+          "policy": "exact"
+        }
+      ]
     }
   ]
 }
