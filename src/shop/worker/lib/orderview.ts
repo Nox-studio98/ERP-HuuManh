@@ -110,11 +110,26 @@ export async function orderView(db: D1Database, o: any) {
       lineTotal: l.line_total + (l.discount ?? 0), // tiền hàng trước giảm (khớp 'Tạm tính' của đơn); phần giảm phân bổ ở lineDiscount (A-08)
       lineDiscount: l.discount ?? 0,
       preorderMilli: l.preorder_milli ?? 0,
+      ...(o.vat_by_line ? { vatRateBp: l.vat_rate_bp ?? 0, vatAmount: l.vat_amount ?? 0 } : {}),
     })),
     events: events.results.map((e) => ({ at: e.at, status: e.status, statusLabel: label(e.status), note: e.note })),
     canCancel: o.channel === "online" && CANCELLABLE.includes(o.status),
   };
   if (transfer) view.transfer = transfer;
+  // Đơn sỉ có thuế GTGT theo dòng: orders.total = tiền hàng + thuế. Trả rõ từng mức để khách thấy đúng số bị ghi nợ.
+  if (o.vat_by_line) {
+    const by = new Map<number, { rateBp: number; base: number; vat: number }>();
+    for (const l of lines.results) {
+      const rateBp = l.vat_rate_bp ?? 0;
+      if (rateBp <= 0) continue;
+      const e = by.get(rateBp) ?? { rateBp, base: 0, vat: 0 };
+      e.base += l.line_total; e.vat += l.vat_amount ?? 0;
+      by.set(rateBp, e);
+    }
+    view.vatByLine = true;
+    view.vatAmount = o.total - o.subtotal;
+    view.vatBreakdown = [...by.values()].sort((a, b) => a.rateBp - b.rateBp);
+  }
   return view;
 }
 

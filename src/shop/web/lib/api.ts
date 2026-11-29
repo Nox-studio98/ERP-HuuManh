@@ -12,6 +12,8 @@ export interface Card {
   id: number; slug: string; name: string; origin: string | null; baseUnit: string; unitLabel: string; price: number;
   imageUrl: string | null; inStock: boolean; availableMilli: number; allowPreorder: boolean; stepMilli: number;
   sellByWeight: boolean; units: Unit[];
+  /** Chỉ có ở /b2b/catalog: thuế suất GTGT (bp; -1 = không chịu thuế). */
+  vatRateBp?: number;
 }
 export interface ProductDetail extends Card { description: string; images: string[]; groupName: string | null; related: Card[] }
 export interface PostCard { slug: string; title: string; excerpt: string | null; coverUrl: string | null; publishedAt: string | null }
@@ -24,12 +26,14 @@ export interface Quote { lines: QuoteLine[]; subtotal: number; discount: number;
 export interface Slot { date: string; id: number; label: string; startTime: string; endTime: string; available: boolean; reason?: string }
 export interface Zone { id: number; name: string; fee: number; freeOver: number | null; minOrder: number }
 export interface Transfer { bankBin: string; bankName: string | null; accountNo: string; accountName: string; amount: number; content: string; qrPayload: string; expiresAt: string | null }
-export interface OrderLine { productId: number; name: string; imageUrl: string | null; unit: string; orderedQty: number; qty: number; unitPrice: number; lineTotal: number; lineDiscount?: number; preorderMilli: number }
+export interface OrderLine { productId: number; name: string; imageUrl: string | null; unit: string; orderedQty: number; qty: number; unitPrice: number; lineTotal: number; lineDiscount?: number; preorderMilli: number; vatRateBp?: number; vatAmount?: number }
 export interface OrderView {
   code: string; trackingToken: string | null; status: string; statusLabel: string; createdAt: string; slotDate: string | null; slotLabel: string | null;
   receiverName: string | null; receiverPhoneMasked: string; shipAddress: string | null; paymentMethod: string | null; paymentStatus: string;
   estimated: boolean; estimatedTotal: number; subtotal: number; shippingFee: number; discount: number; total: number; pointsRedeemed?: number; pointsAmount?: number; pointsEarned?: number; pointsEarnable?: number; weightAdjustStatus: string;
   diffAmount?: number; diffKind?: "collect" | "refund" | null; returnedTotal?: number;
+  /** Đơn sỉ có thuế theo dòng: total = subtotal + vatAmount; vatBreakdown theo từng mức (bp). */
+  vatByLine?: boolean; vatAmount?: number; vatBreakdown?: { rateBp: number; base: number; vat: number }[];
   lines: OrderLine[]; events: { at: string; status: string; statusLabel: string; note: string | null }[]; canCancel: boolean; transfer?: Transfer;
 }
 export interface Me { id: number; fullName: string; email: string; phone: string | null; kind: "retail" | "b2b"; b2bStatus: "pending" | "approved" | "rejected" | null; customerGroup: string | null; marketingOptIn: boolean; points?: number; pointValueVnd?: number }

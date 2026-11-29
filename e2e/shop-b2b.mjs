@@ -126,7 +126,16 @@ try {
   assert(/2\.000\.000/.test(cred), "hiện hạn mức công nợ 2.000.000đ");
 
   step("Đặt nhanh 2 kg cam → đơn sỉ tạo thành công");
+  // Thuế GTGT theo dòng (sau PR #32): khách phải thấy Tổng tiền hàng + Thuế + Tổng thanh toán TRƯỚC khi đặt, khớp số máy chủ ghi nợ
+  const vatBp = Number((await row("Cam Mỹ").locator("td").first().innerText()).match(/GTGT\s*([\d.,]+)%/)?.[1].replace(",", ".") ?? 0) * 100;
+  const sub = 2 * SI_PRICE[6];
+  const vat = vatBp > 0 ? Math.round((sub * vatBp) / 10000) : 0;
+  const expTotal = sub + vat;
   await page.getByLabel(/^Số lượng Cam Mỹ/).fill("2");
+  const totalsTxt = await page.locator("[data-testid=b2b-totals]").innerText();
+  assert(digits(await page.locator("[data-testid=b2b-subtotal]").innerText()) === sub, `màn đặt: Tổng tiền hàng = ${sub}`);
+  assert(digits(await page.locator("[data-testid=b2b-total]").innerText()) === expTotal, `màn đặt: Tổng thanh toán = ${expTotal} (tiền hàng ${sub} + thuế ${vat}, thuế suất ${vatBp / 100}%)`);
+  assert(vatBp === 0 || /Thuế GTGT/.test(totalsTxt), "màn đặt hiện dòng Thuế GTGT theo mức");
   await page.getByRole("button", { name: "Đặt hàng sỉ" }).click();
   const okBox = page.getByText(/Đã tạo đơn/).first();
   await okBox.waitFor();
@@ -137,7 +146,15 @@ try {
   const list = (await erp("GET", `/b2b/orders?customerId=${custId}`)).items;
   const mine = list.find((o) => o.code === code);
   assert(mine, `ERP có đơn ${code} của khách #${custId}`);
-  assert(mine.total === 2 * SI_PRICE[6], `tổng đơn ${mine.total} = 2 × giá sỉ`);
+  assert(mine.total === expTotal, `tổng đơn ERP ${mine.total} = tiền hàng ${sub} + thuế ${vat}`);
+  assert(okBox && digits((await okBox.innerText()).match(/tổng thanh toán ([\d.]+)/)?.[1] ?? "") === expTotal, "thông báo đặt thành công nêu đúng tổng thanh toán có thuế");
+  await page.goto(SHOP + `/tai-khoan/don-hang/${encodeURIComponent(code)}`);
+  await page.locator("dl.totals").waitFor();
+  const tt = await page.locator("dl.totals").innerText();
+  assert(digits(await page.locator("dl.totals .grand dd").innerText()) === expTotal, "lịch sử đơn: Tổng thanh toán khớp số ERP ghi nợ");
+  assert(vat === 0 || /Tổng tiền hàng/.test(tt) && /Thuế GTGT/.test(tt), "lịch sử đơn hiện Tổng tiền hàng + Thuế GTGT");
+  await page.goto(SHOP + "/si");
+  await page.locator("table.qo").waitFor();
 
   step("Vượt hạn mức → hiển thị credit_blocked");
   allow(409, /\/api\/b2b\/orders$/, "vượt hạn mức công nợ → 409 credit_blocked (chủ đích)");
@@ -148,6 +165,28 @@ try {
   const others = (await erp("GET", `/b2b/orders?customerId=${custId}`)).items.filter((o) => o.id !== mine.id && o.status !== "cancelled");
   assert(others.every((o) => o.status === "new"), "đơn vượt hạn mức không được xác nhận (còn 'new' chờ duyệt vượt hạn mức)");
 
+  if (process.env.SHOT_DIR) {
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(process.env.SHOT_DIR, { recursive: true });
+    const state = await ctx.storageState();
+    for (const [tag, vp, mob] of [["pc", { width: 1440, height: 900 }, false], ["mobile", { width: 390, height: 844 }, true]]) {
+      const c2 = await browser.newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: mob, hasTouch: mob, storageState: state, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
+      const p2 = await c2.newPage();
+      await p2.goto(SHOP + "/si");
+      await p2.locator("table.qo").waitFor();
+      await p2.getByLabel(/^Số lượng Cam Mỹ/).fill("2");
+      await p2.getByLabel(/^Số lượng Táo Envy/).fill("1");
+      await p2.locator("[data-testid=b2b-totals]").scrollIntoViewIfNeeded();
+      await p2.waitForTimeout(400);
+      await p2.screenshot({ path: `${process.env.SHOT_DIR}/si-${tag}.png` });
+      await p2.goto(SHOP + `/tai-khoan/don-hang/${encodeURIComponent(code)}`);
+      await p2.locator("dl.totals").waitFor();
+      await p2.locator("dl.totals").scrollIntoViewIfNeeded();
+      await p2.waitForTimeout(400);
+      await p2.screenshot({ path: `${process.env.SHOT_DIR}/si-don-${tag}.png` });
+      await c2.close();
+    }
+  }
   await page.close();
 } catch (e) {
   exitCode = 1;

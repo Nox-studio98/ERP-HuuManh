@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Context } from "hono";
 import { conflict } from "../../../worker/lib/errors";
 import { customerDebtStatus } from "../../../worker/services/debt";
+import { getSettingInt } from "../../../worker/services/settings";
 import { confirmOrderFlow, createB2bOrder, DATE_RE, type Ctx } from "../../../worker/services/b2b-orders";
 import { sysAuditStmt } from "../../../worker/services/sysaudit";
 import type { AppBindings, SessionUser } from "../../../worker/env";
@@ -45,8 +46,13 @@ b2bRoutes.get("/b2b/catalog", async (c) => {
   if (q) (binds.push(`%${q.replace(/[\\%_]/g, (m) => "\\" + m).slice(0, 60)}%`), where.push(`p.name LIKE ?5 ESCAPE '\\'`));
   const rows = await cards(db, { channel: "b2b", groupId: a.customerGroupId, customerId: a.customerId, onlyPublished: false, where, binds, order: "p.name ASC", limit: 101, offset });
   const st = await customerDebtStatus(db, a.customerId);
+  // Thuế suất GTGT theo mặt hàng (bp; -1 = không chịu thuế; hàng chưa đặt thì theo mặc định cửa hàng) để khách thấy tổng có thuế trước khi đặt
+  const page = rows.slice(0, 100);
+  const defVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  const vats = page.length ? (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id IN (${page.map(() => "?").join(",")})`).bind(...page.map((x) => x.id)).all<{ id: number; vat_rate_bp: number | null }>()).results : [];
+  const vatOf = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defVat]));
   return c.json({
-    items: rows.slice(0, 100),
+    items: page.map((x) => ({ ...x, vatRateBp: vatOf.get(x.id) ?? defVat })),
     nextCursor: rows.length > 100 ? String(offset + 100) : null,
     creditStatus: { creditLimit: st.creditLimit, balance: st.balance, available: st.available, overdueAmount: st.overdueAmount, overdue: st.overdueCount > 0 },
   });
