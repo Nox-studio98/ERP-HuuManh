@@ -118,7 +118,7 @@ try {
   await page.goto(SHOP + "/si");
   await page.locator("table.qo").waitFor();
   const row = (name) => page.locator("table.qo tbody tr", { hasText: name }).first();
-  const camPrice = digits(await row("Cam Mỹ").locator("td").first().innerText());
+  const camPrice = digits((await row("Cam Mỹ").locator("td").first().innerText()).match(/[\d.]+/)[0]); // số đầu tiên (giá), sau đó có thể là "+ GTGT x%"
   assert(camPrice === SI_PRICE[6], `giá sỉ hiển thị ${camPrice} = bảng giá sỉ ${SI_PRICE[6]}`);
   const online = (await (await fetch(SHOP + "/api/products/cam-my")).json()).price;
   assert(online !== camPrice, `giá sỉ (${camPrice}) khác giá online (${online})`);

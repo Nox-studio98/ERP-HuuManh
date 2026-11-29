@@ -149,6 +149,7 @@ try {
   step("Tab Trang chủ & menu: đổi thứ tự khối (kéo thả), tắt khối, chọn sản phẩm, sửa menu");
   await openWebsite(o.page, "Trang chủ & menu");
   const keys = () => o.page.$$eval("[data-testid=block-list] > li", (els) => els.map((e) => e.getAttribute("data-key")));
+  await o.page.getByTestId("block-list").locator("li").first().waitFor();
   assert((await keys()).join() === "banner,categories,deals,featured,reorder,promises,posts", "thứ tự mặc định đúng concept");
   await o.page.locator('[data-key="promises"] .cms-handle').dragTo(o.page.locator('[data-key="banner"]'));
   let k = await keys();
