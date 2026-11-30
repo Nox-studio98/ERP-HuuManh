@@ -12,6 +12,8 @@ if [ -z "$S" ] || [ -z "$P" ]; then echo "Dùng: bash scripts/e2e-db.sh <thư m�
 [ -d dist/huu_manh_erp ] || { echo "Chưa build: chạy npm run build trước"; exit 1; }
 # wrangler dev chạy bản build trong dist/ → .dev.vars phải nằm cạnh wrangler.json đã build
 cp .dev.vars dist/huu_manh_erp/.dev.vars
+# Link mời cổng NCC trỏ về website local khi chạy E2E (biến SHOP_BASE_URL do bộ gọi đặt)
+[ -n "${SHOP_BASE_URL:-}" ] && printf "\nSHOP_BASE_URL=%s\n" "$SHOP_BASE_URL" >> dist/huu_manh_erp/.dev.vars
 # AI_MOCK=1: dùng AI giả cho nguồn "Ảnh bảng" (binding Workers AI là remote, wrangler dev đòi đăng nhập Cloudflare).
 # Chỉ sửa bản build trong dist/ (không đụng wrangler.jsonc): bỏ binding "ai" và đặt APP_ENV=dev + AI_MOCK=1 trong .dev.vars của dist.
 # Code chỉ bật AI giả khi APP_ENV = dev (src/worker/services/bulk-image-mock.ts); production bỏ qua.

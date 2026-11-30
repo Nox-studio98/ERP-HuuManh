@@ -116,9 +116,10 @@ try {
 
   step("Shop hiện bảng đặt nhanh với giá sỉ + công nợ");
   await page.goto(SHOP + "/si");
-  await page.locator("table.qo").waitFor();
-  const row = (name) => page.locator("table.qo tbody tr", { hasText: name }).first();
-  const camPrice = digits((await row("Cam Mỹ").locator("td").first().innerText()).match(/[\d.]+/)[0]); // số đầu tiên (giá), sau đó có thể là "+ GTGT x%"
+  await page.getByRole("table").waitFor();
+  const row = (name) => page.getByRole("row").filter({ hasText: name }).first();
+  const priceCell = (name) => row(name).getByRole("cell").filter({ hasText: /\/ (kg|trai|bo|goi)/ }).first();
+  const camPrice = digits((await priceCell("Cam Mỹ").innerText()).match(/[\d.]+/)[0]); // số đầu tiên (giá), sau đó có thể là "+ GTGT x%"
   assert(camPrice === SI_PRICE[6], `giá sỉ hiển thị ${camPrice} = bảng giá sỉ ${SI_PRICE[6]}`);
   const online = (await (await fetch(SHOP + "/api/products/cam-my")).json()).price;
   assert(online !== camPrice, `giá sỉ (${camPrice}) khác giá online (${online})`);
@@ -127,7 +128,7 @@ try {
 
   step("Đặt nhanh 2 kg cam → đơn sỉ tạo thành công");
   // Thuế GTGT theo dòng (sau PR #32): khách phải thấy Tổng tiền hàng + Thuế + Tổng thanh toán TRƯỚC khi đặt, khớp số máy chủ ghi nợ
-  const vatBp = Number((await row("Cam Mỹ").locator("td").first().innerText()).match(/GTGT\s*([\d.,]+)%/)?.[1].replace(",", ".") ?? 0) * 100;
+  const vatBp = Number((await priceCell("Cam Mỹ").innerText()).match(/GTGT\s*([\d.,]+)%/)?.[1].replace(",", ".") ?? 0) * 100;
   const sub = 2 * SI_PRICE[6];
   const vat = vatBp > 0 ? Math.round((sub * vatBp) / 10000) : 0;
   const expTotal = sub + vat;
@@ -137,7 +138,7 @@ try {
   assert(digits(await page.locator("[data-testid=b2b-total]").innerText()) === expTotal, `màn đặt: Tổng thanh toán = ${expTotal} (tiền hàng ${sub} + thuế ${vat}, thuế suất ${vatBp / 100}%)`);
   assert(vatBp === 0 || /Thuế GTGT/.test(totalsTxt), "màn đặt hiện dòng Thuế GTGT theo mức");
   await page.getByRole("button", { name: "Đặt hàng sỉ" }).click();
-  const okBox = page.getByText(/Đã tạo đơn/).first();
+  const okBox = page.getByRole("status").filter({ hasText: /Đã tạo đơn/ }).first();
   await okBox.waitFor();
   const code = (await okBox.innerText()).match(/[A-Z]{2,4}-\d{8}-\d{4}/)?.[0];
   assert(!!code, `đơn sỉ ${code}`);
@@ -147,14 +148,15 @@ try {
   const mine = list.find((o) => o.code === code);
   assert(mine, `ERP có đơn ${code} của khách #${custId}`);
   assert(mine.total === expTotal, `tổng đơn ERP ${mine.total} = tiền hàng ${sub} + thuế ${vat}`);
-  assert(okBox && digits((await okBox.innerText()).match(/tổng thanh toán ([\d.]+)/)?.[1] ?? "") === expTotal, "thông báo đặt thành công nêu đúng tổng thanh toán có thuế");
+  assert(okBox && digits((await okBox.innerText()).match(/tổng thanh toán\s*([\d.]+)/i)?.[1] ?? "") === expTotal, "thông báo đặt thành công nêu đúng tổng thanh toán có thuế");
   await page.goto(SHOP + `/tai-khoan/don-hang/${encodeURIComponent(code)}`);
-  await page.locator("dl.totals").waitFor();
-  const tt = await page.locator("dl.totals").innerText();
-  assert(digits(await page.locator("dl.totals .grand dd").innerText()) === expTotal, "lịch sử đơn: Tổng thanh toán khớp số ERP ghi nợ");
+  const grand = page.getByText(vat > 0 ? "Tổng thanh toán" : "Tổng cộng", { exact: true }).locator("xpath=following-sibling::*[1]");
+  await grand.waitFor();
+  const tt = await page.locator("body").innerText();
+  assert(digits(await grand.innerText()) === expTotal, "lịch sử đơn: Tổng thanh toán khớp số ERP ghi nợ");
   assert(vat === 0 || /Tổng tiền hàng/.test(tt) && /Thuế GTGT/.test(tt), "lịch sử đơn hiện Tổng tiền hàng + Thuế GTGT");
   await page.goto(SHOP + "/si");
-  await page.locator("table.qo").waitFor();
+  await page.getByRole("table").waitFor();
 
   step("Vượt hạn mức → hiển thị credit_blocked");
   allow(409, /\/api\/b2b\/orders$/, "vượt hạn mức công nợ → 409 credit_blocked (chủ đích)");
@@ -173,15 +175,14 @@ try {
       const c2 = await browser.newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: mob, hasTouch: mob, storageState: state, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
       const p2 = await c2.newPage();
       await p2.goto(SHOP + "/si");
-      await p2.locator("table.qo").waitFor();
+      await p2.getByRole("table").waitFor();
       await p2.getByLabel(/^Số lượng Cam Mỹ/).fill("2");
       await p2.getByLabel(/^Số lượng Táo Envy/).fill("1");
       await p2.locator("[data-testid=b2b-totals]").scrollIntoViewIfNeeded();
       await p2.waitForTimeout(400);
       await p2.screenshot({ path: `${process.env.SHOT_DIR}/si-${tag}.png` });
       await p2.goto(SHOP + `/tai-khoan/don-hang/${encodeURIComponent(code)}`);
-      await p2.locator("dl.totals").waitFor();
-      await p2.locator("dl.totals").scrollIntoViewIfNeeded();
+      await p2.getByText("Giao hàng", { exact: true }).first().waitFor();
       await p2.waitForTimeout(400);
       await p2.screenshot({ path: `${process.env.SHOT_DIR}/si-don-${tag}.png` });
       await c2.close();
