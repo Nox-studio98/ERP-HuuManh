@@ -1,6 +1,7 @@
 import { FUND_ORDER_OK } from "./fund-sql";
 import { valueSql } from "../lib/sqlmoney";
 import { allocate } from "./promotions";
+import { netTotalSql } from "../lib/revenue-sql";
 
 /** Báo cáo tài chính bổ sung (M6-06/07/08/10). Dùng cùng điều kiện với /reports/pnl để số liệu đối chiếu được. */
 
@@ -108,7 +109,7 @@ export async function pnlAdjustments(db: D1Database, fromIso: string, toIso: str
 export async function revenueByChannel(db: D1Database, fromIso: string, toIso: string) {
   const rev = (
     await db
-      .prepare(`SELECT o.channel, SUM(CASE WHEN o.kind='sale' THEN o.total ELSE -o.total END) AS revenue FROM orders o WHERE ${W} GROUP BY o.channel`)
+      .prepare(`SELECT o.channel, SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue FROM orders o WHERE ${W} GROUP BY o.channel`)
       .bind(fromIso, toIso)
       .all<{ channel: string; revenue: number }>()
   ).results;

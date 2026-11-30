@@ -6,6 +6,7 @@ import { auditStmt } from "../lib/audit";
 import { vnDay } from "../lib/time";
 import { getSettingInt } from "./settings";
 import { onceStmt } from "./guard";
+import { nextBranchCode } from "./branch-code";
 import { looksLikeFormula, normHeader, type ParsedSheet } from "./import-parse";
 
 /**
@@ -450,8 +451,8 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
             db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,'b2b',?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
               .bind(it.code, it.name, it.phone, it.email, it.groupId, it.taxCode, it.creditLimit ?? 0, it.terms ?? 0, it.address, it.note),
             db.prepare(`INSERT INTO customer_contacts(customer_id, name, phone, email, role, is_receiver) VALUES (${byCode},?,?,?,NULL,1)`).bind(it.code, it.receiver, it.receiverPhone, it.email),
-            db.prepare(`INSERT INTO customer_addresses(customer_id, label, address, receiver_contact_id, delivery_note, is_default)
-                        VALUES (${byCode}, 'Địa chỉ giao hàng', ?, (SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1), NULL, 1)`).bind(it.code, it.address, it.code),
+            db.prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default)
+                        VALUES (${byCode}, ?, 'Địa chỉ giao hàng', ?, (SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1), NULL, 1)`).bind(it.code, nextBranchCode(it.code!, new Set()), it.address, it.code),
           );
         } else {
           updated++;

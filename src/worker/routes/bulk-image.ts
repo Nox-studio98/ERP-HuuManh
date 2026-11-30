@@ -37,8 +37,12 @@ const readSchema = z.object({
 /** Workers AI thật; chỉ khi APP_ENV = 'dev' và AI_MOCK = '1' (E2E local) mới dùng AI giả. */
 const aiOf = (env: AppBindings["Bindings"]): AiRunner | undefined => (useAiMock(env) ? mockAi : (env.AI as unknown as AiRunner | undefined));
 
+/** A11-04: dòng 'started' cũ hơn ngưỡng này coi như yêu cầu đã chết (Worker bị cắt) → không còn giữ chỗ hạn mức. */
+const STARTED_STALE_MIN = 5;
+const COUNTED = `status <> 'failed' AND NOT (status = 'started' AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-${STARTED_STALE_MIN} minutes'))`;
+
 async function usage(db: D1Database, day: string) {
-  const used = (await db.prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE day = ? AND status <> 'failed'`).bind(day).first<{ n: number }>())!.n;
+  const used = (await db.prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE day = ? AND ${COUNTED}`).bind(day).first<{ n: number }>())!.n;
   const limit = await getSetting(db, "bulk.image_daily_limit", DEFAULT_DAILY_LIMIT);
   return { used, limit };
 }
@@ -67,7 +71,7 @@ bulkImageRoutes.post("/bulk-import/read-image", requirePerm("b2b.write"), async 
   const limit = (await usage(db, day)).limit;
   const t0 = Date.now();
   const quotaMsg = `Hôm nay đã đọc đủ ${limit} ảnh bảng (giới hạn đặt ở Cài đặt › Bán hàng & giá). Hãy dùng “Dán từ Excel” hoặc thử lại vào ngày mai.`;
-  const cond = `(SELECT COUNT(*) FROM bulk_image_reads WHERE day = ? AND status <> 'failed') < ?`;
+  const cond = `(SELECT COUNT(*) FROM bulk_image_reads WHERE day = ? AND ${COUNTED}) < ?`;
   let resv: D1Result[];
   try {
     // assertStmt đầu batch: hai yêu cầu song song không thể cùng lọt hạn mức (yêu cầu chậm hơn rollback → 429)
@@ -80,31 +84,37 @@ bulkImageRoutes.post("/bulk-import/read-image", requirePerm("b2b.write"), async 
     throw e;
   }
   const readId = resv[1].meta.last_row_id;
-  const fail = (status: "failed") => db.prepare(`UPDATE bulk_image_reads SET status = ?, duration_ms = ? WHERE id = ?`).bind(status, Date.now() - t0, readId).run();
+  const fail = (status: "failed") => db.prepare(`UPDATE bulk_image_reads SET status = ?, duration_ms = ? WHERE id = ? AND status = 'started'`).bind(status, Date.now() - t0, readId).run();
 
-  const settled = await Promise.allSettled(b.tiles.map((t) => readTile(ai, { image: t.image, branchCount: t.cols.length }, { rowCount: b.rowCount ?? null })));
-  const quota = settled.find((s) => s.status === "rejected" && (s.reason instanceof AiQuotaError));
-  if (quota) {
-    await fail("failed");
-    throw new AppError(429, "ai_quota_exhausted", "Workers AI đã hết hạn mức miễn phí trong ngày (đặt lại lúc 07:00 giờ Việt Nam). Hãy dùng “Dán từ Excel” hoặc thử lại sau.");
+  // A11-04: mọi đường lỗi sau khi giữ chỗ (kể cả ngoại lệ bất ngờ) đều trả lại chỗ hạn mức — không để dòng 'started' treo
+  try {
+    const settled = await Promise.allSettled(b.tiles.map((t) => readTile(ai, { image: t.image, branchCount: t.cols.length }, { rowCount: b.rowCount ?? null })));
+    const quota = settled.find((s) => s.status === "rejected" && (s.reason instanceof AiQuotaError));
+    if (quota) {
+      await fail("failed");
+      throw new AppError(429, "ai_quota_exhausted", "Workers AI đã hết hạn mức miễn phí trong ngày (đặt lại lúc 07:00 giờ Việt Nam). Hãy dùng “Dán từ Excel” hoặc thử lại sau.");
+    }
+    const okTiles = settled.filter((s) => s.status === "fulfilled").length;
+    const mask = b.mask ? b.mask.map((m) => [...m].map((ch) => ch === "1")) : null;
+    // dải lỗi mà không có mặt nạ thì không biết ô nào có số → không thể đưa ra kết quả an toàn
+    if (okTiles === 0 || (okTiles < settled.length && !mask)) {
+      await fail("failed");
+      throw new AppError(502, "ai_failed", "AI đọc ảnh đang quá tải hoặc không đọc được — thử lại sau ít phút, hoặc dùng “Dán từ Excel”");
+    }
+    const tiles: TileInput[] = settled.map((s, i) => ({ cols: b.tiles[i].cols, read: s.status === "fulfilled" ? s.value.read : null }));
+    const neurons = settled.reduce((n, s) => n + (s.status === "fulfilled" ? s.value.neurons : 0), 0);
+    const grid = buildGrid({ branchCount: b.branchCount, tiles, mask, rowCount: b.rowCount ?? null });
+    const ms = Date.now() - t0;
+    await db.batch([
+      db.prepare(`UPDATE bulk_image_reads SET status = 'done', cells = ?, duration_ms = ? WHERE id = ?`).bind(grid.stats.cells, ms, readId),
+      auditStmt(c, { action: "bulk.image_read", entity: "customer", entityId: b.customerId, after: { customer: cu.name, tiles: b.tiles.length, cells: grid.stats.cells, reviewRows: grid.stats.reviewRows, ms, neurons } }),
+    ]);
+    const u = await usage(db, day);
+    return c.json({ ...grid, ms, neurons, usedToday: u.used, dailyLimit: u.limit });
+  } catch (e) {
+    await fail("failed").catch(() => { /* dòng 'started' cũ tự hết hiệu lực sau STARTED_STALE_MIN phút */ });
+    throw e;
   }
-  const okTiles = settled.filter((s) => s.status === "fulfilled").length;
-  const mask = b.mask ? b.mask.map((m) => [...m].map((ch) => ch === "1")) : null;
-  // dải lỗi mà không có mặt nạ thì không biết ô nào có số → không thể đưa ra kết quả an toàn
-  if (okTiles === 0 || (okTiles < settled.length && !mask)) {
-    await fail("failed");
-    throw new AppError(502, "ai_failed", "AI đọc ảnh đang quá tải hoặc không đọc được — thử lại sau ít phút, hoặc dùng “Dán từ Excel”");
-  }
-  const tiles: TileInput[] = settled.map((s, i) => ({ cols: b.tiles[i].cols, read: s.status === "fulfilled" ? s.value.read : null }));
-  const neurons = settled.reduce((n, s) => n + (s.status === "fulfilled" ? s.value.neurons : 0), 0);
-  const grid = buildGrid({ branchCount: b.branchCount, tiles, mask, rowCount: b.rowCount ?? null });
-  const ms = Date.now() - t0;
-  await db.batch([
-    db.prepare(`UPDATE bulk_image_reads SET status = 'done', cells = ?, duration_ms = ? WHERE id = ?`).bind(grid.stats.cells, ms, readId),
-    auditStmt(c, { action: "bulk.image_read", entity: "customer", entityId: b.customerId, after: { customer: cu.name, tiles: b.tiles.length, cells: grid.stats.cells, reviewRows: grid.stats.reviewRows, ms, neurons } }),
-  ]);
-  const u = await usage(db, day);
-  return c.json({ ...grid, ms, neurons, usedToday: u.used, dailyLimit: u.limit });
 });
 
 // ---------------------------------------------------------------- mẫu vạch cột theo khách

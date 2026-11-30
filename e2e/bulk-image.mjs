@@ -206,7 +206,11 @@ try {
   assert(batches.length === 1 && batches[0].orderCount === 3 && batches[0].source === "image", "có 1 lô 3 đơn, nguồn 'image'");
   const det = await apiGet(d.ctx, `/bulk-import/batches/${batches[0].id}`);
   const expect = 30000 * 6 + 25000 * 5 + 20000 * 8 + 35000 * 9 + 60000 * 3;
-  assert(det.liveTotal === expect, `tổng lô = ${det.liveTotal} (mong ${expect}: Bí xanh 8, Khoai tây 9 sau khi duyệt)`);
+  // Tổng đơn gồm thuế GTGT theo dòng (migration 0054): so tiền hàng chưa thuế với bảng giá, tổng lô = tổng các đơn
+  const dets = await Promise.all(det.orders.map((o) => apiGet(d.ctx, `/b2b/orders/${o.id}`)));
+  const goods = dets.reduce((s, o) => s + o.subtotal, 0);
+  assert(goods === expect, `tiền hàng của lô = ${goods} (mong ${expect}: Bí xanh 8, Khoai tây 9 sau khi duyệt)`);
+  assert(det.liveTotal === dets.reduce((s, o) => s + o.total, 0) && det.liveTotal >= goods, `tổng lô = tổng các đơn (đã gồm thuế): ${det.liveTotal}`);
   await d.page.getByRole("button", { name: /^Xem lô/ }).click();
   await d.page.getByRole("tab", { name: "Lô đã nhập", selected: true }).waitFor();
   await d.page.getByText(`Lô ${batches[0].id}`).first().waitFor();

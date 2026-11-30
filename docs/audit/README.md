@@ -107,7 +107,7 @@ Khoảng 81 phát hiện sau khi gộp trùng: 1 nghiêm trọng, ~15 cao, ~35 t
 - **Đợt sửa 6a (đổi hàng, phí giao khi huỷ, migration 0025) — đã sửa** (`test/fix6a-*.test.ts`):
   - A-13: `POST /orders/:id/exchange` — Đổi hàng tại quầy: phiếu trả (`kind='return'`, nhập lại đúng lô) + đơn bán mới (`exchange_of_order_id`, `exchange_return_order_id`) trong MỘT batch, phần chênh lệch đi qua két ca đang mở; cùng quy tắc quyền/ngưỡng duyệt của trả hàng POS (A-16). Giao diện: nút "Đổi hàng" ở chi tiết đơn POS. **Ngoài phạm vi: "tách đơn con"** (chia một đơn thành nhiều đơn con dùng chung thanh toán) và khuyến mãi/voucher/đổi điểm cho dòng hàng mới.
   - A-28: phí giao khi huỷ đơn online theo giai đoạn (chủ đã chốt): chưa soạn → miễn phí; đã soạn/đóng gói → khách chịu; giao thất bại rồi trả hàng → khách chịu. Cài đặt `online.cancel_fee_before_prepare` / `online.cancel_fee_preparing` / `online.cancel_fee_shipping` (khoá cũ `online.cancel_fee_policy` không còn dùng).
-  - A-25: **quyết định của chủ — hạn mức nợ giữ theo tổng đơn CHƯA VAT** (không đổi logic, chỉ ghi chú trong `checkCredit`), dù công nợ ghi theo hoá đơn có VAT khi `invoice.vat_rate_bp > 0`.
+  - A-25: *(đã bị thay thế ở đợt 11, 30/11)* ~~hạn mức nợ giữ theo tổng đơn CHƯA VAT~~ → nay hạn mức tính trên `orders.total` ĐÃ GỒM thuế GTGT (quyết định mới của chủ); chú thích trong `checkCredit` đã sửa (A11-05).
   - A-27 (giao diện): màn Soạn & giao hiện ô "Tạo đơn bổ sung cho phần thiếu" khi giao thiếu (mặc định theo `b2b.backorder_on_short`).
 - **Còn tồn sau đợt 5** (cần quyết định nghiệp vụ hoặc là tính năng mới): A-13 (tách đơn/đổi hàng), A-25 (cơ sở VAT cho hạn mức), A-26 (cổng thanh toán), A-28 (phí giao khi huỷ), C-21 (quyền `hr.manage` của kế toán), C-27 (thông báo người duyệt), C-28 (PDF báo cáo/phiếu lương), C-29 (chính sách lưu giữ dữ liệu). *(Cập nhật: A-13 đổi hàng, A-25, A-28 xong ở đợt 6a; C-21, C-26, C-29 ở đợt 6b; C-27, C-28 ở đợt 6c — PR #18.)* Phần còn lại nhỏ: B-18 (đơn giá lô milli-đồng), phép có lương cho NV giờ/ca (C-24), đơn nháp khi cho nghỉ việc (C-26), giao diện chọn đơn bổ sung khi giao thiếu (A-27).
 
@@ -136,3 +136,25 @@ Rà các mảng chưa audit sâu (PO tự động/phần thiếu, kho, nhân s�
 - Website: giới hạn COD/huỷ COD quá hạn cho cả tài khoản (S-1); email theo đơn (S-2); xoá tài khoản ẩn danh cả hồ sơ khách lẻ (S-3); mọi đường huỷ đơn dùng chung `cancelSettlement` (S-4); giới hạn tần suất đặt hàng `RL_CHECKOUT` (S-5); khai báo đủ tham số (S-6); miễn phí giao sau giảm giá ở mọi kênh.
 - Ca / sổ quỹ: ca đã chốt không bị tính lại (R2-INV-01); lệch két tự lập phiếu `THUA_KET`/`THIEU_KET` (L-3); phiếu thu/chi/đảo/mở ca ghi trong một batch kèm audit (L-1, L-2). L-4 (quỹ âm ở phiếu thu/chi): giữ nguyên có chủ ý.
 - Còn để lại: chấm phép hàng loạt chưa cảnh báo vượt số dư phép; chưa có test riêng cho trần tạm ứng.
+
+## Đợt 11 — audit mã nguồn `a7e7461..origin/main` (PR #27–#34) và bản sửa (30/11/2026)
+Rà toàn bộ diff từ bản production `v1.0.1` tới `main` sau khi gộp #34 (AI đọc ảnh, đơn sỉ thuế theo dòng, mã khách/chi nhánh, mẫu tin nhắn, CMS). Không có lỗi nghiêm trọng về tiền/kho. Sửa ở nhánh `claude/audit-fixes`, mỗi mục một commit kèm test (đỏ trước, xanh sau).
+
+| Mã | Mức | Nội dung | Trạng thái |
+|---|---|---|---|
+| A11-01 | Cần sửa | Doanh thu/lãi gộp/dashboard/báo cáo bán hàng cộng cả thuế GTGT của đơn sỉ; trả hàng sỉ không có thuế → lãi gộp còn dư sau trả hết | **Đã sửa** — `lib/revenue-sql.ts` (`netTotalSql`: đơn `vat_by_line=1` lấy `subtotal`), áp cho P&L, pnl-by-channel/ngân sách, dashboard, báo cáo cuối ca/ngày, báo cáo người bán/khách, doanh thu tháng của khách. Test `a11-revenue.test.ts` (thuế 5% + 10%, trả hết → 0) |
+| A11-02 | Cần sửa | `/prices/quote` lộ `marginBp` (suy ra giá nhập) cho vai trò không có `prices.view_cost` | **Đã sửa** — `marginBp`, giá nhập, lô, NCC chỉ khi có `prices.view_cost`; test cashier/online_staff trong `b2b-vat.test.ts` |
+| A11-03 | Cần sửa | `OrderLines.tsx` ghi cứng 5% khi quote lỗi | **Đã sửa** — thuế = `vatRateBp` của hàng ?? `product.default_vat_bp`, KCT giữ KCT; `test/a11-vat-default.test.ts` |
+| A11-04 | Nhỏ | Dòng 'started' của hạn mức ảnh/ngày không được trả lại khi yêu cầu chết giữa chừng | **Đã sửa** — mọi lỗi sau giữ chỗ chuyển 'failed'; dòng 'started' quá 5 phút không còn tính; test trong `bulk-image.test.ts` |
+| A11-05 | Nhỏ | Chú thích A-25 trong `checkCredit` sai | **Đã sửa** (chú thích) |
+| A11-06 | Nhỏ | Thuế suất đầu hoá đơn sai khi lẫn mức/KCT/0% | **Đã sửa** — đầu hoá đơn = mức chung của mọi dòng (KCT = -1), lẫn mức thì 0 và MISA ghi "Nhiều mức"; `test/a11-invoice.test.ts` |
+| A11-07 | Nhỏ | Báo cáo GTGT đếm trùng hoá đơn nhiều mức | **Đã sửa** — `COUNT(DISTINCT)` toàn kỳ |
+| A11-08 | Nhỏ | `PUT /cms/site` cho `products.write` đổi MST/tên hộ kinh doanh/dòng pháp lý | **Đã sửa** — ba trường pháp lý đòi `settings.manage` (như `PUT /settings`), giao diện khoá ô; test trong `cms-site.test.ts` |
+| A11-09 | Nhỏ | Khách tạo bằng nhập Excel không có mã chi nhánh (`code = NULL`) | **Đã sửa** — INSERT địa chỉ của nhập Excel có `code = <mã khách>-CN01` (helper `services/branch-code.ts` dùng chung với `routes/customers.ts`); test trong `import-excel.test.ts` |
+| A11-10 | Nhỏ | `/api/delivery/zones` bị cache 5 phút | **Đã sửa** — 30 giây; middleware chỉ cho allowlist route công khai tự đặt cache |
+| A11-11 | Nhỏ | Giao diện cắt dải ảnh có thể vượt 2,5 MB/dải của server | **Đã sửa** — `fitTileEncoding` (PNG → JPEG 0.92/0.8/0.7/0.6 → thu nhỏ) + `tilesSizeError` kiểm tổng trước khi POST, báo lỗi tiếng Việt; test trong `bulk-image.test.ts` |
+| A11-12 | Cần xác minh | Thuế mặc định 5% tự áp cho báo giá cũ chuyển đơn, đơn lặp cũ, nhập hàng loạt, cổng khách sỉ | **Chủ đã chốt giữ 5%** — ghi rõ ở `docs/WIP.md`; khuyến nghị: giải thích trên màn đơn lặp/báo giá cũ, đổi nhãn hai tham số cùng tên "Thuế suất GTGT mặc định" |
+| A11-13 | Cần xác minh | CI smoke test sau deploy quá lỏng (chấp nhận 403/503) | **Đã sửa** — smoke test website kiểm `/api/health` phải 200 và `"ok":true` (bỏ 403/503); ERP giữ 302/401/403, nếu 200 thì body phải có `"ok":true` |
+
+Quyết định liên quan: doanh thu/lãi gộp/hoa hồng theo tiền hàng CHƯA thuế; công nợ, hoá đơn và hạn mức nợ theo tổng ĐÃ GỒM thuế.
+Còn ghi nhận thêm (không tính mức): đổi mã khách đồng thời trả 500 thay vì 409; PDF báo giá đã cache còn mã khách cũ; `/shop-info` (bảng `stores`) và website (`shop.address`) hai nguồn địa chỉ; banner/ảnh CMS ghi dữ liệu rồi audit bằng lệnh riêng (vi phạm quy ước từ trước #34).

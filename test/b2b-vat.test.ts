@@ -221,10 +221,21 @@ describe("gợi ý giá từ giá nhập", () => {
     expect(r.status).toBe(200);
     expect(r.body.suggested).toBe(44_000);
     expect(r.body).not.toHaveProperty("lastCost");
+    expect(r.body).not.toHaveProperty("marginBp"); // A11-02: biên lãi + giá gợi ý cho phép suy ra giá nhập
     expect(r.body).not.toHaveProperty("lot");
     expect(r.body).not.toHaveProperty("supplier");
     expect(JSON.stringify(r.body)).not.toContain("38000");
     expect(JSON.stringify(r.body)).not.toContain("Nông sản");
+  });
+
+  it("A11-02: thu ngân và nhân viên online không nhận marginBp (chỉ unitPrice + nguồn suggested)", async () => {
+    for (const role of ["cashier", "online_staff"]) {
+      const r = await api(role, "GET", "/api/v1/prices/quote?productId=834&channel=b2b");
+      expect(r.status, role).toBe(200);
+      expect(r.body, role).toMatchObject({ unitPrice: 44_000, source: "suggested", kind: "suggested", suggested: 44_000 });
+      expect(r.body, role).not.toHaveProperty("marginBp");
+      expect(JSON.stringify(r.body), role).not.toContain("1500");
+    }
   });
 
   it("không có quyền xem giá bán → 403; chưa từng nhập hàng → vẫn 422 no_price; kênh POS không có gợi ý", async () => {

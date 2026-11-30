@@ -58,9 +58,10 @@ export async function invoiceStmts(
     const bp = l.vatRateBp ?? rateOfLine.get(l.orderLineId) ?? 0;
     return { ...l, vatRateBp: bp, vatAmount: l.vatAmount ?? vatAmountOf(l.amount, bp) }; // điều chỉnh giảm: amount âm → thuế âm
   });
-  const taxRates = [...new Set(lines.filter((l) => l.vatRateBp > 0).map((l) => l.vatRateBp))];
-  // thuế suất cấp hoá đơn: đơn cũ = setting; đơn theo dòng = mức duy nhất nếu chỉ có một mức, ngược lại 0 (chi tiết nằm ở dòng)
-  const vatBp = byLine ? (taxRates.length === 1 ? taxRates[0] : 0) : await getSettingInt(db, "invoice.vat_rate_bp", 0);
+  // thuế suất cấp hoá đơn: đơn cũ = setting; đơn theo dòng (A11-06) = mức chung của MỌI dòng (-1 nếu tất cả KCT, 0 nếu tất cả 0%);
+  // lẫn nhiều mức (kể cả 5% + KCT/0%) thì ghi 0 = "nhiều mức", chi tiết nằm ở dòng (MISA lấy tên mức theo dòng, xem einvoice/misa.ts)
+  const allRates = [...new Set(lines.map((l) => l.vatRateBp))];
+  const vatBp = byLine ? (allRates.length === 1 ? allRates[0] : 0) : await getSettingInt(db, "invoice.vat_rate_bp", 0);
   const auto = (await getSettingInt(db, "einvoice.auto_issue_b2b", 1)) === 1;
   const issueDate = vnDate();
   const dueDate = p.dueDate ?? addDays(issueDate, cu?.payment_terms_days ?? 0);

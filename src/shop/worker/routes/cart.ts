@@ -97,7 +97,8 @@ cartRoutes.get("/delivery/zones", async (c) => {
     try { districts = (JSON.parse(z.districts_json) as unknown[]).filter((d): d is string => typeof d === "string"); } catch { /* bỏ qua dữ liệu hỏng */ }
     return { id: z.id, name: z.name, fee: z.fee, freeOver: z.free_over, minOrder: z.min_order, districts };
   });
-  c.header("Cache-Control", "public, max-age=300");
+  // A11-10: phí giao/ngưỡng miễn phí đổi được ở ERP → cache tối đa 30 giây (trước là 5 phút, lệch với giá server tính lúc báo giá/thanh toán)
+  c.header("Cache-Control", "public, max-age=30");
   return c.json({ zones });
 });
 

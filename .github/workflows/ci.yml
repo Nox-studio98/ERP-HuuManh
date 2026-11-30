@@ -98,13 +98,25 @@ jobs:
         run: |
           if [ -n "$TURNSTILE_SECRET" ]; then printf '%s' "$TURNSTILE_SECRET" | npx wrangler secret put TURNSTILE_SECRET -c dist-shop/huu_manh_shop/wrangler.json; fi
       - name: Smoke test
-        # app.rauhuyhung.com nằm sau Cloudflare Access → máy CI nhận 302/403 từ Access là đúng (tên miền đã gắn, Access đang che).
-        # Website kiểm bằng /robots.txt (không bị thử thách JS như trang chủ khi bật chế độ bảo vệ cao).
+        # ERP (app.rauhuyhung.com) nằm sau Cloudflare Access → máy CI nhận 302/401/403 từ Access là đúng (tên miền đã gắn, Access đang che);
+        # nếu lọt qua được và trả 200 thì body phải có "ok":true.
+        # Website kiểm /api/health (src/shop/worker/index.ts): phải 200 VÀ body có "ok":true — không chấp nhận 403/503.
+        # Lưu ý: nếu Cloudflare bật thử thách JS/Bot Fight cho /api/*, bước này sẽ đỏ → thêm quy tắc Skip cho đường /api/health thay vì nới lỏng kiểm tra.
         run: |
           sleep 20
-          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 https://app.rauhuyhung.com/api/health || true)
+          out=$(mktemp)
+          code=$(curl -s -o "$out" -w '%{http_code}' --retry 6 --retry-delay 10 https://app.rauhuyhung.com/api/health || true)
           echo "app.rauhuyhung.com/api/health → $code"
-          case "$code" in 200|302|401|403) ;; *) echo "ERP không trả lời đúng"; exit 1 ;; esac
-          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 https://rauhuyhung.com/robots.txt || true)
-          echo "rauhuyhung.com/robots.txt → $code"
-          case "$code" in 200|403|503) ;; *) echo "Website không trả lời đúng"; exit 1 ;; esac
+          case "$code" in
+            302|401|403) ;;
+            200) grep -q '"ok":true' "$out" || { echo "ERP trả 200 nhưng body không có \"ok\":true"; cat "$out"; exit 1; } ;;
+            *) echo "ERP không trả lời đúng"; exit 1 ;;
+          esac
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o "$out" -w '%{http_code}' https://rauhuyhung.com/api/health || true)
+            echo "rauhuyhung.com/api/health → $code (lần $i)"
+            if [ "$code" = "200" ] && grep -q '"ok":true' "$out"; then ok=1; break; fi
+            sleep 10
+          done
+          if [ "$ok" != 1 ]; then echo "Website không trả lời đúng (cần 200 và \"ok\":true)"; cat "$out"; exit 1; fi

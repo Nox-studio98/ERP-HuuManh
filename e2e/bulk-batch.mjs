@@ -168,7 +168,11 @@ try {
   assert(det.orders.length === 3 && det.orders.every((o) => o.status === "confirmed"), "3 đơn đã giữ hàng");
   assert(new Set(det.orders.map((o) => o.addressLabel)).size === 3, "mỗi chi nhánh một đơn");
   const expectTotal = 40000 * 1.5 + 90000 * 10 + 50000 * 6; // Cam 1,5kg, Táo 10kg, Nho 6kg (cộng các cột)
-  assert(det.liveTotal === expectTotal, `tổng lô tính ở server theo bảng giá: ${det.liveTotal} = ${expectTotal}`);
+  // Từ migration 0054, tổng đơn gồm thuế GTGT theo dòng: kiểm tiền hàng (chưa thuế) theo bảng giá, và tổng lô = tổng các đơn (đã gồm thuế)
+  const dets = await Promise.all(det.orders.map((o) => apiGet(d.ctx, `/b2b/orders/${o.id}`)));
+  const goods = dets.reduce((s, o) => s + o.subtotal, 0);
+  assert(goods === expectTotal, `tiền hàng của lô tính ở server theo bảng giá: ${goods} = ${expectTotal}`);
+  assert(det.liveTotal === dets.reduce((s, o) => s + o.total, 0) && det.liveTotal >= goods, `tổng lô = tổng các đơn (đã gồm thuế): ${det.liveTotal}`);
   const cmap = await apiGet(d.ctx, `/bulk-import/column-map?customerId=${cu.id}`);
   assert(cmap.items.some((x) => x.columnNorm === "ngkhang" && x.addressId === addr["Nguyễn Khang"]), "bảng nhớ có cột 'Ng. Khang' → Nguyễn Khang");
   const al = (await apiGet(d.ctx, `/bulk-import/customer-aliases?customerId=${cu.id}`)).items.map((a) => a.aliasNorm).sort();

@@ -5,6 +5,7 @@ import { can, maskPhone, requirePerm } from "../lib/rbac";
 import { AppError } from "../lib/errors";
 import { parseDayRange, vnDate, vnDayRangeUtc } from "../lib/time";
 import { supplierDebtStatus } from "../services/debt";
+import { netTotalSql } from "../lib/revenue-sql";
 
 /**
  * Báo cáo bán hàng (docs/API-dot4.md, "Báo cáo bán hàng & hoa hồng"): theo người bán, hàng hoá, khách, nhà cung cấp.
@@ -45,7 +46,7 @@ salesReportRoutes.get("/reports/sales/sellers", requirePerm("reports.view"), asy
         .prepare(
           `SELECT ${SELLER} AS uid,
                   SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END) AS saleCount, SUM(CASE WHEN o.kind='return' THEN 1 ELSE 0 END) AS returnCount,
-                  SUM(CASE WHEN o.kind='sale' THEN o.total - o.charges_total ELSE 0 END) AS sales, SUM(CASE WHEN o.kind='return' THEN o.total - o.charges_total ELSE 0 END) AS returns,
+                  SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} - o.charges_total ELSE 0 END) AS sales, SUM(CASE WHEN o.kind='return' THEN ${netTotalSql()} - o.charges_total ELSE 0 END) AS returns,
                   SUM(CASE WHEN o.kind='sale' THEN o.charges_total ELSE -o.charges_total END) AS charges
              FROM orders o LEFT JOIN orders so ON so.id = o.original_order_id WHERE ${s.where} GROUP BY uid`,
         )
@@ -135,7 +136,7 @@ salesReportRoutes.get("/reports/sales/customers", requirePerm("reports.view"), a
   const db = c.env.DB, s = scope(c), role = c.get("user").role;
   const CUST = `COALESCE(so.customer_id, o.customer_id)`;
   const gjoin = s.groupId != null ? `JOIN order_lines ol ON ol.order_id = o.id JOIN products pr ON pr.id = ol.product_id AND pr.group_id = ?` : ``;
-  const rev = s.groupId != null ? `ol.line_total` : `o.total`;
+  const rev = s.groupId != null ? `ol.line_total` : netTotalSql();
   const cnt = s.groupId != null ? `DISTINCT` : ``;
   const rows = (
     await db

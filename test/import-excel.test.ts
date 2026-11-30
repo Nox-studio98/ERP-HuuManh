@@ -273,6 +273,9 @@ describe("Khách sỉ", () => {
     expect(ad.results).toHaveLength(1);
     expect(ad.results[0]).toMatchObject({ address: "12 Nguyễn Huệ", is_default: 1 });
     expect(ad.results[0].receiver_contact_id).toBeTruthy();
+    // A11-09: địa chỉ khách nhập Excel có mã chi nhánh <mã khách>-CN01
+    const adc = (await db().prepare(`SELECT code FROM customer_addresses WHERE customer_id = ?`).bind(c1.id).first<any>())!;
+    expect(adc.code).toBe(`${c1.code}-CN01`);
     const c2 = await db().prepare(`SELECT code FROM customers WHERE name = 'Quán Ban Mai'`).first<any>();
     expect(c2.code).not.toBe(c1.code);
     // khách mới tạo bằng API sau đó vẫn sinh mã không trùng
@@ -295,6 +298,9 @@ describe("Khách sỉ", () => {
     expect((await upload("manager", "customers", "commit", upd, "u.xlsx", "update")).body).toMatchObject({ updated: 1, created: 0 });
     const c = (await db().prepare(`SELECT name, email, credit_limit, version FROM customers WHERE code = ?`).bind(existing.code).first<any>())!;
     expect(c).toMatchObject({ name: "Quán Ban Mai 2", email: "a@b.vn", credit_limit: 0, version: 2 });
+    // A11-09: cập nhật khách đã có không đụng tới mã chi nhánh cũ
+    const adAfter = await db().prepare(`SELECT code FROM customer_addresses WHERE customer_id = (SELECT id FROM customers WHERE code = ?)`).bind(existing.code).all<any>();
+    expect(adAfter.results.map((r) => r.code)).toEqual([`${existing.code}-CN01`]);
     // trùng theo SĐT khi để trống mã
     const byPhone = xlsx(CH, [crow({ "Tên khách": "Ban Mai (đổi tên)", "Nhóm khách": "Sỉ cấp 1", "SĐT": "0902222333", "Địa chỉ giao hàng": "abc xyz" })]);
     expect((await upload("manager", "customers", "preview", byPhone, "p.xlsx")).body.rows[0].status).toBe("exists");

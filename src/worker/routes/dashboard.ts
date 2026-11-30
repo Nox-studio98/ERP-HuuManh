@@ -3,6 +3,7 @@ import type { AppBindings } from "../env";
 import { can } from "../lib/rbac";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import { netTotalSql } from "../lib/revenue-sql";
 
 /**
  * GET /dashboard — tổng hợp "Tổng quan" trong MỘT lần gọi. Mỗi phần chỉ có mặt khi vai trò có quyền tương ứng
@@ -19,7 +20,7 @@ async function salesFor(db: D1Database, day: string, withCost: boolean) {
     await db
       .prepare(
         `SELECT o.channel, SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END) AS orders,
-                SUM(CASE WHEN o.kind='sale' THEN o.total ELSE -o.total END) AS revenue
+                SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue
            FROM orders o WHERE ${W} GROUP BY o.channel`,
       )
       .bind(r.from, r.to)
@@ -28,8 +29,8 @@ async function salesFor(db: D1Database, day: string, withCost: boolean) {
   const t = await db
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END),0) AS orders,
-              COALESCE(SUM(CASE WHEN o.kind='sale' THEN o.total ELSE -o.total END),0) AS revenue,
-              COALESCE(SUM(CASE WHEN o.kind='return' THEN o.total ELSE 0 END),0) AS returns
+              COALESCE(SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END),0) AS revenue,
+              COALESCE(SUM(CASE WHEN o.kind='return' THEN ${netTotalSql()} ELSE 0 END),0) AS returns
          FROM orders o WHERE ${W}`,
     )
     .bind(r.from, r.to)
@@ -63,7 +64,7 @@ dashboardRoutes.get("/dashboard", async (c) => {
     const { results } = await db
       .prepare(
         `SELECT substr(datetime(substr(o.completed_at,1,19), '+7 hours'),1,10) AS day,
-                SUM(CASE WHEN o.kind='sale' THEN o.total ELSE -o.total END) AS revenue, SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END) AS orders
+                SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue, SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END) AS orders
            FROM orders o WHERE o.status='completed' AND o.completed_at >= ? AND o.completed_at < ? GROUP BY day`,
       )
       .bind(vnDayRangeUtc(from).from, vnDayRangeUtc(today).to)

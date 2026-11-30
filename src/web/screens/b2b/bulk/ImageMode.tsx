@@ -9,7 +9,7 @@ import { fmtDateTime } from "../../../format";
 import SheetMode from "./SheetMode";
 import type { SourceProps, Step } from "./BulkImport";
 import {
-  applyTemplate, branchCols, computeMask, dataRows, detectGeom, gridToTsv, maskUsable, planTiles, tileScale, toFractions,
+  applyTemplate, branchCols, computeMask, dataRows, detectGeom, fitTileEncoding, gridToTsv, maskUsable, planTiles, tileScale, tilesSizeError, toFractions,
   type AiGrid, type Geom, type ImageSession, type Px, type TilePlan,
 } from "./image-grid";
 
@@ -28,19 +28,26 @@ const MAX_DIM = 3000;
 const MAX_FILE = 15 * 1024 * 1024;
 const ROLE = ["Tên hàng", "ĐVT", "TỔNG"];
 
-/** Cắt một dải (cột trái + vài cột chi nhánh), phóng to và đổi ra data URL. PNG (giữ chữ rõ); quá lớn thì JPEG. */
-function cropTile(src: HTMLCanvasElement, g: Geom, plan: TilePlan): string {
-  const f = tileScale(g, plan);
+/** Cắt một dải (cột trái + vài cột chi nhánh), phóng to và đổi ra data URL. PNG (giữ chữ rõ); quá lớn thì JPEG giảm dần chất lượng / kích thước cho vừa giới hạn máy chủ. Null nếu không thể. */
+function cropTile(src: HTMLCanvasElement, g: Geom, plan: TilePlan): string | null {
+  const f0 = tileScale(g, plan);
   const lw = plan.left.x1 - plan.left.x0, sw = plan.strip.x1 - plan.strip.x0;
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round((lw + sw) * f)); c.height = Math.max(1, Math.round(g.height * f));
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(src, plan.left.x0, 0, lw, g.height, 0, 0, Math.round(lw * f), c.height);
-  ctx.drawImage(src, plan.strip.x0, 0, sw, g.height, Math.round(lw * f), 0, c.width - Math.round(lw * f), c.height);
-  const png = c.toDataURL("image/png");
-  return png.length <= 2_300_000 ? png : c.toDataURL("image/jpeg", 0.92);
+  const draw = (k: number) => {
+    const f = f0 * k;
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round((lw + sw) * f)); c.height = Math.max(1, Math.round(g.height * f));
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, plan.left.x0, 0, lw, g.height, 0, 0, Math.round(lw * f), c.height);
+    ctx.drawImage(src, plan.strip.x0, 0, sw, g.height, Math.round(lw * f), 0, c.width - Math.round(lw * f), c.height);
+    return c;
+  };
+  let cached: { k: number; c: HTMLCanvasElement } | null = null;
+  return fitTileEncoding((kind, k, q) => {
+    if (!cached || cached.k !== k) cached = { k, c: draw(k) };
+    return kind === "png" ? cached.c.toDataURL("image/png") : cached.c.toDataURL("image/jpeg", q);
+  });
 }
 
 /** Hàm vẽ mảnh ảnh đúng ô / đúng dòng cho màn duyệt. */
@@ -149,10 +156,13 @@ export default function ImageMode(props: SourceProps) {
     const t0 = Date.now();
     try {
       await new Promise((r) => setTimeout(r, 30));
+      const images = tiles.map((pl) => cropTile(src.canvas, geom, pl));
+      const tooBig = tilesSizeError(images);
+      if (tooBig) { setErr(tooBig); setPhase("adjust"); return; }
       const body = {
         customerId, branchCount: cols.length, rowCount: rows.length || null,
         mask: useMask && maskInfo ? maskInfo.mask.map((r) => r.map((b) => (b ? "1" : "0")).join("")) : null,
-        tiles: tiles.map((pl) => ({ image: cropTile(src.canvas, geom, pl), cols: pl.cols })),
+        tiles: tiles.map((pl, i) => ({ image: images[i] as string, cols: pl.cols })),
       };
       const res = await post<ReadResult>("/bulk-import/read-image", body, { silent: true });
       const { tsv, cells, lineRow } = gridToTsv(res);

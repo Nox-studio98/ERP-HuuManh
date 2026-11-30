@@ -10,6 +10,7 @@ import { cancelledOrders, cashFlow, paymentBreakdown } from "../services/shift-r
 import { pnlAdjustments } from "../services/finance-reports";
 import { renderPnlPdf } from "../services/report-pdf";
 import { audit } from "../lib/audit";
+import { netTotalSql } from "../lib/revenue-sql";
 
 export const reportRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
@@ -41,8 +42,8 @@ async function pnl(c: Ctx) {
 
   const rev = await db
     .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN o.kind='sale' THEN o.total ELSE 0 END),0) AS sales,
-              COALESCE(SUM(CASE WHEN o.kind='return' THEN o.total ELSE 0 END),0) AS returns
+      `SELECT COALESCE(SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE 0 END),0) AS sales,
+              COALESCE(SUM(CASE WHEN o.kind='return' THEN ${netTotalSql()} ELSE 0 END),0) AS returns
          FROM orders o WHERE ${W}`,
     )
     .bind(...p)
