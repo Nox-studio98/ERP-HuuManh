@@ -124,7 +124,7 @@ try {
   await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
   await o.page.getByRole("button", { name: NAME_A }).first().click();
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
-  await o.page.getByText("Cho nợ lẻ cần đặt hạn mức", { exact: false }).waitFor();
+  await o.page.getByText("Cho nợ lẻ cần đặt hạn mức", { exact: false }).first().waitFor();
   assert(true, "khách mới: chưa có nợ, gợi ý đặt hạn mức (mặc định 0)");
   await o.page.getByRole("button", { name: "Hạn mức nợ" }).click();
   const cs = o.page.getByRole("dialog").last();
