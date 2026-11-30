@@ -286,7 +286,7 @@ try {
   // ============ 9. Thu tiền ============
   step("Thu tiền 1.500.000, gạch tay vào hoá đơn → dư 356.000 thành số dư có");
   await go(o.page, `/khach-hang/${custId}`);
-  await o.page.getByRole("tab", { name: "Công nợ" }).click();
+  await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
   await o.page.getByRole("button", { name: "Thu tiền", exact: true }).first().click();
   {
     const d = dlg(o.page);
@@ -545,7 +545,7 @@ try {
     await toastOk(pg, /Đã lưu thông tin khách/);
     const cu3 = await apiGet(dx.ctx, `/customers/${cid}`);
     assert(cu3.code === newCode && cu3.addresses[0].code === `${newCode}-CN01`, `mã khách đổi ${cu3.code}, chi nhánh theo mã mới ${cu3.addresses[0].code}`);
-    await pg.getByRole("tab", { name: /Chi nhánh giao/ }).click();
+    await pg.getByRole("button", { name: /^Chi nhánh giao/ }).click();
     await pg.getByRole("button", { name: "Sửa", exact: true }).last().click();
     await pg.getByRole("dialog").last().getByLabel("Mã chi nhánh").fill("CN-TAY-HO");
     await pg.getByRole("dialog").last().getByRole("button", { name: "Lưu", exact: true }).click();
