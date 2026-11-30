@@ -135,8 +135,13 @@ async function customerDetail(c: Ctx, id: number) {
   const pii = can(role, "customers.view_pii");
   const dv = can(role, "debt.view");
   const r = await loadCustomer(db, id);
+  const sp = await db
+    .prepare(`SELECT COALESCE(SUM(CASE WHEN kind = 'sale' THEN total ELSE -total END), 0) AS spend, COALESCE(SUM(CASE WHEN kind = 'sale' THEN 1 ELSE 0 END), 0) AS n, MAX(CASE WHEN kind = 'sale' THEN created_at END) AS last_at FROM orders WHERE customer_id = ? AND status = 'completed'`)
+    .bind(id)
+    .first<{ spend: number; n: number; last_at: string | null }>();
   const base = {
     ...shape(r, pii, dv),
+    points: r.points, spend: sp?.spend ?? 0, ordersCount: sp?.n ?? 0, lastPurchaseAt: sp?.last_at ?? null,
     area: r.area ?? null, anonymized: !!r.anonymized_at, mergedInto: r.merged_into ?? null, groupLocked: !!r.group_locked,
     marketingConsentAt: pii ? r.marketing_consent_at ?? null : null, marketingConsentSource: pii ? r.marketing_consent_source ?? null : null,
     ...(dv ? { debt: await customerDebtStatus(db, id) } : {}),

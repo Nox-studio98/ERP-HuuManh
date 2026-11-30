@@ -55,6 +55,7 @@ export default function GopTrung() {
   const pv = useLoad(async () => (pair ? await get<any>("/customers/merge-preview", { sourceId: pair.src, targetId: pair.dst }) : null), [pair?.src, pair?.dst]);
   const clusters: any[] = dup.data?.items ?? [];
   const pick = (c: any) => { const [a, b] = c.customers; setPair({ src: (c.reason === "phone_cross" ? b : b).id, dst: a.id }); setWhy(c.reason === "phone" ? "Cùng một khách, trùng số điện thoại" : ""); };
+  useEffect(() => { if (!pair && clusters.length && !qs.get("nguon")) pick(clusters[0]); }, [clusters.length]); // eslint-disable-line
   useEffect(() => { if (pair && !why) setWhy("Cùng một khách, trùng số điện thoại"); }, [pair?.src]); // eslint-disable-line
   const d = pv.data;
   const cross = d && (d.source.type !== "retail" || d.target.type !== "retail");

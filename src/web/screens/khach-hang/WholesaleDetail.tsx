@@ -1,5 +1,5 @@
 // Chi tiết khách sỉ = công ty mẹ + chi nhánh giao: trang /khach-hang/:id và bản tóm tắt trong khung phải của danh sách.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text } from "@astryxdesign/core/Text";
@@ -43,6 +43,8 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const compact = useCompact();
   const can = useCan();
   const [mode, setMode] = useState(branch ? "branch" : "invoice");
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (branch && !touched) setMode("branch"); }, [!!branch]); // eslint-disable-line
   const [sel, setSel] = useState<Set<number>>(new Set());
   const invs = useLoad(async () => items<any>(await get("/invoices", { customerId: c.id, status: "open", limit: 200 })).filter((x) => x.outstanding > 0), [c.id, c.debt?.balance]);
   const ledger = useLoad(async () => (mode === "ledger" ? await get<any>(`/debts/statements/customer/${c.id}`) : null), [c.id, mode]);
@@ -79,7 +81,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   return (
     <VStack gap={3}>
       <HStack gap={2} wrap="wrap" justify="between" vAlign="center">
-        <SegmentedControl label="Cách xem công nợ" value={mode} onChange={setMode} size="sm">
+        <SegmentedControl label="Cách xem công nợ" value={mode} onChange={(v) => { setTouched(true); setMode(v); }} size="sm">
           {branch ? <SegmentedControlItem value="branch" label="Theo chi nhánh" /> : null}
           <SegmentedControlItem value="invoice" label="Theo hoá đơn" />
           <SegmentedControlItem value="ledger" label="Sổ nợ" />

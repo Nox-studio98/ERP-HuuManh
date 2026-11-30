@@ -50,7 +50,7 @@ export function RetailDetail({ id, inPanel = false, initialTab = "orders", onClo
   const orders: any[] = x.orders ?? [];
   const orderCols: TableColumn<any>[] = [
     { key: "code", header: "Mã đơn", width: pixel(124), renderCell: (o: any) => <Text weight="medium">{o.code}</Text> },
-    { key: "date", header: "Ngày", width: pixel(dense ? 92 : 150), renderCell: (o: any) => <Text>{dense ? ymd(o.createdAt) : fmtDateTime(o.createdAt)}</Text> },
+    { key: "date", header: "Ngày", width: pixel(dense ? 108 : 150), renderCell: (o: any) => <Text maxLines={1}>{dense ? ymd(o.createdAt) : fmtDateTime(o.createdAt)}</Text> },
     ...(dense ? [] : [{ key: "channel", header: "Kênh", width: pixel(100), renderCell: (o: any) => <Text>{CHANNELS[o.channel] ?? o.channel}</Text> } as TableColumn<any>]),
     { key: "total", header: "Tổng tiền", align: "end", width: pixel(112), renderCell: (o: any) => <Text hasTabularNumbers>{o.kind === "return" ? "-" : ""}{vnd(o.total)}</Text> },
     ...(compact ? [] : [{ key: "status", header: "Trạng thái", width: pixel(120), renderCell: (o: any) => <Badge label={o.kind === "return" ? "Trả hàng" : ORDER_STATUS[o.status] ?? o.status} variant={o.status === "completed" ? "success" : "warning"} /> } as TableColumn<any>]),

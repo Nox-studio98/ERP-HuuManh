@@ -100,28 +100,31 @@ try {
   // ============ 2. Khách sỉ ============
   step("Tạo khách sỉ (hạn mức 2.000.000, 7 ngày) — kiểm tra bắt buộc ≥1 địa chỉ + người nhận");
   const custName = `Nhà hàng E2E ${RUN}`;
-  await go(o.page, "/customers");
+  await go(o.page, "/khach-hang?type=b2b");
   await shot(o.page, "khach-si.png");
-  await o.page.getByRole("button", { name: "+ Thêm khách sỉ" }).first().click();
+  await o.page.getByRole("button", { name: "Thêm khách" }).first().click();
   {
     const d = dlg(o.page);
-    await d.getByLabel("Tên khách / công ty").fill(custName);
-    await d.getByLabel("Họ tên", { exact: true }).fill("Chị Lan");
-    await d.getByLabel("SĐT").nth(1).fill("0909123456");
-    const save = d.getByRole("button", { name: "Lưu khách hàng" });
-    assert(await save.isDisabled(), "thiếu địa chỉ → không lưu được");
-    await d.getByLabel("Địa chỉ", { exact: true }).fill("12 Nguyễn Huệ, Quận 1");
-    await d.getByLabel("Hạn mức công nợ (₫)").fill("2000000");
-    await d.getByLabel("Hạn thanh toán (ngày)").fill("7");
-    // bỏ tick "Người nhận hàng" → phải chặn
-    await d.getByLabel("Người nhận hàng").uncheck();
+    await d.getByText("Khách sỉ", { exact: true }).first().click();
+    await d.getByLabel("Tên công ty").fill(custName);
+    await d.getByLabel("Người nhận hàng").fill("Chị Lan");
+    await d.getByLabel("SĐT người nhận").fill("0909123456");
+    const save = d.getByRole("button", { name: "Lưu", exact: true });
+    assert(await save.isDisabled(), "thiếu nhóm giá và địa chỉ giao → không lưu được");
+    await d.getByLabel("Nhóm giá").click();
+    await o.page.getByRole("option").first().click();
+    await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
+    await d.getByLabel("Hạn mức nợ chung").fill("2000000");
+    await d.getByLabel("Kỳ hạn thanh toán").fill("7");
+    // bỏ trống người nhận hàng → phải chặn
+    await d.getByLabel("Người nhận hàng").fill("");
     assert(await save.isDisabled(), "không có người nhận hàng → không lưu được");
-    await d.getByLabel("Người nhận hàng").check();
+    await d.getByLabel("Người nhận hàng").fill("Chị Lan");
     assert(await save.isEnabled(), "đủ địa chỉ + người nhận → lưu được");
     await save.click();
   }
-  await o.page.waitForURL(/\/customers\/\d+$/);
-  const custId = Number(o.page.url().match(/customers\/(\d+)/)[1]);
+  await o.page.waitForURL(/\/khach-hang\/\d+$/);
+  const custId = Number(o.page.url().match(/khach-hang\/(\d+)/)[1]);
   await o.page.getByRole("heading", { name: custName }).waitFor();
   const cu = await apiGet(o.ctx, `/customers/${custId}`);
   assert(cu.creditLimit === 2000000 && cu.paymentTermsDays === 7 && cu.addresses.length === 1 && cu.contacts[0].isReceiver, `API: khách ${cu.code} hạn mức 2.000.000, 7 ngày, 1 địa chỉ, người nhận`);
@@ -282,18 +285,19 @@ try {
 
   // ============ 9. Thu tiền ============
   step("Thu tiền 1.500.000, gạch tay vào hoá đơn → dư 356.000 thành số dư có");
-  await go(o.page, `/customers/${custId}`);
+  await go(o.page, `/khach-hang/${custId}`);
   await o.page.getByRole("tab", { name: "Công nợ" }).click();
-  await o.page.getByRole("button", { name: "Thu tiền", exact: true }).click();
+  await o.page.getByRole("button", { name: "Thu tiền", exact: true }).first().click();
   {
     const d = dlg(o.page);
-    await d.getByLabel("Số tiền (₫)").fill("1500000");
-    await d.getByRole("tab", { name: "Chọn hoá đơn" }).click();
-    await d.getByRole("button", { name: new RegExp("^Gạch đủ ") }).first().click();
-    assert(parseVnd(await d.getByTestId("leftover").innerText()) === 356000, "UI báo phần dư 356.000 ₫");
-    await d.getByRole("button", { name: /^Ghi phiếu thu/ }).click();
-    await d.getByTestId("payment-result").waitFor();
-    assert(parseVnd(await d.getByTestId("unapplied").innerText()) === 356000, "kết quả: dư chưa gạch 356.000 ₫");
+    await d.getByLabel("Số tiền thu").fill("1500000");
+    await d.getByText("Chọn tay", { exact: true }).click();
+    await d.getByLabel("Gạch").first().fill("1144000");
+    await d.getByText(/Dư 356\.000/).waitFor();
+    assert(true, "UI báo phần dư 356.000 ₫");
+    await d.getByRole("button", { name: "Lưu phiếu thu" }).click();
+    await d.getByText(/Phần dư chưa gạch: 356\.000/).waitFor();
+    assert(true, "kết quả: dư chưa gạch 356.000 ₫");
     await d.getByRole("button", { name: "Xong" }).click();
   }
   const st1 = (await apiGet(o.ctx, `/customers/${custId}`)).debt;
@@ -316,8 +320,8 @@ try {
   // ============ 11. Vượt hạn mức ============
   step("Đơn thứ hai 20 kg (2.860.000) vượt hạn mức → credit_blocked → chủ duyệt → giữ hàng lại");
   allow(409, /\/b2b\/orders$/, "tạo đơn vượt hạn mức → credit_blocked");
-  await go(o.page, `/customers/${custId}`);
-  await o.page.getByRole("link", { name: "Tạo đơn" }).click();
+  await go(o.page, `/khach-hang/${custId}`);
+  await o.page.getByRole("button", { name: "Tạo đơn" }).click();
   await o.page.getByRole("button", { name: "Chọn nhiều hàng" }).waitFor();
   await o.page.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
   await o.page.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
@@ -362,27 +366,26 @@ try {
     await login(pg, OWNER.u, OWNER.p);
     // --- khách mới: mã nhập tay, mã chi nhánh nhập tay / tự sinh
     const code = `KH-E2E-${RUN.toUpperCase()}`;
-    await go(pg, "/customers");
-    await pg.getByRole("button", { name: "+ Thêm khách sỉ" }).first().click();
+    await go(pg, "/khach-hang?type=b2b");
+    await pg.getByRole("button", { name: "Thêm khách" }).first().click();
     {
       const d = dlg(pg);
-      await d.getByRole("tab", { name: "Nhập tay" }).click();
-      await d.getByLabel("Nhập mã khách").fill(code.toLowerCase());
-      await d.getByLabel("Tên khách / công ty").fill(`Khách thuế ${RUN}`);
-      await d.getByLabel("Họ tên", { exact: true }).fill("Chị Mai");
+      await d.getByText("Khách sỉ", { exact: true }).first().click();
+      await d.getByLabel("Mã khách").fill(code.toLowerCase());
+      await d.getByLabel("Tên công ty").fill(`Khách thuế ${RUN}`);
+      await d.getByLabel("Người nhận hàng").fill("Chị Mai");
       await d.getByLabel("Mã chi nhánh").first().fill(`${code}-CN01`);
-      await d.getByLabel("Tên chi nhánh / địa chỉ").fill("Chi nhánh Tây Hồ");
-      await d.getByLabel("Địa chỉ", { exact: true }).fill("5 Lạc Long Quân, Tây Hồ");
-      await d.getByLabel("Hạn mức công nợ (₫)").fill("50000000");
-      await d.getByLabel("Hạn thanh toán (ngày)").fill("7");
-      await d.locator(".body").evaluate((el) => (el.scrollTop = 0));
+      await d.getByLabel("Tên chi nhánh").first().fill("Chi nhánh Tây Hồ");
+      await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
+      await d.getByLabel("Nhóm giá").click();
+      await pg.getByRole("option").first().click();
+      await d.getByLabel("Hạn mức nợ chung").fill("50000000");
+      await d.getByLabel("Kỳ hạn thanh toán").fill("7");
       await dsShot(pg, "khach-si-them-1440.png");
-      await d.getByRole("heading", { name: /Địa chỉ giao hàng/ }).scrollIntoViewIfNeeded();
-      await dsShot(pg, "khach-si-chi-nhanh-1440.png");
-      await d.getByRole("button", { name: "Lưu khách hàng" }).click();
+      await d.getByRole("button", { name: "Lưu", exact: true }).click();
     }
-    await pg.waitForURL(/\/customers\/\d+$/);
-    const cid = Number(pg.url().match(/customers\/(\d+)/)[1]);
+    await pg.waitForURL(/\/khach-hang\/\d+$/);
+    const cid = Number(pg.url().match(/khach-hang\/(\d+)/)[1]);
     const cu2 = await apiGet(dx.ctx, `/customers/${cid}`);
     assert(cu2.code === code && cu2.addresses[0].code === `${code}-CN01`, `mã khách nhập tay ${cu2.code}, chi nhánh ${cu2.addresses[0].code}`);
     const dupR = await dx.ctx.request.post(BASE + "/api/v1/customers", { headers: hdr, data: { name: "Trùng", type: "b2b", code, customerGroupId: cu2.customerGroupId, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "A", isReceiver: true }], addresses: [{ label: "K", address: "1 Lê Lợi", isDefault: true }] } });
@@ -529,24 +532,24 @@ try {
     const gen = await apiPost(dx.ctx, `/b2b/recurring/${tpl.id}/generate`, { deliveryDate: new Date(Date.now() + 3 * 86400000 + 7 * 3600000).toISOString().slice(0, 10) });
     assert(gen.lines[0].vatRateBp === 500 && gen.lines[0].vatAmount === Math.round(gen.lines[0].lineTotal * 0.05), "đơn sinh từ mẫu lặp có thuế 5% theo dòng");
     // --- sửa mã khách + chi nhánh
-    await go(pg, `/customers/${cid}`);
+    await go(pg, `/khach-hang/${cid}`);
     await pg.getByRole("button", { name: "Sửa", exact: true }).first().click();
     const ed = pg.getByRole("dialog").last();
     const newCode = `${code}-B`;
     await ed.getByLabel("Mã khách").fill(newCode);
-    await ed.getByTestId("code-warn").waitFor();
-    assert(/không tự đổi/.test(await ed.getByTestId("code-warn").innerText()), "đổi mã khách: cảnh báo không tự đổi mã chi nhánh");
+    await ed.getByText(/Mã chi nhánh cũ không tự đổi/).waitFor();
+    assert(true, "đổi mã khách: cảnh báo không tự đổi mã chi nhánh");
     await ed.getByLabel(/Đổi luôn mã chi nhánh/).check();
-    await ed.locator(".body").evaluate((el) => (el.scrollTop = 0));
     await dsShot(pg, "sua-khach-doi-ma-1440.png");
-    await ed.getByRole("button", { name: "Lưu khách hàng" }).click();
-    await toastOk(pg, /Đã lưu khách hàng/);
+    await ed.getByRole("button", { name: "Lưu", exact: true }).click();
+    await toastOk(pg, /Đã lưu thông tin khách/);
     const cu3 = await apiGet(dx.ctx, `/customers/${cid}`);
     assert(cu3.code === newCode && cu3.addresses[0].code === `${newCode}-CN01`, `mã khách đổi ${cu3.code}, chi nhánh theo mã mới ${cu3.addresses[0].code}`);
-    await pg.getByRole("button", { name: "Sửa mã" }).first().click();
+    await pg.getByRole("tab", { name: /Chi nhánh giao/ }).click();
+    await pg.getByRole("button", { name: "Sửa", exact: true }).last().click();
     await pg.getByRole("dialog").last().getByLabel("Mã chi nhánh").fill("CN-TAY-HO");
     await pg.getByRole("dialog").last().getByRole("button", { name: "Lưu", exact: true }).click();
-    await toastOk(pg, /Đã đổi mã chi nhánh/);
+    await toastOk(pg, /Đã lưu chi nhánh/);
     assert((await apiGet(dx.ctx, `/customers/${cid}`)).addresses[0].code === "CN-TAY-HO", "sửa mã chi nhánh trên màn chi tiết khách");
   }
 

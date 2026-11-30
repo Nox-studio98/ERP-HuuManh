@@ -52,15 +52,15 @@ function useDuplicate(phone: string, taxCode: string, type: "retail" | "b2b", ex
 }
 
 // ---------------------------------------------------------------- Thêm khách
-type BranchRow = { label: string; address: string; recvName: string; recvPhone: string };
-const newBranch = (): BranchRow => ({ label: "Cơ sở chính", address: "", recvName: "", recvPhone: "" });
+type BranchRow = { code: string; label: string; address: string; recvName: string; recvPhone: string };
+const newBranch = (): BranchRow => ({ code: "", label: "Cơ sở chính", address: "", recvName: "", recvPhone: "" });
 
 export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", onCreated }: OpenDlg & { initialType?: "retail" | "b2b"; onCreated: (c: any) => void }) {
   const can = useCan();
   const groups = useLoad(async () => (await getGroups()).items, []);
   const [type, setType] = useState<"retail" | "b2b">(initialType);
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "" });
   const [branches, setBranches] = useState<BranchRow[]>([newBranch()]);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   useEffect(() => { if (isOpen) { setType(initialType); } }, [isOpen, initialType]);
@@ -68,17 +68,17 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
   const blocked = !!dup && (type === "retail" ? dup.type === "retail" : dup.reason === "tax_code" && false);
   const opts = (groups.data ?? []).filter((g) => g.appliesTo === "all" || g.appliesTo === type).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = f.name.trim() && (type === "retail" ? true : f.groupId && branches.every((b) => b.address.trim().length >= 3 && b.recvName.trim()) && f.billing.trim().length >= 0);
-  const reset = () => { setF({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "" }); setBranches([newBranch()]); };
+  const reset = () => { setF({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "" }); setBranches([newBranch()]); };
   const save = async (again: boolean) => {
     setBusy(true);
     try {
       const body: any = type === "retail"
         ? { type: "retail", name: f.name.trim(), phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, birthday: f.birthday || undefined, gender: f.gender || undefined, area: f.area || undefined, address: f.address.trim() || undefined, note: f.note.trim() || undefined, customerGroupId: f.groupId ? Number(f.groupId) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined }
         : {
-            type: "b2b", name: f.name.trim(), taxCode: f.taxCode.trim() || undefined, phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, billingAddress: f.billing.trim() || undefined, note: f.note.trim() || undefined,
+            type: "b2b", ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}), name: f.name.trim(), taxCode: f.taxCode.trim() || undefined, phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, billingAddress: f.billing.trim() || undefined, note: f.note.trim() || undefined,
             customerGroupId: Number(f.groupId), creditLimit: f.limit, paymentTermsDays: f.terms, creditReason: f.reason.trim() || undefined,
             contacts: branches.map((b) => ({ name: b.recvName.trim(), phone: b.recvPhone.trim() || undefined, role: "Nhận hàng", isReceiver: true })),
-            addresses: branches.map((b, i) => ({ label: b.label.trim() || `Chi nhánh ${i + 1}`, address: b.address.trim(), receiverContactIndex: i, isDefault: i === 0 })),
+            addresses: branches.map((b, i) => ({ ...(b.code.trim() ? { code: b.code.trim().toUpperCase() } : {}), label: b.label.trim() || `Chi nhánh ${i + 1}`, address: b.address.trim(), receiverContactIndex: i, isDefault: i === 0 })),
           };
       const r = await post<any>("/customers", body);
       toast(r.creditApprovalPending ? `Đã tạo ${r.code}; hạn mức vượt ngưỡng đang chờ chủ duyệt` : `Đã tạo khách ${r.code}`, "ok");
@@ -113,6 +113,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
         <VStack gap={4}>
           <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
             <TextInput label="Tên công ty" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Nhà hàng Sen Hồ Tây" />
+            <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
             <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
               status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
             <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
@@ -127,6 +128,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
             {branches.map((b, i) => (
               <VStack key={i} gap={2} padding={3}>
                 <Grid columns={{ minWidth: 200, max: 4 }} gap={2}>
+                  <TextInput label="Mã chi nhánh" size="sm" isOptional value={b.code} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, code: v } : x)))} />
                   <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, label: v } : x)))} />
                   <TextInput label="Người nhận hàng" size="sm" isRequired value={b.recvName} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, recvName: v } : x)))} />
                   <TextInput label="SĐT người nhận" size="sm" type="tel" value={b.recvPhone} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, recvPhone: v } : x)))} />
@@ -149,7 +151,8 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
   const groups = useLoad(async () => (await getGroups()).items, []);
   const retail = c.type === "retail";
   const r = c.retail ?? {};
-  const [f, setF] = useState({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: r.birthday ?? c.birthday ?? "", gender: r.gender ?? c.gender ?? "", address: r.address ?? c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt });
+  const can = useCan();
+  const [f, setF] = useState({ code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: r.birthday ?? c.birthday ?? "", gender: r.gender ?? c.gender ?? "", address: r.address ?? c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt });
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const dup = useDuplicate(f.phone, retail ? "" : f.taxCode, c.type, c.id);
@@ -164,6 +167,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         await api(`/retail-customers/${c.id}`, { method: "PATCH", body });
       } else {
         const body: any = { version: c.version, name: f.name.trim(), phone: f.phone.trim() || null, email: f.email.trim() || null, taxCode: f.taxCode.trim() || null, billingAddress: f.billing.trim() || null, note: f.note.trim() || null };
+        if (f.code.trim().toUpperCase() !== c.code) Object.assign(body, { code: f.code.trim().toUpperCase(), renameBranches: f.renameBranches });
         if (f.groupId && Number(f.groupId) !== c.customerGroupId) body.customerGroupId = Number(f.groupId);
         await put(`/customers/${c.id}`, body);
       }

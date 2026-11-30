@@ -229,7 +229,7 @@ export default function KhachHang() {
           {detail}
         </BottomSheet>
       ) : null}
-      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} initialType={f.type === "b2b" ? "b2b" : "retail"} onCreated={(c) => { list.reload(); if (c?.id) setOpen(c.id); }} />
+      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} initialType={f.type === "b2b" ? "b2b" : "retail"} onCreated={(c) => { list.reload(); if (c?.type === "b2b") navigate(`/khach-hang/${c.id}`); else if (c?.id) setOpen(c.id); }} />
       <NhapDialog isOpen={dlg === "nhap"} onOpenChange={(o) => setDlg(o ? "nhap" : null)} onDone={list.reload} />
       <XuatDialog isOpen={dlg === "xuat"} onOpenChange={(o) => setDlg(o ? "xuat" : null)} filters={f} sort={sort} total={sum?.count ?? 0} selected={selIds} canDebt={canDebt} />
       <CotDialog isOpen={dlg === "cot"} onOpenChange={(o) => setDlg(o ? "cot" : null)} cols={cols} setCols={setCols} canDebt={canDebt} />

@@ -144,9 +144,9 @@ export function NhomList() {
   const rows = (list.data ?? []).filter((g) => g.name.toLowerCase().includes(q.trim().toLowerCase()));
   const remove = async (g: Group) => { try { await del(`/customer-groups/${g.id}`); toast("Đã xoá nhóm", "ok"); list.reload(); } catch { /* toast */ } };
   const cols: TableColumn<Group>[] = [
-    { key: "name", header: "Tên nhóm", width: proportional(2, { minWidth: 180 }), renderCell: (g: Group) => <Link href={`/customer-groups/${g.id}`} onClick={(e) => { e.preventDefault(); navigate(`/customer-groups/${g.id}`); }}><Text weight="medium">{g.name}</Text></Link> },
+    { key: "name", header: "Tên nhóm", width: proportional(2, { minWidth: 220 }), renderCell: (g: Group) => <HStack gap={2} vAlign="center"><Link href={`/customer-groups/${g.id}`} onClick={(e) => { e.preventDefault(); navigate(`/customer-groups/${g.id}`); }}><Text weight="medium">{g.name}</Text></Link>{g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : null}</HStack> },
     { key: "scope", header: "Áp dụng cho", width: pixel(120), renderCell: (g: Group) => <Badge label={SCOPE[g.appliesTo]} variant={g.appliesTo === "b2b" ? "purple" : g.appliesTo === "retail" ? "teal" : "neutral"} /> },
-    { key: "rule", header: "Điều kiện", width: proportional(3, { minWidth: 260 }), renderCell: (g: Group) => <HStack gap={2} vAlign="center">{g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : null}<Text>{ruleText(g.rule)}</Text></HStack> },
+    { key: "rule", header: "Điều kiện", width: proportional(3, { minWidth: 260 }), renderCell: (g: Group) => <Text>{ruleText(g.rule)}</Text> },
     { key: "updated", header: "Chạy gần nhất", width: pixel(150), renderCell: (g: Group) => <Text type="supporting">{g.lastAutoRunAt ? fmtDateTime(g.lastAutoRunAt) : "—"}</Text> },
     { key: "members", header: "Số khách", align: "end", width: pixel(90), renderCell: (g: Group) => <Text hasTabularNumbers>{(g.memberCount ?? 0).toLocaleString("vi-VN")}</Text> },
     { key: "price", header: "Giá / giảm giá", width: pixel(150), renderCell: (g: Group) => <Text>{g.discountBp ? `Giảm ${g.discountBp / 100}%` : g.priceListCount ? `${g.priceListCount} bảng giá` : "Giá chung"}</Text> },
