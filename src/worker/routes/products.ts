@@ -11,6 +11,9 @@ import { currentAvgCost, resolvePrice } from "../services/pricing";
 import { deviceIdOf, guarded, pageParams, parseBody } from "../services/http";
 import { imageUrl } from "../services/online-media";
 import { normName } from "../services/name-match";
+import { decodeWeightBarcode } from "../lib/weight-barcode";
+import { coverFor, coverWindowDays, groupIdsWithChildren, hardRefs } from "../services/product-meta";
+import { vnDayRangeUtc } from "../lib/time";
 
 export const productRoutes = new Hono<AppBindings>();
 
@@ -31,6 +34,10 @@ const productBody = z.object({
   minStockMilli: z.number().int().min(0).default(0),
   barcode: z.string().trim().min(1).max(64).nullish(),
   active: z.boolean().optional(),
+  /** Loại hàng: goods (có tồn kho, lô) | service (phí giao hàng, túi, công cắt gọt: không tồn kho). Bỏ trống khi sửa = giữ nguyên. */
+  kind: z.enum(["goods", "service"]).optional(),
+  description: z.string().trim().max(2000).nullish(),
+  defaultLocationId: z.number().int().positive().nullish(),
   /** Thuế suất GTGT riêng (bp): 0/500/800/1000, -1 = không chịu thuế (KCT); null = theo tham số product.default_vat_bp. Bỏ trống khi sửa = giữ nguyên. */
   vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
   units: z.array(unitSchema).default([]),
@@ -80,6 +87,10 @@ function shape(p: any, units: any[]) {
     minStockMilli: p.min_stock_milli,
     active: !!p.active,
     vatRateBp: p.vat_rate_bp ?? null,
+    kind: (p.kind ?? "goods") as "goods" | "service",
+    description: p.description ?? null,
+    defaultLocationId: p.default_location_id ?? null,
+    createdAt: p.created_at ?? null,
     mergedInto: p.merged_into ?? null,
     version: p.version,
     updatedAt: p.updated_at,
@@ -87,53 +98,101 @@ function shape(p: any, units: any[]) {
   };
 }
 
+/** Bộ lọc danh sách hàng hoá (dùng chung cho danh sách, tóm tắt, xuất file). Trả về điều kiện SQL + tham số đánh số. */
+export async function productFilter(c: { req: { query(k?: string): any } }, db: D1Database, nowIso = new Date().toISOString()) {
+  const binds: unknown[] = [];
+  const P = (v: unknown) => `?${binds.push(v)}`;
+  const q = (k: string) => (c.req.query(k) as string | undefined)?.trim() || undefined;
+  const where: string[] = ["p.merged_into IS NULL"];
+  const window = await coverWindowDays(db, q("coverDays"));
+  const since = new Date(Date.parse(nowIso) - window * 86400_000).toISOString();
+  const stockExpr = `COALESCE((SELECT SUM(l.qty_on_hand_milli - l.qty_reserved_milli) FROM lots l WHERE l.product_id = p.id AND l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > ${P(nowIso)})), 0)`;
+  const soldExpr = `COALESCE((SELECT -SUM(m.qty_delta_milli) FROM stock_moves m WHERE m.product_id = p.id AND m.move_type = 'sale' AND m.at >= ${P(since)} AND m.at <= ${P(nowIso)}), 0)`;
+
+  const text = q("q");
+  if (text) {
+    const like = `%${text.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    const fields = (q("searchIn") ?? "name,sku,barcode").split(",");
+    const parts: string[] = [];
+    if (fields.includes("name")) parts.push(`p.name LIKE ${P(like)} ESCAPE '\\'`);
+    if (fields.includes("sku")) parts.push(`p.sku LIKE ${P(like)} ESCAPE '\\'`);
+    if (fields.includes("barcode")) parts.push(`p.barcode = ${P(text)}`, `EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ${P(text)})`);
+    if (fields.includes("note")) parts.push(`p.description LIKE ${P(like)} ESCAPE '\\'`);
+    if (fields.includes("origin")) parts.push(`p.origin LIKE ${P(like)} ESCAPE '\\'`);
+    if (fields.includes("location")) parts.push(`EXISTS (SELECT 1 FROM lots l JOIN locations lc ON lc.id = l.location_id WHERE l.product_id = p.id AND l.qty_on_hand_milli > 0 AND (lc.name LIKE ${P(like)} ESCAPE '\\' OR lc.code LIKE ${P(like)} ESCAPE '\\'))`);
+    where.push(`(${parts.join(" OR ")})`);
+  }
+  const groupId = Number(q("groupId")) || null;
+  if (groupId) {
+    const gids = await groupIdsWithChildren(db, groupId);
+    where.push(`p.group_id IN (${gids.map((g) => P(g)).join(",") || "NULL"})`);
+  }
+  const active = q("active");
+  if (active === "0" || active === "1") where.push(`p.active = ${P(Number(active))}`);
+  const kind = q("kind");
+  if (kind === "goods" || kind === "service") where.push(`p.kind = ${P(kind)}`);
+  const origin = q("origin");
+  if (origin) where.push(`p.origin = ${P(origin)}`);
+  const stock = q("stock");
+  if (stock === "in") where.push(`p.kind = 'goods' AND ${stockExpr} > 0`);
+  else if (stock === "out") where.push(`p.kind = 'goods' AND ${stockExpr} <= 0`);
+  else if (stock === "low") where.push(`p.kind = 'goods' AND p.min_stock_milli > 0 AND ${stockExpr} < p.min_stock_milli`);
+  const coverMax = Number(q("coverMax"));
+  if (Number.isFinite(coverMax) && q("coverMax") !== undefined) where.push(`p.kind = 'goods' AND ${soldExpr} > 0 AND ${stockExpr} * ${window} <= ${P(coverMax)} * ${soldExpr}`);
+  const expiry = q("expiry");
+  if (expiry === "soon") {
+    const days = Math.min(Math.max(Number(q("expiryDays")) || 3, 1), 365);
+    where.push(`EXISTS (SELECT 1 FROM lots l WHERE l.product_id = p.id AND l.status = 'active' AND l.qty_on_hand_milli > 0 AND l.expires_at > ${P(nowIso)} AND l.expires_at <= ${P(new Date(Date.parse(nowIso) + days * 86400_000).toISOString())})`);
+  } else if (expiry === "expired") {
+    where.push(`EXISTS (SELECT 1 FROM lots l WHERE l.product_id = p.id AND l.qty_on_hand_milli > 0 AND l.status <> 'closed' AND l.expires_at IS NOT NULL AND l.expires_at <= ${P(nowIso)})`);
+  }
+  const locationId = Number(q("locationId")) || null;
+  if (locationId) where.push(`(p.default_location_id = ${P(locationId)} OR EXISTS (SELECT 1 FROM lots l WHERE l.product_id = p.id AND l.location_id = ${P(locationId)} AND l.qty_on_hand_milli > 0))`);
+  const supplierId = Number(q("supplierId")) || null;
+  if (supplierId) where.push(`EXISTS (SELECT 1 FROM product_suppliers ps WHERE ps.product_id = p.id AND ps.supplier_id = ${P(supplierId)})`);
+  const cf = q("createdFrom"), ct = q("createdTo");
+  if (cf && /^\d{4}-\d{2}-\d{2}$/.test(cf)) where.push(`p.created_at >= ${P(vnDayRangeUtc(cf).from)}`);
+  if (ct && /^\d{4}-\d{2}-\d{2}$/.test(ct)) where.push(`p.created_at < ${P(vnDayRangeUtc(ct).to)}`);
+  // ids=1,2,3: lấy đúng các mã (màn POS dùng khi sao chép đơn / quét mã) — chỉ thêm bộ lọc, không đổi hành vi cũ
+  const rawIds = c.req.query("ids");
+  const ids = (rawIds ?? "").split(",").map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 100);
+  if (rawIds != null && !ids.length) where.push("0");
+  if (ids.length) where.push(`p.id IN (${ids.map((i: number) => P(i)).join(",")})`);
+  return { where, binds, P, window, nowIso };
+}
+
 productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   const db = c.env.DB;
   const u = c.get("user");
   const { limit, cursor } = pageParams(c);
-  const q = c.req.query("q")?.trim();
-  const groupId = Number(c.req.query("groupId")) || null;
-  const active = c.req.query("active");
-  const where: string[] = ["p.merged_into IS NULL", "p.id > ?"];
-  const binds: unknown[] = [cursor];
-  if (q) {
-    where.push("(p.name LIKE ? OR p.sku LIKE ? OR p.barcode = ?)");
-    binds.push(`%${q}%`, `%${q}%`, q);
-  }
-  if (groupId) (where.push("p.group_id = ?"), binds.push(groupId));
-  // ids=1,2,3: lấy đúng các mã (màn POS dùng khi sao chép đơn / quét mã) — chỉ thêm bộ lọc, không đổi hành vi cũ
-  const ids = (c.req.query("ids") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 100);
-  if (c.req.query("ids") != null && !ids.length) where.push("0");
-  if (ids.length) (where.push(`p.id IN (${ids.map(() => "?").join(",")})`), binds.push(...ids));
-  if (active === "0" || active === "1") (where.push("p.active = ?"), binds.push(Number(active)));
+  const f = await productFilter(c, db);
+  f.where.push(`p.id > ${f.P(cursor)}`);
   const { results } = await db
-    .prepare(`SELECT p.* FROM products p WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT ?`)
-    .bind(...binds, limit + 1)
+    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY p.id LIMIT ${f.P(limit + 1)}`)
+    .bind(...f.binds)
     .all<any>();
   const rows = results.slice(0, limit);
   const unitMap = await loadUnits(db, rows.map((r) => r.id));
-  const now = new Date().toISOString();
+  const cover = await coverFor(db, rows.map((r) => r.id), f.window, f.nowIso);
   const seePrice = can(u.role, "prices.view_sell");
   const seeCost = can(u.role, "prices.view_cost");
   const items = await Promise.all(
     rows.map(async (p) => {
-      const av = await db
-        .prepare(
-          `SELECT COALESCE(SUM(qty_on_hand_milli - qty_reserved_milli),0) q FROM lots
-            WHERE product_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)`,
-        )
-        .bind(p.id, now)
-        .first<{ q: number }>();
       let firstImage: string | null = null;
       try { firstImage = (JSON.parse(p.images_json ?? "[]") as string[])[0] ?? null; } catch { /* ảnh hỏng → coi như chưa có */ }
-      const item: any = { ...shape(p, unitMap.get(p.id) ?? []), availableMilli: av?.q ?? 0, imageUrl: imageUrl(firstImage) };
+      const cv = cover.get(p.id)!;
+      const goods = (p.kind ?? "goods") === "goods";
+      const item: any = {
+        ...shape(p, unitMap.get(p.id) ?? []), availableMilli: cv.availableMilli, imageUrl: imageUrl(firstImage),
+        ...(goods ? { daysCover: cv.daysCover, nearestExpiryDays: cv.nearestExpiryDays, sellableDays: cv.sellableDays, expiryRisk: cv.expiryRisk } : {}),
+      };
       if (seePrice) item.price = await resolvePrice(db, p.id, { channel: "pos" }).then((r) => r.unitPrice, () => null);
-      if (seeCost) item.avgCost = await currentAvgCost(db, p.id);
+      if (seeCost && goods) item.avgCost = await currentAvgCost(db, p.id);
       return item;
     }),
   );
   // defaultVatBp: thuế suất áp cho hàng chưa đặt thuế suất riêng (form sản phẩm + màn tạo đơn sỉ hiển thị)
-  return c.json({ items, nextCursor: results.length > limit ? rows[rows.length - 1].id : null, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
+  return c.json({ items, nextCursor: results.length > limit ? rows[rows.length - 1].id : null, coverWindowDays: f.window, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
 });
 
 /** Tra cứu theo mã quét. Luôn ghi scan_events (M2-16). Phải đăng ký trước /products/:id. */
@@ -164,6 +223,18 @@ productRoutes.get("/products/lookup", requirePerm("inventory.view"), async (c) =
       }
     }
   }
+  // tem cân EAN-13 "2…": mã hàng + khối lượng (xem lib/weight-barcode); chỉ thử khi không khớp mã nào ở trên
+  let weight: { weightMilli: number } | null = null;
+  if (productId == null) {
+    const w = decodeWeightBarcode(code);
+    if (w) {
+      const wp = await db.prepare(`SELECT id, sell_by_weight FROM products WHERE id = ?`).bind(w.productId).first<any>();
+      if (wp?.sell_by_weight) {
+        productId = w.productId;
+        weight = { weightMilli: w.weightMilli };
+      }
+    }
+  }
   const log = (result: string, message: string | null) =>
     db
       .prepare(`INSERT INTO scan_events(user_id, device_id, code, context, result, message) VALUES (?,?,?,?,?,?)`)
@@ -189,7 +260,17 @@ productRoutes.get("/products/lookup", requirePerm("inventory.view"), async (c) =
         ...(can(u.role, "prices.view_cost") ? { unitCost: lot.unit_cost } : {}),
       }
     : undefined;
-  return c.json({ product: shape(p, units), unit, lot: lotOut });
+  const out: any = { product: shape(p, units), unit, lot: lotOut };
+  if (weight) {
+    // N6: tiền luôn tính theo GIÁ HIỆN HÀNH tại quầy (tem cân chỉ mang khối lượng); giá in trên tem có thể đã cũ
+    out.weight = { qtyMilli: weight.weightMilli };
+    if (can(u.role, "prices.view_sell")) {
+      const pr = await resolvePrice(db, productId, { channel: "pos" }).then((r) => r.unitPrice, () => null);
+      out.weight.unitPrice = pr;
+      out.weight.amount = pr == null ? null : Math.round((pr * weight.weightMilli) / 1000);
+    }
+  }
+  return c.json(out);
 });
 
 // ---- Gộp mã trùng (EC-22 / B-20) ----
@@ -306,17 +387,34 @@ productRoutes.get("/products/:id", requirePerm("inventory.view"), async (c) => {
   return c.json(out);
 });
 
+/** Quy tắc riêng của loại Dịch vụ: không cân, không tồn tối thiểu, không hạn dùng, chỉ đơn vị chính. */
+function applyKindRules(b: z.infer<typeof productBody>) {
+  if ((b.kind ?? "goods") !== "service") return;
+  if (b.sellByWeight) throw new AppError(422, "validation_error", "Dịch vụ không bán theo cân", { fields: { sellByWeight: "Dịch vụ không bán theo cân" } });
+  if (b.minStockMilli) throw new AppError(422, "validation_error", "Dịch vụ không có tồn tối thiểu", { fields: { minStockMilli: "Dịch vụ không có tồn tối thiểu" } });
+  if (b.shelfLifeDays) throw new AppError(422, "validation_error", "Dịch vụ không có hạn dùng", { fields: { shelfLifeDays: "Dịch vụ không có hạn dùng" } });
+  if (b.units.some((u) => u.unit !== b.baseUnit)) throw new AppError(422, "validation_error", "Dịch vụ không có đơn vị quy đổi");
+}
+
+async function checkLocation(db: D1Database, id: number | null | undefined) {
+  if (!id) return;
+  const l = await db.prepare(`SELECT id FROM locations WHERE id = ?`).bind(id).first();
+  if (!l) throw new AppError(422, "invalid_location", "Vị trí mặc định không tồn tại", { fields: { defaultLocationId: "Vị trí không tồn tại" } });
+}
+
 productRoutes.post("/products", requirePerm("products.write"), async (c) => {
   const db = c.env.DB;
   const b = await parseBody(c, productBody);
+  applyKindRules(b);
+  await checkLocation(db, b.defaultLocationId);
   const units = normalizeUnits(b.baseUnit, b.units);
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO products(sku, barcode, name, group_id, base_unit, sell_by_weight, origin, shelf_life_days, min_stock_milli, active, vat_rate_bp)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO products(sku, barcode, name, group_id, base_unit, sell_by_weight, origin, shelf_life_days, min_stock_milli, active, vat_rate_bp, kind, description, default_location_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp ?? null),
+      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp ?? null, b.kind ?? "goods", b.description ?? null, b.defaultLocationId ?? null),
     // M2-15: không có barcode → sinh mã nội bộ HMP + id (khớp internalBarcode('P', id))
     db.prepare(`UPDATE products SET barcode = 'HMP' || substr('00000000' || id, -8) WHERE sku = ? AND barcode IS NULL`).bind(b.sku),
     ...units.map((u) =>
@@ -339,10 +437,14 @@ productRoutes.put("/products/:id", requirePerm("products.write"), async (c) => {
   const cur = await db.prepare(`SELECT * FROM products WHERE id = ?`).bind(id).first<any>();
   if (!cur) throw notFound();
   if (cur.version !== b.version) throw conflict("version_conflict", "Mặt hàng đã được người khác sửa, hãy tải lại", { currentVersion: cur.version });
+  applyKindRules({ ...b, kind: b.kind ?? cur.kind ?? "goods" });
+  await checkLocation(db, b.defaultLocationId);
   const units = normalizeUnits(b.baseUnit, b.units);
-  if (b.baseUnit !== cur.base_unit) {
-    const used = await db.prepare(`SELECT 1 FROM lots WHERE product_id = ? LIMIT 1`).bind(id).first();
-    if (used) throw conflict("base_unit_locked", "Không đổi đơn vị chính khi mặt hàng đã có lô tồn kho");
+  const kind = b.kind ?? cur.kind ?? "goods";
+  if (b.baseUnit !== cur.base_unit || kind !== (cur.kind ?? "goods")) {
+    // N1: đơn vị chính / loại hàng bị khoá khi hàng đã có lô hoặc phát sinh chứng từ (đổi sẽ làm lệch số lượng milli của mọi lô, dòng đơn)
+    const refs = await hardRefs(db, id);
+    if (refs.length) throw conflict(b.baseUnit !== cur.base_unit ? "base_unit_locked" : "kind_locked", b.baseUnit !== cur.base_unit ? "Không đổi đơn vị chính khi mặt hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" : "Không đổi loại hàng khi mặt hàng đã phát sinh chứng từ", { refs });
   }
   const newVer = b.version + 1;
   const guard = `EXISTS (SELECT 1 FROM products WHERE id = ? AND version = ?)`;
@@ -351,10 +453,10 @@ productRoutes.put("/products/:id", requirePerm("products.write"), async (c) => {
     db
       .prepare(
         `UPDATE products SET sku=?, barcode=COALESCE(?, barcode), name=?, group_id=?, base_unit=?, sell_by_weight=?, origin=?,
-                shelf_life_days=?, min_stock_milli=?, active=?, vat_rate_bp=?, version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                shelf_life_days=?, min_stock_milli=?, active=?, vat_rate_bp=?, kind=?, description=?, default_location_id=?, version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
           WHERE id=? AND version=?`,
       )
-      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp === undefined ? (cur.vat_rate_bp ?? null) : b.vatRateBp, id, b.version),
+      .bind(b.sku, b.barcode ?? null, b.name, b.groupId ?? null, b.baseUnit, b.sellByWeight ? 1 : 0, b.origin ?? null, b.shelfLifeDays ?? null, b.minStockMilli, b.active === false ? 0 : 1, b.vatRateBp === undefined ? (cur.vat_rate_bp ?? null) : b.vatRateBp, kind, b.description === undefined ? (cur.description ?? null) : b.description, b.defaultLocationId === undefined ? (cur.default_location_id ?? null) : b.defaultLocationId, id, b.version),
     db
       .prepare(`DELETE FROM product_units WHERE product_id = ? AND unit NOT IN (${units.map(() => "?").join(",")}) AND ${guard}`)
       .bind(id, ...units.map((u) => u.unit), id, newVer),
@@ -375,24 +477,113 @@ productRoutes.put("/products/:id", requirePerm("products.write"), async (c) => {
   return c.json(shape(row, (await loadUnits(db, [id])).get(id) ?? []));
 });
 
-// ---- Nhóm hàng ----
+// ---- Nhóm hàng (tối đa 2 cấp: nhóm gốc › nhóm con) ----
+const groupSel = `SELECT g.id, g.name, g.target_margin_bp AS targetMarginBp, g.is_packaging AS isPackaging, g.parent_id AS parentId, g.sort_order AS sortOrder,
+                         (SELECT COUNT(*) FROM products p WHERE p.group_id = g.id AND p.merged_into IS NULL) AS productCount,
+                         (SELECT COUNT(*) FROM product_groups c WHERE c.parent_id = g.id) AS childCount
+                    FROM product_groups g`;
+
 productRoutes.get("/product-groups", requirePerm("inventory.view"), async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT id, name, target_margin_bp AS targetMarginBp, is_packaging AS isPackaging FROM product_groups ORDER BY name`).all();
-  return c.json({ items: results, nextCursor: null });
+  const { results } = await c.env.DB.prepare(`${groupSel} ORDER BY g.sort_order, g.name`).all<any>();
+  // totalCount của nhóm gốc = hàng của nhóm + hàng của mọi nhóm con (khớp bộ lọc nhóm gồm nhóm con)
+  const byParent = new Map<number, number>();
+  for (const g of results) if (g.parentId) byParent.set(g.parentId, (byParent.get(g.parentId) ?? 0) + g.productCount);
+  return c.json({ items: results.map((g) => ({ ...g, isPackaging: !!g.isPackaging, totalCount: g.productCount + (byParent.get(g.id) ?? 0) })), nextCursor: null });
 });
+
+const groupFields = {
+  name: z.string().trim().min(1).max(100),
+  targetMarginBp: z.number().int().min(0).max(100000),
+  parentId: z.number().int().positive().nullish(),
+  sortOrder: z.number().int().min(0).max(100000),
+};
+
+/** Nhóm cha phải là nhóm gốc (2 cấp) và khác chính nó; nhóm đang có nhóm con không được làm con của nhóm khác. */
+async function checkGroupParent(db: D1Database, id: number | null, parentId: number | null | undefined) {
+  if (!parentId) return;
+  if (id != null && parentId === id) throw new AppError(422, "validation_error", "Nhóm không thể là nhóm cha của chính nó", { fields: { parentId: "Chọn nhóm khác" } });
+  const par = await db.prepare(`SELECT id, parent_id FROM product_groups WHERE id = ?`).bind(parentId).first<any>();
+  if (!par) throw new AppError(422, "invalid_group", "Nhóm cha không tồn tại", { fields: { parentId: "Nhóm cha không tồn tại" } });
+  if (par.parent_id) throw new AppError(422, "group_depth", "Nhóm hàng chỉ có tối đa 2 cấp", { fields: { parentId: "Chỉ chọn được nhóm gốc làm nhóm cha" } });
+  if (id != null) {
+    const kids = await db.prepare(`SELECT 1 FROM product_groups WHERE parent_id = ? LIMIT 1`).bind(id).first();
+    if (kids) throw new AppError(422, "group_depth", "Nhóm đang có nhóm con nên không thể trở thành nhóm con", { fields: { parentId: "Nhóm đang có nhóm con" } });
+  }
+}
+
 productRoutes.post("/product-groups", requirePerm("products.write"), async (c) => {
-  const b = await parseBody(c, z.object({ name: z.string().trim().min(1).max(100), targetMarginBp: z.number().int().min(0).max(100000).default(3000) }));
+  const b = await parseBody(c, z.object({ ...groupFields, targetMarginBp: groupFields.targetMarginBp.default(3000), sortOrder: groupFields.sortOrder.default(0) }));
   const db = c.env.DB;
+  await checkGroupParent(db, null, b.parentId);
   await guarded(
     () =>
       db.batch([
-        db.prepare(`INSERT INTO product_groups(name, target_margin_bp) VALUES (?,?)`).bind(b.name, b.targetMarginBp),
+        db.prepare(`INSERT INTO product_groups(name, target_margin_bp, parent_id, sort_order) VALUES (?,?,?,?)`).bind(b.name, b.targetMarginBp, b.parentId ?? null, b.sortOrder),
         auditStmt(c, { action: "product_group.create", entity: "product_group", entityId: b.name, after: b }),
       ]),
     "Tên nhóm hàng đã tồn tại",
   );
-  const row = await db.prepare(`SELECT id, name, target_margin_bp AS targetMarginBp FROM product_groups WHERE name = ?`).bind(b.name).first();
+  const row = await db.prepare(`${groupSel} WHERE g.name = ?`).bind(b.name).first();
   return c.json(row, 201);
+});
+
+// kéo thả: đặt lại nhóm cha + thứ tự cho nhiều nhóm trong một lần. Phải đăng ký trước /product-groups/:id.
+productRoutes.put("/product-groups/reorder", requirePerm("products.write"), async (c) => {
+  const db = c.env.DB;
+  const b = await parseBody(c, z.object({ items: z.array(z.object({ id: z.number().int().positive(), parentId: z.number().int().positive().nullable(), sortOrder: z.number().int().min(0).max(100000) })).min(1).max(200) }));
+  const { results: all } = await db.prepare(`SELECT id, parent_id FROM product_groups`).all<{ id: number; parent_id: number | null }>();
+  const next = new Map(all.map((g) => [g.id, g.parent_id]));
+  for (const it of b.items) {
+    if (!next.has(it.id)) throw new AppError(422, "invalid_group", "Nhóm không tồn tại", { id: it.id });
+    next.set(it.id, it.parentId);
+  }
+  for (const [id, par] of next) {
+    if (par == null) continue;
+    if (par === id || !next.has(par) || next.get(par) != null) throw new AppError(422, "group_depth", "Nhóm hàng chỉ có tối đa 2 cấp", { id });
+  }
+  await db.batch([
+    ...b.items.map((it) => db.prepare(`UPDATE product_groups SET parent_id = ?, sort_order = ? WHERE id = ?`).bind(it.parentId, it.sortOrder, it.id)),
+    auditStmt(c, { action: "product_group.reorder", entity: "product_group", entityId: "bulk", after: b.items }),
+  ]);
+  return c.json({ ok: true });
+});
+
+productRoutes.put("/product-groups/:id", requirePerm("products.write"), async (c) => {
+  const db = c.env.DB;
+  const id = Number(c.req.param("id"));
+  const cur = await db.prepare(`SELECT * FROM product_groups WHERE id = ?`).bind(id).first<any>();
+  if (!cur) throw notFound("not_found", "Không tìm thấy nhóm hàng");
+  const b = await parseBody(c, z.object(groupFields).partial().extend({ isPackaging: z.boolean().optional() }));
+  const parentId = b.parentId === undefined ? cur.parent_id : b.parentId;
+  await checkGroupParent(db, id, parentId);
+  const row = {
+    name: b.name ?? cur.name, targetMarginBp: b.targetMarginBp ?? cur.target_margin_bp, sortOrder: b.sortOrder ?? cur.sort_order,
+    isPackaging: b.isPackaging === undefined ? cur.is_packaging : b.isPackaging ? 1 : 0, parentId: parentId ?? null,
+  };
+  await guarded(
+    () =>
+      db.batch([
+        db.prepare(`UPDATE product_groups SET name=?, target_margin_bp=?, sort_order=?, is_packaging=?, parent_id=? WHERE id=?`).bind(row.name, row.targetMarginBp, row.sortOrder, row.isPackaging, row.parentId, id),
+        auditStmt(c, { action: "product_group.update", entity: "product_group", entityId: id, before: { name: cur.name, parentId: cur.parent_id, targetMarginBp: cur.target_margin_bp }, after: row }),
+      ]),
+    "Tên nhóm hàng đã tồn tại",
+  );
+  return c.json(await db.prepare(`${groupSel} WHERE g.id = ?`).bind(id).first());
+});
+
+// N4: xoá nhóm chỉ khi rỗng (không hàng, không nhóm con)
+productRoutes.delete("/product-groups/:id", requirePerm("products.write"), async (c) => {
+  const db = c.env.DB;
+  const id = Number(c.req.param("id"));
+  const cur = await db.prepare(`${groupSel} WHERE g.id = ?`).bind(id).first<any>();
+  if (!cur) throw notFound("not_found", "Không tìm thấy nhóm hàng");
+  if (cur.productCount || cur.childCount) throw conflict("group_not_empty", `Nhóm còn ${cur.productCount} mặt hàng và ${cur.childCount} nhóm con — chuyển đi hết rồi mới xoá được`, { productCount: cur.productCount, childCount: cur.childCount });
+  await db.batch([
+    assertStmt(db, "product_group.delete", `SELECT NOT EXISTS (SELECT 1 FROM products WHERE group_id = ?) AND NOT EXISTS (SELECT 1 FROM product_groups WHERE parent_id = ?)`, [id, id]),
+    db.prepare(`DELETE FROM product_groups WHERE id = ?`).bind(id),
+    auditStmt(c, { action: "product_group.delete", entity: "product_group", entityId: id, before: { name: cur.name, parentId: cur.parentId } }),
+  ]);
+  return c.json({ ok: true });
 });
 
 // ---- Nhà cung cấp ----
