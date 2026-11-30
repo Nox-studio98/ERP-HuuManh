@@ -3,11 +3,11 @@
  * - Ảnh /img/: stale-while-revalidate (giới hạn số ảnh).
  * - KHÔNG BAO GIỜ cache /api/* (giá, tồn, đơn hàng luôn lấy mới từ server).
  * - Web Push: hiển thị thông báo trạng thái đơn; bấm vào mở đúng trang theo dõi. */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `hm-shop-shell-${VERSION}`;
 const IMG = `hm-shop-img-${VERSION}`;
 const MAX_IMG = 150;
-const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/logo-light-256.webp"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE).catch(() => {})).then(() => self.skipWaiting()));

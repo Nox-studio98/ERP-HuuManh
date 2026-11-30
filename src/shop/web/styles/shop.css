@@ -114,7 +114,10 @@ main:focus { outline: none; }
 .brand:hover { color: #fff; }
 .brand-name { overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: 1.05rem; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
 .brand-name small { display: block; font-weight: 500; font-size: .7rem; opacity: .85; margin-top: 2px; letter-spacing: 0; }
-.brand .logo { flex: none; }
+.brand .logo { flex: none; width: 48px; height: 48px; object-fit: contain; }
+/* Điện thoại: logo đã có chữ "Huy Hùng" → ẩn tên bên cạnh để không bị cắt (link vẫn có aria-label) */
+@media (max-width: 899px) { .top-in > .brand .brand-name { display: none; } }
+@media (min-width: 900px) { .brand .logo { width: 52px; height: 52px; } }
 .search { grid-area: search; display: flex; background: #fff; border-radius: var(--r-sm); overflow: hidden; min-width: 0; }
 .search input { flex: 1; min-width: 0; border: 0; padding: 0 14px; min-height: 44px; font-size: 15px; background: #fff; color: var(--ink); outline: none; border-radius: 0; }
 .search input::placeholder { color: #6b7665; }
@@ -192,7 +195,8 @@ body.no-tabbar .cartbar { bottom: 12px; }
 .foot-in { display: grid; gap: 24px; padding-top: 28px; padding-bottom: 24px; }
 .foot-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .foot-col h2 { color: #fff; font-size: .95rem; font-weight: 600; margin: 0 0 4px; }
-.foot-col .foot-brand { color: #fff; font-weight: 700; font-size: 1.05rem; }
+.foot-col .foot-brand { color: #fff; font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+.foot-brand .logo { width: 64px; height: 64px; object-fit: contain; flex: none; }
 .foot ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .foot p { margin: 0; }
 .foot-legal { border-top: 1px solid #333d30; }

@@ -30,7 +30,8 @@ a { color: var(--accent); }
   .tabbar { display: none; }
   .sidebar { display: flex; flex-direction: column; gap: 2px; position: fixed; inset: 0 auto 0 0; width: 240px; background: var(--surface); border-right: 1px solid var(--border); padding: var(--s-4) var(--s-3); overflow-y: auto; }
   .sidebar .brand { display: flex; align-items: center; gap: var(--s-2); font-weight: 700; font-size: 1.1rem; padding: var(--s-2) var(--s-3) var(--s-4); }
-  .sidebar .brand img { width: 32px; height: 32px; }
+  .sidebar .brand img { width: 40px; height: 40px; object-fit: contain; flex: none; }
+  .sidebar .brand .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 1rem; letter-spacing: -.01em; }
   .sidebar a { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: 0 var(--s-3); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
   .sidebar a:hover { background: var(--surface-2); }
   .sidebar a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -160,7 +161,7 @@ tr.bad td { background: var(--warn-soft); }
 /* auth */
 .auth { min-height: 100dvh; display: grid; place-items: center; padding: var(--s-4); }
 .auth .card { width: 100%; max-width: 400px; padding: var(--s-5); }
-.logo { width: 64px; height: 64px; border-radius: 16px; }
+.logo { width: 112px; height: 112px; object-fit: contain; }
 
 /* receipt / label + print */
 .receipt { font-family: inherit; font-variant-numeric: tabular-nums; /* Be Vietnam Pro: font monospace hệ thống thiếu dấu tiếng Việt */ font-size: .85rem; background: #fff; color: #111; padding: var(--s-4); border-radius: var(--r-md); border: 1px dashed #bbb; }

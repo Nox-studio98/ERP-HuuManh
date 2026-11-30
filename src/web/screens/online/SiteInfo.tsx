@@ -64,7 +64,7 @@ export function SiteInfoTab() {
             <div className="cms-prev-cap"><b>Xem trước trên website</b><span>Cập nhật khi bạn gõ · chưa đăng</span></div>
             <div className="cms-prev-util"><span>Giao tận nhà tại Hà Nội</span><span>Hotline <Slot v={d.hotline} ph="chưa nhập" /></span></div>
             <div className="cms-prev-head">
-              <span className="cms-prev-logo" aria-hidden="true" />
+              <img className="cms-prev-logo" src="/logo-256.webp" alt="" />
               <span className="cms-prev-name">{brand(d.name)}<small>{d.tagline || <span className="cms-empty">khẩu hiệu</span>}</small></span>
               <span className="cms-prev-search">Tìm táo, nho, cherry…</span>
             </div>

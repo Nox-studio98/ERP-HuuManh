@@ -21,10 +21,10 @@ const TABS = [
 
 const safeNext = (n: string | null) => (n && /^\/ncc(\/|$|\?)/.test(n) && !/^\/ncc\/(dang-nhap|dat-mat-khau)/.test(n) ? n : "/ncc");
 
-function Brand({ sub }: { sub?: string }) {
+function Brand({ sub, onLight }: { sub?: string; onLight?: boolean }) {
   return (
     <Link to="/ncc" className="brand" aria-label="Rau Huy Hùng — cổng nhà cung cấp">
-      <LogoMark size={34} />
+      <LogoMark size={48} tone={onLight ? "light" : "dark"} />
       <span className="brand-name">Rau Huy Hùng<small>{sub ?? "Cổng nhà cung cấp"}</small></span>
     </Link>
   );
@@ -70,7 +70,7 @@ function AuthShell({ title, sub, children }: { title: string; sub?: string; chil
   return (
     <div className="ncc ncc-auth">
       <div className="wrap ncc-auth-in">
-        <Brand />
+        <Brand onLight />
         <div className="auth-card">
           <h1>{title}</h1>
           {sub && <p className="muted">{sub}</p>}
