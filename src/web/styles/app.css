@@ -968,3 +968,6 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
   .og-pickfoot .btn.ghost { display: none; }
   .og-pop { left: var(--s-3) !important; right: var(--s-3); top: auto !important; bottom: 90px; width: auto !important; }
 }
+
+/* Astryx reset.css đặt svg { display: block }: trả lại inline cho các màn cũ (căn giữa biểu tượng trạng thái rỗng, biểu tượng cạnh chữ) */
+.main svg, .topbar svg { display: inline-block; vertical-align: middle; }

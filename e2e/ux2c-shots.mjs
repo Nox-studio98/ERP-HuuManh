@@ -46,12 +46,12 @@ for (const tag of want) {
   await page.getByLabel("Tên đăng nhập").fill(USER);
   await page.getByLabel("Mật khẩu").fill(PASS);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForTimeout(600);
   for (const [name, path, detail] of SCREENS) {
     if (only && !only.includes(name)) continue;
     try {
-      await page.goto(BASE + path); await page.locator("main#main").waitFor();
+      await page.goto(BASE + path); await page.locator("#main").waitFor();
       await page.waitForLoadState("networkidle").catch(() => {});
       await page.waitForTimeout(700);
       await shot(name);
