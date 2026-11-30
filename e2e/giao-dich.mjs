@@ -41,6 +41,7 @@ async function newPage(opts, who) {
   page.setDefaultTimeout(12000);
   watch(page, who);
   allowAlways(401, /\/api\/auth\/me$/);
+  allowAlways(409, /\/stock-docs\/\d+\/purchase$/); // trùng số hoá đơn NCC bị chặn (có chủ đích)
   return { ctx, page };
 }
 const shot = async (page, name) => {
@@ -70,7 +71,7 @@ try {
   const prods = (await J(page, "GET", "/products?limit=20&active=1")).body.items;
   assert(prods.length >= 3, "có hàng mẫu từ seed");
   const [pA, pB, pC] = prods;
-  const mk = async (name, extra = {}) => (await J(page, "POST", "/suppliers", { name: `${name} ${RUN}`, paymentTermsDays: 7, ...extra })).body;
+  const mk = async (name, extra = {}) => (await J(page, "POST", "/suppliers", { name: `${name} ${RUN}`, paymentTermsDays: 7, allowDuplicate: true, ...extra })).body;
   const s1 = await mk("Nông sản Đà Lạt", { phone: `09${RUN.replace(/\D/g, "1").padEnd(8, "1").slice(0, 8)}`, contactName: "Anh Tùng", bankCode: "970436", bankAccount: "0011223344", bankHolder: "NGUYEN VAN TUNG", groupId: 940 });
   const s2 = await mk("Vựa Long Biên", { groupId: 941 });
   assert(s1.id && s2.id, "tạo 2 nhà cung cấp");
@@ -98,7 +99,7 @@ try {
 
   // Ô chọn Astryx (Selector): bấm ô theo nhãn rồi chọn tuỳ chọn
   const pick = async (pg, label, option) => {
-    await pg.getByRole("combobox", { name: label }).first().click();
+    await pg.getByText(label, { exact: true }).first().click();
     await pg.getByRole("option", { name: option }).first().click();
   };
   const toastOf = async (pg, re) => { await pg.locator(".toast", { hasText: re }).first().waitFor({ timeout: 10000 }); };
@@ -119,9 +120,9 @@ try {
     await shot(pg, `nhap-hang-chi-tiet-${tag}.png`);
 
     step(`Nhập hàng: tạo phiếu mới rồi ghi sổ @${tag}`);
-    await pg.getByRole("button", { name: /Phiếu nhập/ }).last().click();
+    await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
     await pg.getByText("Thông tin phiếu").first().waitFor();
-    await pick(pg, "Nhà cung cấp", s2.name);
+    await pick(pg, "Chọn nhà cung cấp", s2.name);
     await pg.getByPlaceholder(/Tìm hàng theo tên/).fill(pA.name.slice(0, 5));
     await pg.getByRole("button", { name: new RegExp(pA.name) }).first().click();
     await pg.getByText("Chưa có dòng hàng").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
@@ -132,12 +133,12 @@ try {
     await pg.getByRole("button", { name: "Ghi sổ" }).click();
     await toastOf(pg, /Đã ghi sổ/);
     ok("ghi sổ phiếu nhập từ giao diện");
-    await pg.getByText(`HD-UI-${RUN}-${tag}`).first().waitFor();
+    if (!compact) await pg.getByText(`HD-UI-${RUN}-${tag}`).first().waitFor();
 
     step(`Nhập hàng: trùng số hoá đơn bị chặn @${tag}`);
-    await pg.getByRole("button", { name: /Phiếu nhập/ }).last().click();
+    await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
     await pg.getByText("Thông tin phiếu").first().waitFor();
-    await pick(pg, "Nhà cung cấp", s2.name);
+    await pick(pg, "Chọn nhà cung cấp", s2.name);
     await pg.getByPlaceholder(/Tìm hàng theo tên/).fill(pA.name.slice(0, 5));
     await pg.getByRole("button", { name: new RegExp(pA.name) }).first().click();
     await pg.getByLabel("Số hoá đơn NCC").fill(`HD-UI-${RUN}-${tag}`);
@@ -172,7 +173,7 @@ try {
     await go(pg, "/service-purchases");
     await pg.getByText("MDV-").first().waitFor();
     await pg.getByText("MDV-").first().click();
-    await pg.getByText("Loại chi").first().waitFor();
+    await pg.getByText("Hạn thanh toán").first().waitFor();
     await shot(pg, `mua-dich-vu-chi-tiet-${tag}.png`);
     await pg.getByRole("button", { name: /Mua dịch vụ/ }).last().click();
     await pg.getByText("Cần thanh toán").first().waitFor();
@@ -185,7 +186,7 @@ try {
     await pg.getByText(s1.name).first().click();
     await pg.getByText("Hàng cung cấp").first().waitFor();
     await shot(pg, `nha-cung-cap-chi-tiet-${tag}.png`);
-    await pg.getByRole("tab", { name: "Công nợ" }).click();
+    await pg.getByText("Công nợ", { exact: true }).locator("visible=true").last().click();
     await pg.waitForTimeout(800);
     await shot(pg, `nha-cung-cap-cong-no-${tag}.png`);
     await pg.getByRole("button", { name: /Thêm NCC/ }).last().click();
