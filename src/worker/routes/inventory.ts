@@ -797,10 +797,11 @@ const lotShape = (l: any, seeCost: boolean) => ({
 });
 
 inventoryRoutes.get("/stock/lots", requirePerm("inventory.view"), async (c) => {
-  const { productId, status, includeEmpty } = c.req.query();
+  const { productId, status, includeEmpty, supplierId } = c.req.query();
   const where: string[] = [];
   const binds: unknown[] = [];
   if (productId) (where.push("l.product_id = ?"), binds.push(Number(productId)));
+  if (supplierId) (where.push("l.supplier_id = ?"), binds.push(Number(supplierId))); // trả nhanh hàng NCC (nhóm Giao dịch)
   if (status) (where.push("l.status = ?"), binds.push(status));
   if (includeEmpty !== "1") where.push("l.qty_on_hand_milli > 0");
   const { limit, cursor } = pageParams(c);

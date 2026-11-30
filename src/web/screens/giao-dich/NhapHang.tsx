@@ -1,0 +1,398 @@
+// M1 Danh sách phiếu nhập hàng + M2 tạo/sửa phiếu (bảng sửa tại chỗ + cột tóm tắt) + M3 chi phí nhập. Nối /purchase-receipts, /stock-docs/:id/purchase.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Badge } from "@astryxdesign/core/Badge";
+
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
+import { Search, Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck } from "lucide-react";
+import { ApiError, del, get, items, post, put } from "../../api";
+import { usePagedList } from "../../components/list";
+import { toast } from "../../components/toast";
+import { downloadFile } from "../../download";
+import { navigate } from "../../router";
+import { useCan } from "../../store";
+import { loadCatalog, type Prod } from "../d4/shared";
+import { Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
+
+type Row = Record<string, any>;
+
+// ---------------------------------------------------------------- chi tiết một phiếu (mở rộng dưới dòng)
+function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy: (id: number) => void }) {
+  const can = useCan();
+  const [t, setT] = useState("hang");
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => { get(`/purchase-receipts/${r.id}`).then(setD).catch(() => setErr(true)); }, [r.id]);
+  if (err) return <VStack padding={3}><Banner status="error" title="Không tải được chi tiết phiếu" /></VStack>;
+  if (!d) return <VStack padding={3}><Note>Đang tải chi tiết…</Note></VStack>;
+  const bill = d.bill;
+  const cost = can("prices.view_cost");
+  return (
+    <VStack gap={3} padding={3}>
+      <TabList value={t} onChange={setT} size="sm" hasDivider>
+        <Tab value="hang" label="Hàng & tiền" /><Tab value="tt" label="Thanh toán" /><Tab value="tra" label={`Trả hàng (${d.returns.length})`} />
+      </TabList>
+      {t === "hang" ? (
+        <VStack gap={3}>
+          <Table<Row> data={d.lines} idKey="id" density="compact" dividers="rows" columns={[
+            { key: "ten", header: "Hàng", width: proportional(2, { minWidth: 120 }), renderCell: (l) => <Text>{l.productName}</Text> },
+            { key: "sl", header: "SL nhận (kg)", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
+            ...(cost ? [
+              { key: "gia", header: "Đơn giá", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.unitCost ?? 0).toLocaleString("vi-VN")}</Text> },
+              { key: "von", header: "Giá vốn lô", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.landedUnitCost ?? l.unitCost ?? 0).toLocaleString("vi-VN")}</Text> },
+              { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{((l.amount ?? 0) - (l.discount ?? 0)).toLocaleString("vi-VN")}</Text> },
+            ] : []),
+            { key: "hsd", header: "HSD · lô", width: pixel(130), renderCell: (l) => <Text type="supporting" size="xsm">{dmy(l.expiresAt)} · {l.lotCode ?? "—"}</Text> },
+          ]} />
+          {bill?.isProvisional ? <Badge variant="warning" label="HĐ tạm tính: chưa có số hoá đơn NCC" /> : null}
+          {d.costs.length ? <Note>Chi phí nhập: {d.costs.map((c: Row) => `${c.typeName} ${vnd(c.amount)}`).join(" · ")}</Note> : null}
+          {bill ? (
+            <MetadataList columns={3} label={{ position: "top" }}>
+              {cost ? <MetadataListItem label="Giảm giá">{vnd(bill.discountAmount)}</MetadataListItem> : null}
+              {cost ? <MetadataListItem label="Chi phí NCC thu hộ">{vnd(bill.costAmount)}</MetadataListItem> : null}
+              {cost ? <MetadataListItem label="VAT nhập">{vnd(bill.vatAmount)}</MetadataListItem> : null}
+              {bill.total != null ? <MetadataListItem label="Cần trả NCC"><Text weight="semibold">{vnd(bill.total)}</Text></MetadataListItem> : null}
+              {bill.paid != null ? <MetadataListItem label="Đã trả">{vnd(bill.paid)}</MetadataListItem> : null}
+              {bill.outstanding != null ? <MetadataListItem label="Còn nợ"><Text weight="semibold">{vnd(bill.outstanding)}</Text></MetadataListItem> : null}
+              <MetadataListItem label="Hạn trả">{dmy(bill.dueDate)}</MetadataListItem>
+              <MetadataListItem label="Ngày hoá đơn">{dmy(bill.invoiceDate)}</MetadataListItem>
+            </MetadataList>
+          ) : <Note>Phiếu chưa có hoá đơn mua (chưa ghi sổ hoặc không có NCC).</Note>}
+          {d.payReconStatus === "pending" ? <Banner status="warning" title="Thủ kho đã trả tiền mặt — chờ kế toán đối soát"
+            endContent={can("debt.write") ? <Button label="Đã đối soát" size="sm" variant="secondary" icon={<Icon icon={CircleCheck} />} onClick={async () => { await post(`/purchase-receipts/${r.id}/reconcile-payment`); toast("Đã đối soát khoản trả", "ok"); reload(); }} /> : undefined} /> : null}
+        </VStack>
+      ) : t === "tt" ? (
+        <Table<Row> data={d.payments ?? []} idKey="code" density="compact" emptyState={<Text color="secondary">Chưa có khoản thanh toán nào cho phiếu này.</Text>} columns={[
+          { key: "c", header: "Chứng từ", renderCell: (x) => <Text>{x.code}</Text> },
+          { key: "n", header: "Ngày", renderCell: (x) => <Text>{dmy(x.paidAt)}</Text> },
+          { key: "m", header: "Hình thức", renderCell: (x) => <Text>{x.kind === "adjustment" ? "Cấn trừ / điều chỉnh" : x.method === "cash" ? "Tiền mặt" : "Chuyển khoản"}</Text> },
+          { key: "s", header: "Số tiền", align: "end", renderCell: (x) => <Money n={x.amount} /> },
+        ]} />
+      ) : (
+        <Table<Row> data={d.returns} idKey="id" density="compact" emptyState={<Text color="secondary">Chưa có phiếu trả hàng NCC gắn với {r.code}.</Text>} columns={[
+          { key: "c", header: "Phiếu trả", renderCell: (x) => <Text>{x.code}</Text> },
+          { key: "n", header: "Ngày", renderCell: (x) => <Text>{dmy(x.createdAt)}</Text> },
+          { key: "s", header: "Trạng thái", renderCell: (x) => <StatusBadge s={x.status} /> },
+          { key: "t", header: "Giá trị", align: "end", renderCell: (x) => <Money n={x.total} /> },
+        ]} />
+      )}
+      <HStack gap={2} wrap="wrap">
+        <Button label="In phiếu" icon={<Icon icon={Printer} />} variant="secondary" size="sm" onClick={() => void downloadFile(`/purchase-receipts/${r.id}/pdf`, {}, `${r.code}.pdf`)} />
+        {r.status === "draft" && can("inventory.write") ? <Button label="Sửa phiếu nháp" variant="primary" size="sm" onClick={() => onCopy(-r.id)} /> : null}
+        {r.status === "posted" && can("debt.write") && bill?.outstanding > 0 ? <Button label="Thanh toán NCC" variant="secondary" size="sm" onClick={() => navigate(`/debts?supplier=${r.supplierId}`)} /> : null}
+        {r.status === "posted" && can("inventory.write") ? <Button label="Trả hàng NCC" icon={<Icon icon={Undo2} />} variant="secondary" size="sm" onClick={() => navigate(`/tra-hang-nhap?receipt=${r.id}`)} /> : null}
+        {can("inventory.write") ? <Button label="Sao chép" icon={<Icon icon={Copy} />} variant="ghost" size="sm" onClick={() => onCopy(r.id)} /> : null}
+        {r.status === "draft" && can("inventory.write") ? <Button label="Huỷ phiếu nháp" icon={<Icon icon={X} />} variant="destructive" size="sm" onClick={async () => { if (!confirm(`Huỷ phiếu nháp ${r.code}?`)) return; await post(`/stock-docs/${r.id}/cancel`); toast("Đã huỷ phiếu nháp", "ok"); reload(); }} /> : null}
+      </HStack>
+    </VStack>
+  );
+}
+
+// ---------------------------------------------------------------- trang danh sách
+export default function NhapHang() {
+  const can = useCan();
+  const [q, setQ] = useState("");
+  const [supplierId, setSupplierId] = useState("");
+  const [period, setPeriod] = useState("month");
+  const [stat, setStat] = useState<Record<string, boolean>>({ draft: true, pending_approval: true, posted: true, cancelled: false });
+  const [hasDebt, setHasDebt] = useState(false);
+  const [prov, setProv] = useState(false);
+  const [editor, setEditor] = useState<{ id: number | null; copyOf?: number } | null>(null);
+  const [tab, setTab] = useState("ct");
+  const suppliers = useMemo(() => ({ list: [] as Row[] }), []);
+  const [sups, setSups] = useState<Row[]>(suppliers.list);
+  useEffect(() => { get("/suppliers", { limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
+  const range = useMemo(() => {
+    const now = new Date(Date.now() + 7 * 3600_000);
+    const ymd = (d: Date) => d.toISOString().slice(0, 10);
+    if (period === "today") return { from: ymd(now), to: ymd(now) };
+    if (period === "week") return { from: ymd(new Date(now.getTime() - 6 * 86400_000)), to: ymd(now) };
+    if (period === "month") return { from: ymd(now).slice(0, 8) + "01", to: ymd(now) };
+    return {};
+  }, [period]);
+  const statuses = Object.entries(stat).filter(([, v]) => v).map(([k]) => k);
+  const list = usePagedList<Row>("/purchase-receipts", { q, supplierId, hasDebt: hasDebt ? 1 : undefined, provisional: prov ? 1 : undefined, ...range, limit: 50 }, [q, supplierId, hasDebt, prov, period]);
+  const rows = list.rows.filter((r) => statuses.includes(r.status));
+  const kpi = list.extra?.kpi;
+  const debtView = can("debt.view");
+
+  useEffect(() => { if (tab === "tra") navigate("/tra-hang-nhap"); }, [tab]);
+  const open = async (id: number) => {
+    if (id < 0) return setEditor({ id: -id });
+    try { const c = await post(`/purchase-receipts/${id}/copy`); toast("Đã tạo phiếu nháp từ bản sao", "ok"); setEditor({ id: c.id, copyOf: id }); list.reload(); } catch { /* toast */ }
+  };
+  const cols: Col<Row>[] = [
+    { key: "code", header: "Mã phiếu", width: 160, render: (r) => <Text weight="semibold">{r.code}</Text> },
+    { key: "ngay", header: "Ngày", width: 100, render: (r) => <Text>{dmy(r.postedAt ?? r.createdAt)}</Text> },
+    { key: "ncc", header: "Nhà cung cấp", fill: 2, render: (r) => <Text maxLines={1}>{r.supplierName ?? "—"}</Text> },
+    { key: "soHd", header: "Số HĐ NCC", width: 120, render: (r) => r.isProvisional ? <Badge variant={r.provisionalOverdue ? "error" : "warning"} label="Tạm tính" /> : <Text>{r.supplierRef ?? "—"}</Text> },
+    ...(can("prices.view_cost") ? [
+      { key: "gross", header: "Tiền hàng", width: 120, align: "end" as const, off: true, render: (r: Row) => <Money n={r.gross} /> },
+      { key: "giam", header: "Giảm giá", width: 110, align: "end" as const, off: true, render: (r: Row) => <Money n={(r.lineDiscount ?? 0) + (r.discountAmount ?? 0)} /> },
+      { key: "cp", header: "Chi phí", width: 110, align: "end" as const, off: true, render: (r: Row) => <Money n={r.costAmount} /> },
+      { key: "vat", header: "VAT", width: 100, align: "end" as const, off: true, render: (r: Row) => <Money n={r.vatAmount} /> },
+    ] : []),
+    ...(debtView ? [
+      { key: "can", header: "Cần trả", width: 120, align: "end" as const, render: (r: Row) => <Money n={r.status === "posted" ? (r.payable ?? r.totalAmount) : null} bold /> },
+      { key: "da", header: "Đã trả", width: 120, align: "end" as const, off: true, render: (r: Row) => <Money n={r.paid} /> },
+      { key: "no", header: "Còn nợ", width: 120, align: "end" as const, render: (r: Row) => <Money n={r.outstanding} bold={(r.outstanding ?? 0) > 0} /> },
+    ] : []),
+    { key: "tt", header: "Trạng thái", width: 124, render: (r) => <StatusBadge s={r.status} /> },
+  ];
+  return (
+    <>
+      <ListScreen<Row>
+        title="Nhập hàng" note="Phiếu nhập từ nhà cung cấp: lô, hạn dùng, hoá đơn mua và công nợ trong một chỗ."
+        actions={<>
+          {can("purchasing.write", "inventory.write") ? <Button label="Nhận hàng theo PO" variant="secondary" onClick={() => navigate("/purchase-orders")} /> : null}
+          {can("inventory.write") ? <Button label="Phiếu nhập" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setEditor({ id: null })} /> : null}
+        </>}
+        tabs={[{ value: "ct", label: "Phiếu nhập" }, { value: "tra", label: "Trả hàng NCC" }]} tab={tab} onTab={setTab}
+        kpis={kpi ? [
+          { label: "Số phiếu đã ghi sổ", value: String(kpi.count), sub: period === "month" ? "Tháng này" : undefined },
+          { label: "Giá trị ghi sổ", value: vnd(kpi.value) },
+          ...(debtView ? [{ label: "Còn nợ NCC", value: vnd(kpi.debt), isActive: hasDebt, onClick: () => setHasDebt((v) => !v) }] : []),
+          { label: "HĐ tạm tính", value: `${kpi.provisional} phiếu`, sub: "Chờ số hoá đơn NCC", isActive: prov, onClick: () => setProv((v) => !v) },
+        ] : undefined}
+        filters={<>
+          <FilterGroup title="Thời gian"><Pick label="Thời gian" isLabelHidden value={period} onChange={(v) => setPeriod(v ?? "month")}
+            options={[{ value: "today", label: "Hôm nay" }, { value: "week", label: "7 ngày qua" }, { value: "month", label: "Tháng này" }, { value: "all", label: "Tất cả" }]} /></FilterGroup>
+          <FilterGroup title="Nhà cung cấp"><Pick label="Nhà cung cấp" isLabelHidden hasSearch value={supplierId || "all"} onChange={(v) => setSupplierId(!v || v === "all" ? "" : v)}
+            options={[{ value: "all", label: "Tất cả NCC" }, ...sups.map((s) => ({ value: String(s.id), label: s.name + (s.active ? "" : " (ngừng)") }))]} /></FilterGroup>
+          <FilterGroup title="Trạng thái">
+            {([["draft", "Nháp"], ["pending_approval", "Chờ duyệt"], ["posted", "Đã ghi sổ"], ["cancelled", "Đã huỷ"]] as const).map(([k, l]) => <Chk key={k} label={l} on={!!stat[k]} onChange={(v) => setStat((s) => ({ ...s, [k]: v }))} />)}
+          </FilterGroup>
+          {debtView ? <FilterGroup title="Thanh toán"><Chk label="Chỉ phiếu còn nợ" on={hasDebt} onChange={setHasDebt} /></FilterGroup> : null}
+          <FilterGroup title="Hoá đơn tạm tính"><Chk label="Chỉ phiếu chưa có số HĐ NCC" on={prov} onChange={setProv} /></FilterGroup>
+        </>}
+        searchPh="Tìm theo mã phiếu, số HĐ NCC, NCC hoặc tên hàng" search={q} onSearch={setQ}
+        cols={cols} rows={rows} idKey="id" loading={list.loading} error={list.error} onRetry={list.reload} hasMore={list.hasMore} onMore={list.loadMore} loadingMore={list.loadingMore}
+        detail={(r, reload) => <PhieuDetail r={r} reload={() => { reload(); list.reload(); }} onCopy={open} />}
+        card={(r) => ({ title: r.supplierName ?? "Phiếu nhập", desc: `${r.code}${r.outstanding != null ? ` · còn nợ ${vnd(r.outstanding)}` : ""}`, end: <StatusBadge s={r.status} /> })}
+        fabLabel="+ Phiếu nhập" onFab={() => setEditor({ id: null })}
+        empty={{ title: "Chưa có phiếu nhập", description: "Tạo phiếu nhập đầu tiên hoặc nhận hàng theo đơn đặt hàng nhập.", action: can("inventory.write") ? "+ Phiếu nhập" : undefined }} />
+      {editor ? <PhieuEditor id={editor.id} onClose={(changed) => { setEditor(null); if (changed) list.reload(); }} /> : null}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- M2 + M3: tạo / sửa phiếu nhập
+type Line = { key: number; productId: number; name: string; unit: string; qty: number; docQty: number; unitCost: number; discount: number; vatRateBp: number | null };
+type CostRow = { key: number; typeId: number; amount: number; fundId: number | null };
+let seq = 1;
+
+function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: boolean) => void }) {
+  const compact = useCompact();
+  const can = useCan();
+  const [docId, setDocId] = useState<number | null>(id);
+  const [loading, setLoading] = useState(!!id);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [supplierId, setSupplierId] = useState<string>("");
+  const [supplierRef, setSupplierRef] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState("");
+  const [discount, setDiscount] = useState(0);
+  const [costs, setCosts] = useState<CostRow[]>([]);
+  const [payAmt, setPayAmt] = useState(0);
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payFund, setPayFund] = useState<string>("");
+  const [dupReason, setDupReason] = useState("");
+  const [dupInfo, setDupInfo] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sups, setSups] = useState<Row[]>([]);
+  const [catalog, setCatalog] = useState<Prod[]>([]);
+  const [types, setTypes] = useState<Row[]>([]);
+  const [funds, setFunds] = useState<Row[]>([]);
+  const [preview, setPreview] = useState<any>(null);
+  const [overview, setOverview] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const locRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {});
+    loadCatalog().then((c) => setCatalog(c.products)).catch(() => {});
+    get("/purchase-cost-types", undefined, { silent: true }).then((r) => setTypes(items<Row>(r).filter((t) => t.active))).catch(() => {});
+    get("/purchase-funds", undefined, { silent: true }).then((r) => setFunds(items<Row>(r))).catch(() => {});
+    get("/locations", undefined, { silent: true }).then((r) => { const l = items<Row>(r); locRef.current = (l.find((x) => x.sellable) ?? l[0])?.id ?? null; }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!id) return;
+    get(`/purchase-receipts/${id}`).then((d) => {
+      setSupplierId(d.supplierId ? String(d.supplierId) : ""); setSupplierRef(d.supplierRef ?? ""); setInvoiceDate(d.invoiceDate ?? undefined); setNote(d.note ?? "");
+      setDiscount(d.discountAmount ?? 0); setPayAmt(d.payNowAmount ?? 0); setPayMethod(d.payNowMethod ?? "cash"); setPayFund(d.payNowFundId ? String(d.payNowFundId) : ""); setDupReason(d.dupRefReason ?? "");
+      setLines(d.lines.map((l: Row) => ({ key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000, unitCost: l.unitCost ?? 0, discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null })));
+      setCosts(d.costs.map((c: Row) => ({ key: seq++, typeId: c.typeId, amount: c.amount, fundId: c.fundId ?? null })));
+      setPreview(d.preview ?? null);
+    }).catch(() => setErr("Không tải được phiếu")).finally(() => setLoading(false));
+  }, [id]);
+  useEffect(() => {
+    setOverview(null);
+    if (supplierId && can("debt.view")) get(`/suppliers/${supplierId}/overview`, undefined, { silent: true }).then(setOverview).catch(() => {});
+  }, [supplierId]); // eslint-disable-line
+
+  const gross = lines.reduce((s, l) => s + Math.round(l.qty * l.unitCost), 0);
+  const lineDisc = lines.reduce((s, l) => s + l.discount, 0);
+  const supCost = costs.filter((c) => types.find((t) => t.id === c.typeId)?.payer === "supplier").reduce((s, c) => s + c.amount, 0);
+  const net = gross - lineDisc - discount;
+  const canTra = net + (supplierId ? supCost : 0);
+  const conLai = canTra - payAmt;
+  const sug = q.trim() ? catalog.filter((p) => (p.name + " " + p.sku).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
+  const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const addProduct = async (p: Prod) => {
+    setQ("");
+    if (lines.some((l) => l.productId === p.id)) return toast(`${p.name} đã có trong phiếu`, "info");
+    let cost = 0;
+    try { const w = await get("/purchasing/suggestions", { supplierId: supplierId || undefined }, { silent: true }); cost = items<Row>(w).find((x) => x.productId === p.id)?.lastCost ?? 0; } catch { /* không có gợi ý giá */ }
+    setLines((ls) => [...ls, { key: seq++, productId: p.id, name: p.name, unit: p.baseUnit, qty: 1, docQty: 1, unitCost: cost, discount: 0, vatRateBp: null }]);
+  };
+
+  const save = async (doPost: boolean) => {
+    setBusy(true); setErr(null); setDupInfo(null);
+    try {
+      let did = docId;
+      if (!did) {
+        if (!locRef.current) throw new Error("Chưa có vị trí kho");
+        const d = await post("/stock-docs", { type: "receipt", locationId: locRef.current, ...(supplierId ? { supplierId: Number(supplierId) } : {}) });
+        did = d.id; setDocId(did);
+      } else {
+        const cur = await get(`/stock-docs/${did}`);
+        for (const l of cur.lines ?? []) await del(`/stock-docs/${did}/lines/${l.id}`);
+      }
+      for (const l of lines) await post(`/stock-docs/${did}/lines`, { productId: l.productId, unit: l.unit, qty: l.qty, docQty: l.docQty, unitCost: l.unitCost, ...(l.discount ? { discount: l.discount } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}) });
+      const res = await put(`/stock-docs/${did}/purchase`, {
+        supplierId: supplierId ? Number(supplierId) : null, supplierRef: supplierRef.trim() || null, invoiceDate: invoiceDate ?? null, note: note.trim() || null, discountAmount: discount,
+        ...(dupReason.trim() ? { dupRefReason: dupReason.trim() } : {}),
+        payNow: payAmt > 0 && payFund ? { amount: payAmt, method: payMethod, fundId: Number(payFund) } : null,
+        costs: costs.filter((c) => c.amount > 0).map((c) => ({ typeId: c.typeId, amount: c.amount, ...(c.fundId ? { fundId: c.fundId } : {}) })),
+      });
+      setPreview(res.preview);
+      if (doPost) {
+        const r = await post(`/stock-docs/${did}/post`);
+        const w = r.purchaseWarnings ?? [];
+        toast(w.length ? `Đã ghi sổ ${r.code}. Có ${w.length} cảnh báo giá — xem lại giá nhập.` : `Đã ghi sổ phiếu ${r.code}`, "ok");
+        onClose(true);
+      } else toast("Đã lưu nháp", "ok");
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "duplicate_supplier_ref") setDupInfo(e.message);
+      else if (e instanceof ApiError) setErr(e.message);
+    } finally { setBusy(false); }
+  };
+
+  const supOpts = sups.map((s) => ({ value: String(s.id), label: s.name, description: s.phone ?? undefined }));
+  const warnFor = (lineId: number | undefined) => (preview?.warnings ?? []).filter((w: Row) => w.productId === lineId);
+  const lineCols = [
+    { key: "stt", header: "#", width: pixel(40), renderCell: (_: Line, i?: number) => <Text>{i ?? ""}</Text> },
+    { key: "ten", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: Line) => <VStack gap={0.5}><Text weight="semibold" maxLines={1}>{l.name}</Text>
+      {warnFor(l.productId).map((w: Row) => <Badge key={w.code} variant="warning" label={w.code === "price_change" ? `Giá ${w.pct > 0 ? "tăng" : "giảm"} ${Math.abs(w.pct).toString().replace(".", ",")}% so với lần trước` : w.code === "margin_low" ? "Giá bán thấp hơn giá vốn + biên tối thiểu" : "Giá vốn bằng 0"} />)}
+      <Text size="xsm" color="secondary">ĐVT {l.unit}</Text></VStack> },
+    { key: "docQty", header: "SL theo CT", width: pixel(104), align: "end" as const, renderCell: (l: Line) => <NumberInput label="SL theo chứng từ" isLabelHidden size="sm" value={l.docQty} step={0.5} onChange={(v) => upd(l.key, { docQty: v })} /> },
+    { key: "qty", header: "Thực nhận", width: pixel(112), align: "end" as const, renderCell: (l: Line) => <VStack gap={0.5}><NumberInput label="SL thực nhận" isLabelHidden size="sm" value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v })} />
+      {l.qty !== l.docQty ? <Badge variant="warning" label={`Chênh ${(l.qty - l.docQty).toLocaleString("vi-VN")}`} /> : null}</VStack> },
+    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Đơn giá nhập" isLabelHidden size="sm" isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} /> },
+    { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Giảm giá dòng" isLabelHidden size="sm" isIntegerOnly value={l.discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { discount: v })} /> },
+    { key: "vat", header: "VAT %", width: pixel(84), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Thuế suất VAT (%)" isLabelHidden size="sm" isIntegerOnly min={0} max={30} value={l.vatRateBp == null ? 0 : l.vatRateBp / 100} onChange={(v) => upd(l.key, { vatRateBp: v ? v * 100 : null })} /> },
+    { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Line) => <Text weight="semibold" hasTabularNumbers>{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString("vi-VN")}</Text> },
+    { key: "x", header: "", width: pixel(52), renderCell: (l: Line) => <IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
+  ];
+  const fundOpts = funds.map((f) => ({ value: String(f.id), label: f.name }));
+
+  const lineArea = (
+    <VStack gap={3}>
+      <TextInput label="Tìm hàng" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear />
+      {sug.length ? <VStack gap={1}>{sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => void addProduct(p)} />)}</VStack> : null}
+      {compact ? <VStack gap={3}>{lines.map((l) => (
+        <Card key={l.key} padding={3} variant="muted"><VStack gap={2}>
+          <HStack vAlign="center"><StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem><IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /></HStack>
+          <HStack gap={2}>
+            <NumberInput label="Thực nhận" size="sm" value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v, ...(l.docQty === l.qty ? { docQty: v } : {}) })} />
+            <NumberInput label="Đơn giá nhập" size="sm" isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} />
+          </HStack>
+          <Text weight="semibold" hasTabularNumbers justify="end">{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString("vi-VN")} ₫</Text>
+        </VStack></Card>))}</VStack>
+        : <Table<Line> data={lines} columns={lineCols.map((c) => ({ ...c, renderCell: (l: Line) => c.renderCell(l, lines.indexOf(l) + 1) })) as any} idKey="key" density="compact" dividers="rows" verticalAlign="middle" textOverflow="truncate"
+          emptyState={<Note>Chưa có dòng hàng. Gõ tên hàng vào ô tìm phía trên.</Note>} />}
+    </VStack>
+  );
+
+  const summary = (
+    <VStack gap={3} padding={compact ? 0 : 1}>
+      <Heading level={3}>Thông tin phiếu</Heading>
+      <Pick label="Nhà cung cấp" hasSearch placeholder="Chọn nhà cung cấp" options={supOpts} value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} />
+      {overview?.debt ? <Banner status={overview.debt.overdueAmount > 0 ? "warning" : "info"} title={`Nợ hiện tại ${vnd(overview.debt.balance)}`} description={overview.debt.overdueAmount > 0 ? `Quá hạn ${vnd(overview.debt.overdueAmount)}.` : overview.debt.credit > 0 ? `Dư có NCC ${vnd(overview.debt.credit)} sẽ tự cấn vào hoá đơn này.` : undefined} /> : null}
+      <TextInput label="Số hoá đơn NCC" value={supplierRef} onChange={setSupplierRef} description="Để trống = hoá đơn tạm tính" />
+      <DateInput label="Ngày hoá đơn NCC" value={invoiceDate as any} onChange={setInvoiceDate} hasClear description="Hạn trả tính từ ngày này" />
+      {dupInfo ? <Banner status="error" title="Trùng số hoá đơn NCC" description={dupInfo}>{null}</Banner> : null}
+      {dupInfo || dupReason ? <TextInput label="Lý do cho phép nhập trùng (ghi nhật ký)" value={dupReason} onChange={setDupReason} /> : null}
+      <Divider />
+      <KV k={`Tiền hàng (${lines.length} dòng)`} v={vnd(gross)} />
+      {lineDisc ? <KV k="Giảm giá theo dòng" v={`− ${vnd(lineDisc)}`} /> : null}
+      <NumberInput label="Giảm giá cả phiếu" size="sm" isIntegerOnly value={discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setDiscount} units="₫" />
+      <VStack gap={2}>
+        <HStack vAlign="center"><StackItem size="fill"><Text type="label" weight="semibold">Chi phí nhập hàng</Text></StackItem>
+          {types.length ? <Button label="+ Chi phí" size="sm" variant="ghost" onClick={() => setCosts((c) => [...c, { key: seq++, typeId: types[0].id, amount: 0, fundId: null }])} /> : null}</HStack>
+        {costs.map((c) => {
+          const t = types.find((x) => x.id === c.typeId);
+          return (
+            <Card key={c.key} padding={2} variant="muted"><VStack gap={2}>
+              <HStack gap={2}><StackItem size="fill"><Pick label="Loại chi phí" isLabelHidden size="sm" value={String(c.typeId)} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, typeId: Number(v) } : x)))}
+                options={types.map((x) => ({ value: String(x.id), label: x.name, description: x.payer === "supplier" ? "NCC thu hộ, cộng vào nợ" : "Ta trả bên thứ ba" }))} /></StackItem>
+                <IconButton label="Bỏ chi phí" icon={<Icon icon={X} />} variant="ghost" size="sm" onClick={() => setCosts((cs) => cs.filter((x) => x.key !== c.key))} /></HStack>
+              <NumberInput label="Số tiền" size="sm" isIntegerOnly value={c.amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, amount: v } : x)))} units="₫" />
+              {t?.payer === "third_party" && fundOpts.length ? <Pick label="Chi từ quỹ (để trống = chi sau)" size="sm" hasClear value={c.fundId ? String(c.fundId) : null} options={fundOpts} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, fundId: v ? Number(v) : null } : x)))} /> : null}
+            </VStack></Card>
+          );
+        })}
+        {!types.length ? <Note>Chưa có loại chi phí nhập hàng (Cài đặt → Mua hàng).</Note> : null}
+      </VStack>
+      {preview?.vatTotal ? <KV k={preview.vatPayable ? "VAT khấu trừ (cộng vào nợ)" : "VAT đầu vào (đã gồm trong giá)"} v={vnd(preview.vatTotal)} /> : null}
+      <KV k="Cần trả NCC" v={vnd(canTra)} bold />
+      {funds.length && supplierId ? (
+        <VStack gap={2}>
+          <NumberInput label="Trả NCC lần này" size="sm" isIntegerOnly value={payAmt} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayAmt} units="₫" />
+          {payAmt > 0 ? <HStack gap={2}>
+            <Pick label="Hình thức" size="sm" value={payMethod} onChange={(v) => setPayMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, ...(can("debt.write") ? [{ value: "transfer", label: "Chuyển khoản" }] : [])]} />
+            <Pick label="Quỹ" size="sm" value={payFund || null} onChange={(v) => setPayFund(v ?? "")} options={fundOpts} />
+          </HStack> : null}
+          {!can("debt.write") && payAmt > 0 ? <Note>Thủ kho chỉ ghi được tiền mặt trong hạn mức ngày; kế toán sẽ đối soát.</Note> : null}
+        </VStack>
+      ) : null}
+      <KV k="Tính vào công nợ" v={vnd(Math.max(conLai, 0))} bold />
+      <TextArea label="Ghi chú" value={note} onChange={setNote} rows={2} />
+    </VStack>
+  );
+
+  return (
+    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} variant="fullscreen" purpose="form">
+      <DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle="Bảng dòng sửa tại chỗ, cột tóm tắt bên phải" onOpenChange={(o) => { if (!o) onClose(false); }} />
+      {loading ? <VStack padding={4}><Note>Đang tải phiếu…</Note></VStack> : (
+        <Layout height="fill" padding={0}
+          content={<LayoutContent padding={3} label="Dòng hàng">
+            {err ? <Banner status="error" title="Chưa lưu được phiếu" description={err} /> : null}
+            {compact ? <VStack gap={4}>{lineArea}{summary}</VStack> : lineArea}
+          </LayoutContent>}
+          footer={<LayoutFooter hasDivider label="Thao tác phiếu"><HStack gap={2} padding={3} vAlign="center" wrap="wrap">
+            <StackItem size="fill"><Text weight="semibold" hasTabularNumbers>Cần trả NCC: {vnd(canTra)}</Text></StackItem>
+            <Button label="Đóng" variant="secondary" onClick={() => onClose(false)} />
+            <Button label="Lưu nháp" icon={<Icon icon={Save} />} variant="secondary" isLoading={busy} isDisabled={!lines.length} onClick={() => void save(false)} />
+            <Button label="Ghi sổ" icon={<Icon icon={Check} />} variant="primary" isLoading={busy} isDisabled={!lines.length || lines.some((l) => l.qty <= 0)} onClick={() => void save(true)} />
+          </HStack></LayoutFooter>}
+          end={compact ? undefined : <LayoutPanel hasDivider width={320} label="Tóm tắt phiếu">{summary}</LayoutPanel>} />
+      )}
+    </Dialog>
+  );
+}

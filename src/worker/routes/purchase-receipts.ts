@@ -519,3 +519,12 @@ purchaseReceiptRoutes.get("/purchase-receipts/:id/pdf", requirePerm("inventory.v
   const bytes = await renderReportPdf(c.env, { title: "Phiếu nhập hàng", code: d.code, subtitle: [`Ngày: ${fmtDate(vnDate(new Date(d.posted_at ?? d.created_at)))}`, ...(d.status !== "posted" ? ["Chưa ghi sổ"] : [])], blocks });
   return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${d.code}.pdf"`, "cache-control": "no-store" } });
 });
+
+/** Quỹ dùng để trả NCC khi nhập hàng: kế toán/quản lý thấy quỹ tiền mặt + ngân hàng; thủ kho chỉ thấy quỹ tiền mặt (hạn mức/ngày). */
+purchaseReceiptRoutes.get("/purchase-funds", requirePerm("inventory.write"), async (c) => {
+  const full = can(c.get("user").role, "debt.write");
+  const { results } = await c.env.DB
+    .prepare(`SELECT id, code, name, type FROM funds WHERE active = 1 AND type IN (${full ? "'cash','bank'" : "'cash'"}) ORDER BY id`)
+    .all<any>();
+  return c.json({ items: results, canPayAny: full, nextCursor: null });
+});
