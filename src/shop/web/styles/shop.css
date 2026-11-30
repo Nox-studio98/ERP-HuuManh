@@ -737,3 +737,4 @@ table.qo { width: 100%; border-collapse: collapse; }
 body.has-cartbar { padding-bottom: calc(var(--tab-h) + 76px + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { body.has-cartbar { padding-bottom: 0; } }
 @media (max-width: 899px) { .line-ctl .btn.danger { display: none; } }
+.success > div { flex: 1; text-align: left; }
