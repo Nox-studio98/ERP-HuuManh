@@ -69,6 +69,8 @@ const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/a
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
 const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const dlg = (page) => page.getByRole("dialog").last();
+// Ô số Astryx có định dạng nghìn: fill() nối vào giá trị cũ → chọn hết rồi gõ
+const typeNum = async (page, loc, v) => { await loc.click(); await page.keyboard.press("Control+A"); await page.keyboard.type(String(v)); await page.keyboard.press("Tab"); };
 
 async function login(page, u, p) {
   await page.goto(BASE + "/");
@@ -290,9 +292,9 @@ try {
   await o.page.getByRole("button", { name: "Thu tiền", exact: true }).first().click();
   {
     const d = dlg(o.page);
-    await d.getByLabel("Số tiền thu").fill("1500000");
+    await typeNum(o.page, d.getByLabel("Số tiền thu"), 1500000);
     await d.getByText("Chọn tay", { exact: true }).click();
-    await d.getByLabel("Gạch").first().fill("1144000");
+    await typeNum(o.page, d.getByLabel("Gạch").first(), 1144000);
     await d.getByText(/Dư 356\.000/).waitFor();
     assert(true, "UI báo phần dư 356.000 ₫");
     await d.getByRole("button", { name: "Lưu phiếu thu" }).click();
