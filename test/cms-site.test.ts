@@ -197,6 +197,10 @@ describe("Cache-Control website", () => {
     const cc = (r: { res: Response }) => r.res.headers.get("cache-control") ?? "";
     expect(cc(await call("GET", "/api/site"))).toMatch(/public, max-age=60/);
     expect(cc(await call("GET", "/api/pages/gioi-thieu"))).toMatch(/public, max-age=60/);
+    // A11-10: khu vực giao (phí/ngưỡng miễn phí) không được cache 5 phút
+    const z = cc(await call("GET", "/api/delivery/zones"));
+    expect(z).toMatch(/public/);
+    expect(Number(/max-age=(\d+)/.exec(z)?.[1])).toBeLessThanOrEqual(60);
     // lỗi 404 của /pages không được cache công khai
     const nf = await call("GET", "/api/pages/khong-co");
     expect(nf.status).toBe(404);
