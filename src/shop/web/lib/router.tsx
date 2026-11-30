@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from "react";
+import { brandName, useSite } from "./site";
 
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
@@ -49,12 +50,15 @@ export const useQuery = () => {
   return new URLSearchParams(loc.includes("?") ? loc.slice(loc.indexOf("?")) : "");
 };
 
-/** document.title + meta description cho từng trang. */
+/** document.title + meta description cho từng trang; tên/khẩu hiệu lấy từ /api/site (CMS), chưa tải được thì dùng mặc định. */
 export function usePageMeta(title: string, description?: string) {
+  const site = useSite();
+  const brand = brandName(site);
+  const tagline = site?.tagline || "Trái cây tươi giao tận nhà";
   useEffect(() => {
-    document.title = title ? `${title} · Rau Huy Hùng` : "Rau Huy Hùng — Trái cây tươi giao tận nhà";
+    document.title = title ? `${title} · ${brand}` : `${brand} — ${tagline}`;
     let m = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (!m) { m = document.createElement("meta"); m.name = "description"; document.head.appendChild(m); }
-    m.content = description ?? "Trái cây tươi chọn lọc mỗi ngày, giao nhanh tại TP. Hà Nội. Rau Huy Hùng — tươi ngon, rõ nguồn gốc.";
-  }, [title, description]);
+    m.content = description ?? `${brand}: trái cây tươi chọn lọc mỗi ngày, cân đúng ký, giao nhanh tại TP. Hà Nội.`;
+  }, [title, description, brand, tagline]);
 }

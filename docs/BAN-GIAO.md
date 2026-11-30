@@ -115,6 +115,8 @@ BASE=http://localhost:8901 ERP=http://localhost:8901 PERSIST=.wrangler/e2e-a SHO
 ```
 Bộ website (`shop`, `shop-b2b`, `d4`, `ncc`) cần ERP + website cùng DB: build thêm `npm run build:shop`, chép `.dev.vars` vào `dist-shop/huu_manh_shop/` và **thêm dòng `APP_ENV=dev`** (không có thì checkout trả 503 Turnstile), chạy `wrangler dev -c dist-shop/huu_manh_shop/wrangler.json` cùng `--persist-to`. Biến: `ERP`, `SHOP`, `BASE`, `PERSIST`. Bộ `gift-designer` đọc biến `ERP` (không phải `BASE`).
 
+**Thứ tự trên cùng một DB:** `smoke` → `b2b` → `cms` → `shop` → `ncc` → `shop-b2b`; `d4` chạy trên DB riêng hoặc **sau** `shop`. `d4` tạo khuyến mãi giảm 10% Táo Envy còn hiệu lực, nên `shop` chạy sau `d4` trên cùng DB sẽ báo "số tiền chuyển khoản = tổng đơn" lệch 10% (158.600 thay vì 174.000) — không phải lỗi code. Trước khi dựng server, kiểm cổng trống (`fuser <cổng>/tcp`); server của phiên khác/lần trước chiếm cổng sẽ làm bộ chạy nhầm DB cũ.
+
 ---
 
 ## 5. Cách làm việc đã dùng (nên giữ)

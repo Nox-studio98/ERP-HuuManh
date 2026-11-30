@@ -211,7 +211,8 @@ try {
   await page.locator(".pcard").nth(1).waitFor();
   const prices = (await page.locator(".pcard .price strong").allTextContents()).map(digits);
   assert(prices.every((v, i) => i === 0 || prices[i - 1] <= v), "sắp xếp giá thấp → cao đúng thứ tự");
-  await page.getByRole("button", { name: "Trái cây nhập khẩu" }).click();
+  await page.getByRole("button", { name: /^Lọc/ }).click(); // điện thoại: nhóm hàng nằm trong khung lọc
+  await page.getByRole("dialog", { name: "Bộ lọc" }).getByRole("button", { name: "Trái cây nhập khẩu" }).click();
   await page.waitForURL(/groupId=/);
   assert(page.url().includes("groupId="), "lọc theo nhóm hàng");
 

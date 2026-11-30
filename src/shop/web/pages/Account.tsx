@@ -1,34 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, errMsg, type Address, type Card, type Me, type OrderView } from "../lib/api";
+import { api, ApiError, errMsg, type Address, type Me, type OrderView } from "../lib/api";
 import { DistrictOptions, PROVINCE } from "../lib/geo";
 import { fmtDateTime, money, num } from "../lib/format";
 import { Link, match, navigate, usePageMeta } from "../lib/router";
-import { announce, cartActions, itemFromCard, LOGGED_FLAG, ls, ss, stepInUnit, useAuth } from "../lib/store";
+import { announce, LOGGED_FLAG, ls, useAuth } from "../lib/store";
+import { reorder } from "../lib/reorder";
 import { Empty, ErrorBox, Field, Loading, Modal, Notice, useAsync } from "../ui";
 import { MyOrderPage } from "./Track";
 
 const STATUS_TONE: Record<string, string> = { completed: "ok", cancelled: "bad", returned: "bad", delivery_failed: "bad", awaiting_payment: "warn", shipping: "info" };
 
 /* ---------- đơn hàng ---------- */
-async function reorder(code: string) {
-  const r = await api<{ items: { productId: number; slug: string; unit: string; qty: number }[]; unavailable: { name: string }[] }>(`/me/orders/${encodeURIComponent(code)}/reorder`, { body: {} });
-  const cards = await Promise.all(r.items.map((i) => api<Card>(`/products/${encodeURIComponent(i.slug)}`).catch(() => null)));
-  const items = [];
-  const skipped: string[] = r.unavailable.map((u) => u.name);
-  for (let k = 0; k < r.items.length; k++) {
-    const c = cards[k];
-    const i = r.items[k];
-    if (!c || (!c.inStock && !c.allowPreorder)) { skipped.push(c?.name ?? i.slug); continue; }
-    const base = itemFromCard(c, i.unit);
-    const step = stepInUnit(base);
-    const q = Math.max(step, Math.round(Math.round(i.qty * 1000) / step) * step);
-    items.push({ ...base, qtyMilli: q });
-  }
-  if (items.length) cartActions.merge(items);
-  if (skipped.length) ss.set("hm_reorder_note", `Một số sản phẩm không còn bán hoặc tạm hết hàng nên chưa thêm vào giỏ: ${skipped.join(", ")}.`);
-  return items.length;
-}
-
 function Orders() {
   usePageMeta("Đơn hàng của tôi");
   const { data, error, loading, reload } = useAsync(() => api<OrderView[]>("/me/orders"), []);
@@ -37,8 +19,16 @@ function Orders() {
   if (loading) return <Loading />;
   if (error || !data) return <ErrorBox error={error} onRetry={reload} />;
   if (!data.length) return <Empty title="Bạn chưa có đơn hàng nào" art><p>Đơn hàng của bạn sẽ hiện ở đây.</p><Link to="/san-pham" className="btn">Bắt đầu mua sắm</Link></Empty>;
+  const open = data.filter((o) => !["completed", "cancelled", "returned"].includes(o.status)).length;
+  const paid = data.filter((o) => o.status === "completed").reduce((t, o) => t + o.total, 0);
   return (
     <div>
+      <h2>Đơn hàng của tôi</h2>
+      <dl className="acc-stats">
+        <div><dt>Tổng số đơn</dt><dd>{data.length}</dd></div>
+        <div><dt>Đang xử lý</dt><dd>{open}</dd></div>
+        <div><dt>Đã mua (hoàn tất)</dt><dd>{money(paid)}</dd></div>
+      </dl>
       {err && <Notice kind="err">{err}</Notice>}
       <ul className="orders" data-testid="orders">
         {data.map((o) => (
@@ -224,15 +214,23 @@ export function AccountPage({ path }: { path: string }) {
   ];
   return (
     <div className="wrap page account">
-      <div className="acc-head">
-        <div className="avatar" aria-hidden="true">{me.fullName.trim().charAt(0).toUpperCase()}</div>
-        <div><h1>Xin chào, {me.fullName}</h1><p className="muted">{me.email}{me.kind === "b2b" && me.b2bStatus === "approved" ? " · Khách sỉ" : ""}</p>{me.points != null && <p data-testid="points-balance"><strong>{num(me.points)}</strong> điểm thành viên{me.pointValueVnd ? <span className="muted"> (1 điểm = {money(me.pointValueVnd)})</span> : null}</p>}</div>
+      <div className="acc-side">
+        <div className="acc-head">
+          <div className="avatar" aria-hidden="true">{me.fullName.trim().charAt(0).toUpperCase()}</div>
+          <div>
+            <h1>Xin chào, {me.fullName}</h1>
+            <p className="muted">{me.email}{me.kind === "b2b" && me.b2bStatus === "approved" ? " · Khách sỉ" : ""}</p>
+            {me.points != null && <p data-testid="points-balance"><strong>{num(me.points)}</strong> điểm thành viên{me.pointValueVnd ? <span className="muted"> (1 điểm = {money(me.pointValueVnd)})</span> : null}</p>}
+          </div>
+        </div>
+        <nav className="tabs" aria-label="Tài khoản">
+          {tabs.map((t) => <Link key={t.k} to={t.to} className={tab === t.k ? "on" : ""} aria-current={tab === t.k ? "page" : undefined}>{t.t}</Link>)}
+          <Link to="/si" className="">{me.kind === "b2b" && me.b2bStatus === "approved" ? "Đặt hàng sỉ" : "Mua sỉ"}</Link>
+        </nav>
       </div>
-      <nav className="tabs" aria-label="Tài khoản">
-        {tabs.map((t) => <Link key={t.k} to={t.to} className={tab === t.k ? "on" : ""} aria-current={tab === t.k ? "page" : undefined}>{t.t}</Link>)}
-        <Link to="/si" className="">{me.kind === "b2b" && me.b2bStatus === "approved" ? "Đặt hàng sỉ" : "Mua sỉ"}</Link>
-      </nav>
-      {m ? <MyOrderPage code={m.code} /> : tab === "orders" ? <Orders /> : tab === "addr" ? <Addresses /> : <Profile me={me} />}
+      <div style={{ minWidth: 0 }}>
+        {m ? <MyOrderPage code={m.code} /> : tab === "orders" ? <Orders /> : tab === "addr" ? <Addresses /> : <Profile me={me} />}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { FruitArt } from "./lib/art";
+import { Placeholder } from "./lib/art";
 import { ApiError, errMsg, type Card } from "./lib/api";
 import { money, num, unitName } from "./lib/format";
 import { Link } from "./lib/router";
@@ -32,6 +32,9 @@ const P: Record<string, ReactNode> = {
   filter: <path d="M4 6h16M7 12h10M10 18h4" />,
   receipt: <path d="M6 3.5h12v17l-2.2-1.5-2.1 1.5-1.7-1.5-1.7 1.5-2.1-1.5L6 20.5zM9 8.5h6M9 12h6" />,
   card: <><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="M3 10h18M7 15h3" /></>,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  gift: <><rect x="3.5" y="9" width="17" height="11" rx="1.5" /><path d="M2.5 9h19v3.5h-19zM12 9v11M12 9c-2.5 0-4.5-1-4.5-3S10 3.5 12 9zM12 9c2.5 0 4.5-1 4.5-3S14 3.5 12 9z" /></>,
+  tag: <><path d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z" /><circle cx="8" cy="8.5" r="1.3" /></>,
   download: <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />,
 };
 export function Icon({ n, size = 22, className }: { n: keyof typeof P | string; size?: number; className?: string }) {
@@ -46,7 +49,7 @@ export function Icon({ n, size = 22, className }: { n: keyof typeof P | string; 
 export function Img({ src, alt, seed, className, eager }: { src: string | null | undefined; alt: string; seed: string; className?: string; eager?: boolean }) {
   const [bad, setBad] = useState(false);
   useEffect(() => setBad(false), [src]);
-  if (!src || bad) return <div className={`img ${className ?? ""}`} role="img" aria-label={alt}><FruitArt seed={seed} /></div>;
+  if (!src || bad) return <div className={`img ${className ?? ""}`} role={alt ? "img" : undefined} aria-label={alt || undefined}><Placeholder seed={seed} /></div>;
   return (
     <div className={`img ${className ?? ""}`}>
       <img src={src} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" onError={() => setBad(true)} />
@@ -89,7 +92,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
 export function Empty({ title, children, art }: { title: string; children?: ReactNode; art?: boolean }) {
   return (
     <div className="state">
-      {art && <div className="empty-art"><FruitArt seed={title} /></div>}
+      {art && <div className="empty-art" aria-hidden="true"><Icon n="leaf" size={32} /></div>}
       <h2>{title}</h2>
       {children}
     </div>
@@ -203,27 +206,29 @@ export function ProductCard({ p, eager }: { p: Card; eager?: boolean }) {
   const soldOut = !p.inStock && !p.allowPreorder;
   return (
     <article className="pcard">
+      <div className="pcard-badges">
+        {soldOut && <span className="badge dark">Tạm hết</span>}
+        {!p.inStock && p.allowPreorder && <span className="badge accent">Đặt trước</span>}
+        {p.sellByWeight && p.inStock && <span className="badge soft">Cân theo ký</span>}
+      </div>
       <Link to={`/san-pham/${encodeURIComponent(p.slug)}`} className="pcard-link" aria-label={`${p.name}, ${money(p.price)} một ${unitName(p.baseUnit)}`}>
         <Img src={p.imageUrl} alt="" seed={p.name} eager={eager} className="pcard-img" />
-        <div className="pcard-badges">
-          {soldOut && <span className="badge dark">Tạm hết</span>}
-          {!p.inStock && p.allowPreorder && <span className="badge accent">Đặt trước</span>}
-          {p.sellByWeight && p.inStock && <span className="badge soft">Cân theo ký</span>}
-        </div>
         <div className="pcard-body">
+          <p className="origin">{p.origin ?? ""}</p>
           <h3>{p.name}</h3>
-          {p.origin && <p className="origin">{p.origin}</p>}
-          <p className="price"><strong>{money(p.price)}</strong><span>/{unitName(p.baseUnit)}</span></p>
         </div>
       </Link>
-      <button
-        className="btn sm add"
-        disabled={soldOut}
-        onClick={() => cartActions.add(p)}
-        aria-label={soldOut ? `${p.name} tạm hết hàng` : `Thêm ${p.name} vào giỏ`}
-      >
-        <Icon n="plus" size={16} /> Thêm
-      </button>
+      <div className="pcard-foot">
+        <p className="price"><strong>{money(p.price)}</strong><span>/{unitName(p.baseUnit)}</span></p>
+        <button
+          className="btn sm add"
+          disabled={soldOut}
+          onClick={() => cartActions.add(p)}
+          aria-label={soldOut ? `${p.name} tạm hết hàng` : `Thêm ${p.name} vào giỏ`}
+        >
+          <Icon n="plus" size={18} /><span className="add-t">Thêm vào giỏ</span>
+        </button>
+      </div>
     </article>
   );
 }

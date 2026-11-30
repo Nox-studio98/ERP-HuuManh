@@ -17,6 +17,9 @@ function load(): Promise<SiteInfo | null> {
   return inflight;
 }
 
+/** Bản đã tải (nếu có) — cho những nơi ngoài React (tiêu đề trang). */
+export const siteSnapshot = () => cache;
+
 /** null khi chưa tải xong hoặc lỗi: giao diện vẫn dựng được bằng phần mặc định. */
 export function useSite(): SiteInfo | null {
   const [site, setSite] = useState<SiteInfo | null>(cache);

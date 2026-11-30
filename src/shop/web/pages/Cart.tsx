@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { DistrictOptions } from "../lib/geo";
 import { money, num, unitName } from "../lib/format";
 import { Link, navigate, usePageMeta } from "../lib/router";
-import { announce, cartActions, estLine, prefs, ss, unitPriceOf, useCart } from "../lib/store";
+import { announce, cartActions, estLine, prefs, ss, unitPriceOf, useCart, useDistrict } from "../lib/store";
 import { cartSubtotalEst, useDelivery, useQuote } from "../lib/quote";
 import { Empty, Icon, Img, Notice, Stepper } from "../ui";
 import { DiscountRows, VoucherBox, useVoucher } from "../lib/voucher";
@@ -24,7 +24,7 @@ export function CartPage() {
   usePageMeta("Giỏ hàng");
   const cart = useCart();
   const [reNote] = useState(() => { const n = ss.get("hm_reorder_note"); if (n) ss.del("hm_reorder_note"); return n; });
-  const [district, setDistrict] = useState(prefs.getDistrict());
+  const district = useDistrict();
   const dl = useDelivery(district);
   const vc = useVoucher();
   const { quote, loading, error } = useQuote(cart, { district, voucherCode: vc.code || undefined });
@@ -60,6 +60,13 @@ export function CartPage() {
       <h1>Giỏ hàng <small>({cart.length} mặt hàng)</small></h1>
       {reNote && <Notice kind="warn">{reNote}</Notice>}
       <div className="cart-grid">
+        <div style={{ minWidth: 0 }}>
+        {dl.zone?.freeOver != null && quote?.zone && (
+          <div className="free-bar" data-testid="free-ship">
+            <div className="fb-t"><span>{freeLeft && freeLeft > 0 ? `Còn ${money(freeLeft)} nữa để được miễn phí giao` : "Đơn của bạn được miễn phí giao hàng"}</span><span>{money(subtotal)} / {money(dl.zone.freeOver)}</span></div>
+            <div className="fb-track" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((subtotal / Math.max(1, dl.zone.freeOver)) * 100))}%` }} /></div>
+          </div>
+        )}
         <ul className="lines" aria-label="Sản phẩm trong giỏ">
           {cart.map((it) => {
             const l = byId.get(it.productId);
@@ -83,13 +90,14 @@ export function CartPage() {
             );
           })}
         </ul>
+        </div>
 
         <aside className="summary" aria-label="Tóm tắt đơn hàng">
           <h2>Tóm tắt</h2>
           {priceNote.length > 0 && <Notice kind="warn">Giá đã được cập nhật:<ul>{priceNote.map((n) => <li key={n}>{n}</li>)}</ul></Notice>}
           <div className="field">
             <label htmlFor="district">Giao đến quận/huyện</label>
-            <select id="district" value={district} onChange={(e) => { setDistrict(e.target.value); prefs.setDistrict(e.target.value); }}>
+            <select id="district" value={district} onChange={(e) => prefs.setDistrict(e.target.value)}>
               <option value="">Chọn quận/huyện…</option>
               <DistrictOptions />
             </select>
@@ -103,11 +111,13 @@ export function CartPage() {
           </dl>
           {hasWeight && <p className="weight-note"><Icon n="info" size={16} /> Giá tạm tính, chốt theo cân thực tế. Cửa hàng sẽ báo nếu chênh lệch lớn.</p>}
           {district && quote && !quote.zone && !loading && <p className="hint err" role="alert">Chưa hỗ trợ giao hàng tới {district}.</p>}
-          {freeLeft != null && freeLeft > 0 && quote?.zone && <p className="hint">Mua thêm {money(freeLeft)} để được miễn phí giao hàng.</p>}
           {dl.zone && dl.zone.minOrder > 0 && <p className="hint">Đơn tối thiểu {money(dl.zone.minOrder)} cho khu vực này.</p>}
           {cartIssues.map((i) => <p key={i.code} className="hint err" role="alert">{i.message}</p>)}
           {error && <p className="hint err" role="alert">{error.message}</p>}
-          <button className="btn lg block" disabled={blocked || !!error} onClick={() => navigate("/thanh-toan")}>Tiến hành đặt hàng</button>
+          <div className="cart-cta">
+            <span className="cc-t"><small>Tổng cộng</small><strong>{money(quote?.total ?? subtotal)}</strong></span>
+            <button className="btn lg block" disabled={blocked || !!error} onClick={() => navigate("/thanh-toan")}>Tiến hành đặt hàng</button>
+          </div>
           <Link to="/san-pham" className="btn ghost block">Tiếp tục mua sắm</Link>
         </aside>
       </div>

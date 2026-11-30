@@ -12,9 +12,9 @@ export function StaticPage({ slug }: { slug: string }) {
   if (loading) return <div className="wrap page"><Loading /></div>;
   if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
   return (
-    <article className="wrap page narrow-lg post-page static-page">
+    <div className="wrap page narrow-lg"><article className="post-page static-page">
       <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true">/</span><span>{data.title}</span></nav>
       <Markdown source={data.bodyMd} />
-    </article>
+    </article></div>
   );
 }
