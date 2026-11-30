@@ -109,7 +109,8 @@ main:focus { outline: none; }
 
 .top { position: sticky; top: 0; z-index: 40; background: var(--brand); color: #fff; }
 .top-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand tools" "search search"; gap: 10px 10px; align-items: center; padding-top: 12px; padding-bottom: 12px; }
-.brand { grid-area: brand; display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; min-width: 0; }
+.top-in > .brand { grid-area: brand; }
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; min-width: 0; }
 .brand:hover { color: #fff; }
 .brand-name { overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: 1.05rem; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
 .brand-name small { display: block; font-weight: 500; font-size: .7rem; opacity: .85; margin-top: 2px; letter-spacing: 0; }
@@ -514,7 +515,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); outline:
 .slot.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
 .slot.off { opacity: .6; cursor: not-allowed; background: var(--surface-2); } .slot.off strong { text-decoration: line-through; } .slot small { color: var(--bad); font-weight: 600; }
 .slot:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-.mini-lines { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; max-height: 320px; overflow: auto; }
+.mini-lines { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 10px; max-height: 320px; overflow: auto; }
 .mini-lines.big { max-height: none; }
 .mini-lines li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .mini-lines .img { width: 48px; height: 48px; border-radius: 6px; }
@@ -730,3 +731,9 @@ table.qo { width: 100%; border-collapse: collapse; }
 .ncc-top .ncc-who-name small { color: #d4e6da; }
 .ncc-top-in { padding-top: 10px; padding-bottom: 10px; }
 .ncc-auth .brand, .ncc-auth .brand-name { color: var(--brand-deep); }
+#root { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+#root > main { flex: 1 0 auto; }
+#root > .foot { margin-top: 24px; }
+body.has-cartbar { padding-bottom: calc(var(--tab-h) + 76px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { body.has-cartbar { padding-bottom: 0; } }
+@media (max-width: 899px) { .line-ctl .btn.danger { display: none; } }

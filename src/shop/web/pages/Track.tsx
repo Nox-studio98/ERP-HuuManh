@@ -27,6 +27,9 @@ export function TransferPanel({ t, code }: { t: Transfer; code: string }) {
   const bank = t.bankName ?? `Ngân hàng (mã ${t.bankBin})`;
   return (
     <section className="card-box transfer" aria-labelledby="h-tr" data-testid="transfer">
+      <ol className="steps" aria-label="Các bước">
+        <li className="done">Đặt hàng</li><li className="on">Chuyển khoản</li><li>Cửa hàng xác nhận</li><li>Giao hàng</li>
+      </ol>
       <h2 id="h-tr">Chuyển khoản để hoàn tất đơn</h2>
       {expired ? <Notice kind="err">Yêu cầu chuyển khoản đã hết hạn. Nếu đơn bị huỷ, vui lòng đặt lại; nếu bạn đã chuyển, cửa hàng sẽ đối soát và liên hệ.</Notice> : (
         <p className="muted">Quét mã bằng ứng dụng ngân hàng hoặc chuyển thủ công theo thông tin dưới đây.{mm && <> Đơn được giữ trong <strong>{mm}</strong>.</>}</p>
@@ -44,6 +47,7 @@ export function TransferPanel({ t, code }: { t: Transfer; code: string }) {
           <div><dt>Nội dung</dt><dd><strong className="mono" data-testid="tr-content">{t.content}</strong><CopyButton text={t.content} what="nội dung chuyển khoản" /></dd></div>
         </dl>
       </div>
+      {!expired && <p className="waiting" role="status"><i aria-hidden="true" />Đang chờ tiền về. Trang tự cập nhật khi nhận được.</p>}
       <p className="hint">Giữ nguyên nội dung chuyển khoản <strong>{t.content}</strong> và chuyển <strong>đúng số tiền</strong>: đơn được xác nhận tự động trong vài giây. Chuyển sai số tiền thì cửa hàng phải xử lý thủ công.</p>
     </section>
   );
@@ -169,7 +173,7 @@ export function OrderPanel({ o, token, phone4, onChange, placed, me: meMode, onC
       <div className="order-cols">
         <section className="card-box" aria-labelledby="h-tl">
           <h2 id="h-tl">Tiến trình đơn hàng</h2>
-          <ol className="timeline" data-testid="timeline">
+          <ol className="timeline h" data-testid="timeline">
             {o.events.map((e, i) => (
               <li key={i} className={i === o.events.length - 1 ? "last" : ""}>
                 <span className="dot" aria-hidden="true" />

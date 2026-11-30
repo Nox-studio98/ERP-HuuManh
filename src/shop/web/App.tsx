@@ -147,9 +147,11 @@ function TabBar({ path, hide }: { path: string; hide: boolean }) {
 /** Thanh giỏ nổi (điện thoại): hiện khi giỏ có hàng, ở các trang xem hàng. */
 function CartBar({ path }: { path: string }) {
   const cart = useCart();
-  if (!cart.length) return null;
+  const show0 = cart.length > 0;
   const show = path === "/" || path === "/san-pham" || path === "/gio-qua" || path.startsWith("/bai-viet") || path.startsWith("/trang/") || path === "/tai-khoan" || path.startsWith("/tai-khoan/");
-  if (!show) return null;
+  const visible = show0 && show;
+  useEffect(() => { document.body.classList.toggle("has-cartbar", visible); return () => document.body.classList.remove("has-cartbar"); }, [visible]);
+  if (!visible) return null;
   return (
     <div className="cartbar">
       <span className="cb-t"><small>{cart.length} món · tạm tính</small><strong>{money(cartSubtotalEst(cart))}</strong></span>
