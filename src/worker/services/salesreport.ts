@@ -3,6 +3,8 @@
  * `where` là điều kiện SQL trên bảng orders (alias o); luôn chỉ tính đơn status='completed'
  * (đơn bán trừ đơn trả). Đơn nháp/huỷ không bao giờ được tính.
  */
+import { netTotalSql } from "../lib/revenue-sql";
+
 export async function salesSummary(db: D1Database, where: string, params: unknown[], opts: { closedAt?: string | null } = {}) {
   // R2-INV-01: ca ĐÃ CHỐT tính đơn theo trạng thái lúc chốt — đơn huỷ SAU khi chốt (voided_at > closed_at) vẫn thuộc ca
   const snap = !!opts.closedAt;
@@ -13,9 +15,9 @@ export async function salesSummary(db: D1Database, where: string, params: unknow
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END),0) AS saleCount,
-         COALESCE(SUM(CASE WHEN o.kind='sale' THEN o.total ELSE 0 END),0) AS saleTotal,
+         COALESCE(SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE 0 END),0) AS saleTotal,
          COALESCE(SUM(CASE WHEN o.kind='return' THEN 1 ELSE 0 END),0) AS returnCount,
-         COALESCE(SUM(CASE WHEN o.kind='return' THEN o.total ELSE 0 END),0) AS returnTotal,
+         COALESCE(SUM(CASE WHEN o.kind='return' THEN ${netTotalSql()} ELSE 0 END),0) AS returnTotal,
          COALESCE(SUM(CASE WHEN o.kind='sale' THEN o.charges_total ELSE -o.charges_total END),0) AS otherCharges
        FROM orders o WHERE ${base}`,
     )
@@ -23,7 +25,7 @@ export async function salesSummary(db: D1Database, where: string, params: unknow
     .first<{ saleCount: number; saleTotal: number; returnCount: number; returnTotal: number; otherCharges: number }>();
   const byChannel = await db
     .prepare(
-      `SELECT o.channel, COUNT(*) AS orders, SUM(CASE WHEN o.kind='sale' THEN o.total ELSE -o.total END) AS revenue
+      `SELECT o.channel, COUNT(*) AS orders, SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue
          FROM orders o WHERE ${base} GROUP BY o.channel ORDER BY revenue DESC`,
     )
     .bind(...params)

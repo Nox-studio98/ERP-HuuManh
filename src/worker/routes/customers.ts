@@ -450,9 +450,10 @@ customerRoutes.get("/customers/:id/history", requirePerm("b2b.view"), async (c) 
       .bind(id)
       .all<any>()
   ).results;
+  // A11-01: doanh thu theo tháng = tiền hàng chưa thuế (invoices.subtotal)
   const rev = (
     await db
-      .prepare(`SELECT substr(issue_date,1,7) AS month, SUM(total) AS revenue FROM invoices WHERE customer_id = ? AND status = 'open' GROUP BY 1 ORDER BY 1`)
+      .prepare(`SELECT substr(issue_date,1,7) AS month, SUM(subtotal) AS revenue FROM invoices WHERE customer_id = ? AND status = 'open' GROUP BY 1 ORDER BY 1`)
       .bind(id)
       .all<any>()
   ).results;
