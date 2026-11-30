@@ -328,7 +328,7 @@ body.no-tabbar .cartbar { bottom: 12px; }
 .reorder-item .btn { width: 44px; padding: 0; flex: none; }
 .promises { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 900px) { .promises { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
-.promises > div { background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.promises > li > div { height: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .promises b { font-weight: 600; } .promises span { font-size: .8125rem; color: var(--muted); }
 .posts { display: grid; gap: 12px; }
 @media (min-width: 720px) { .posts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
