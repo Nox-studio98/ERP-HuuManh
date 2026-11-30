@@ -172,3 +172,33 @@ describe("sao kê khách mẹ gom theo chi nhánh", () => {
     expect((await api("owner", "GET", `${V}/debts/statements/customer/${p.cid}`)).body.byBranch).toBeUndefined();
   });
 });
+
+describe("N7 chấp nhận thiếu một chạm", () => {
+  it("thiếu ≤ ngưỡng: xoá nợ ngay lên hoá đơn của yêu cầu; làm lần hai bị chặn; thiếu lớn: chờ duyệt", async () => {
+    const p = await parent([[0, 500_000, "2026-01-01"], [1, 400_000, "2026-01-02"]]);
+    const r = await post({ customerId: p.cid, mode: "oldest" });
+    const t = tx(r.body.code, 870_000); // thiếu 30.000 ≤ 50.000
+    expect((await hook(t)).body).toEqual({ success: true });
+    const a = await api("accountant", "POST", `${V}/debts/collect-requests/${r.body.id}/accept-shortfall`, { reason: "Khách trừ hàng hỏng" });
+    expect(a.status).toBe(201);
+    expect(a.body).toMatchObject({ status: "posted", amount: 30_000 });
+    const br = await api("owner", "GET", `${V}/debts/customers/${p.cid}/by-branch`);
+    expect(br.body.total).toBe(0);
+    expect((await api("owner", "POST", `${V}/debts/collect-requests/${r.body.id}/accept-shortfall`, { reason: "Lại" })).status).toBe(409);
+    expect((await api("owner", "GET", `${V}/debts/collect-requests/${r.body.id}`)).body.shortfallAdjustmentId).toBeGreaterThan(0);
+
+    const p2 = await parent([[0, 900_000, "2026-01-01"]]);
+    const r2 = await post({ customerId: p2.cid, mode: "oldest" });
+    expect((await hook(tx(r2.body.code, 800_000))).body).toEqual({ success: true }); // thiếu 100.000 > 50.000
+    const big = await api("accountant", "POST", `${V}/debts/collect-requests/${r2.body.id}/accept-shortfall`, { reason: "Giảm giá theo thoả thuận" });
+    expect(big.status).toBe(201);
+    expect(big.body.status).toBe("pending_approval");
+    expect(big.body.approvalId).toBeGreaterThan(0);
+    expect((await api("owner", "GET", `${V}/debts/customers/${p2.cid}/by-branch`)).body.total).toBe(100_000); // chưa xoá cho tới khi duyệt
+    // không thiếu → từ chối
+    const p3 = await parent([[0, 100_000, "2026-01-01"]]);
+    const r3 = await post({ customerId: p3.cid, mode: "oldest" });
+    await hook(tx(r3.body.code, 100_000));
+    expect((await api("owner", "POST", `${V}/debts/collect-requests/${r3.body.id}/accept-shortfall`, { reason: "abc" })).status).toBe(422);
+  });
+});

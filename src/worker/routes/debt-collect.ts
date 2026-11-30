@@ -1,13 +1,16 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
-import { requirePerm } from "../lib/rbac";
+import { can, requirePerm } from "../lib/rbac";
+import { nextCode } from "../lib/codes";
+import { getSettingInt } from "../services/settings";
+import { assertPeriodOpen } from "../services/period";
 import { AppError, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { vnDate } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { openB2bExposure } from "../services/debt";
-import { openDocs } from "../services/debt-ledger";
+import { allocStmt, camel, openDocs, planOldestFirst } from "../services/debt-ledger";
 import { assertStmt } from "../services/guard";
 import { parseBody } from "../services/http";
 import { collectTargets, PAY_CODE_DIGITS, sepayConfig, type CollectRow } from "../services/sepay";
@@ -107,6 +110,7 @@ async function view(db: D1Database, r: Awaited<ReturnType<typeof loadRequest>>) 
   return {
     id: r.id, code: r.code, customerId: r.customer_id, mode: r.mode, addressId: r.address_id, amount: r.amount, status: r.status, expiresAt: r.expires_at, createdAt: r.created_at, note: r.note,
     paidAmount: r.paid_amount, paidAt: r.paid_at, paymentId: r.payment_id,
+    shortfallAdjustmentId: (r as any).shortfall_adjustment_id ?? null,
     shortfall: r.status === "paid" ? Math.max(0, r.amount - (r.paid_amount ?? 0)) : 0, // khách chuyển thiếu
     unapplied: r.status === "paid" ? Math.max(0, (r.paid_amount ?? 0) - allocated) : 0, // khách chuyển dư → số dư có
     allocations: allocs,
@@ -192,4 +196,48 @@ debtCollectRoutes.post("/debts/collect-requests/:id/cancel", requirePerm("debt.w
     auditStmt(c, { action: "debt.collect_cancel", entity: "debt_collect_request", entityId: r.code, before: { status: "pending" }, after: { status: "cancelled" } }),
   ]);
   return c.json(await view(db, await loadRequest(db, r.id)));
+});
+
+/**
+ * N7: khách chuyển thiếu — chấp nhận một chạm: ghi xoá nợ phần thiếu (kèm lý do) lên các hoá đơn của yêu cầu còn nợ, cũ nhất trước.
+ * Phần thiếu ≤ debt.small_writeoff_vnd: ghi ngay; lớn hơn: chờ người có quyền debt.approve duyệt (như xoá nợ thường).
+ */
+debtCollectRoutes.post("/debts/collect-requests/:id/accept-shortfall", requirePerm("debt.write"), async (c) => {
+  const db = c.env.DB;
+  const user = c.get("user");
+  const b = await parseBody(c, z.object({ reason: z.string().trim().min(3).max(300) }));
+  const r = await loadRequest(db, Number(c.req.param("id")));
+  if (r.status !== "paid") throw conflict("not_paid", "Yêu cầu chưa nhận được tiền");
+  if ((r as any).shortfall_adjustment_id) throw conflict("already_done", "Phần thiếu đã được xử lý");
+  const shortfall = r.amount - (r.paid_amount ?? 0);
+  if (shortfall <= 0) throw new AppError(422, "no_shortfall", "Khách không chuyển thiếu");
+  await assertPeriodOpen(db, new Date(), "xoá nợ phần thiếu");
+  const docs = await collectTargets(db, r);
+  const total = docs.reduce((s, d) => s + d.outstanding, 0);
+  const amount = Math.min(shortfall, total);
+  if (amount <= 0) throw new AppError(422, "nothing_outstanding", "Các hoá đơn của yêu cầu này không còn nợ");
+  const small = await getSettingInt(db, "debt.small_writeoff_vnd", 50000);
+  const pending = amount > small && !can(user.role, "debt.approve");
+  const code = await nextCode(db, "DCN");
+  const plan = planOldestFirst(docs, amount);
+  const reason = `Chấp nhận thiếu ${r.code}: ${b.reason}`;
+  const stmts: D1PreparedStatement[] = [
+    assertStmt(db, "debt.collect_shortfall", `SELECT status = 'paid' AND shortfall_adjustment_id IS NULL FROM debt_collect_requests WHERE id = ?`, [r.id]),
+    db
+      .prepare(`INSERT INTO debt_adjustments(code, type, partner_type, partner_id, amount, status, reason, created_by, posted_at) VALUES (?, 'write_off', 'customer', ?, ?, ?, ?, ?, CASE WHEN ? = 'posted' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END)`)
+      .bind(code, r.customer_id, amount, pending ? "pending_approval" : "posted", reason, user.id, pending ? "pending_approval" : "posted"),
+    db.prepare(`UPDATE debt_collect_requests SET shortfall_adjustment_id = (SELECT id FROM debt_adjustments WHERE code = ?) WHERE id = ? AND shortfall_adjustment_id IS NULL`).bind(code, r.id),
+  ];
+  if (pending) {
+    stmts.push(
+      db
+        .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('debt_adjustment.post','debt_adjustment', CAST((SELECT id FROM debt_adjustments WHERE code = ?) AS TEXT), ?, ?, ?)`)
+        .bind(code, JSON.stringify({ code, type: "write_off", partnerType: "customer", partnerId: r.customer_id, amount, invoiceId: null, billId: null }), `Xoá nợ ${amount}đ do khách chuyển thiếu (${r.code})`, user.id),
+      db.prepare(`UPDATE debt_adjustments SET approval_id = (SELECT MAX(id) FROM approvals WHERE type='debt_adjustment.post' AND ref_id = CAST(debt_adjustments.id AS TEXT)) WHERE code = ?`).bind(code),
+    );
+  } else stmts.push(...plan.allocs.map((a) => allocStmt(db, a.doc, a.amount, { adjustmentCode: code })));
+  stmts.push(auditStmt(c, { action: "debt.write_off", entity: "debt_adjustment", entityId: code, after: { collectRequest: r.code, amount, shortfall, pending }, reason }));
+  await db.batch(stmts);
+  const adj = await db.prepare(`SELECT * FROM debt_adjustments WHERE code = ?`).bind(code).first<any>();
+  return c.json({ adjustment: camel(adj), status: adj.status, approvalId: adj.approval_id ?? null, amount }, 201);
 });
