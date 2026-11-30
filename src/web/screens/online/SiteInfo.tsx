@@ -4,7 +4,7 @@ import { Input, Spinner, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { DirtyBar, Section } from "./cms-kit";
 
-type Site = { name: string; tagline: string; hotline: string; zalo: string; email: string; address: string; hours: string; legalName: string; taxCode: string; legalLine: string; facebookUrl: string; zaloOaUrl: string };
+type Site = { name: string; tagline: string; hotline: string; zalo: string; email: string; address: string; hours: string; legalName: string; taxCode: string; legalLine: string; facebookUrl: string; zaloOaUrl: string; canEditLegal?: boolean };
 const FIELDS = ["name", "tagline", "hotline", "zalo", "email", "address", "hours", "legalName", "taxCode", "legalLine", "facebookUrl", "zaloOaUrl"] as const;
 
 const brand = (n: string) => n.split(/\s+[—–-]\s+/)[0] || "Rau Huy Hùng";
@@ -19,18 +19,19 @@ export function SiteInfoTab() {
   useEffect(() => { get("/cms/site").then((s: Site) => { setBase(s); setD(s); }).catch(() => undefined); }, []);
   if (!d || !base) return <Spinner />;
   const set = (k: keyof Site, v: string) => setD({ ...d, [k]: v });
+  const canLegal = base.canEditLegal !== false; // A11-08: chỉ chủ (settings.manage) đổi tên hộ kinh doanh, MST, dòng pháp lý
   const changed = FIELDS.filter((k) => d[k] !== base[k]);
   const save = async () => {
     setBusy(true);
     try {
       const body = Object.fromEntries(changed.map((k) => [k, d[k].trim()]));
-      const r: Site = await put("/cms/site", body);
+      const r: Site = await put("/cms/site", body); // r.canEditLegal đi kèm
       setBase(r); setD(r); toast("Đã lưu thông tin cửa hàng", "ok");
     } catch { /* toast */ } finally { setBusy(false); }
   };
   const footPages = (pages.data ?? []).filter((p) => p.status === "published" && p.inFooter);
   const f = (k: keyof Site, label: string, extra: Record<string, unknown> = {}, hint?: string) => (
-    <Input label={label} hint={hint} value={d[k]} onChange={(e) => set(k, e.target.value)} {...extra} />
+    <Input label={label} hint={hint} value={d[k] as string} onChange={(e) => set(k, e.target.value)} {...extra} />
   );
   return (
     <div className="stack">
@@ -49,9 +50,9 @@ export function SiteInfoTab() {
             {f("address", "Địa chỉ", { maxLength: 200 })}
             {f("hours", "Giờ mở cửa", { maxLength: 100, placeholder: "6:00 – 21:00, hằng ngày" })}
           </Section>
-          <Section title="Pháp lý" hint="Hiện ở chân trang theo quy định về website thương mại điện tử.">
-            <div className="grid2 cms-g2">{f("legalName", "Tên hộ kinh doanh", { maxLength: 150 })}{f("taxCode", "Mã số thuế (MST)", { maxLength: 20 })}</div>
-            {f("legalLine", "Dòng pháp lý cuối trang", { maxLength: 250 }, "Ví dụ: số đăng ký kinh doanh, nơi cấp.")}
+          <Section title="Pháp lý" hint={canLegal ? "Hiện ở chân trang theo quy định về website thương mại điện tử." : "Chỉ chủ cửa hàng được đổi các ô pháp lý (hiện ở chân trang theo quy định về website thương mại điện tử)."}>
+            <div className="grid2 cms-g2">{f("legalName", "Tên hộ kinh doanh", { maxLength: 150, disabled: !canLegal })}{f("taxCode", "Mã số thuế (MST)", { maxLength: 20, disabled: !canLegal })}</div>
+            {f("legalLine", "Dòng pháp lý cuối trang", { maxLength: 250, disabled: !canLegal }, "Ví dụ: số đăng ký kinh doanh, nơi cấp.")}
           </Section>
           <Section title="Mạng xã hội">
             {f("facebookUrl", "Liên kết Facebook", { maxLength: 300, type: "url", placeholder: "https://" }, "Để trống nếu chưa có; chân trang sẽ ẩn liên kết.")}

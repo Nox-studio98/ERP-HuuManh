@@ -43,10 +43,22 @@ describe("thông tin cửa hàng + /site", () => {
     expect((await api("manager", "PUT", `${B}/site`, { name: "" })).status).toBe(400);
     expect((await api("manager", "PUT", `${B}/site`, { khongCo: "x" })).status).toBe(422);
     const before = await audit("cms.site_update");
-    const ok = await api("manager", "PUT", `${B}/site`, { hotline: "0900 111 222", address: "12 Ngõ Thử, Hà Nội", hours: "6:00 – 21:00", taxCode: "0123456789", facebookUrl: "https://facebook.com/rauhuyhung", tagline: "Trái cây tươi" });
+    const ok = await api("manager", "PUT", `${B}/site`, { hotline: "0900 111 222", address: "12 Ngõ Thử, Hà Nội", hours: "6:00 – 21:00", facebookUrl: "https://facebook.com/rauhuyhung", tagline: "Trái cây tươi" });
     expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ hotline: "0900 111 222", address: "12 Ngõ Thử, Hà Nội", taxCode: "0123456789" });
+    expect(ok.body).toMatchObject({ hotline: "0900 111 222", address: "12 Ngõ Thử, Hà Nội", canEditLegal: false });
     expect(await audit("cms.site_update")).toBe(before + 1);
+    // A11-08: trường pháp lý chỉ chủ (settings.manage) đổi; quản lý gửi giá trị đang có thì không sao
+    for (const body of [{ taxCode: "0123456789" }, { legalName: "Hộ KD giả" }, { legalLine: "ĐKKD số 1" }]) {
+      const r = await api("manager", "PUT", `${B}/site`, body);
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe("legal_fields_owner_only");
+    }
+    expect((await api("manager", "GET", `${B}/site`)).body.taxCode).toBe("");
+    expect((await api("manager", "PUT", `${B}/site`, { taxCode: "" })).status).toBe(200);
+    const own = await api("owner", "PUT", `${B}/site`, { taxCode: "0123456789", legalName: "Hộ KD Hữu Mạnh" });
+    expect(own.status).toBe(200);
+    expect(own.body).toMatchObject({ taxCode: "0123456789", legalName: "Hộ KD Hữu Mạnh", canEditLegal: true });
+    expect((await api("manager", "PUT", `${B}/site`, { tagline: "Trái cây tươi", taxCode: "0123456789" })).status).toBe(200); // không đổi MST → được
     const s = await call("GET", "/api/site");
     expect(s.status).toBe(200);
     expect(s.res.headers.get("cache-control")).toContain("max-age");
