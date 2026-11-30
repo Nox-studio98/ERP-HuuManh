@@ -1,5 +1,5 @@
 // M20: sổ quỹ có số dư luỹ kế — đầu kỳ, tổng thu, tổng chi, tồn quỹ; mỗi dòng có số dư sau dòng đó.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Card } from "@astryxdesign/core/Card";
@@ -25,6 +25,7 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: "acc
 export function Ledger({ funds }: { funds: any[] }) {
   const real = funds.filter((f) => f.active && !["cod_clearing", "marketplace_clearing", "card_clearing"].includes(f.type));
   const [fundId, setFundId] = useState<string>(String(real[0]?.id ?? ""));
+  useEffect(() => { if (!fundId && real[0]) setFundId(String(real[0].id)); }, [fundId, real.length]); // quỹ tải xong sau khi màn mở
   const [range, setRange] = useState<DateRange>(() => rangeOf("month"));
   const led = useAsync(() => (fundId ? get(`/funds/${fundId}/ledger`, { from: range.from, to: range.to }, { silent: true }).catch(() => null) : Promise.resolve(null)), [fundId, range.from, range.to]);
   const d = led.data;

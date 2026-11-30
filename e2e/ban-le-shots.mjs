@@ -43,12 +43,12 @@ if (o1?.id) { await go(d.page, `/orders?open=${o1.id}`); await snap(d.page, "ban
 await go(d.page, "/orders"); await d.page.getByRole("button", { name: "Tìm nâng cao" }).click().catch(() => {}); await snap(d.page, "ban-le-hoa-don-tim-nang-cao-1440.png"); await d.page.keyboard.press("Escape");
 await go(d.page, "/shift-close"); await snap(d.page, "ban-le-dong-ca-1440.png");
 await d.page.getByRole("button", { name: "Thu / chi két trong ca" }).click().catch(() => {}); await snap(d.page, "ban-le-thu-chi-ket-1440.png"); await d.page.keyboard.press("Escape");
-await go(d.page, "/finance"); await d.page.getByRole("button", { name: "Sổ quỹ" }).click().catch(() => {}); await snap(d.page, "ban-le-so-quy-1440.png");
+await go(d.page, "/finance"); await d.page.getByRole("tab", { name: "Sổ quỹ" }).click().catch(() => {}); await snap(d.page, "ban-le-so-quy-1440.png");
 // mobile
 const m = await session(mobile);
 await go(m.page, "/pos"); await snap(m.page, "ban-le-ban-nhanh-390.png");
 await go(m.page, "/orders"); await snap(m.page, "ban-le-hoa-don-390.png");
 if (o1?.id) { await go(m.page, `/orders?open=${o1.id}`); await snap(m.page, "ban-le-hoa-don-chi-tiet-390.png"); }
 await go(m.page, "/shift-close"); await snap(m.page, "ban-le-dong-ca-390.png");
-await go(m.page, "/finance"); await m.page.getByRole("button", { name: "Sổ quỹ" }).click().catch(() => {}); await snap(m.page, "ban-le-so-quy-390.png");
+await go(m.page, "/finance"); await m.page.getByRole("tab", { name: "Sổ quỹ" }).click().catch(() => {}); await snap(m.page, "ban-le-so-quy-390.png");
 await browser.close();
