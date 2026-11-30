@@ -36,7 +36,7 @@ export const listCustomers = (f: Filters, sort: string, offset: number, limit: n
 export const getCustomer = (id: number) => get<any>(`/customers/${id}`);
 export const getGroups = () => get<{ items: Group[] }>("/customer-groups");
 export const getAreas = () => get<{ items: { area: string; n: number }[] }>("/customers/areas", undefined, { silent: true });
-export const getUsers = () => get<any>("/users", undefined, { silent: true });
+export const getUsers = () => get<any>("/users/assignable", undefined, { silent: true });
 
 export type Rule = { all: { field: string; op: string; value: number | string }[]; windowDays?: number };
 export type Group = {
