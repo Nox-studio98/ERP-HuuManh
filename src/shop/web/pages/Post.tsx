@@ -1,24 +1,29 @@
+import { VStack } from "@astryxdesign/core/Layout";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
 import { api } from "../lib/api";
+import { Content } from "../lib/content";
 import { fmtDate } from "../lib/format";
-import { Markdown } from "../lib/md";
-import { Link, usePageMeta } from "../lib/router";
-import { ErrorBox, Img, Loading, useAsync } from "../ui";
+import { usePageMeta } from "../lib/router";
+import { Crumbs, ErrorBox, Img, Loading, Page, useAsync } from "../kit";
 
 interface Post { slug: string; title: string; excerpt: string | null; bodyMd: string; coverUrl: string | null; publishedAt: string | null }
 
 export function PostPage({ slug }: { slug: string }) {
   const { data, error, loading, reload } = useAsync(() => api<Post>(`/posts/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Bài viết", data?.excerpt ?? undefined);
-  if (loading) return <div className="wrap page"><Loading /></div>;
-  if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (loading) return <Page><Loading /></Page>;
+  if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   return (
-    <div className="wrap page narrow-lg"><article className="post-page">
-      <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true">/</span><span>Bài viết</span></nav>
-      <h1>{data.title}</h1>
-      {data.publishedAt && <time className="muted" dateTime={data.publishedAt}>{fmtDate(data.publishedAt)}</time>}
-      {data.coverUrl && <Img src={data.coverUrl} alt="" seed={data.title} className="post-cover" eager />}
-      <Markdown source={data.bodyMd} />
-      <p><Link to="/san-pham" className="btn">Chọn trái cây ngay</Link></p>
-    </article></div>
+    <Page width={800} gap={5}>
+      <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Bài viết" }]} />
+      <VStack gap={2}>
+        <Heading level={1} type="display-3">{data.title}</Heading>
+        {data.publishedAt && <Text color="secondary" type="supporting" size="sm">{fmtDate(data.publishedAt)}</Text>}
+      </VStack>
+      {data.coverUrl && <Img src={data.coverUrl} alt="" ratio={16 / 9} eager />}
+      <Content source={data.bodyMd} />
+      <Button label="Chọn rau củ quả ngay" variant="primary" href="/san-pham" />
+    </Page>
   );
 }

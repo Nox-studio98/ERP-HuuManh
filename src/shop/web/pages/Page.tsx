@@ -1,7 +1,9 @@
+import { VStack } from "@astryxdesign/core/Layout";
+import { Heading } from "@astryxdesign/core/Text";
 import { api } from "../lib/api";
-import { Markdown } from "../lib/md";
-import { Link, usePageMeta } from "../lib/router";
-import { ErrorBox, Loading, useAsync } from "../ui";
+import { Content } from "../lib/content";
+import { usePageMeta } from "../lib/router";
+import { Crumbs, ErrorBox, Loading, Page, useAsync } from "../kit";
 
 interface StaticPage { slug: string; title: string; bodyMd: string; updatedAt: string | null }
 
@@ -9,12 +11,14 @@ interface StaticPage { slug: string; title: string; bodyMd: string; updatedAt: s
 export function StaticPage({ slug }: { slug: string }) {
   const { data, error, loading, reload } = useAsync(() => api<StaticPage>(`/pages/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Trang thông tin");
-  if (loading) return <div className="wrap page"><Loading /></div>;
-  if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (loading) return <Page><Loading /></Page>;
+  if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   return (
-    <div className="wrap page narrow-lg"><article className="post-page static-page">
-      <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true">/</span><span>{data.title}</span></nav>
-      <Markdown source={data.bodyMd} />
-    </article></div>
+    <Page width={800} gap={5}>
+      <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: data.title }]} />
+      <VStack gap={4} role="article" aria-label={data.title}>
+        <Content source={data.bodyMd} />
+      </VStack>
+    </Page>
   );
 }

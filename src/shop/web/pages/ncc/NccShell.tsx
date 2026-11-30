@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
+import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { LogOut } from "lucide-react";
 import { api, errMsg } from "../../lib/api";
-import { LogoMark } from "../../lib/art";
-import { Link, match, navigate, useLocation, usePageMeta } from "../../lib/router";
+import { match, navigate, useLocation, usePageMeta } from "../../lib/router";
 import { NccAuthContext, nccApi, useNcc, useNoIndex, type NccMe } from "../../lib/ncc";
 import { announce } from "../../lib/store";
 import { useTurnstile } from "../../lib/turnstile";
-import { Field, Icon, Loading, Notice } from "../../ui";
+import { Empty, Loading, Notice, Page, s, useMobile } from "../../kit";
 import { NccOrderDetailPage, NccOrdersPage } from "./NccOrders";
 import { NccDebtPage, NccPaymentsPage } from "./NccMoney";
 import { NccAccountPage } from "./NccAccount";
@@ -13,25 +22,28 @@ import { NccAccountPage } from "./NccAccount";
 /** Cổng nhà cung cấp /ncc — vỏ ứng dụng, đăng nhập, đặt mật khẩu từ link mời. Phiên riêng (cookie __Host-ncc), không dùng chung phiên khách. */
 
 const TABS = [
-  { to: "/ncc", n: "box", t: "Đơn đặt hàng", on: (p: string) => p === "/ncc" || p.startsWith("/ncc/don") },
-  { to: "/ncc/cong-no", n: "receipt", t: "Công nợ", on: (p: string) => p.startsWith("/ncc/cong-no") },
-  { to: "/ncc/thanh-toan", n: "card", t: "Thanh toán", on: (p: string) => p.startsWith("/ncc/thanh-toan") },
-  { to: "/ncc/tai-khoan", n: "user", t: "Tài khoản", on: (p: string) => p.startsWith("/ncc/tai-khoan") },
+  { to: "/ncc", k: "orders", t: "Đơn đặt hàng", on: (p: string) => p === "/ncc" || p.startsWith("/ncc/don") },
+  { to: "/ncc/cong-no", k: "debt", t: "Công nợ", on: (p: string) => p.startsWith("/ncc/cong-no") },
+  { to: "/ncc/thanh-toan", k: "pay", t: "Thanh toán", on: (p: string) => p.startsWith("/ncc/thanh-toan") },
+  { to: "/ncc/tai-khoan", k: "acc", t: "Tài khoản", on: (p: string) => p.startsWith("/ncc/tai-khoan") },
 ];
 
 const safeNext = (n: string | null) => (n && /^\/ncc(\/|$|\?)/.test(n) && !/^\/ncc\/(dang-nhap|dat-mat-khau)/.test(n) ? n : "/ncc");
 
-function Brand({ sub, onLight }: { sub?: string; onLight?: boolean }) {
+function NccTop({ end }: { end?: ReactNode }) {
   return (
-    <Link to="/ncc" className="brand" aria-label="Rau Huy Hùng — cổng nhà cung cấp">
-      <LogoMark size={48} tone={onLight ? "light" : "dark"} />
-      <span className="brand-name">Rau Huy Hùng<small>{sub ?? "Cổng nhà cung cấp"}</small></span>
-    </Link>
+    <TopNav
+      label="Cổng nhà cung cấp"
+      xstyle={s.navInset}
+      heading={<TopNavHeading logo={<img src="/logo-256.webp" width={40} height={40} alt="" />} heading="Rau Huy Hùng · Cổng nhà cung cấp" headingHref="/ncc" />}
+      endContent={end}
+    />
   );
 }
 
 function Frame({ children }: { children: ReactNode }) {
   const { me, setMe } = useNcc();
+  const mobile = useMobile();
   const path = useLocation().split("?")[0].replace(/\/+$/, "") || "/ncc";
   const [busy, setBusy] = useState(false);
   const logout = async () => {
@@ -40,45 +52,37 @@ function Frame({ children }: { children: ReactNode }) {
     setMe(null);
     navigate("/ncc/dang-nhap", true);
   };
+  const cur = TABS.find((t) => t.on(path))?.k ?? "orders";
   return (
-    <div className="ncc">
-      <header className="top ncc-top">
-        <div className="wrap ncc-top-in">
-          <Brand />
-          <nav className="ncc-nav" aria-label="Điều hướng cổng nhà cung cấp">
-            {TABS.map((t) => <Link key={t.to} to={t.to} className={t.on(path) ? "on" : ""} aria-current={t.on(path) ? "page" : undefined}>{t.t}</Link>)}
-          </nav>
-          <div className="ncc-who">
-            <span className="ncc-who-name"><strong>{me?.supplier.name}</strong><small>{me?.fullName}</small></span>
-            <button className="btn sm ghost" onClick={logout} disabled={busy} aria-label="Đăng xuất"><Icon n="logout" size={18} /><span className="lbl">Đăng xuất</span></button>
-          </div>
-        </div>
-      </header>
-      <main id="main" tabIndex={-1} className="wrap page ncc-main">{children}</main>
-      <nav className="tabbar" aria-label="Điều hướng nhanh">
-        {TABS.map((t) => (
-          <Link key={t.to} to={t.to} className={t.on(path) ? "on" : ""} aria-current={t.on(path) ? "page" : undefined}>
-            <span className="ti"><Icon n={t.n} size={24} /></span><span>{t.t}</span>
-          </Link>
-        ))}
-      </nav>
-    </div>
+    <AppShell height="auto" variant="section" contentPadding={0}
+      topNav={<NccTop end={
+        <HStack gap={2} vAlign="center">
+          {!mobile && <VStack gap={0} hAlign="end" align="end"><Text weight="semibold">{me?.supplier.name}</Text><Text type="supporting" size="sm" color="secondary">{me?.fullName}</Text></VStack>}
+          <Button label="Đăng xuất" variant="ghost" size="sm" icon={<Icon icon={LogOut} />} isIconOnly={mobile} isLoading={busy} onClick={logout}>{mobile ? undefined : "Đăng xuất"}</Button>
+        </HStack>
+      } />}>
+      <Page width={1100} gap={5}>
+        <TabList value={cur} onChange={() => {}} hasDivider overflow="scroll">
+          {TABS.map((t) => <Tab key={t.k} value={t.k} label={t.t} href={t.to} />)}
+        </TabList>
+        {children}
+      </Page>
+    </AppShell>
   );
 }
 
 function AuthShell({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
-    <div className="ncc ncc-auth">
-      <div className="wrap ncc-auth-in">
-        <Brand onLight />
-        <div className="auth-card">
-          <h1>{title}</h1>
-          {sub && <p className="muted">{sub}</p>}
-          {children}
-        </div>
-        <p className="ncc-auth-foot muted small">Cổng dành riêng cho nhà cung cấp của Rau Huy Hùng. Chưa có tài khoản? Vui lòng liên hệ cửa hàng để được mời.</p>
-      </div>
-    </div>
+    <AppShell height="auto" variant="section" contentPadding={0} topNav={<NccTop />}>
+      <Page width={520} gap={5}>
+        <VStack gap={1}>
+          <Heading level={1}>{title}</Heading>
+          {sub && <Text color="secondary">{sub}</Text>}
+        </VStack>
+        <Card padding={5}><VStack gap={4}>{children}</VStack></Card>
+        <Text type="supporting" size="sm" color="secondary">Cổng dành riêng cho nhà cung cấp của Rau Huy Hùng. Chưa có tài khoản? Vui lòng liên hệ cửa hàng để được mời.</Text>
+      </Page>
+    </AppShell>
   );
 }
 
@@ -92,8 +96,8 @@ function LoginPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (me) navigate(next, true); }, [me, next]);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     setErr(null);
     if (!email.trim() || !pw) { setErr("Vui lòng nhập email và mật khẩu."); return; }
     setBusy(true);
@@ -107,13 +111,15 @@ function LoginPage() {
   return (
     <AuthShell title="Đăng nhập" sub="Xem đơn đặt hàng, công nợ và thanh toán với Rau Huy Hùng.">
       <form onSubmit={submit} noValidate>
-        <Field id="ncc-email" label="Email">{(p) => <input {...p} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-        <Field id="ncc-pw" label="Mật khẩu">{(p) => <input {...p} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
-        {ts.node}
-        {err && <Notice kind="err">{err}</Notice>}
-        <button className="btn lg block" type="submit" disabled={busy || !ts.ready}>{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
+        <VStack gap={4}>
+          <TextInput label="Email" type="email" autoComplete="username" value={email} onChange={setEmail} onEnter={() => submit()} />
+          <TextInput label="Mật khẩu" type="password" autoComplete="current-password" value={pw} onChange={setPw} onEnter={() => submit()} />
+          {ts.node}
+          {err && <Notice kind="err">{err}</Notice>}
+          <Button type="submit" label={busy ? "Đang đăng nhập…" : "Đăng nhập"} variant="primary" size="lg" width="100%" isLoading={busy} isDisabled={!ts.ready} />
+          <Text type="supporting" size="sm" color="secondary">Quên mật khẩu? Liên hệ cửa hàng để nhận link đặt lại.</Text>
+        </VStack>
       </form>
-      <p className="auth-links"><span className="muted">Quên mật khẩu? Liên hệ cửa hàng để nhận link đặt lại.</span></p>
     </AuthShell>
   );
 }
@@ -138,8 +144,8 @@ function SetPasswordPage() {
     if (!token) return;
     api<typeof info>("/ncc/auth/invite", { body: { token } }).then(setInfo, (e) => setBad(errMsg(e)));
   }, [token]);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     setErr(null);
     if (pw.length < 10) { setErr("Mật khẩu tối thiểu 10 ký tự."); return; }
     if (pw !== pw2) { setErr("Hai mật khẩu chưa giống nhau."); return; }
@@ -151,17 +157,19 @@ function SetPasswordPage() {
       navigate("/ncc", true);
     } catch (x) { setErr(errMsg(x)); ts.reset(); } finally { setBusy(false); }
   };
-  if (bad) return <AuthShell title="Liên kết không dùng được"><Notice kind="err">{bad}</Notice><Link to="/ncc/dang-nhap" className="btn lg block ghost">Về trang đăng nhập</Link></AuthShell>;
+  if (bad) return <AuthShell title="Liên kết không dùng được"><Notice kind="err">{bad}</Notice><Button label="Về trang đăng nhập" variant="secondary" href="/ncc/dang-nhap" /></AuthShell>;
   if (!info) return <AuthShell title="Đang kiểm tra liên kết…"><Loading /></AuthShell>;
   return (
     <AuthShell title={info.firstTime ? "Chào mừng bạn" : "Đặt lại mật khẩu"} sub={`${info.fullName} · ${info.supplierName}`}>
-      <p className="small muted">Tên đăng nhập của bạn là <strong className="wrap-any">{info.email}</strong>.</p>
       <form onSubmit={submit} noValidate>
-        <Field id="sp-pw" label="Mật khẩu mới" hint="Tối thiểu 10 ký tự.">{(p) => <input {...p} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
-        <Field id="sp-pw2" label="Nhập lại mật khẩu">{(p) => <input {...p} type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />}</Field>
-        {ts.node}
-        {err && <Notice kind="err">{err}</Notice>}
-        <button className="btn lg block" type="submit" disabled={busy || !ts.ready}>{busy ? "Đang lưu…" : info.firstTime ? "Đặt mật khẩu và vào cổng" : "Lưu mật khẩu mới"}</button>
+        <VStack gap={4}>
+          <Text type="supporting" size="sm" color="secondary">Tên đăng nhập của bạn là <b>{info.email}</b>.</Text>
+          <TextInput label="Mật khẩu mới" type="password" autoComplete="new-password" description="Tối thiểu 10 ký tự." value={pw} onChange={setPw} />
+          <TextInput label="Nhập lại mật khẩu" type="password" autoComplete="new-password" value={pw2} onChange={setPw2} />
+          {ts.node}
+          {err && <Notice kind="err">{err}</Notice>}
+          <Button type="submit" label={busy ? "Đang lưu…" : info.firstTime ? "Đặt mật khẩu và vào cổng" : "Lưu mật khẩu mới"} variant="primary" size="lg" width="100%" isLoading={busy} isDisabled={!ts.ready} />
+        </VStack>
       </form>
     </AuthShell>
   );
@@ -169,7 +177,7 @@ function SetPasswordPage() {
 
 function NotFound() {
   usePageMeta("Không tìm thấy trang");
-  return <div className="state"><h1>Không tìm thấy trang</h1><Link to="/ncc" className="btn">Về đơn đặt hàng</Link></div>;
+  return <Empty title="Không tìm thấy trang" actions={<Button label="Về đơn đặt hàng" variant="primary" href="/ncc" />} />;
 }
 
 export default function NccApp() {
@@ -198,8 +206,7 @@ export default function NccApp() {
   let m: Record<string, string> | null;
   if (path === "/ncc/dat-mat-khau") body = <SetPasswordPage />;
   else if (path === "/ncc/dang-nhap") body = <LoginPage />;
-  else if (!ready) body = <div className="ncc"><Loading /></div>;
-  else if (!me) body = <div className="ncc"><Loading /></div>;
+  else if (!ready || !me) body = <Loading />;
   else {
     let page: ReactNode;
     if (path === "/ncc") page = <NccOrdersPage />;

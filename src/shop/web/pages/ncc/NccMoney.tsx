@@ -1,14 +1,34 @@
 import { useState } from "react";
+import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Divider } from "@astryxdesign/core/Divider";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Download } from "lucide-react";
 import { addDaysYmd } from "./util";
 import { fmtDate, money, todayVN } from "../../lib/format";
 import { DOC_LABEL, downloadCsv, METHOD_LABEL, nccApi, type NccBill, type NccStatementLine } from "../../lib/ncc";
-import { Link, usePageMeta } from "../../lib/router";
-import { Empty, ErrorBox, Field, Icon, Loading, useAsync } from "../../ui";
+import { usePageMeta } from "../../lib/router";
+import { DateField, Empty, ErrorBox, Loading, MoneyRow, ResponsiveTable, useAsync } from "../../kit";
 
 /** Công nợ + sao kê, và lịch sử thanh toán — chỉ dữ liệu của chính nhà cung cấp, khớp sổ công nợ phải trả của cửa hàng. */
 
 interface DebtRes { asOf: string; summary: { balance: number; outstanding: number; overdueAmount: number; overdueCount: number; prepaid: number }; bills: NccBill[] }
 interface StRes { from: string; to: string; opening: number; lines: NccStatementLine[]; closing: number; totals: { debit: number; credit: number }; truncated: boolean }
+
+function Kpi({ label, value, note, tone, testId }: { label: string; value: string; note?: string; tone?: "green" | "red" | "orange"; testId?: string }) {
+  return (
+    <Card padding={4} variant={tone}>
+      <VStack gap={1}><Text type="supporting" size="sm" color="secondary">{label}</Text><Text type="large" weight="bold" hasTabularNumbers data-testid={testId}>{value}</Text>{note && <Text type="supporting" size="sm" color="secondary">{note}</Text>}</VStack>
+    </Card>
+  );
+}
+
+const billStatus = (b: NccBill) => (b.outstanding <= 0 ? <Badge variant="success" label="Đã thanh toán" /> : b.overdueDays > 0 ? <Badge variant="error" label={`Quá hạn ${b.overdueDays} ngày`} /> : <Badge variant="neutral" label="Trong hạn" />);
 
 export function NccDebtPage() {
   usePageMeta("Công nợ");
@@ -20,89 +40,102 @@ export function NccDebtPage() {
   const st = useAsync(() => nccApi<StRes>(`/statement?from=${range.from}&to=${range.to}`), [range.from, range.to]);
   const s = data?.summary;
   return (
-    <div className="ncc-page">
-      <div className="ncc-head"><div><h1>Công nợ</h1><p className="muted">Số tiền Rau Huy Hùng còn phải trả bạn, hoá đơn mua và sao kê theo khoảng ngày. Số liệu lấy trực tiếp từ sổ công nợ của cửa hàng.</p></div></div>
+    <VStack gap={5}>
+      <VStack gap={1}><Heading level={1}>Công nợ</Heading><Text color="secondary">Số tiền Rau Huy Hùng còn phải trả bạn, hoá đơn mua và sao kê theo khoảng ngày. Số liệu lấy trực tiếp từ sổ công nợ của cửa hàng.</Text></VStack>
       {loading && !data ? <Loading /> : error || !data || !s ? <ErrorBox error={error} onRetry={reload} /> : (
         <>
-          <dl className="ncc-kpis">
-            <div className={s.balance > 0 ? "hot" : ""}><dt>Cửa hàng còn nợ bạn</dt><dd data-testid="debt-balance">{money(s.balance)}</dd></div>
-            <div className={s.overdueAmount > 0 ? "bad" : ""}><dt>Quá hạn thanh toán</dt><dd>{money(s.overdueAmount)}</dd><small>{s.overdueCount} hoá đơn</small></div>
-            <div><dt>Đã trả trước, chưa gạch nợ</dt><dd>{money(s.prepaid)}</dd></div>
-            <div><dt>Hoá đơn còn nợ</dt><dd>{data.bills.filter((b) => b.outstanding > 0).length}</dd></div>
-          </dl>
+          <Grid columns={{ minWidth: 220, max: 4 }} gap={4}>
+            <Kpi label="Cửa hàng còn nợ bạn" value={money(s.balance)} tone={s.balance > 0 ? "green" : undefined} testId="debt-balance" />
+            <Kpi label="Quá hạn thanh toán" value={money(s.overdueAmount)} note={`${s.overdueCount} hoá đơn`} tone={s.overdueAmount > 0 ? "red" : undefined} />
+            <Kpi label="Đã trả trước, chưa gạch nợ" value={money(s.prepaid)} />
+            <Kpi label="Hoá đơn còn nợ" value={String(data.bills.filter((b) => b.outstanding > 0).length)} />
+          </Grid>
 
-          <section className="card-box" aria-labelledby="h-bills">
-            <div className="ncc-sec-head">
-              <h2 id="h-bills">Hoá đơn mua</h2>
-              <div className="chips" role="group" aria-label="Lọc hoá đơn">
-                <button type="button" className={`chip ${!all ? "on" : ""}`} aria-pressed={!all} onClick={() => setAll(false)}>Còn nợ</button>
-                <button type="button" className={`chip ${all ? "on" : ""}`} aria-pressed={all} onClick={() => setAll(true)}>Tất cả</button>
-              </div>
-            </div>
-            {!data.bills.length ? <Empty title={all ? "Chưa có hoá đơn mua" : "Không còn hoá đơn nào chưa thanh toán"}><p>Hoá đơn mua được ghi khi cửa hàng nhận hàng của bạn.</p></Empty> : (
-              <div className="table-wrap flat">
-                <table className="qo rt" data-testid="ncc-bills">
-                  <thead><tr><th>Mã hoá đơn</th><th>Số HĐ của bạn</th><th>Ngày</th><th>Hạn thanh toán</th><th className="r">Tổng</th><th className="r">Còn nợ</th><th>Tình trạng</th></tr></thead>
-                  <tbody>
-                    {data.bills.map((b) => (
-                      <tr key={b.code}>
-                        <th scope="row" data-label="Mã hoá đơn" className="mono"><span className="cv">{b.code}{b.poCode && <small className="n">Đơn {b.poCode}</small>}</span></th>
-                        <td data-label="Số HĐ của bạn"><span className="cv">{b.supplierRef ?? <span className="muted">—</span>}{b.provisional && <span className="status warn ncc-late">Tạm tính</span>}</span></td>
-                        <td data-label="Ngày">{fmtDate(b.issueDate)}</td>
-                        <td data-label="Hạn thanh toán">{fmtDate(b.dueDate)}</td>
-                        <td data-label="Tổng" className="r">{money(b.total)}</td>
-                        <td data-label="Còn nợ" className="r"><strong>{money(b.outstanding)}</strong></td>
-                        <td data-label="Tình trạng">{b.outstanding <= 0 ? <span className="status ok">Đã thanh toán</span> : b.overdueDays > 0 ? <span className="status bad">Quá hạn {b.overdueDays} ngày</span> : <span className="status">Trong hạn</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <VStack gap={3}>
+            <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+              <Heading level={2}>Hoá đơn mua</Heading>
+              <SegmentedControl label="Lọc hoá đơn" size="sm" value={all ? "all" : "open"} onChange={(v) => setAll(v === "all")}>
+                <SegmentedControlItem value="open" label="Còn nợ" />
+                <SegmentedControlItem value="all" label="Tất cả" />
+              </SegmentedControl>
+            </HStack>
+            {!data.bills.length ? <Empty title={all ? "Chưa có hoá đơn mua" : "Không còn hoá đơn nào chưa thanh toán"}>Hoá đơn mua được ghi khi cửa hàng nhận hàng của bạn.</Empty> : (
+              <ResponsiveTable<NccBill> testId="ncc-bills" data={data.bills} idKey="code"
+                columns={[
+                  { key: "c", header: "Mã hoá đơn", renderCell: (b) => <VStack gap={0}><Text weight="semibold">{b.code}</Text>{b.poCode && <Text type="supporting" size="sm" color="secondary">Đơn {b.poCode}</Text>}</VStack> },
+                  { key: "r", header: "Số HĐ của bạn", renderCell: (b) => <HStack gap={2} vAlign="center"><Text>{b.supplierRef ?? "—"}</Text>{b.provisional && <Badge variant="warning" label="Tạm tính" />}</HStack> },
+                  { key: "d", header: "Ngày", renderCell: (b) => <Text hasTabularNumbers>{fmtDate(b.issueDate)}</Text> },
+                  { key: "h", header: "Hạn thanh toán", renderCell: (b) => <Text hasTabularNumbers>{fmtDate(b.dueDate)}</Text> },
+                  { key: "t", header: "Tổng", align: "end", renderCell: (b) => <Text hasTabularNumbers>{money(b.total)}</Text> },
+                  { key: "o", header: "Còn nợ", align: "end", renderCell: (b) => <Text weight="semibold" hasTabularNumbers>{money(b.outstanding)}</Text> },
+                  { key: "s", header: "Tình trạng", renderCell: billStatus },
+                ]}
+                mobileRow={(b) => (
+                  <VStack gap={2}>
+                    <HStack hAlign="between" vAlign="start" gap={2}><VStack gap={0}><Text weight="semibold">{b.code}</Text><Text type="supporting" size="sm" color="secondary">{b.poCode ? `Đơn ${b.poCode} · ` : ""}{fmtDate(b.issueDate)}</Text></VStack>{billStatus(b)}</HStack>
+                    <MoneyRow label="Tổng" value={money(b.total)} />
+                    <MoneyRow label={`Còn nợ (hạn ${fmtDate(b.dueDate)})`} value={money(b.outstanding)} strong />
+                    {b.provisional && <Badge variant="warning" label="Tạm tính" />}
+                  </VStack>
+                )} />
             )}
-          </section>
+          </VStack>
 
-          <section className="card-box" aria-labelledby="h-st">
-            <h2 id="h-st">Sao kê công nợ</h2>
-            <form className="ncc-filter-row" onSubmit={(e) => { e.preventDefault(); if (from && to && from <= to) setRange({ from, to }); }}>
-              <Field id="st-from" label="Từ ngày">{(p) => <input {...p} type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />}</Field>
-              <Field id="st-to" label="Đến ngày">{(p) => <input {...p} type="date" value={to} min={from} max={todayVN()} onChange={(e) => setTo(e.target.value)} />}</Field>
-              <div className="ncc-filter-btns">
-                <button className="btn" type="submit">Xem sao kê</button>
-                {st.data && <button type="button" className="btn ghost" onClick={() => downloadCsv(`sao-ke-${st.data!.from}_${st.data!.to}.csv`, [
-                  ["Ngày", "Loại chứng từ", "Số chứng từ", "Cửa hàng nợ thêm", "Giảm nợ", "Số dư"],
-                  ["", "Số dư đầu kỳ", "", "", "", st.data!.opening],
-                  ...st.data!.lines.map((l) => [l.date, label(l), l.docCode, l.debit || "", l.credit || "", l.balance]),
-                  ["", "Số dư cuối kỳ", "", st.data!.totals.debit, st.data!.totals.credit, st.data!.closing],
-                ])}><Icon n="download" size={18} /> Tải CSV</button>}
-              </div>
-            </form>
+          <VStack gap={3}>
+            <Heading level={2}>Sao kê công nợ</Heading>
+            <Card padding={4}>
+              <form onSubmit={(e) => { e.preventDefault(); if (from && to && from <= to) setRange({ from, to }); }}>
+                <HStack gap={3} vAlign="end" wrap="wrap">
+                  <DateField label="Từ ngày" value={from} max={to} onChange={setFrom} />
+                  <DateField label="Đến ngày" value={to} min={from} max={todayVN()} onChange={setTo} />
+                  <Button type="submit" label="Xem sao kê" variant="primary" />
+                  {st.data && <Button label="Tải CSV" variant="secondary" icon={<Icon icon={Download} />} onClick={() => downloadCsv(`sao-ke-${st.data!.from}_${st.data!.to}.csv`, [
+                    ["Ngày", "Loại chứng từ", "Số chứng từ", "Cửa hàng nợ thêm", "Giảm nợ", "Số dư"],
+                    ["", "Số dư đầu kỳ", "", "", "", st.data!.opening],
+                    ...st.data!.lines.map((l) => [l.date, label(l), l.docCode, l.debit || "", l.credit || "", l.balance]),
+                    ["", "Số dư cuối kỳ", "", st.data!.totals.debit, st.data!.totals.credit, st.data!.closing],
+                  ])} />}
+                </HStack>
+              </form>
+            </Card>
             {st.loading && !st.data ? <Loading /> : st.error || !st.data ? <ErrorBox error={st.error} onRetry={st.reload} /> : (
-              <div className="table-wrap flat">
-                <table className="qo rt ncc-st" data-testid="ncc-statement">
-                  <thead><tr><th>Ngày</th><th>Loại chứng từ</th><th>Số chứng từ</th><th className="r">Cửa hàng nợ thêm</th><th className="r">Giảm nợ</th><th className="r">Số dư</th></tr></thead>
-                  <tbody>
-                    <tr className="sum"><td colSpan={5} data-label="">Số dư đầu kỳ ({fmtDate(st.data.from)})</td><td className="r" data-label="Số dư"><strong>{money(st.data.opening)}</strong></td></tr>
-                    {st.data.lines.map((l, i) => (
-                      <tr key={i}>
-                        <td data-label="Ngày">{fmtDate(l.date)}</td>
-                        <td data-label="Loại chứng từ">{label(l)}</td>
-                        <td data-label="Số chứng từ" className="mono">{l.docCode}</td>
-                        <td data-label="Cửa hàng nợ thêm" className="r">{l.debit ? money(l.debit) : "—"}</td>
-                        <td data-label="Giảm nợ" className="r">{l.credit ? money(l.credit) : "—"}</td>
-                        <td data-label="Số dư" className="r">{money(l.balance)}</td>
-                      </tr>
-                    ))}
-                    {!st.data.lines.length && <tr><td colSpan={6} className="muted center">Không có phát sinh trong khoảng này.</td></tr>}
-                    <tr className="sum"><td colSpan={3} data-label="">Số dư cuối kỳ ({fmtDate(st.data.to)})</td><td className="r" data-label="Nợ thêm">{money(st.data.totals.debit)}</td><td className="r" data-label="Giảm nợ">{money(st.data.totals.credit)}</td><td className="r" data-label="Số dư"><strong>{money(st.data.closing)}</strong></td></tr>
-                  </tbody>
-                </table>
-              </div>
+              <VStack gap={3}>
+                <Card variant="muted" padding={3}><MoneyRow label={`Số dư đầu kỳ (${fmtDate(st.data.from)})`} value={money(st.data.opening)} strong /></Card>
+                {!st.data.lines.length ? <Text color="secondary">Không có phát sinh trong khoảng này.</Text> : (
+                  <ResponsiveTable<NccStatementLine & { k: number }> testId="ncc-statement" data={st.data.lines.map((l, k) => ({ ...l, k }))} idKey="k"
+                    columns={[
+                      { key: "d", header: "Ngày", renderCell: (l) => <Text hasTabularNumbers>{fmtDate(l.date)}</Text> },
+                      { key: "t", header: "Loại chứng từ", renderCell: (l) => <Text>{label(l)}</Text> },
+                      { key: "c", header: "Số chứng từ", renderCell: (l) => <Text>{l.docCode}</Text> },
+                      { key: "n", header: "Cửa hàng nợ thêm", align: "end", renderCell: (l) => <Text hasTabularNumbers>{l.debit ? money(l.debit) : "—"}</Text> },
+                      { key: "g", header: "Giảm nợ", align: "end", renderCell: (l) => <Text hasTabularNumbers>{l.credit ? money(l.credit) : "—"}</Text> },
+                      { key: "b", header: "Số dư", align: "end", renderCell: (l) => <Text weight="semibold" hasTabularNumbers>{money(l.balance)}</Text> },
+                    ]}
+                    mobileRow={(l) => (
+                      <VStack gap={1}>
+                        <HStack hAlign="between"><Text weight="semibold">{label(l)}</Text><Text type="supporting" size="sm" color="secondary">{fmtDate(l.date)}</Text></HStack>
+                        <Text type="supporting" size="sm" color="secondary">{l.docCode}</Text>
+                        {l.debit ? <MoneyRow label="Nợ thêm" value={money(l.debit)} /> : null}
+                        {l.credit ? <MoneyRow label="Giảm nợ" value={money(l.credit)} /> : null}
+                        <MoneyRow label="Số dư" value={money(l.balance)} strong />
+                      </VStack>
+                    )} />
+                )}
+                <Card variant="muted" padding={3}>
+                  <VStack gap={1}>
+                    <MoneyRow label="Tổng nợ thêm trong kỳ" value={money(st.data.totals.debit)} />
+                    <MoneyRow label="Tổng giảm nợ trong kỳ" value={money(st.data.totals.credit)} />
+                    <Divider />
+                    <MoneyRow label={`Số dư cuối kỳ (${fmtDate(st.data.to)})`} value={money(st.data.closing)} strong />
+                  </VStack>
+                </Card>
+                {st.data.truncated && <Text type="supporting" size="sm" color="secondary">Chỉ hiện 1.000 dòng gần nhất của khoảng này. Hãy thu hẹp khoảng ngày để xem đầy đủ.</Text>}
+              </VStack>
             )}
-            {st.data?.truncated && <p className="hint">Chỉ hiện 1.000 dòng gần nhất của khoảng này. Hãy thu hẹp khoảng ngày để xem đầy đủ.</p>}
-          </section>
+          </VStack>
         </>
       )}
-    </div>
+    </VStack>
   );
 }
 
@@ -132,43 +165,40 @@ export function NccPaymentsPage() {
     try { const r = await nccApi<PayRes>(`/payments?${qs}${qs ? "&" : ""}cursor=${cursor}`); setExtra((e) => [...e, ...r.items]); setCursor(r.nextCursor); } finally { setMore(false); }
   };
   const rows = [...(data?.items ?? []), ...extra];
+  const allocs = (p: Pay) => p.allocations.length ? <VStack gap={0.5}>{p.allocations.map((a) => <Text key={a.billCode} type="supporting" size="sm" hasTabularNumbers>{a.billCode} · {money(a.amount)}</Text>)}</VStack> : <Text type="supporting" size="sm" color="secondary">Trả trước, chưa gạch nợ</Text>;
   return (
-    <div className="ncc-page">
-      <div className="ncc-head"><div><h1>Thanh toán</h1><p className="muted">Các lần Rau Huy Hùng đã thanh toán cho bạn.</p></div></div>
-      <dl className="ncc-kpis two">
-        <div><dt>Số lần thanh toán{qs ? " (trong khoảng lọc)" : ""}</dt><dd>{data?.summary.count ?? "—"}</dd></div>
-        <div><dt>Tổng đã thanh toán{qs ? " (trong khoảng lọc)" : ""}</dt><dd data-testid="pay-total">{data ? money(data.summary.amount) : "—"}</dd></div>
-      </dl>
-      <div className="ncc-filters">
-        <div className="ncc-filter-row">
-          <Field id="pf-from" label="Từ ngày">{(p) => <input {...p} type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />}</Field>
-          <Field id="pf-to" label="Đến ngày">{(p) => <input {...p} type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />}</Field>
-          {(from || to) && <button className="btn ghost sm ncc-reset" onClick={() => { setFrom(""); setTo(""); }}>Xoá lọc</button>}
-        </div>
-      </div>
+    <VStack gap={5}>
+      <VStack gap={1}><Heading level={1}>Thanh toán</Heading><Text color="secondary">Các lần Rau Huy Hùng đã thanh toán cho bạn.</Text></VStack>
+      <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
+        <Kpi label={`Số lần thanh toán${qs ? " (trong khoảng lọc)" : ""}`} value={data ? String(data.summary.count) : "—"} />
+        <Kpi label={`Tổng đã thanh toán${qs ? " (trong khoảng lọc)" : ""}`} value={data ? money(data.summary.amount) : "—"} testId="pay-total" />
+      </Grid>
+      <HStack gap={3} vAlign="end" wrap="wrap">
+        <DateField label="Từ ngày" value={from} max={to || undefined} onChange={setFrom} />
+        <DateField label="Đến ngày" value={to} min={from || undefined} onChange={setTo} />
+        {(from || to) && <Button label="Xoá lọc" variant="ghost" onClick={() => { setFrom(""); setTo(""); }} />}
+      </HStack>
       {loading && !data ? <Loading /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
-        <Empty title="Chưa có khoản thanh toán nào" art><p>{from || to ? "Không có khoản thanh toán trong khoảng ngày đã chọn." : "Khi cửa hàng thanh toán, từng khoản sẽ hiện ở đây."}</p><Link to="/ncc/cong-no" className="btn ghost">Xem công nợ</Link></Empty>
+        <Empty title="Chưa có khoản thanh toán nào" actions={<Button label="Xem công nợ" variant="secondary" href="/ncc/cong-no" />}>{from || to ? "Không có khoản thanh toán trong khoảng ngày đã chọn." : "Khi cửa hàng thanh toán, từng khoản sẽ hiện ở đây."}</Empty>
       ) : (
         <>
-          <div className="table-wrap">
-            <table className="qo rt" data-testid="ncc-payments">
-              <thead><tr><th>Ngày</th><th>Số phiếu</th><th>Phương thức</th><th className="r">Số tiền</th><th>Thanh toán cho hoá đơn</th></tr></thead>
-              <tbody>
-                {rows.map((p) => (
-                  <tr key={p.code}>
-                    <td data-label="Ngày">{fmtDate(p.paidDate)}</td>
-                    <td data-label="Số phiếu" className="mono">{p.code}</td>
-                    <td data-label="Phương thức">{METHOD_LABEL[p.method] ?? p.method}</td>
-                    <td data-label="Số tiền" className="r"><strong>{money(p.amount)}</strong></td>
-                    <td data-label="Thanh toán cho hoá đơn">{p.allocations.length ? <ul className="ncc-allocs">{p.allocations.map((a) => <li key={a.billCode}><span className="mono">{a.billCode}</span> <span>{money(a.amount)}</span></li>)}</ul> : <span className="muted">Trả trước, chưa gạch vào hoá đơn</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {cursor && <div className="center"><button className="btn ghost" onClick={loadMore} disabled={more}>{more ? "Đang tải…" : "Xem thêm"}</button></div>}
+          <ResponsiveTable<Pay> testId="ncc-payments" data={rows} idKey="code"
+            columns={[
+              { key: "d", header: "Ngày", renderCell: (p) => <Text hasTabularNumbers>{fmtDate(p.paidDate)}</Text> },
+              { key: "c", header: "Số phiếu", renderCell: (p) => <Text>{p.code}</Text> },
+              { key: "m", header: "Phương thức", renderCell: (p) => <Text>{METHOD_LABEL[p.method] ?? p.method}</Text> },
+              { key: "a", header: "Số tiền", align: "end", renderCell: (p) => <Text weight="semibold" hasTabularNumbers>{money(p.amount)}</Text> },
+              { key: "b", header: "Thanh toán cho hoá đơn", renderCell: allocs },
+            ]}
+            mobileRow={(p) => (
+              <VStack gap={2}>
+                <HStack hAlign="between" vAlign="start"><VStack gap={0}><Text weight="semibold">{p.code}</Text><Text type="supporting" size="sm" color="secondary">{fmtDate(p.paidDate)} · {METHOD_LABEL[p.method] ?? p.method}</Text></VStack><Text weight="bold" hasTabularNumbers>{money(p.amount)}</Text></HStack>
+                {allocs(p)}
+              </VStack>
+            )} />
+          {cursor && <HStack hAlign="center"><Button label="Xem thêm" variant="secondary" isLoading={more} onClick={loadMore} /></HStack>}
         </>
       )}
-    </div>
+    </VStack>
   );
 }

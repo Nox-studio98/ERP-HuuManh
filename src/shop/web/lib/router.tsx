@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from "react";
 import { brandName, useSite } from "./site";
 
 const subs = new Set<() => void>();
@@ -30,6 +30,26 @@ export function Link({ to, children, onClick, ...rest }: { to: string; children:
     </a>
   );
 }
+
+/** Cầu nối cho LinkProvider của Astryx: đường dẫn nội bộ đi qua router, còn lại là thẻ <a> thường. */
+export const RouterLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorElement> & { to?: string; href?: string }>(function RouterLink({ to, href, onClick, target, ...rest }, ref) {
+  const dest = to ?? href ?? "";
+  const internal = /^\/(?![\/\\])/.test(dest) && target !== "_blank";
+  return (
+    <a
+      ref={ref}
+      href={dest}
+      target={target}
+      {...rest}
+      onClick={(e) => {
+        onClick?.(e);
+        if (!internal || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        navigate(dest);
+      }}
+    />
+  );
+});
 
 /** Khớp "/san-pham/:slug" → {slug}. Trả null nếu không khớp. */
 export function match(pattern: string, path: string): Record<string, string> | null {

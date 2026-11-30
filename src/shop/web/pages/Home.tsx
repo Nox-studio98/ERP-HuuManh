@@ -1,110 +1,114 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type Card, type Home as HomeData, type HomeBlock, type OrderView } from "../lib/api";
-import { fmtDate, money, num, strHash, unitName } from "../lib/format";
-import { Link, usePageMeta } from "../lib/router";
+import { useEffect, useState } from "react";
+import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
+import { Item } from "@astryxdesign/core/Item";
+import { Carousel } from "@astryxdesign/core/Carousel";
+import { ArrowRight, Carrot, Citrus, Leaf, Salad, Sprout, Apple, Truck, Scale, Clock, RotateCcw, Store, Plus, PackageCheck } from "lucide-react";
+import { api, type Card as ProductData, type Home as HomeData, type HomeBlock, type OrderView } from "../lib/api";
+import { fmtDate, money, num, unitName } from "../lib/format";
+import { usePageMeta } from "../lib/router";
 import { reorder } from "../lib/reorder";
-import { brandName, useSite } from "../lib/site";
+import { useSite } from "../lib/site";
 import { announce, cartActions, useAuth } from "../lib/store";
-import { ErrorBox, Icon, Img, Loading, ProductCard, useAsync } from "../ui";
-
-const DOT = ["#d23b3b", "#6a3f8f", "#a3172f", "#f08a24", "#e5b917", "#8aa33a", "#2f9a5c", "#c8962b", "#5b6656"];
-const dotOf = (name: string) => DOT[strHash(name) % DOT.length];
+import { ErrorBox, Img, Loading, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
 
 type Group = { id: number; name: string };
 
-function Sidebar({ title, groups }: { title: string; groups: Group[] }) {
+/** Biểu tượng theo tên nhóm hàng (nhóm thật lấy từ ERP, không ghi cứng danh mục). */
+function groupIcon(name: string) {
+  const n = name.toLowerCase();
+  if (/củ|khoai|cà rốt/.test(n)) return Carrot;
+  if (/gia vị|hành|húng|mầm/.test(n)) return Sprout;
+  if (/quả|bí|cà|ớt|dưa|đậu/.test(n)) return Salad;
+  if (/nấm/.test(n)) return Leaf;
+  if (/trái cây|cam|táo|nho/.test(n)) return n.includes("cam") ? Citrus : Apple;
+  return Leaf;
+}
+const TONES = ["green", "orange", "teal", "yellow", "purple", "red", "pink"] as const;
+
+function Categories({ groups, title }: { groups: Group[]; title?: string }) {
+  if (!groups.length) return null;
   return (
-    <nav className="cat-side" aria-label={title}>
-      <h2>{title}</h2>
-      {groups.map((g) => (
-        <Link key={g.id} to={`/san-pham?groupId=${g.id}`}>
-          <span className="cn"><span className="dot-c" style={{ background: dotOf(g.name) }} aria-hidden="true" /><span>{g.name}</span></span>
-        </Link>
-      ))}
-    </nav>
+    <VStack gap={4}>
+      <SectionHead title={title ?? "Chọn theo nhóm"} href="/san-pham" />
+      <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>
+        {groups.map((g, i) => (
+          <ClickableCard key={g.id} label={g.name} href={`/san-pham?groupId=${g.id}`} variant={TONES[i % TONES.length]} padding={4}>
+            <HStack gap={3} vAlign="center">
+              <Icon icon={groupIcon(g.name)} color="secondary" xstyle={s.midIcon} />
+              <Text weight="semibold">{g.name}</Text>
+            </HStack>
+          </ClickableCard>
+        ))}
+      </Grid>
+    </VStack>
   );
 }
 
-function CatRow({ groups }: { groups: Group[] }) {
+function DefaultHero({ tagline }: { tagline: string }) {
   return (
-    <nav className="cat-row m-only" aria-label="Nhóm sản phẩm">
-      {groups.map((g) => (
-        <Link key={g.id} to={`/san-pham?groupId=${g.id}`}>
-          <span className="ci"><span style={{ background: dotOf(g.name) }} /></span>{g.name}
-        </Link>
-      ))}
-    </nav>
+    <Card padding={6} xstyle={s.hero}>
+      <VStack gap={5}>
+        <HStack><Badge variant="warning" label="Giao trong ngày tại Hà Nội" icon={<Icon icon={Truck} size="xsm" />} /></HStack>
+        <VStack gap={3}>
+          <Heading level={1} type="display-2" color="inherit" textWrap="balance">{tagline || "Rau củ quả tươi"}, chọn kỹ từng ký</Heading>
+          <Text type="large" color="inherit" xstyle={s.onAccentSoft} textWrap="pretty">Rau về mỗi sáng, cân đúng theo yêu cầu, giao đúng khung giờ bạn chọn.</Text>
+        </VStack>
+        <HStack gap={3} wrap="wrap">
+          <Button label="Mua rau củ quả" size="lg" xstyle={s.goldFill} href="/san-pham" endContent={<Icon icon={ArrowRight} color="inherit" />} />
+          <Button label="Mua sỉ cho nhà hàng" size="lg" variant="secondary" xstyle={s.surface} href="/si" />
+        </HStack>
+        <Grid columns={{ minWidth: 150, max: 3 }} gap={4}>
+          {[[Clock, "Rau về mỗi sáng"], [Scale, "Cân đúng ký"], [Truck, "Chọn khung giờ giao"]].map(([I, t]: any) => (
+            <HStack key={t} gap={2} vAlign="center"><Icon icon={I} size="sm" color="inherit" /><Text type="supporting" size="sm" color="inherit">{t}</Text></HStack>
+          ))}
+        </Grid>
+      </VStack>
+    </Card>
   );
 }
 
-const isHttp = (u: string) => /^https?:\/\//i.test(u);
-
-function Slide({ b, first }: { b: HomeData["banners"][number]; first: boolean }) {
+function BannerSlide({ b, first }: { b: HomeData["banners"][number]; first: boolean }) {
+  const mobile = useMobile();
   return (
-    <div className={`hero hero-mobile ${b.imageUrl ? "has-img" : ""}`}>
-      {b.imageUrl && <img className="hero-img" src={b.imageUrl} alt="" loading={first ? "eager" : "lazy"} decoding="async" />}
-      <div>
-        <h2 className="hero-t">{b.title}</h2>
-      </div>
-      {b.linkUrl && (isHttp(b.linkUrl) ? <a className="cta" href={b.linkUrl} rel="noopener noreferrer nofollow">Mua ngay</a> : <Link className="cta" to={b.linkUrl}>Mua ngay</Link>)}
-    </div>
+    <ClickableCard label={b.title} href={b.linkUrl ?? undefined} padding={0} xstyle={s.slide}>
+      <VStack gap={0}>
+        {b.imageUrl ? <Img src={b.imageUrl} alt="" ratio={mobile ? 16 / 9 : 3} eager={first} /> : null}
+        <VStack gap={2} padding={5}><Heading level={2}>{b.title}</Heading>{b.linkUrl && <Text color="accent" weight="semibold">Mua ngay</Text>}</VStack>
+      </VStack>
+    </ClickableCard>
   );
 }
 
-function BannerBlock({ banners }: { banners: HomeData["banners"] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [i, setI] = useState(0);
-  const go = (k: number) => {
-    const el = ref.current;
-    if (!el) return;
-    const n = banners.length;
-    const t = (k + n) % n;
-    el.scrollTo({ left: t * el.clientWidth, behavior: "smooth" });
-    setI(t);
-  };
+function BannerBlock({ banners, tagline }: { banners: HomeData["banners"]; tagline: string }) {
   return (
-    <div className="hero-grid">
-      {banners.length ? (
-        <section className="carousel" aria-roledescription="carousel" aria-label="Ưu đãi nổi bật">
-          <div className="slides" ref={ref} onScroll={(e) => { const el = e.currentTarget; setI(Math.round(el.scrollLeft / el.clientWidth)); }} tabIndex={0}>
-            {banners.map((b, k) => (
-              <div className="slide" key={b.id} role="group" aria-roledescription="slide" aria-label={`${k + 1} / ${banners.length}`}><Slide b={b} first={k === 0} /></div>
-            ))}
-          </div>
-          {banners.length > 1 && (
-            <>
-              <button className="car-btn prev" onClick={() => go(i - 1)} aria-label="Ưu đãi trước"><Icon n="chevL" /></button>
-              <button className="car-btn next" onClick={() => go(i + 1)} aria-label="Ưu đãi tiếp theo"><Icon n="chevR" /></button>
-              <div className="dots">
-                {banners.map((b, k) => <button key={b.id} className={k === i ? "on" : ""} onClick={() => go(k)} aria-label={`Ưu đãi ${k + 1}`} aria-current={k === i} />)}
-              </div>
-            </>
-          )}
-        </section>
-      ) : (
-        <section className="hero hero-mobile" aria-label="Giới thiệu">
-          <div>
-            <span className="tag">Giao trong ngày tại Hà Nội</span>
-            <h2 className="hero-t">Trái cây tươi, chọn kỹ từng ký</h2>
-            <p>Nhập mới mỗi sáng, cân đúng theo yêu cầu, giao đúng khung giờ bạn chọn.</p>
-          </div>
-          <Link className="cta" to="/san-pham">Mua ngay</Link>
-        </section>
+    <VStack gap={4}>
+      <DefaultHero tagline={tagline} />
+      {banners.length > 0 && (
+        <Carousel aria-label="Ưu đãi nổi bật" gap={4} hasSnap>
+          {banners.map((b, k) => <BannerSlide key={b.id} b={b} first={k === 0} />)}
+        </Carousel>
       )}
-      <div className="promo-side">
-        <Link to="/si" className="promo ship"><b>Mua sỉ</b><span>Giá sỉ, công nợ cho nhà hàng, quán</span><em>Vào trang mua sỉ →</em></Link>
-      </div>
-    </div>
+    </VStack>
   );
 }
 
-function Products({ id, title, products, more, moreLabel, deals }: { id: string; title: string; products: Card[]; more: string; moreLabel?: string; deals?: boolean }) {
+function Products({ title, products, more, moreLabel, sub }: { title: string; products: ProductData[]; more: string; moreLabel?: string; sub?: string }) {
+  const mobile = useMobile();
   if (!products.length) return null;
   return (
-    <section className={`panel flat-m ${deals ? "deals" : ""}`} aria-labelledby={id}>
-      <div className="sec-head"><h2 id={id}>{title}</h2><Link to={more} className="more">{moreLabel || "Xem tất cả"}</Link></div>
-      <div className="grid g5">{products.map((p, i) => <ProductCard key={p.id} p={p} eager={i < 2} />)}</div>
-    </section>
+    <VStack gap={4}>
+      <SectionHead title={title} sub={sub} href={more} action={moreLabel || "Xem tất cả"} />
+      <Grid columns={{ minWidth: mobile ? 150 : 240, max: 4 }} gap={mobile ? 3 : 5}>
+        {products.map((p, i) => <ProductCard key={p.id} p={p} eager={i < 2} />)}
+      </Grid>
+    </VStack>
   );
 }
 
@@ -125,60 +129,85 @@ function ReorderBlock({ title }: { title?: string }) {
     try {
       const r = await api<{ items: { productId: number; slug: string }[] }>(`/me/orders/${encodeURIComponent(order.code)}/reorder`, { body: {} });
       const slug = r.items.find((x) => x.productId === productId)?.slug;
-      const card = slug ? await api<Card>(`/products/${encodeURIComponent(slug)}`) : null;
-      if (card && (card.inStock)) cartActions.add(card, order.lines.find((l) => l.productId === productId)?.unit);
+      const card = slug ? await api<ProductData>(`/products/${encodeURIComponent(slug)}`) : null;
+      if (card && card.inStock) cartActions.add(card, order.lines.find((l) => l.productId === productId)?.unit);
       else announce("Sản phẩm này hiện không còn bán hoặc đã hết hàng");
     } catch { announce("Chưa thêm được sản phẩm, vui lòng thử lại"); } finally { setBusy(null); }
   };
   return (
-    <section className="panel flat-m" aria-labelledby="h-reorder">
-      <div className="sec-head">
-        <h2 id="h-reorder">{title ?? "Mua lại nhanh"}</h2>
-        <span className="muted small">Theo đơn gần nhất của bạn, {fmtDate(order.createdAt)}</span>
-      </div>
-      <div className="reorder-list">
-        {order.lines.slice(0, 4).map((l) => (
-          <div className="reorder-item" key={l.productId}>
-            <Img src={l.imageUrl} alt="" seed={l.name} />
-            <div className="ri-t"><span>{l.name}</span><small>{num(l.orderedQty || l.qty)} {unitName(l.unit)} · {money(l.lineTotal)}</small></div>
-            <button className="btn sm" disabled={busy === l.productId} onClick={() => add(l.productId)} aria-label={`Thêm lại ${l.name}`}><Icon n="plus" size={18} /></button>
-          </div>
-        ))}
-      </div>
-      <p style={{ margin: "12px 0 0" }}>
-        <button className="btn ghost sm" onClick={async () => { try { const n = await reorder(order.code); announce(n ? "Đã thêm các mặt hàng vào giỏ" : "Các sản phẩm trong đơn này hiện không còn bán"); } catch { announce("Chưa mua lại được đơn này"); } }}>Mua lại cả đơn {order.code}</button>
-      </p>
-    </section>
+    <VStack gap={4}>
+      <SectionHead title={title ?? "Mua lại nhanh"} sub={`Theo đơn gần nhất của bạn, ${fmtDate(order.createdAt)}`} />
+      <Card padding={0}>
+        <VStack gap={0}>
+          {order.lines.slice(0, 4).map((l) => (
+            <Item
+              key={l.productId}
+              label={l.name}
+              description={`${num(l.orderedQty || l.qty)} ${unitName(l.unit)} · ${money(l.lineTotal)}`}
+              endContent={<Button label={`Thêm lại ${l.name}`} isIconOnly size="sm" icon={<Icon icon={Plus} />} isLoading={busy === l.productId} onClick={() => add(l.productId)} />}
+            />
+          ))}
+        </VStack>
+      </Card>
+      <HStack>
+        <Button label="Thêm cả đơn gần nhất vào giỏ" variant="secondary" icon={<Icon icon={RotateCcw} />} onClick={async () => { try { const n = await reorder(order.code); announce(n ? "Đã thêm các mặt hàng vào giỏ" : "Các sản phẩm trong đơn này hiện không còn bán"); } catch { announce("Chưa thêm được vào giỏ, vui lòng thử lại"); } }} />
+      </HStack>
+    </VStack>
   );
 }
 
+const PROMISE_ICONS = [Truck, Scale, Leaf, RotateCcw, PackageCheck];
 function Promises({ items }: { items: { title: string; desc: string }[] }) {
   if (!items.length) return null;
   return (
-    <ul className="promises" style={{ listStyle: "none", padding: 0, margin: 0 }} aria-label="Cam kết">
-      {items.map((t, i) => <li key={i} style={{ display: "contents" }}><div><b>{t.title}</b><span>{t.desc}</span></div></li>)}
-    </ul>
+    <Grid columns={{ minWidth: 240, max: 4 }} gap={5}>
+      {items.map((x, i) => (
+        <HStack key={i} gap={3} align="start">
+          <Card variant="green" padding={2}><Icon icon={PROMISE_ICONS[i % PROMISE_ICONS.length]} color="success" /></Card>
+          <VStack gap={0.5}>
+            <Text weight="semibold">{x.title}</Text>
+            <Text type="supporting" size="sm" color="secondary">{x.desc}</Text>
+          </VStack>
+        </HStack>
+      ))}
+    </Grid>
   );
 }
 
 function Posts({ posts, title }: { posts: HomeData["posts"]; title?: string }) {
   if (!posts.length) return null;
   return (
-    <section className="panel flat-m" aria-labelledby="h-posts">
-      <div className="sec-head"><h2 id="h-posts">{title ?? "Góc trái cây"}</h2></div>
-      <div className="posts">
+    <VStack gap={4}>
+      <SectionHead title={title ?? "Góc rau củ quả"} sub="Mẹo chọn, bảo quản và chế biến." />
+      <Grid columns={{ minWidth: 260, max: 3 }} gap={5}>
         {posts.map((p) => (
-          <Link key={p.slug} to={`/bai-viet/${encodeURIComponent(p.slug)}`} className="post">
-            <Img src={p.coverUrl} alt="" seed={p.title} className="post-img" />
-            <div>
-              <h3>{p.title}</h3>
-              {p.excerpt && <p>{p.excerpt}</p>}
-              {p.publishedAt && <time dateTime={p.publishedAt}>{fmtDate(p.publishedAt)}</time>}
-            </div>
-          </Link>
+          <ClickableCard key={p.slug} label={p.title} href={`/bai-viet/${encodeURIComponent(p.slug)}`} padding={3}>
+            <VStack gap={3}>
+              <Img src={p.coverUrl} alt="" ratio={16 / 9} />
+              <VStack gap={1}>
+                <Heading level={3}>{p.title}</Heading>
+                {p.excerpt && <Text type="supporting" size="sm" color="secondary" maxLines={3}>{p.excerpt}</Text>}
+                {p.publishedAt && <Text type="supporting" size="xsm" color="secondary">{fmtDate(p.publishedAt)}</Text>}
+              </VStack>
+            </VStack>
+          </ClickableCard>
         ))}
-      </div>
-    </section>
+      </Grid>
+    </VStack>
+  );
+}
+
+function B2bBand() {
+  return (
+    <Card variant="green" padding={6}>
+      <Grid columns={{ minWidth: 320, max: 2 }} gap={6} align="center">
+        <VStack gap={2}>
+          <Heading level={2}>Mua sỉ cho nhà hàng, quán, cửa hàng</Heading>
+          <Text color="secondary">Bảng giá sỉ, đặt nhanh theo bảng, công nợ cho khách được duyệt.</Text>
+        </VStack>
+        <HStack gap={3} hAlign="end" wrap="wrap"><Button label="Xem trang mua sỉ" variant="primary" size="lg" href="/si" icon={<Icon icon={Store} />} /></HStack>
+      </Grid>
+    </Card>
   );
 }
 
@@ -191,36 +220,30 @@ const legacyBlocks = (d: HomeData): HomeBlock[] => [
 ];
 
 export function Home() {
-  usePageMeta("Trái cây tươi giao tận nhà", "Trái cây tươi nhập mới mỗi ngày, cân đúng ký, giao đúng khung giờ tại TP. Hà Nội.");
+  usePageMeta("Rau củ quả tươi giao tận nhà", "Rau củ quả tươi về mỗi sáng, cân đúng ký, giao đúng khung giờ tại TP. Hà Nội.");
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   const site = useSite();
-  const brand = brandName(site);
-  if (loading) return <div className="wrap page"><Loading /></div>;
-  if (error || !data) return <div className="wrap page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (loading) return <Page><Loading /></Page>;
+  if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   const blocks = data.blocks ?? legacyBlocks(data);
   const cat = blocks.find((b) => b.key === "categories");
   const groups: Group[] = site?.menu.length ? site.menu.map((m) => ({ id: m.groupId, name: m.label })) : (cat?.data.groups ?? []);
   return (
-    <div className="wrap page home">
-      <h1 className="sr-only">{brand}{site?.tagline ? ` — ${site.tagline}` : ""}</h1>
-      <div className={`home-grid ${cat && groups.length ? "" : "no-side"}`}>
-        {cat && groups.length > 0 && <Sidebar title={cat.title ?? "Danh mục"} groups={groups} />}
-        <div className="home-main">
-          {blocks.map((b) => {
-            switch (b.key) {
-              case "banner": return <BannerBlock key={b.key} banners={b.data.banners ?? []} />;
-              case "categories": return groups.length ? <CatRow key={b.key} groups={groups} /> : null;
-              case "deals": return <Products key={b.key} id="h-deals" title={b.title ?? "Giá tốt hôm nay"} products={b.data.products ?? []} more="/san-pham?sort=price_asc" moreLabel={b.data.buttonLabel} deals />;
-              case "featured": return <Products key={b.key} id="h-feat" title={b.title ?? "Được yêu thích"} products={b.data.products ?? []} more="/san-pham" />;
-              case "reorder": return <ReorderBlock key={b.key} title={b.title} />;
-              case "promises": return <Promises key={b.key} items={b.data.items ?? []} />;
-              case "posts": return <Posts key={b.key} posts={b.data.posts ?? []} title={b.title} />;
-              default: return null;
-            }
-          })}
-          {blocks.every((b) => b.key !== "featured" && b.key !== "deals") && <p className="muted">Sản phẩm đang được cập nhật.</p>}
-        </div>
-      </div>
-    </div>
+    <Page gap={10}>
+      {blocks.map((b) => {
+        switch (b.key) {
+          case "banner": return <BannerBlock key={b.key} banners={b.data.banners ?? []} tagline={site?.tagline ?? ""} />;
+          case "categories": return <Categories key={b.key} groups={groups} title={b.title} />;
+          case "deals": return <Products key={b.key} title={b.title ?? "Giá tốt hôm nay"} products={b.data.products ?? []} more="/san-pham?sort=price_asc" moreLabel={b.data.buttonLabel} />;
+          case "featured": return <Products key={b.key} title={b.title ?? "Được yêu thích"} products={b.data.products ?? []} more="/san-pham" sub="Giá theo đơn vị bán, hàng cân chốt theo cân thực tế." />;
+          case "reorder": return <ReorderBlock key={b.key} title={b.title} />;
+          case "promises": return <Promises key={b.key} items={b.data.items ?? []} />;
+          case "posts": return <Posts key={b.key} posts={b.data.posts ?? []} title={b.title} />;
+          default: return null;
+        }
+      })}
+      <B2bBand />
+      {blocks.every((b) => b.key !== "featured" && b.key !== "deals") && <Text color="secondary">Sản phẩm đang được cập nhật.</Text>}
+    </Page>
   );
 }
