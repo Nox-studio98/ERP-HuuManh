@@ -362,7 +362,7 @@ function Sell({ shift }: { shift: any }) {
               {groups.data.map((g) => <button key={g.id} className="chip" aria-pressed={groupId === g.id} onClick={() => setGroupId(g.id)}>{g.name}</button>)}
             </div>
           )}
-          <Segmented value={pview} onChange={chooseView} fit options={[{ v: "list", label: "Danh sách" }, { v: "grid", label: "Lưới ảnh" }]} />
+          <Segmented value={pview} onChange={chooseView} fit options={[{ v: "list", label: "Bán nhanh (danh sách)" }, { v: "grid", label: "Bán thường (lưới ảnh)" }]} />
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
         {prods.loading ? <Spinner /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (

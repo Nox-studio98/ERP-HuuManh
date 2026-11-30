@@ -99,10 +99,10 @@ export function FilterSelect({ label, value, onChange, options, allLabel = "Tấ
  * Khung chứa các bộ lọc. Phần chính (`children`: ngày + tìm kiếm) luôn hiện; `advanced` (các ô chọn) hiện sẵn trên desktop
  * và gập sau nút "Bộ lọc" trên điện thoại. `dirty` + `onReset` hiện nút "Xoá lọc"; `activeCount` hiện số bộ lọc đang bật.
  */
-export function FilterBar({ children, advanced, dirty, onReset, activeCount }: { children: ReactNode; advanced?: ReactNode; dirty?: boolean; onReset?: () => void; activeCount?: number }) {
+export function FilterBar({ children, advanced, dirty, onReset, activeCount, side }: { side?: boolean; children: ReactNode; advanced?: ReactNode; dirty?: boolean; onReset?: () => void; activeCount?: number }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="filterbar card flat">
+    <div className={"filterbar card flat" + (side ? " filterbar-side" : "")}>
       {children}
       {advanced && <Button variant="ghost" size="sm" className="fb-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>Bộ lọc{activeCount ? ` (${activeCount})` : ""} {open ? "▴" : "▾"}</Button>}
       {advanced && <div className={"fb-adv" + (open ? " open" : "")}>{advanced}</div>}

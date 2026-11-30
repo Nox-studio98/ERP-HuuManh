@@ -82,7 +82,8 @@ export default function Orders() {
           { label: "Khách hàng", value: (o) => o.customerName }, { label: "SĐT", value: (o) => o.customerPhone }, { label: "Thu ngân", value: (o) => o.cashierName }, { label: "Người bán", value: (o) => o.sellerName },
           { label: "Thanh toán", value: (o) => (o.methods ?? []).map((m: string) => METHODS[m] ?? m).join(" + ") }, { label: "Giảm giá", value: (o) => o.discount }, { label: "Tổng", value: signed },
         ]} /></>} />
-      <FilterBar dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, ...Object.values(adv)].filter(Boolean).length} advanced={<>
+      <div className="page-side">
+      <FilterBar side dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, ...Object.values(adv)].filter(Boolean).length} advanced={<>
         <FilterSelect label="Kênh" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUS_OPTS} />
         <FilterSelect label="Thu ngân" value={cashier} onChange={setCashier} options={(cashiers.data ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
@@ -94,6 +95,7 @@ export default function Orders() {
         <SearchInput value={q} onSearch={(v) => { setQ(v); setQuery({ q: v || undefined }); }} placeholder="Mã đơn, SĐT, khách, tên hàng, ghi chú…" label="Tìm đơn hàng" />
         <Button variant="ghost" size="sm" onClick={() => setAdvOpen(true)}>Tìm nâng cao</Button>
       </FilterBar>
+      <div className="stack">
       <AdvancedSearch key={JSON.stringify(adv)} value={adv} onApply={setAdv} isOpen={advOpen} setOpen={setAdvOpen} />
       <KpiRow items={[
         { label: "Số đơn", value: sum ? sum.orderCount : "—", sub: sum ? `${sum.saleCount} đã hoàn tất` : undefined },
@@ -123,6 +125,8 @@ export default function Orders() {
               cols={cp.cols} />
           )}
       </SplitLayout>
+      </div>
+      </div>
     </div>
   );
 }

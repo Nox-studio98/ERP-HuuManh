@@ -971,3 +971,14 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 
 /* Astryx reset.css đặt svg { display: block }: trả lại inline cho các màn cũ (căn giữa biểu tượng trạng thái rỗng, biểu tượng cạnh chữ) */
 .main svg, .topbar svg { display: inline-block; vertical-align: middle; }
+
+/* Danh sách hoá đơn: từ 1280px bộ lọc nằm cột trái (giống KiotViet); dưới đó giữ thanh lọc ngang phía trên. */
+.page-side { display: block; }
+@media (min-width: 1280px) {
+  .page-side { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+  .page-side > .filterbar-side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; position: sticky; top: var(--s-3); }
+  .page-side > .filterbar-side .filter-select, .page-side > .filterbar-side .searchbox { flex: 0 0 auto; max-width: none; width: 100%; }
+  .page-side > .filterbar-side .fb-toggle { display: none; }
+  .page-side > .filterbar-side .fb-adv { display: flex; flex-direction: column; gap: var(--s-3); }
+  .page-side > .filterbar-side .filter-reset { align-self: flex-start; }
+}
