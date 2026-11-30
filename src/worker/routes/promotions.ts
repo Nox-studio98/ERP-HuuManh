@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, maskPhone, requirePerm } from "../lib/rbac";
-import { nextCode } from "../lib/codes";
+import { nextRetailCode } from "../lib/codes";
 import { AppError, conflict, forbidden, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { vnDayRangeUtc } from "../lib/time";
@@ -120,7 +120,7 @@ promotionRoutes.post("/pos/customers", requirePerm("pos.sell"), async (c) => {
     const dup = await db.prepare(`SELECT id, code, name, type, phone, points FROM customers WHERE phone = ? AND active = 1`).bind(phone).first<any>();
     if (dup) return c.json({ ...posCustomerView(dup, role), existing: true });
   }
-  const code = await nextCode(db, "KL");
+  const code = await nextRetailCode(db); // N11: mã ngắn KL-0132
   const group = await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>();
   // B1: hạn mức nợ / kỳ hạn mặc định cho khách lẻ mới (mặc định 0 = chưa cho nợ)
   const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
