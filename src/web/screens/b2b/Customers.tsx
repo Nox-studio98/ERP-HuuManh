@@ -8,7 +8,7 @@ import { navigate, usePath } from "../../router";
 import { useAuth, useCan } from "../../store";
 import { Back, DebtBadge, Lnk, ProductPicker, EINVOICE, INVOICE_KIND, einvTone, orderTone, ymd, type ProductLite } from "./kit";
 import { ORDER_STATUS } from "../../format";
-import { PaymentSheet } from "./Debts";
+import { PaymentSheet } from "./DebtsOld";
 import { ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, usePagedList } from "../../components/list";
 
 const FALLBACK_GROUPS = [{ id: 3, name: "Sỉ cấp 1" }, { id: 4, name: "Sỉ cấp 2" }];

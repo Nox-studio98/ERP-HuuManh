@@ -5,7 +5,7 @@ import { DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader,
 import { toast } from "../../components/toast";
 import { fmtDateTime, money } from "../../format";
 import { useCan } from "../../store";
-import { PaymentSheet } from "./Debts";
+import { PaymentSheet } from "./DebtsOld";
 import { ymd } from "./kit";
 import { copyText } from "../d4/shared";
 
