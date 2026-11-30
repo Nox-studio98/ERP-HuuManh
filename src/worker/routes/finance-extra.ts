@@ -127,7 +127,7 @@ financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) =>
   // DX-10: VAT đầu vào hoàn lại khi trả hàng NCC một phần (trả cả hoá đơn thì hoá đơn đã huỷ, không tính hai lần)
   const vatRefund = (
     await db
-      .prepare(`SELECT COALESCE(SUM(vat_refund),0) AS v FROM purchase_returns WHERE status = 'posted' AND bill_cancelled = 0 AND substr(posted_at,1,7) = ?`)
+      .prepare(`SELECT COALESCE(SUM(vat_refund),0) AS v FROM purchase_returns WHERE status = 'posted' AND bill_cancelled = 0 AND substr(datetime(posted_at,'+7 hours'),1,7) = ?`)
       .bind(period)
       .first<{ v: number }>()
   )!.v;

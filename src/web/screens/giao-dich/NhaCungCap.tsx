@@ -89,7 +89,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
             {ov?.debt ? <Note>Còn nợ {vnd(ov.debt.outstanding)}{ov.debt.overdueAmount ? ` · quá hạn ${vnd(ov.debt.overdueAmount)}` : ""}</Note> : null}
           </HStack>
           <Table<Row> data={items<Row>(data)} idKey="id" density="compact" dividers="rows" emptyState={<Text color="secondary">Chưa có hoá đơn mua.</Text>} columns={[
-            { key: "c", header: "Mã", renderCell: (r) => <VStack gap={0}><Text weight="semibold">{r.code}</Text>{r.isProvisional && r.status === "open" ? <HStack gap={1}><Badge variant="warning" label="Tạm tính" />{can("debt.write") ? <Button label="Chốt" size="sm" variant="ghost" onClick={() => setFin(r)} /> : null}</HStack> : null}</VStack> },
+            { key: "c", header: "Mã", renderCell: (r) => <VStack gap={0}><Text weight="semibold">{r.code}</Text>{r.isProvisional && r.status === "open" ? <HStack gap={1}><Badge variant="warning" label="Tạm tính" />{can("debt.write") ? <Button label="Chốt hoá đơn" size="sm" variant="ghost" onClick={() => setFin(r)} /> : null}</HStack> : null}</VStack> },
             { key: "r", header: "Số HĐ NCC", renderCell: (r) => <Text>{r.supplierRef || "—"}</Text> },
             { key: "d", header: "Hạn", renderCell: (r) => <Text>{dmy(r.dueDate)}</Text> },
             { key: "t", header: "Tổng", align: "end", renderCell: (r) => <Money n={r.total} /> },

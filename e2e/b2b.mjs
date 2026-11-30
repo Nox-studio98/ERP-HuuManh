@@ -622,7 +622,8 @@ try {
   await dlg(o.page).getByRole("button", { name: /Khớp & ghi phiếu thu/ }).click();
   await toastOk(o.page, /Đã ghi phiếu/);
   await go(o.page, "/suppliers");
-  await o.page.locator(".dt-card").filter({ hasText: "Vựa đầu mối" }).first().click();
+  await o.page.getByText("Vựa đầu mối").locator("visible=true").first().click();
+  await o.page.getByText("Công nợ", { exact: true }).locator("visible=true").last().click();
   await o.page.getByRole("button", { name: "Chốt hoá đơn" }).first().click();
   await dlg(o.page).getByLabel("Số hoá đơn của nhà cung cấp").fill("HDNCC-" + RUN);
   await dlg(o.page).getByLabel(/^Tổng tiền chốt/).fill("3900000");
