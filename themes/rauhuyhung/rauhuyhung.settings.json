@@ -1,0 +1,24 @@
+{
+  "name": "rauhuyhung",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "accent",
+      "value": "#1d7f46",
+      "source": "dial"
+    },
+    {
+      "thing": "font",
+      "value": "Be Vietnam Pro",
+      "source": "dial"
+    },
+    {
+      "thing": "neutral",
+      "value": "#5d6b57",
+      "source": "dial"
+    }
+  ],
+  "lifted": [],
+  "palette": "421dc2f3ea580955b7bb09ee76122e8511fd05ea8a890824ea3442187c723727"
+}

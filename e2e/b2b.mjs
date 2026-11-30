@@ -67,7 +67,7 @@ const parseVnd = (s) => parseInt(String(s).replace(/[^\d-]/g, ""), 10);
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const dlg = (page) => page.getByRole("dialog").last();
 
 async function login(page, u, p) {
@@ -75,7 +75,7 @@ async function login(page, u, p) {
   await page.getByLabel("Tên đăng nhập").fill(u);
   await page.getByLabel("Mật khẩu").fill(p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 const pickProduct = async (page, search, name) => {
   await page.getByRole("button", { name: "+ Thêm hàng" }).click();
@@ -88,13 +88,13 @@ try {
   step("Chủ đăng nhập (390x844)");
   const o = await newPage(mobile, "owner");
   await login(o.page, OWNER.u, OWNER.p);
-  await o.page.locator(".tabbar").waitFor();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
   // Các bước cũ (báo giá → đơn → hoá đơn → sao kê) giả định không thuế: đặt thuế suất mặc định = 0%; phần thuế theo dòng ở bước 15 tự chọn từng dòng
   { const r = await o.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "product.default_vat_bp": "0" } } }); assert(r.ok(), "đặt thuế suất mặc định = 0% cho các bước cũ"); }
-  assert((await o.page.locator(".tabbar > *").count()) <= 5, "thanh dưới tối đa 5 mục (có nút Thêm)");
-  await o.page.getByRole("button", { name: "Thêm" }).click();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).click(); // điện thoại: AppShell Astryx mở menu dạng ngăn kéo
+  ok("điện thoại có nút mở menu (thay thanh dưới cũ)");
   for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByText(t, { exact: true }).waitFor();
-  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu Thêm gom nhóm Bán sỉ / Tài chính, có Công nợ");
+  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán sỉ / Tài chính, có Công nợ");
   await o.page.keyboard.press("Escape");
 
   // ============ 2. Khách sỉ ============

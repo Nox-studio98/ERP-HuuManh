@@ -34,7 +34,7 @@ const apiGet = async (p) => { const r = await ctx.request.get(BASE + "/api/v1" +
 const apiPost = async (p, data) => { const r = await ctx.request.post(BASE + "/api/v1" + p, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${p} ${r.status()} ${await r.text()}`); return r.json(); };
 const toastOk = (re) => page.locator(".toast").filter({ hasText: re }).first().waitFor();
 const shot = async (name) => { if (!SHOTS) return; await page.locator(".toast").first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); await page.waitForTimeout(450); await page.screenshot({ path: join(DIR, name) }); };
-const go = async (p) => { await page.goto(BASE + p); await page.locator("main#main").waitFor(); };
+const go = async (p) => { await page.goto(BASE + p); await page.locator("#main").waitFor(); };
 const dlg = () => page.getByRole("dialog").last();
 const btn = (scope, name) => scope.getByRole("button", { name, exact: true });
 
@@ -43,7 +43,7 @@ try {
   await page.getByLabel("Tên đăng nhập").fill(OWNER.u);
   await page.getByLabel("Mật khẩu").fill(OWNER.p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 
   // dữ liệu nền: khách sỉ + nhập hàng để đơn lặp có tồn
   const cName = `Quán lặp ${RUN}`;
@@ -198,7 +198,7 @@ try {
   await p2.getByLabel("Mật khẩu mới", { exact: true }).fill("NhanVien-Moi-2026x");
   await p2.getByLabel("Nhập lại mật khẩu mới").fill("NhanVien-Moi-2026x");
   await p2.getByRole("button", { name: "Đổi mật khẩu" }).click();
-  await p2.locator("main#main").waitFor();
+  await p2.locator("#main").waitFor();
   await p2.getByRole("tab", { name: "Xin nghỉ phép" }).click();
   const types = await p2.getByLabel("Loại nghỉ").locator("option").allInnerTexts();
   assert(types.includes("Nghỉ cưới") && types.includes("Phép năm"), "form xin nghỉ của NV có loại nghỉ mới từ API: " + types.join(", "));

@@ -1,0 +1,120 @@
+{
+  "name": "rauhuyhungshop",
+  "like": "neutral",
+  "mode": "light-only",
+  "settings": [
+    {
+      "thing": "accent",
+      "value": "#1d7f46",
+      "source": "dial"
+    },
+    {
+      "thing": "font",
+      "value": "Be Vietnam Pro",
+      "source": "dial"
+    },
+    {
+      "thing": "neutral",
+      "value": "#6b6a5c",
+      "source": "dial"
+    },
+    {
+      "thing": "font",
+      "value": "Fraunces Variable, Georgia, serif",
+      "source": "dial",
+      "on": "heading"
+    },
+    {
+      "thing": "--color-background-body",
+      "value": "#fbf8f1",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-warning",
+      "value": "#f2b705",
+      "source": "token"
+    },
+    {
+      "thing": "warning",
+      "value": "#f2b705",
+      "source": "dial"
+    },
+    {
+      "thing": "corners",
+      "value": "large",
+      "source": "dial"
+    },
+    {
+      "thing": "surfaces",
+      "value": "outlined",
+      "source": "dial"
+    },
+    {
+      "thing": "headings",
+      "value": "semibold",
+      "source": "dial",
+      "axis": "weight"
+    },
+    {
+      "thing": "text-size",
+      "value": "medium",
+      "source": "dial"
+    },
+    {
+      "thing": "spacing",
+      "value": "roomy",
+      "source": "dial"
+    },
+    {
+      "thing": "--color-warning-muted",
+      "value": "#fbefc4",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-warning-muted",
+      "value": "#4a3600",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-error-muted",
+      "value": "#f9dfdb",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-error-muted",
+      "value": "#6b1a12",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-info-muted",
+      "value": "#dbeaf3",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-info-muted",
+      "value": "#173b52",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-success-muted",
+      "value": "#dcefe1",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-success-muted",
+      "value": "#0f3d22",
+      "source": "token",
+      "mode": "light"
+    }
+  ],
+  "lifted": [],
+  "palette": "b2ec9370b4a3c47aa8bad474c8d3dc8e97f597b5c08a4aa365708a770653dc56"
+}

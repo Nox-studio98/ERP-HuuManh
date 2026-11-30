@@ -19,7 +19,7 @@ async function open(w, h, mobile) {
   const ctx = await browser.newContext(ctxOpts(w, h, mobile)); const page = await ctx.newPage(); page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => { console.error("pageerror", e.message); bad++; });
   await page.goto(BASE + "/"); await page.getByLabel("Tên đăng nhập").fill(OWNER.u); await page.getByLabel("Mật khẩu").fill(OWNER.p);
-  await page.getByRole("button", { name: "Đăng nhập" }).click(); await page.locator("main#main").waitFor();
+  await page.getByRole("button", { name: "Đăng nhập" }).click(); await page.locator("#main").waitFor();
   return { ctx, page };
 }
 const shot = async (p, n) => { await p.waitForTimeout(500); await p.screenshot({ path: join(DIR, n) }); };
@@ -49,7 +49,7 @@ sql(stmts);
 for (const [tag, w, h, mobile, k] of [["1440", 1440, 900, false, "pc"], ["390", 390, 844, true, "mb"]]) {
   console.log("\n== " + tag);
   const { page } = await open(w, h, mobile);
-  await page.goto(BASE + "/hr/employees"); await page.locator("main#main").waitFor();
+  await page.goto(BASE + "/hr/employees"); await page.locator("#main").waitFor();
   await page.getByText(names[k]).locator("visible=true").first().click();
   await page.getByTestId("open-handover").click();
   await page.getByTestId("handover").waitFor();
@@ -77,18 +77,18 @@ const small = async (label) => {
   const r = await m.evaluate(() => [...document.querySelectorAll('input[type="checkbox"]')].filter((i) => i.offsetParent !== null).map((i) => { const b = (i.closest("label") ?? i).getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height) }; }));
   check(r.length > 0 && r.every((x) => x.w >= 40 && x.h >= 40), `${label}: ${r.length} checkbox, nhỏ nhất ${Math.min(...r.map((x) => Math.min(x.w, x.h)))}px`);
 };
-await m.goto(BASE + "/orders"); await m.locator("main#main").waitFor();
+await m.goto(BASE + "/orders"); await m.locator("#main").waitFor();
 await m.getByRole("button", { name: "Chọn nhiều" }).click().catch(() => {});
 await m.waitForTimeout(600);
 const hasRows = await m.locator('input[type="checkbox"]').count();
 if (hasRows) await small("Đơn hàng (chọn nhiều)"); else console.log("  (không có đơn nào để chọn trên DB này)");
 await m.locator('input[type="checkbox"]').first().scrollIntoViewIfNeeded().catch(() => {});
 await shot(m, "checkbox-orders-390.png");
-await m.goto(BASE + "/settings"); await m.locator("main#main").waitFor(); await m.waitForTimeout(500);
+await m.goto(BASE + "/settings"); await m.locator("#main").waitFor(); await m.waitForTimeout(500);
 await small("Cài đặt");
 await m.locator('input[type="checkbox"]').first().scrollIntoViewIfNeeded().catch(() => {});
 await shot(m, "checkbox-settings-390.png");
-await m.goto(BASE + "/users"); await m.locator("main#main").waitFor();
+await m.goto(BASE + "/users"); await m.locator("#main").waitFor();
 await m.getByText("Quản lý Hoa").locator("visible=true").first().click(); await m.waitForTimeout(400);
 await small("Người dùng (form)");
 await shot(m, "checkbox-users-390.png");
