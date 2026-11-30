@@ -1,19 +1,21 @@
 import { Hono } from "hono";
 import { deleteCookie } from "hono/cookie";
 import { z } from "zod";
-import { verifyPassword } from "../../../worker/lib/crypto";
+import { hashPassword, sha256, verifyPassword } from "../../../worker/lib/crypto";
 import { AppError, conflict, notFound } from "../../../worker/lib/errors";
 import { loyaltyConfig } from "../../../worker/services/loyalty-points";
 import { sysAuditStmt } from "../../../worker/services/sysaudit";
 import type { ShopBindings } from "../env";
 import { findZone } from "../lib/delivery";
-import { SESSION_COOKIE, requireAccount } from "../lib/session";
+import { SESSION_COOKIE, requireAccount, sessionTokenOf } from "../lib/session";
 import { normalizePhone, parseBody } from "../lib/util";
 import { AddressSchema } from "./checkout";
 import { meShape } from "./auth";
 
 export const meRoutes = new Hono<ShopBindings>();
 meRoutes.use("/me", requireAccount);
+meRoutes.use("/me/password", requireAccount);
+meRoutes.use("/me/points", requireAccount);
 meRoutes.use("/me/addresses", requireAccount);
 meRoutes.use("/me/addresses/*", requireAccount);
 meRoutes.use("/me/push-subscriptions", requireAccount);
@@ -44,6 +46,41 @@ meRoutes.put("/me", async (c) => {
   if (a.kind === "retail") stmts.push(db.prepare(`UPDATE customers SET name = ?, phone = ? WHERE id = ? AND type = 'retail'`).bind(full, ph, a.customerId));
   await db.batch(stmts);
   return c.json(meShape({ ...a, fullName: full, phone: ph, marketingOptIn: b.marketingOptIn ?? a.marketingOptIn }));
+});
+
+/** Đổi mật khẩu khi đã đăng nhập: xác nhận mật khẩu cũ, thu hồi MỌI phiên khác (giữ phiên hiện tại). Giới hạn tần suất: nhóm chặt (RL_AUTH). */
+meRoutes.post("/me/password", async (c) => {
+  const a = c.get("account")!;
+  const b = await parseBody(c, z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(8, "Mật khẩu tối thiểu 8 ký tự").max(128) }));
+  const db = c.env.DB;
+  const row = await db.prepare(`SELECT pass_hash FROM shop_accounts WHERE id = ?`).bind(a.id).first<{ pass_hash: string }>();
+  if (!row || !(await verifyPassword(b.currentPassword, row.pass_hash))) throw new AppError(403, "invalid_password", "Mật khẩu hiện tại không đúng");
+  if (b.currentPassword === b.newPassword) throw new AppError(422, "same_password", "Mật khẩu mới phải khác mật khẩu hiện tại");
+  const hash = await hashPassword(b.newPassword);
+  const now = new Date().toISOString();
+  const token = sessionTokenOf(c);
+  const cur = token ? await sha256(token) : "";
+  await db.batch([
+    db.prepare(`UPDATE shop_accounts SET pass_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`).bind(hash, a.id),
+    db.prepare(`UPDATE shop_sessions SET revoked_at = ? WHERE account_id = ? AND id <> ? AND revoked_at IS NULL`).bind(now, a.id, cur),
+    sysAuditStmt(db, { action: "shop.password_change", entity: "shop_account", entityId: a.id }),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** Lịch sử điểm thành viên của CHÍNH khách (50 dòng gần nhất). Khách sỉ hoặc chương trình tắt: danh sách rỗng. */
+meRoutes.get("/me/points", async (c) => {
+  const a = c.get("account")!;
+  if (a.kind !== "retail") return c.json({ balance: 0, items: [] });
+  const cfg = await loyaltyConfig(c.env.DB);
+  if (!cfg.enabled) return c.json({ balance: 0, items: [] });
+  const db = c.env.DB;
+  const bal = await db.prepare(`SELECT points FROM customers WHERE id = ?`).bind(a.customerId).first<{ points: number }>();
+  const { results } = await db
+    .prepare(`SELECT l.id, l.kind, l.points, l.note, l.created_at, o.code AS order_code FROM loyalty_ledger l LEFT JOIN orders o ON o.id = l.order_id WHERE l.customer_id = ? ORDER BY l.id DESC LIMIT 50`)
+    .bind(a.customerId)
+    .all<any>();
+  return c.json({ balance: bal?.points ?? 0, items: results.map((r) => ({ id: r.id, kind: r.kind, points: r.points, note: r.note, orderCode: r.order_code, createdAt: r.created_at })) });
 });
 
 /**

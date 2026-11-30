@@ -163,9 +163,15 @@ function Addresses() {
   );
 }
 
-/* ---------- điểm thưởng (số dư lấy từ hồ sơ; chưa có API lịch sử điểm) ---------- */
+/* ---------- điểm thưởng ---------- */
+interface PointRow { id: number; kind: "earn" | "redeem" | "reverse" | "expire" | "adjust"; points: number; note: string | null; orderCode: string | null; createdAt: string }
+const KIND: Record<PointRow["kind"], string> = { earn: "Tích điểm", redeem: "Dùng điểm", reverse: "Hoàn điểm", expire: "Điểm hết hạn", adjust: "Điều chỉnh" };
+
 function Points({ me }: { me: Me }) {
   usePageMeta("Điểm thưởng");
+  const mobile = useMobile();
+  const hist = useAsync(() => api<{ balance: number; items: PointRow[] }>("/me/points"), []);
+  const what = (r: PointRow) => `${KIND[r.kind]}${r.orderCode ? ` · đơn ${r.orderCode}` : ""}${r.note && r.kind === "adjust" ? ` · ${r.note}` : ""}`;
   return (
     <VStack gap={5}>
       <Heading level={2}>Điểm thưởng</Heading>
@@ -174,7 +180,55 @@ function Points({ me }: { me: Me }) {
         {me.pointValueVnd ? <Card padding={5}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Giá trị quy đổi</Text><Text type="display-2" weight="bold" hasTabularNumbers>{money((me.points ?? 0) * me.pointValueVnd)}</Text><Text type="supporting" size="sm" color="secondary">1 điểm = {money(me.pointValueVnd)}</Text></VStack></Card> : null}
         <Card padding={5}><VStack gap={2}><Text type="supporting" size="sm" color="secondary">Cách tích điểm</Text><HStack gap={2} vAlign="start"><Icon icon={Leaf} color="success" size="sm" /><Text type="supporting" size="sm">Mỗi đơn hoàn tất được cộng điểm theo giá trị đơn.</Text></HStack><HStack gap={2} vAlign="start"><Icon icon={Gift} color="success" size="sm" /><Text type="supporting" size="sm">Dùng điểm ở bước thanh toán, tối đa theo giá trị đơn.</Text></HStack></VStack></Card>
       </Grid>
+      <VStack gap={3}>
+        <Heading level={3}>Lịch sử điểm</Heading>
+        {hist.loading && !hist.data ? <Loading /> : hist.error || !hist.data ? <ErrorBox error={hist.error} onRetry={hist.reload} /> : !hist.data.items.length ? <Text color="secondary">Chưa có giao dịch điểm nào.</Text> : (
+          <Card padding={0}>
+            <VStack gap={0} data-testid="points-history">
+              {hist.data.items.map((r, i) => (
+                <VStack key={r.id} gap={0}>
+                  {i > 0 && <Divider />}
+                  <HStack hAlign="between" vAlign="center" gap={3} padding={4}>
+                    <VStack gap={0}><Text weight="semibold">{what(r)}</Text><Text type="supporting" size="sm" color="secondary">{fmtDateTime(r.createdAt)}</Text></VStack>
+                    <Text weight="bold" hasTabularNumbers color={r.points > 0 ? "accent" : "primary"}>{r.points > 0 ? `+${num(r.points)}` : num(r.points)}{mobile ? "" : " điểm"}</Text>
+                  </HStack>
+                </VStack>
+              ))}
+            </VStack>
+          </Card>
+        )}
+      </VStack>
     </VStack>
+  );
+}
+
+/* ---------- hồ sơ ---------- */
+function ChangePassword() {
+  const [cur, setCur] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [msg, setMsg] = useState<{ k: "ok" | "err"; t: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault(); setMsg(null);
+    if (pw.length < 8) { setMsg({ k: "err", t: "Mật khẩu mới tối thiểu 8 ký tự." }); return; }
+    if (pw !== pw2) { setMsg({ k: "err", t: "Hai mật khẩu mới chưa giống nhau." }); return; }
+    setBusy(true);
+    try {
+      await api("/me/password", { body: { currentPassword: cur, newPassword: pw } });
+      setCur(""); setPw(""); setPw2(""); setMsg({ k: "ok", t: "Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất." }); announce("Đã đổi mật khẩu");
+    } catch (x) { setMsg({ k: "err", t: errMsg(x) }); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <VStack gap={4}>
+        <TextInput label="Mật khẩu hiện tại" type="password" autoComplete="current-password" value={cur} onChange={setCur} />
+        <TextInput label="Mật khẩu mới" type="password" autoComplete="new-password" description="Tối thiểu 8 ký tự. Đổi mật khẩu sẽ đăng xuất các thiết bị khác." value={pw} onChange={setPw} />
+        <TextInput label="Nhập lại mật khẩu mới" type="password" autoComplete="new-password" value={pw2} onChange={setPw2} />
+        {msg && <Notice kind={msg.k}>{msg.t}</Notice>}
+        <HStack><Button type="submit" label="Đổi mật khẩu" variant="secondary" icon={<Icon icon={KeyRound} />} isLoading={busy} isDisabled={!cur || !pw} /></HStack>
+      </VStack>
+    </form>
   );
 }
 
@@ -224,8 +278,7 @@ function Profile({ me }: { me: Me }) {
       <Divider />
       <VStack gap={3}>
         <Heading level={3}>Mật khẩu</Heading>
-        <Text color="secondary">Để đổi mật khẩu, chúng tôi gửi liên kết đặt lại mật khẩu về email {me.email}.</Text>
-        <HStack><Button label="Đổi mật khẩu qua email" variant="secondary" icon={<Icon icon={KeyRound} />} href="/quen-mat-khau" /></HStack>
+        <ChangePassword />
       </VStack>
       <Divider />
       <VStack gap={3}>

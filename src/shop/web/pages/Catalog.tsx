@@ -143,7 +143,7 @@ export function Catalog() {
   const toolbar = (
     <VStack gap={3}>
       <HStack gap={3} vAlign="end" wrap="wrap">
-        <TextInput label="Tìm trong cửa hàng" isLabelHidden type="search" placeholder="Tìm rau, củ, quả…" value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} hasClear hasAutoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
+        <TextInput label="Tìm trong cửa hàng" isLabelHidden type="search" placeholder="Tìm rau, củ, quả…" value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} hasAutoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
         {mobile && <Button label={`Bộ lọc${nFilters ? ` (${nFilters})` : ""}`} icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} />}
         <HStack gap={1} wrap="wrap" role="group" aria-label="Sắp xếp">{SORTS.map((o) => <Button key={o.value} label={o.label} size="sm" variant={sort === o.value ? "secondary" : "ghost"} aria-pressed={sort === o.value} onClick={() => set("sort", o.value === "popular" ? "" : o.value)} />)}</HStack>
       </HStack>

@@ -201,3 +201,23 @@ describe("addresses, push, deletion", () => {
     expect((await login("gone@example.com")).account.id).not.toBe(s.account.id);
   });
 });
+
+describe("đổi mật khẩu khi đã đăng nhập", () => {
+  it("cần mật khẩu cũ đúng, đổi được, thu hồi phiên khác nhưng giữ phiên hiện tại", async () => {
+    const email = `pw-${Date.now()}@example.com`;
+    const a = await register(email);
+    const other = await login(email); // phiên thứ hai
+    expect((await call("POST", "/api/me/password", { currentPassword: "sai-mat-khau", newPassword: "Matkhau-moi-1" }, { headers: a.headers })).status).toBe(403);
+    expect((await call("POST", "/api/me/password", { currentPassword: "Matkhau-123", newPassword: "Matkhau-123" }, { headers: a.headers })).status).toBe(422);
+    expect((await call("POST", "/api/me/password", { currentPassword: "Matkhau-123", newPassword: "ngan" }, { headers: a.headers })).status).toBe(422);
+    expect((await call("POST", "/api/me/password", { currentPassword: "Matkhau-123", newPassword: "Matkhau-moi-1" })).status).toBe(401);
+    const ok = await call("POST", "/api/me/password", { currentPassword: "Matkhau-123", newPassword: "Matkhau-moi-1" }, { headers: a.headers });
+    expect(ok.status).toBe(200);
+    expect((await call("GET", "/api/me", undefined, { headers: a.headers })).status).toBe(200); // phiên hiện tại còn
+    expect((await call("GET", "/api/me", undefined, { headers: other.headers })).status).toBe(401); // phiên khác bị thu hồi
+    expect((await call("POST", "/api/auth/login", { email, password: "Matkhau-123" })).status).toBe(401);
+    expect((await call("POST", "/api/auth/login", { email, password: "Matkhau-moi-1" })).status).toBe(200);
+    const audit = await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action='shop.password_change'`).first<any>();
+    expect(audit.n).toBeGreaterThanOrEqual(1);
+  });
+});

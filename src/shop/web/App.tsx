@@ -43,7 +43,10 @@ function Routes(): ReactNode {
   const loc = useLocation();
   const path = cleanPath(loc);
   if (path === "/") return <Home />;
-  return <Suspense fallback={<Page><Loading /></Page>}><I18n><OtherRoutes path={path} /></I18n></Suspense>;
+  // Catalog, sản phẩm, bài viết, trang tĩnh không cần nhãn dịch của Astryx: bỏ qua I18n cho nhẹ.
+  const light = path === "/san-pham" || path.startsWith("/san-pham/") || path.startsWith("/bai-viet/") || path.startsWith("/trang/");
+  const routes = <OtherRoutes path={path} />;
+  return <Suspense fallback={<Page><Loading /></Page>}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
 }
 
 function OtherRoutes({ path }: { path: string }): ReactNode {
