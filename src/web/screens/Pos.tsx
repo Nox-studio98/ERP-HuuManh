@@ -24,7 +24,7 @@ const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(
 type Line = { key: string; product: Product; unit: string; qty: number; discount: number };
 type Cust = { id: number; name: string; phone?: string | null };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
-/** POS-KV B2: khoản thu khác (phí đóng gói, giỏ quà...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
+/** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
 type Charge = { key: string; chargeTypeId?: number; name: string; amount: number };
 type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[] };
 const MAX_TABS = 10;
@@ -408,7 +408,7 @@ function Sell({ shift }: { shift: any }) {
                 )}
                 <MoneyInput label="Giảm giá cả đơn (₫)" value={discount} onChange={setDiscount} />
                 <div className="row between" data-testid="pos-charges">
-                  <span className="small muted">Thu khác (phí đóng gói, giỏ quà…)</span>
+                  <span className="small muted">Thu khác (phí đóng gói…)</span>
                   <Button size="sm" variant="soft" data-testid="pos-add-charge" style={{ whiteSpace: "nowrap" }} onClick={() => setChargeSheet(true)}>+ Thu khác</Button>
                 </div>
                 <div className="totals">

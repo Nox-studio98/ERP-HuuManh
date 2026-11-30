@@ -75,6 +75,7 @@ Bảo mật zone (chủ dự án đã bật 29/11): Cloudflare Access (Zero Trus
 ---
 
 ## 3. Quyết định đã chốt (gần nhất trước)
+- **30/11 bỏ "Giỏ quà & đặt trước"** (chủ: khách không cần): ẩn khỏi ERP (menu `/bundles`, màn Thiết kế giỏ / Đóng giỏ / Đặt trước tại quầy, nút "Cho phép đặt trước" ở sản phẩm online, ô "Chấp nhận đặt trước" khi tạo đơn online) và website (`/gio-qua` chuyển 301 về `/san-pham`, thẻ/link/gợi ý giỏ quà, nhãn và luồng đặt trước; sản phẩm hết hàng chỉ hiện "Tạm hết"). **Giữ nguyên** bảng DB, migration, API ERP (`/gift/*`, `/bundles/*`, `/assembly-orders`, `/pos/preorders*`, `/online-orders` nhận `acceptPreorder`) và xử lý đơn đặt trước đã có (hiện ở danh sách đơn thường, nhãn "Đặt trước", xác nhận chờ hàng, PO phần thiếu) để đảo lại được. API website `/api/checkout` bỏ qua `acceptPreorder`, thiếu hàng luôn 409 `insufficient_stock`. Màn ERP cũ nằm trong lịch sử git (`src/web/screens/d4/Bundles.tsx`, `GiftDesigner.tsx`, `gift-calc.ts`; bộ E2E `gift-designer.mjs`).
 - **29/11**: tên miền `rauhuyhung.com` (website) + `app.rauhuyhung.com` (ERP); đổi tên hiển thị "Rau Huy Hùng" (tagline "Trái cây tươi" giữ nguyên chờ chủ quyết); dựng production **trống**, chưa mở bán; gỡ bản demo; gói Workers Free → 1 cron, không Queues; SePay làm sau.
 - **28–29/11 nhập đơn hàng loạt**: một màn trong Bán sỉ (nút "Nhập hàng loạt" ở Đơn sỉ, không thêm menu), 4 thẻ; Quy chuẩn tên gọi là một thẻ trong màn này; ảnh khách chuỗi = bảng hàng × chi nhánh, tách mỗi chi nhánh một đơn, hạn mức nợ kiểm trên **tổng lô**; đọc ảnh bằng **Workers AI Gemma 4** (`@cf/google/gemma-4-26b-a4b-it`); chủ yêu cầu đưa vào dùng rồi sửa theo phản hồi khách (sau đó tạm dừng, xem WIP).
 - **28/11 giỏ quà**: định giá theo biên/hệ số/giá tay, làm tròn lên; cảnh báo khi biên tụt dưới ngưỡng, **giá bán không tự đổi**.
@@ -113,7 +114,7 @@ npm run build && bash scripts/e2e-db.sh .wrangler/e2e-a 8901
 ```bash
 BASE=http://localhost:8901 ERP=http://localhost:8901 PERSIST=.wrangler/e2e-a SHOTS=0 node e2e/smoke.mjs
 ```
-Bộ website (`shop`, `shop-b2b`, `d4`, `ncc`) cần ERP + website cùng DB: build thêm `npm run build:shop`, chép `.dev.vars` vào `dist-shop/huu_manh_shop/` và **thêm dòng `APP_ENV=dev`** (không có thì checkout trả 503 Turnstile), chạy `wrangler dev -c dist-shop/huu_manh_shop/wrangler.json` cùng `--persist-to`. Biến: `ERP`, `SHOP`, `BASE`, `PERSIST`. Bộ `gift-designer` đọc biến `ERP` (không phải `BASE`).
+Bộ website (`shop`, `shop-b2b`, `d4`, `ncc`) cần ERP + website cùng DB: build thêm `npm run build:shop`, chép `.dev.vars` vào `dist-shop/huu_manh_shop/` và **thêm dòng `APP_ENV=dev`** (không có thì checkout trả 503 Turnstile), chạy `wrangler dev -c dist-shop/huu_manh_shop/wrangler.json` cùng `--persist-to`. Biến: `ERP`, `SHOP`, `BASE`, `PERSIST`.
 
 **Thứ tự trên cùng một DB:** `smoke` → `b2b` → `cms` → `shop` → `ncc` → `shop-b2b`; `d4` chạy trên DB riêng hoặc **sau** `shop`. `d4` tạo khuyến mãi giảm 10% Táo Envy còn hiệu lực, nên `shop` chạy sau `d4` trên cùng DB sẽ báo "số tiền chuyển khoản = tổng đơn" lệch 10% (158.600 thay vì 174.000) — không phải lỗi code. Trước khi dựng server, kiểm cổng trống (`fuser <cổng>/tcp`); server của phiên khác/lần trước chiếm cổng sẽ làm bộ chạy nhầm DB cũ.
 

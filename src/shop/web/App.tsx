@@ -16,7 +16,6 @@ import { TrackPage } from "./pages/Track";
 import { ForgotPage, LoginPage, RegisterPage, ResetPage, VerifyEmailPage } from "./pages/Auth";
 import { PostPage } from "./pages/Post";
 import { StaticPage } from "./pages/Page";
-import { GiftPage } from "./pages/Gift";
 import { brandName, useSite } from "./lib/site";
 
 // Trang ít dùng tách bundle riêng: cổng nhà cung cấp (/ncc), khách sỉ (/si), tài khoản.
@@ -90,7 +89,7 @@ function Header({ path }: { path: string }) {
             <span className="brand-name">{brand}</span>
           </Link>
           <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/san-pham${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ""}`); }}>
-            <input type="search" aria-label="Tìm trái cây" placeholder="Tìm táo, nho, cherry, giỏ quà…" value={term} onChange={(e) => setTerm(e.target.value)} enterKeyHint="search" />
+            <input type="search" aria-label="Tìm trái cây" placeholder="Tìm táo, nho, cherry…" value={term} onChange={(e) => setTerm(e.target.value)} enterKeyHint="search" />
             <button type="submit">Tìm</button>
           </form>
           <div className="top-tools">
@@ -128,7 +127,7 @@ function TabBar({ path, hide }: { path: string; hide: boolean }) {
   const { me } = useAuth();
   const tabs = [
     { to: "/", n: "home", t: "Trang chủ", on: path === "/" },
-    { to: "/san-pham", n: "grid", t: "Danh mục", on: path.startsWith("/san-pham") || path === "/gio-qua" },
+    { to: "/san-pham", n: "grid", t: "Danh mục", on: path.startsWith("/san-pham") },
     { to: me ? "/tai-khoan/don-hang" : "/dang-nhap?next=/tai-khoan/don-hang", n: "receipt", t: "Đơn hàng", on: path.startsWith("/tai-khoan/don-hang") || path.startsWith("/track") },
     { to: me ? "/tai-khoan" : "/dang-nhap", n: "user", t: "Tài khoản", on: (path.startsWith("/tai-khoan") && !path.startsWith("/tai-khoan/don-hang")) || path === "/dang-nhap" || path === "/dang-ky" },
   ];
@@ -148,7 +147,7 @@ function TabBar({ path, hide }: { path: string; hide: boolean }) {
 function CartBar({ path }: { path: string }) {
   const cart = useCart();
   const show0 = cart.length > 0;
-  const show = path === "/" || path === "/san-pham" || path === "/gio-qua" || path.startsWith("/bai-viet") || path.startsWith("/trang/") || path === "/tai-khoan" || path.startsWith("/tai-khoan/");
+  const show = path === "/" || path === "/san-pham" || path.startsWith("/bai-viet") || path.startsWith("/trang/") || path === "/tai-khoan" || path.startsWith("/tai-khoan/");
   const visible = show0 && show;
   useEffect(() => { document.body.classList.toggle("has-cartbar", visible); return () => document.body.classList.remove("has-cartbar"); }, [visible]);
   if (!visible) return null;
@@ -188,7 +187,6 @@ function Footer() {
             <li><Link to="/si">Khách sỉ, nhà hàng</Link></li>
             <li><Link to="/ncc">Nhà cung cấp</Link></li>
             <li><Link to="/tai-khoan/don-hang">Theo dõi đơn</Link></li>
-            <li><Link to="/gio-qua">Giỏ quà biếu</Link></li>
           </ul>
         </nav>
         <div className="foot-col">
@@ -228,7 +226,6 @@ function Routes(): ReactNode {
   if ((m = match("/san-pham/:slug", path))) return <ProductPage key={m.slug} slug={m.slug} />;
   if (path === "/gio-hang") return <CartPage />;
   if (path === "/thanh-toan") return <CheckoutPage />;
-  if (path === "/gio-qua") return <GiftPage />;
   if ((m = match("/track/:token", path))) return <TrackPage key={m.token} token={m.token} />;
   if (path === "/dang-nhap") return <LoginPage />;
   if (path === "/dang-ky") return <RegisterPage />;

@@ -21,7 +21,6 @@ function Sidebar({ title, groups }: { title: string; groups: Group[] }) {
           <span className="cn"><span className="dot-c" style={{ background: dotOf(g.name) }} aria-hidden="true" /><span>{g.name}</span></span>
         </Link>
       ))}
-      <Link to="/gio-qua"><span className="cn"><span className="dot-c" style={{ background: "#c8962b" }} aria-hidden="true" /><span>Giỏ quà biếu</span></span></Link>
     </nav>
   );
 }
@@ -34,7 +33,6 @@ function CatRow({ groups }: { groups: Group[] }) {
           <span className="ci"><span style={{ background: dotOf(g.name) }} /></span>{g.name}
         </Link>
       ))}
-      <Link to="/gio-qua"><span className="ci"><span style={{ background: "#c8962b" }} /></span>Giỏ quà</Link>
     </nav>
   );
 }
@@ -94,7 +92,6 @@ function BannerBlock({ banners }: { banners: HomeData["banners"] }) {
         </section>
       )}
       <div className="promo-side">
-        <Link to="/gio-qua" className="promo gift"><b>Giỏ quà biếu</b><span>Chọn giỏ quà, in thiệp, giao tận nơi</span><em>Xem giỏ quà →</em></Link>
         <Link to="/si" className="promo ship"><b>Mua sỉ</b><span>Giá sỉ, công nợ cho nhà hàng, quán</span><em>Vào trang mua sỉ →</em></Link>
       </div>
     </div>
@@ -129,7 +126,7 @@ function ReorderBlock({ title }: { title?: string }) {
       const r = await api<{ items: { productId: number; slug: string }[] }>(`/me/orders/${encodeURIComponent(order.code)}/reorder`, { body: {} });
       const slug = r.items.find((x) => x.productId === productId)?.slug;
       const card = slug ? await api<Card>(`/products/${encodeURIComponent(slug)}`) : null;
-      if (card && (card.inStock || card.allowPreorder)) cartActions.add(card, order.lines.find((l) => l.productId === productId)?.unit);
+      if (card && (card.inStock)) cartActions.add(card, order.lines.find((l) => l.productId === productId)?.unit);
       else announce("Sản phẩm này hiện không còn bán hoặc đã hết hàng");
     } catch { announce("Chưa thêm được sản phẩm, vui lòng thử lại"); } finally { setBusy(null); }
   };

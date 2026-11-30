@@ -35,7 +35,7 @@ const SCREENS = [
   ["inventory-trace", "/inventory", async (p) => { await p.getByRole("tab", { name: "Truy vết lô" }).click(); await p.waitForTimeout(400); }],
   ["products", "/products"], ["prices", "/prices"],
   ["prices-lists", "/prices", async (p) => { await p.getByRole("tab", { name: "Bảng giá" }).click(); await p.waitForTimeout(500); }],
-  ["suppliers", "/suppliers"], ["purchasing", "/purchasing"], ["competitors", "/competitors"], ["promotions", "/promotions"], ["bundles", "/bundles"],
+  ["suppliers", "/suppliers"], ["purchasing", "/purchasing"], ["competitors", "/competitors"], ["promotions", "/promotions"],
   ["customers", "/customers"], ["quotes", "/quotes"],
   ["quotes-detail", "/quotes", async (p, tag) => { await (tag === "390" ? p.locator("button.dt-card").first() : p.locator("tbody tr.click").first()).click(); await p.waitForTimeout(900); }],
   ["suppliers-detail", "/suppliers", async (p, tag) => { await (tag === "390" ? p.locator("button.dt-card").first() : p.locator("tbody tr.click").first()).click(); await p.waitForTimeout(900); }],

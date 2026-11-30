@@ -10,7 +10,7 @@ export async function reorder(code: string) {
   for (let k = 0; k < r.items.length; k++) {
     const c = cards[k];
     const i = r.items[k];
-    if (!c || (!c.inStock && !c.allowPreorder)) { skipped.push(c?.name ?? i.slug); continue; }
+    if (!c || (!c.inStock)) { skipped.push(c?.name ?? i.slug); continue; }
     const base = itemFromCard(c, i.unit);
     const step = stepInUnit(base);
     const q = Math.max(step, Math.round(Math.round(i.qty * 1000) / step) * step);

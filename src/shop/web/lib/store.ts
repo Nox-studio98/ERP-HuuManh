@@ -34,7 +34,6 @@ export interface CartItem {
   unitPrice: number; // giá / đơn vị chính (baseUnit) lúc khách xem — gửi làm expectedUnitPrice
   stepMilli: number; // bước đặt, tính theo đơn vị chính (milli)
   sellByWeight: boolean;
-  allowPreorder: boolean;
 }
 
 const KEY = "hm_shop_cart_v1";
@@ -73,7 +72,7 @@ export function itemFromCard(c: Card, unit?: string, qtyMilli?: number): CartIte
   const u = c.units.find((x) => x.unit === unit) ?? c.units[0] ?? { unit: c.baseUnit, factorMilli: 1000 };
   const it: CartItem = {
     productId: c.id, slug: c.slug, name: c.name, imageUrl: c.imageUrl, baseUnit: c.baseUnit, unit: u.unit, factorMilli: u.factorMilli,
-    qtyMilli: 0, unitPrice: c.price, stepMilli: c.stepMilli, sellByWeight: c.sellByWeight, allowPreorder: c.allowPreorder,
+    qtyMilli: 0, unitPrice: c.price, stepMilli: c.stepMilli, sellByWeight: c.sellByWeight,
   };
   it.qtyMilli = qtyMilli ?? stepInUnit(it);
   return it;

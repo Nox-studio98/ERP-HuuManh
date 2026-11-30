@@ -77,7 +77,7 @@ export function ProductPage({ slug }: { slug: string }) {
   const q = qty ?? step;
   const item = { ...base, qtyMilli: q };
   const inCart = cart.find((c) => c.productId === p.id && c.unit === unit);
-  const soldOut = !p.inStock && !p.allowPreorder;
+  const soldOut = !p.inStock;
   const pricePer = unitPriceOf(base);
   const total = Math.round((pricePer * q) / 1000);
   const picks = quickPicks(unit, step);
@@ -96,7 +96,6 @@ export function ProductPage({ slug }: { slug: string }) {
           {p.sellByWeight && <p className="weight-note"><Icon n="info" size={16} /> Giá tạm tính, chốt theo cân thực tế khi đóng gói.</p>}
 
           {p.inStock ? <p className="stock ok"><Icon n="check" size={16} /> Còn hàng{p.availableMilli < 99000 ? ` (còn khoảng ${num(p.availableMilli / 1000)} ${unitName(p.baseUnit)})` : ""}</p>
-            : p.allowPreorder ? <p className="stock pre"><Icon n="clock" size={16} /> Tạm hết — nhận đặt trước, giao khi hàng về</p>
             : <p className="stock out"><Icon n="alert" size={16} /> Tạm hết hàng</p>}
 
           {p.units.length > 1 && (
@@ -125,7 +124,6 @@ export function ProductPage({ slug }: { slug: string }) {
             <button className="btn lg ghost" disabled={soldOut} onClick={() => { if (!inCart) cartActions.add(p, unit, q); navigate("/gio-hang"); }}>Mua ngay</button>
           </div>
           {inCart && <p className="muted small" role="status">Trong giỏ: {num(inCart.qtyMilli / 1000)} {unitName(inCart.unit)}</p>}
-          {!p.inStock && p.allowPreorder && <Notice kind="info">Đây là hàng đặt trước. Bạn sẽ xác nhận đồng ý ở bước thanh toán; cửa hàng liên hệ khi hàng về.</Notice>}
 
           <ul className="perks">
             <li><Icon n="truck" size={18} /> Giao theo khung giờ bạn chọn</li>

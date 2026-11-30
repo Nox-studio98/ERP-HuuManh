@@ -32,7 +32,6 @@ export interface CartLine {
   unitPrice: number; // VND / đơn vị chính
   lineTotal: number;
   sellByWeight: boolean;
-  allowPreorder: boolean;
   stepMilli: number;
   expectedUnitPrice?: number;
   // điền bởi applyStock
@@ -56,7 +55,7 @@ export async function priceCart(db: D1Database, items: CartItemIn[], ctx?: { gro
   for (const [index, it] of items.entries()) {
     const p = await db
       .prepare(
-        `SELECT id, name, base_unit, sell_by_weight, allow_preorder, online_step_milli, images_json, published_online, slug
+        `SELECT id, name, base_unit, sell_by_weight, online_step_milli, images_json, published_online, slug
            FROM products WHERE id = ? AND active = 1 AND merged_into IS NULL`,
       )
       .bind(it.productId)
@@ -87,7 +86,7 @@ export async function priceCart(db: D1Database, items: CartItemIn[], ctx?: { gro
     }
     lines.push({
       index, productId: p.id, name: p.name, imageKey, unit: it.unit, qty: it.qty, qtyMilli, factorMilli: factor,
-      unitPrice: price, lineTotal: lineAmount(price, qtyMilli), sellByWeight: !!p.sell_by_weight, allowPreorder: !!p.allow_preorder,
+      unitPrice: price, lineTotal: lineAmount(price, qtyMilli), sellByWeight: !!p.sell_by_weight,
       stepMilli: step, expectedUnitPrice: it.expectedUnitPrice, coveredMilli: qtyMilli, preorderMilli: 0,
     });
   }
@@ -96,7 +95,7 @@ export async function priceCart(db: D1Database, items: CartItemIn[], ctx?: { gro
 
 /**
  * Chia từng dòng thành phần có hàng (coveredMilli) và phần thiếu. Cùng sản phẩm nhiều dòng dùng chung một quỹ tồn.
- * Thiếu: nếu sản phẩm cho đặt trước → preorderMilli = phần thiếu; ngược lại giữ preorderMilli = 0 và đánh dấu short.
+ * Thiếu: đánh dấu short (website không còn nhận đặt trước; preorderMilli luôn 0).
  * Trả `realAvail` theo sản phẩm để dùng trong thông báo lỗi (chỉ phát ra dạng đã che).
  */
 export async function applyStock(db: D1Database, storeId: number, lines: CartLine[]) {
@@ -109,7 +108,7 @@ export async function applyStock(db: D1Database, storeId: number, lines: CartLin
     remaining.set(l.productId, have - covered);
     l.coveredMilli = covered;
     const miss = l.qtyMilli - covered;
-    l.preorderMilli = l.allowPreorder ? miss : 0;
+    l.preorderMilli = 0;
     if (miss > 0) short.push({ line: l, shortMilli: miss, remainingBefore: have });
   }
   return short;

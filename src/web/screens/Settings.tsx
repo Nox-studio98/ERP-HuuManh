@@ -392,7 +392,7 @@ function AuditLog() {
 
 type ChargeType = { id: number; code: string; name: string; defaultAmount: number; active: boolean; version: number };
 
-/** Danh mục khoản thu khác trên hoá đơn bán lẻ (phí đóng gói, giỏ quà…). Chủ sửa; quản lý chỉ xem. */
+/** Danh mục khoản thu khác trên hoá đơn bán lẻ (phí đóng gói…). Chủ sửa; quản lý chỉ xem. */
 function ChargeTypes() {
   const can = useCan();
   const write = can("settings.manage");
@@ -443,7 +443,7 @@ export default function Settings() {
   const [tab, setTab] = useState(tabs[0].v);
   return (
     <div className="stack">
-      <PageHeader subtitle={tab === "params" ? "Tham số vận hành, ngưỡng duyệt, thuế và lương" : tab === "charges" ? "Loại thu khác trên hoá đơn bán lẻ (phí đóng gói, giỏ quà…)" : tab === "periods" ? "Khoá sổ kế toán theo kỳ" : "Nhật ký thay đổi dữ liệu"} />
+      <PageHeader subtitle={tab === "params" ? "Tham số vận hành, ngưỡng duyệt, thuế và lương" : tab === "charges" ? "Loại thu khác trên hoá đơn bán lẻ (phí đóng gói…)" : tab === "periods" ? "Khoá sổ kế toán theo kỳ" : "Nhật ký thay đổi dữ liệu"} />
       <Segmented fit value={tab} onChange={setTab} options={tabs} />
       {tab === "params" && <Params />}
       {tab === "charges" && <ChargeTypes />}

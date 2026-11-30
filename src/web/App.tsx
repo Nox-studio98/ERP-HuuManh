@@ -55,7 +55,6 @@ const Competitors = lazy(() => import("./screens/d4/Competitors"));
 const Purchasing = lazy(() => import("./screens/d4/Purchasing"));
 const PurchaseOrders = lazy(() => import("./screens/d4/PurchaseOrders"));
 const Promotions = lazy(() => import("./screens/d4/Promotions"));
-const Bundles = lazy(() => import("./screens/d4/Bundles"));
 const FinReports = lazy(() => import("./screens/d4/FinReports"));
 const SalesReports = lazy(() => import("./screens/SalesReports"));
 const HrCommission = lazy(() => import("./screens/hr/Commission"));
@@ -95,7 +94,6 @@ const NAV: Nav[] = [
   { path: "/settings", label: "Cài đặt", group: G.admin, perms: ["settings.view"], icon: I("M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"), el: <Settings /> },
   // ===== Đợt 4 =====
   { path: "/promotions", label: "Khuyến mãi", group: G.retail, perms: ["prices.view_sell"], icon: I("M20 12l-8 8-9-9V3h8zM8 8h.01M15 9l-6 6"), el: <Promotions /> },
-  { path: "/bundles", label: "Giỏ quà & đặt trước", group: G.retail, perms: ["pos.sell"], icon: I("M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-2-4-6-3-6-1s3 1 6 1c3 0 6 1 6-1s-4-3-6 1"), el: <Bundles /> },
   { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.stock, perms: ["purchasing.view"], icon: I("M3 5h18M6 5v14h12V5M9 9h6M9 13h6"), el: <Purchasing /> },
   { path: "/purchase-orders", label: "Đơn đặt NCC", group: G.stock, perms: ["purchasing.view"], icon: I("M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h4"), el: <PurchaseOrders /> },
   { path: "/competitors", label: "Giá đối thủ", group: G.stock, perms: ["competitors.view"], icon: I("M4 19h16M7 16V9M12 16V5M17 16v-4"), el: <Competitors /> },

@@ -398,7 +398,7 @@ type Item = { productId: number; name: string; baseUnit: string; units: string[]
 function NewSocialOrder() {
   const zones = useAsync(() => get("/delivery-zones").then((r) => items<any>(r).filter((z) => z.active)), []);
   const slots = useAsync(() => get("/delivery-slots").then((r) => items<any>(r).filter((s) => s.active)), []);
-  const [f, setF] = useState({ receiverName: "", receiverPhone: "", addressLine: "", district: "", ward: "", note: "", paymentMethod: "cod", slotDate: "", slotId: "" as number | "", shippingFee: "" as number | "", acceptPreorder: false });
+  const [f, setF] = useState({ receiverName: "", receiverPhone: "", addressLine: "", district: "", ward: "", note: "", paymentMethod: "cod", slotDate: "", slotId: "" as number | "", shippingFee: "" as number | ""});
   const [lines, setLines] = useState<Item[]>([]);
   const [q, setQ] = useState(""); const dq = useDebounced(q);
   const prods = useAsync(() => (dq.trim().length < 1 ? Promise.resolve([] as any[]) : get("/products", { q: dq, limit: 8 }).then((r) => items<any>(r))), [dq]);
@@ -414,7 +414,7 @@ function NewSocialOrder() {
         clientUuid: cid, receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(), addressLine: f.addressLine.trim(), district: f.district.trim(),
         ...(f.ward.trim() ? { ward: f.ward.trim() } : {}), ...(f.note.trim() ? { note: f.note.trim() } : {}),
         paymentMethod: f.paymentMethod, ...(f.slotDate && f.slotId ? { slotDate: f.slotDate, slotId: Number(f.slotId) } : {}),
-        ...(f.shippingFee !== "" ? { shippingFee: Number(f.shippingFee) } : {}), ...(f.acceptPreorder ? { acceptPreorder: true } : {}),
+        ...(f.shippingFee !== "" ? { shippingFee: Number(f.shippingFee) } : {}),
         items: lines.map((l) => ({ productId: l.productId, unit: l.unit, qty: Number(l.qty) })),
       });
       toast(`Đã tạo đơn ${o.code}`, "ok"); navigate(`/online-orders/${o.id}`);
@@ -459,7 +459,6 @@ function NewSocialOrder() {
           </div>
           <Input label="Phí giao (để trống: theo khu vực)" inputMode="numeric" value={f.shippingFee === "" ? "" : String(f.shippingFee)} onChange={(e) => set("shippingFee", e.target.value.replace(/\D/g, "") === "" ? "" : Number(e.target.value.replace(/\D/g, "")))} />
           <TextArea label="Ghi chú" value={f.note} onChange={(e) => set("note", e.target.value)} />
-          <label className="row" style={{ minHeight: 44 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={f.acceptPreorder} onChange={(e) => set("acceptPreorder", e.target.checked)} /> Chấp nhận đặt trước khi thiếu hàng</label>
         </div>
       </Card>
       <Button size="lg" block loading={busy} disabled={!ok} onClick={submit}>Tạo đơn</Button>
