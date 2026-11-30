@@ -112,7 +112,7 @@ try {
     const save = d.getByRole("button", { name: "Lưu", exact: true });
     assert(await save.isDisabled(), "thiếu nhóm giá và địa chỉ giao → không lưu được");
     await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
-    await o.page.getByRole("option").first().click();
+    await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
     await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
     await d.getByLabel("Hạn mức nợ chung").fill("2000000");
     await d.getByLabel("Kỳ hạn thanh toán").fill("7");
@@ -378,7 +378,7 @@ try {
       await d.getByLabel("Tên chi nhánh").first().fill("Chi nhánh Tây Hồ");
       await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
       await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
-      await pg.getByRole("option").first().click();
+      await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
       await d.getByLabel("Hạn mức nợ chung").fill("50000000");
       await d.getByLabel("Kỳ hạn thanh toán").fill("7");
       await dsShot(pg, "khach-si-them-1440.png");
