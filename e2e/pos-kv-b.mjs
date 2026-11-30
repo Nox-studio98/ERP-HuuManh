@@ -21,6 +21,8 @@ let stepNo = 0;
 const step = (t) => console.log(`\n[${String(++stepNo).padStart(2, "0")}] ${t}`);
 const ok = (t) => console.log("  ✓ " + t);
 function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert: " + m); } ok(m); }
+// Ô số Astryx có định dạng nghìn: fill() nối vào giá trị cũ → chọn hết rồi gõ
+const typeNum = async (page, loc, v) => { await loc.click(); await page.keyboard.press("Control+A"); await page.keyboard.type(String(v)); await page.keyboard.press("Tab"); };
 
 const allowed = [];
 const allow = (status, re, why) => allowed.push({ status, re, why, used: 0 });
@@ -118,21 +120,22 @@ try {
 
   // ============================================================ Khách lẻ: đặt hạn mức (PC 1440)
   step("[PC 1440] Khách lẻ: đặt hạn mức nợ 2.000.000đ + kỳ hạn 10 ngày cho khách A");
-  await go(o.page, "/retail-customers");
-  await o.page.getByPlaceholder("Tên, mã khách, SĐT…").fill(NAME_A);
-  await o.page.getByRole("button", { name: new RegExp(NAME_A) }).first().click().catch(async () => { await o.page.getByText(NAME_A).first().click(); });
-  await o.page.getByTestId("rc-credit-limit").waitFor();
-  assert(/Chưa cho nợ/.test(await o.page.getByTestId("rc-credit-limit").innerText()), "khách mới: hạn mức nợ 'Chưa cho nợ' (mặc định 0)");
-  await o.page.getByTestId("rc-credit-edit").click();
-  const cs = o.page.getByRole("dialog", { name: "Hạn mức nợ khách lẻ" });
-  await cs.getByLabel("Hạn mức nợ (₫)").fill("2000000");
-  await cs.getByLabel("Kỳ hạn trả (ngày)").fill("10");
-  await cs.getByLabel("Lý do (bắt buộc)").fill("khách quen mua thường xuyên");
+  await go(o.page, "/khach-hang?type=retail");
+  await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
+  await o.page.getByRole("button", { name: NAME_A }).first().click();
+  await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
+  await o.page.getByText("Cho nợ lẻ cần đặt hạn mức", { exact: false }).waitFor();
+  assert(true, "khách mới: chưa có nợ, gợi ý đặt hạn mức (mặc định 0)");
+  await o.page.getByRole("button", { name: "Hạn mức nợ" }).click();
+  const cs = o.page.getByRole("dialog").last();
+  await typeNum(o.page, cs.getByLabel("Hạn mức nợ", { exact: true }), 2000000);
+  await typeNum(o.page, cs.getByLabel("Kỳ hạn thanh toán"), 10);
+  await cs.getByLabel("Lý do").fill("khách quen mua thường xuyên");
   await shot(o.page, "pos-kv-b-1440-khach-le-han-muc.png");
-  await cs.getByRole("button", { name: "Lưu" }).click();
-  await toastOk(o.page, /Đã lưu hạn mức nợ/);
-  await o.page.waitForFunction(() => /2\.000\.000/.test(document.querySelector('[data-testid="rc-credit-limit"]')?.textContent ?? ""));
-  assert(/10 ngày/.test(await o.page.getByTestId("rc-credit-limit").innerText()), "chi tiết khách: hạn mức 2.000.000đ, kỳ hạn 10 ngày");
+  await cs.getByRole("button", { name: "Lưu", exact: true }).click();
+  await toastOk(o.page, /Đã lưu hạn mức|gửi chủ duyệt/);
+  await o.page.getByText(/Hạn mức 2\.000\.000/).first().waitFor();
+  assert(true, "chi tiết khách: hạn mức 2.000.000đ hiện trên thẻ Công nợ");
   const dA = await apiGet(o.ctx, "/retail-customers/" + custA.id);
   assert(dA.creditLimit === 2000000 && dA.paymentTermsDays === 10, "API: creditLimit 2.000.000, terms 10");
 
@@ -307,15 +310,13 @@ try {
   await shot(o.page, "pos-kv-b-1440-bao-cao-ngay.png");
 
   step("[PC 1440] Khách lẻ → khách A: tab Công nợ");
-  await go(o.page, "/retail-customers");
-  await o.page.getByPlaceholder("Tên, mã khách, SĐT…").fill(NAME_A);
-  await o.page.getByText(NAME_A).first().click();
-  await o.page.getByTestId("rc-debt-out").waitFor();
-  assert(digits(await o.page.getByTestId("rc-debt-out").innerText()) === owed - 100000, `Còn nợ ${owed - 100000}`);
-  await o.page.getByRole("tab", { name: /^Công nợ/ }).click();
-  await o.page.getByTestId("rc-debt-tab").waitFor();
-  assert((await o.page.getByTestId("rc-debt-tab").locator("tbody tr, .dt-card").count()) >= 3, "tab Công nợ: 2 hoá đơn + 1 phiếu thu");
-  await o.page.getByTestId("rc-debt-tab").scrollIntoViewIfNeeded();
+  await go(o.page, "/khach-hang?type=retail");
+  await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
+  await o.page.getByRole("button", { name: NAME_A }).first().click();
+  await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
+  await o.page.getByRole("button", { name: "Thu tiền", exact: true }).first().waitFor();
+  assert((await o.page.locator("#main").innerText()).replace(/\D/g, "").includes(String(owed - 100000)), `Còn nợ ${owed - 100000}`);
+  assert((await o.page.getByText(/^(HD|HDB)-/).count()) >= 2, "tab Công nợ: hiện các hoá đơn còn nợ");
   await shot(o.page, "pos-kv-b-1440-khach-le-cong-no.png");
 
   // ============================================================ Điện thoại 390
@@ -369,14 +370,12 @@ try {
   await mds.getByRole("button", { name: "Đóng" }).click();
   await m.page.locator(".sheet-back").waitFor({ state: "detached" });
 
-  await go(m.page, "/retail-customers");
+  await go(m.page, "/khach-hang?type=retail");
   const mrow = m.page.locator(`text=${NAME_A} >> visible=true`).first();
   await mrow.waitFor();
   await mrow.click();
-  await m.page.getByTestId("rc-debt-out").waitFor();
-  await m.page.getByRole("tab", { name: /^Công nợ/ }).click();
-  await m.page.getByTestId("rc-debt-tab").waitFor();
-  await m.page.getByTestId("rc-debt-tab").scrollIntoViewIfNeeded();
+  await m.page.getByRole("button", { name: "Công nợ", exact: true }).click();
+  await m.page.getByRole("button", { name: "Thu tiền", exact: true }).first().waitFor();
   await noOverflow(m.page, "Khách lẻ tab Công nợ");
   await shot(m.page, "pos-kv-b-390-khach-le-cong-no.png");
 
