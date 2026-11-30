@@ -26,7 +26,7 @@ import { toast } from "../../components/toast";
 import { QrImage } from "../../components/QrImage";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
-import { useCan } from "../../store";
+import { useAuth, useCan } from "../../store";
 import { uuid } from "../../format";
 import { Modal, errCode, errText, useCompact, vnd, ymd, useLoad } from "./kit";
 import { getGroups, getUsers, filterQuery, type Filters } from "./data";
@@ -55,7 +55,10 @@ function useDuplicate(phone: string, taxCode: string, type: "retail" | "b2b", ex
 type BranchRow = { code: string; label: string; address: string; recvName: string; recvPhone: string };
 const newBranch = (): BranchRow => ({ code: "", label: "Cơ sở chính", address: "", recvName: "", recvPhone: "" });
 
-const useOwners = () => useLoad(async () => { try { const r: any = await getUsers(); return ((r.items ?? []) as any[]).map((u) => ({ value: String(u.id), label: u.fullName })); } catch { return []; } }, []);
+const useOwners = () => {
+  const me = useAuth().user?.id;
+  return useLoad(async () => { try { const r: any = await getUsers(); return ((r.items ?? []) as any[]).map((u) => ({ value: String(u.id), label: u.id === me ? `${u.fullName} (tôi)` : u.fullName })); } catch { return []; } }, [me]);
+};
 
 export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", onCreated }: OpenDlg & { initialType?: "retail" | "b2b"; onCreated: (c: any) => void }) {
   const can = useCan();
