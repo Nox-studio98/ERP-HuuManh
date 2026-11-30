@@ -272,7 +272,7 @@ try {
   await c.page.getByLabel(/Lý do chênh lệch/).fill("Thiếu tiền lẻ");
   await c.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
   await c.page.getByText("Tổng kết cuối ca", { exact: true }).waitFor();
-  const sum = await c.page.locator("main").innerText();
+  const sum = await c.page.locator("#main").innerText();
   assert(sum.includes(vnd(expectedCash)) && /Chênh lệch/.test(sum), "tổng kết hiển thị dự kiến + chênh lệch");
   const kRev = parseVnd(await c.page.locator(".kpi", { hasText: "Doanh thu" }).locator(".v").innerText());
   assert(kRev === total - Math.round(tao.price * 0.5), `doanh thu ca = bán − trả = ${vnd(kRev)}`);
@@ -304,7 +304,7 @@ try {
   await o.page.locator(".dt-card", { hasText: "Phiếu đảo" }).first().waitFor();
   ok("phiếu đảo được tạo ở kỳ hiện tại");
   await shot(o.page, "thu-chi-m.png");
-  await o.page.getByRole("tab", { name: "Quỹ" }).click();
+  await o.page.getByRole("tab", { name: "Quỹ", exact: true }).click();
   await o.page.locator(".kpi", { hasText: "Tiền mặt tại cửa hàng 1" }).waitFor();
   await o.page.getByRole("tab", { name: "Đối soát ca" }).click();
   await o.page.locator(".dt-card", { hasText: "Thu ngân E2E" }).first().waitFor();
@@ -385,7 +385,7 @@ try {
   // ============ 11. Hộp duyệt, Kho cảnh báo, truy vết lô ============
   step("Hộp Duyệt tải được; Kho: cảnh báo + truy vết lô");
   await go(o.page, "/approvals");
-  await o.page.locator("main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
+  await o.page.locator("#main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
   ok("hộp Duyệt tải được");
   await go(o.page, "/inventory");
   await o.page.getByText("Sắp hết hàng").first().waitFor();
