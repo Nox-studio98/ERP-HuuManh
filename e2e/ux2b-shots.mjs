@@ -62,11 +62,11 @@ for (const tag of SIZES) {
   await page.getByLabel("Tên đăng nhập").fill("chu");
   await page.getByLabel("Mật khẩu").fill("ChuCuaHang-2026");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   for (const [name, path, extra] of SCREENS) {
     if (ONLY && !ONLY.includes(name)) continue;
     try {
-      await page.goto(BASE + path); await page.locator("main#main").waitFor();
+      await page.goto(BASE + path); await page.locator("#main").waitFor();
       await page.waitForTimeout(700);
       if (extra) await extra(page, tag);
       await page.locator(".toast").first().waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
@@ -78,7 +78,7 @@ for (const tag of SIZES) {
   }
   // đóng ca còn mở (nếu có) để các cỡ màn hình sau lại thấy trạng thái "Mở ca"
   try {
-    await page.goto(BASE + "/shift-close"); await page.locator("main#main").waitFor();
+    await page.goto(BASE + "/shift-close"); await page.locator("#main").waitFor();
     const b = page.getByRole("button", { name: "Chốt ca", exact: true });
     if (await b.count()) { await b.click(); await page.locator(".toast").first().waitFor().catch(() => {}); }
   } catch {}

@@ -58,13 +58,13 @@ const RUN = Date.now().toString(36).slice(-5);
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 async function login(page) {
   await page.goto(BASE + "/");
   await page.getByLabel("Tên đăng nhập").fill(OWNER.u);
   await page.getByLabel("Mật khẩu").fill(OWNER.p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 
 // ---- dựng ảnh bảng giả lập: tên hàng / ĐVT / TỔNG + 3 chi nhánh; ô có số tô xanh (như Excel khách gửi) ----
