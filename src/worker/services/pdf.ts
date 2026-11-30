@@ -59,7 +59,7 @@ interface DocData {
 
 export async function shopHeader(env: Env) {
   const s = await env.DB.prepare(`SELECT name, address FROM stores WHERE active=1 ORDER BY id LIMIT 1`).first<{ name: string; address: string | null }>();
-  return { name: s?.name ?? "Rau Huy Hùng - Trái cây", address: s?.address ?? "" };
+  return { name: s?.name ?? "Rau Huy Hùng - Rau củ quả", address: s?.address ?? "" };
 }
 
 /** Hiển thị số lượng/đơn giá theo đúng đơn vị đã bán (quy đổi từ đơn vị chính nếu cần). */

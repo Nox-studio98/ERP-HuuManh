@@ -54,11 +54,11 @@ export const useQuery = () => {
 export function usePageMeta(title: string, description?: string) {
   const site = useSite();
   const brand = brandName(site);
-  const tagline = site?.tagline || "Trái cây tươi giao tận nhà";
+  const tagline = site?.tagline || "Rau củ quả tươi giao tận nhà";
   useEffect(() => {
     document.title = title ? `${title} · ${brand}` : `${brand} — ${tagline}`;
     let m = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (!m) { m = document.createElement("meta"); m.name = "description"; document.head.appendChild(m); }
-    m.content = description ?? `${brand}: trái cây tươi chọn lọc mỗi ngày, cân đúng ký, giao nhanh tại TP. Hà Nội.`;
+    m.content = description ?? `${brand}: rau củ quả tươi chọn lọc mỗi ngày, cân đúng ký, giao nhanh tại TP. Hà Nội.`;
   }, [title, description, brand, tagline]);
 }
