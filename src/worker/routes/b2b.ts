@@ -892,6 +892,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (q.customerId) (where.push("x.customer_id = ?"), binds.push(Number(q.customerId)));
+  if (q.addressId) (where.push("x.address_id = ?"), binds.push(Number(q.addressId)));
   if (q.status === "open") where.push(`x.kind <> 'adjustment' AND x.status = 'open' AND x.outstanding > 0`);
   if (q.overdue === "1") (where.push(`x.kind <> 'adjustment' AND x.status = 'open' AND x.outstanding > 0 AND x.due_date < ?`), binds.push(today));
   const range = parseDayRange(q.from, q.to);
@@ -905,12 +906,12 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const baseWhere = where.length ? "WHERE " + where.join(" AND ") : "";
   const baseBinds = [...binds];
   if (cursor) (where.push("x.id < ?"), binds.push(cursor));
-  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
+  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
                   COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
                              LEFT JOIN debt_payments ap ON ap.id = a.payment_id LEFT JOIN debt_adjustments ad ON ad.id = a.adjustment_id
                             WHERE a.invoice_id = i.id AND (ap.status = 'posted' OR ad.status = 'posted')), 0) AS paid,
                   CASE WHEN i.kind = 'adjustment' THEN 0 ELSE ${OS} END AS outstanding
-             FROM invoices i LEFT JOIN customers cu ON cu.id = i.customer_id`;
+             FROM invoices i LEFT JOIN customers cu ON cu.id = i.customer_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id)`;
   const rows = (
     await db
       .prepare(`SELECT * FROM (${inner}) x ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY x.id DESC LIMIT ?`)
@@ -928,7 +929,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const page = rows.slice(0, limit);
   return c.json({
     items: page.map((r) => ({
-      id: r.id, code: r.code, kind: r.kind, customerId: r.customer_id, customerName: r.customer_name, issueDate: r.issue_date, dueDate: r.due_date,
+      id: r.id, code: r.code, kind: r.kind, customerId: r.customer_id, customerName: r.customer_name, addressId: r.address_id ?? null, addressCode: r.address_code ?? null, addressLabel: r.address_label ?? null, issueDate: r.issue_date, dueDate: r.due_date,
       total: r.total, paid: r.paid, outstanding: r.outstanding,
       overdueDays: r.outstanding > 0 && r.due_date < today ? Math.round((Date.parse(today) - Date.parse(r.due_date)) / 86400_000) : 0,
       einvoiceStatus: r.einvoice_status, einvoiceNo: r.einvoice_no,
@@ -940,7 +941,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
 
 async function invoiceDetail(db: D1Database, iid: number) {
   const i = await db
-    .prepare(`SELECT i.*, cu.name AS customer_name, CASE WHEN i.kind = 'adjustment' THEN 0 ELSE ${OS} END AS outstanding FROM invoices i LEFT JOIN customers cu ON cu.id = i.customer_id WHERE i.id = ?`)
+    .prepare(`SELECT i.*, cu.name AS customer_name, COALESCE(i.address_id, o.address_id) AS branch_id, ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address, CASE WHEN i.kind = 'adjustment' THEN 0 ELSE ${OS} END AS outstanding FROM invoices i LEFT JOIN customers cu ON cu.id = i.customer_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id) WHERE i.id = ?`)
     .bind(iid)
     .first<any>();
   if (!i) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn");
@@ -958,6 +959,7 @@ async function invoiceDetail(db: D1Database, iid: number) {
   return {
     id: i.id, code: i.code, kind: i.kind, originalInvoiceId: i.original_invoice_id, customerId: i.customer_id, customerName: i.customer_name, orderId: i.order_id,
     deliveryId: i.delivery_id, issueDate: i.issue_date, dueDate: i.due_date, subtotal: i.subtotal, vatRateBp: i.vat_rate_bp, vatAmount: i.vat_amount, total: i.total,
+    branch: i.branch_id ? { addressId: i.branch_id, code: i.branch_code, label: i.branch_label, address: i.branch_address } : null,
     status: i.status, outstanding: i.outstanding, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no, einvoiceSeries: i.einvoice_series,
     einvoiceLookupCode: i.einvoice_lookup_code, einvoiceError: i.einvoice_error,
     buyer: { name: i.buyer_name, taxCode: i.buyer_tax_code, address: i.buyer_address, email: i.buyer_email }, note: i.note, createdAt: i.created_at,

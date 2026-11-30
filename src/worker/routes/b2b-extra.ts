@@ -233,3 +233,23 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
   if (b.collectCode) vars.ma_thanh_toan = b.collectCode;
   return c.json({ template: b.template, text: renderTemplate(text, vars) });
 });
+
+/** Lịch sử thao tác trên một đơn sỉ (tạo, sửa, duyệt hạn mức, soạn, giao, huỷ, trả hàng): ai, lúc nào, đổi gì. */
+b2bExtraRoutes.get("/b2b/orders/:id/history", requirePerm("b2b.view"), async (c) => {
+  const db = c.env.DB;
+  const o = await db.prepare(`SELECT id, code FROM orders WHERE id = ? AND channel = 'b2b' AND kind = 'sale'`).bind(Number(c.req.param("id"))).first<{ id: number; code: string }>();
+  if (!o) throw new AppError(404, "order_not_found", "Không tìm thấy đơn sỉ");
+  const dels = (await db.prepare(`SELECT code FROM deliveries WHERE order_id = ?`).bind(o.id).all<{ code: string }>()).results.map((d) => d.code);
+  const keys = [o.code, ...dels];
+  const { results } = await db
+    .prepare(
+      `SELECT a.id, a.at, a.action, a.entity, a.entity_id, a.reason, a.before_json, a.after_json, u.full_name AS user_name
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+        WHERE (a.entity IN ('b2b_order','delivery') AND a.entity_id IN (${keys.map(() => "?").join(",")})) OR (a.action = 'b2b_order.return' AND a.entity_id = ?)
+        ORDER BY a.id DESC LIMIT 200`,
+    )
+    .bind(...keys, o.code)
+    .all<any>();
+  const j = (s: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+  return c.json({ items: results.map((r) => ({ id: r.id, at: r.at, action: r.action, userName: r.user_name, reason: r.reason, before: j(r.before_json), after: j(r.after_json) })) });
+});

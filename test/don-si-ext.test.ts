@@ -257,3 +257,22 @@ describe("danh sách đơn: đã thu / còn nợ, tìm theo hàng, lọc chi nh�
     expect(lp.body.prices["921"]).toBeUndefined();
   });
 });
+
+describe("hoá đơn theo chi nhánh + lịch sử đơn", () => {
+  it("hoá đơn lưu chi nhánh giao, lọc theo addressId, chi tiết có branch; lịch sử đơn liệt kê thao tác", async () => {
+    const c = await customer("KH hoá đơn CN");
+    const o = await api("manager", "POST", `${V}/b2b/orders`, { customerId: c.id, addressId: c.a2, deliveryDate: tomorrow(), clientUuid: uuid(), lines: [{ productId: 921, unit: "bo", qty: 4 }] });
+    const cf = await deliver(o.body.id, [4]);
+    expect(cf.status).toBe(200);
+    expect((await db().prepare(`SELECT address_id a FROM invoices WHERE id = ?`).bind(cf.body.invoice.id).first<any>()).a).toBe(c.a2);
+    const list = await api("accountant", "GET", `${V}/invoices?customerId=${c.id}&addressId=${c.a2}`);
+    expect(list.body.items).toHaveLength(1);
+    expect(list.body.items[0]).toMatchObject({ addressId: c.a2, addressLabel: "CN2" });
+    expect((await api("accountant", "GET", `${V}/invoices?customerId=${c.id}&addressId=${c.a1}`)).body.items).toHaveLength(0);
+    const d = await api("accountant", "GET", `${V}/invoices/${cf.body.invoice.id}`);
+    expect(d.body.branch).toMatchObject({ addressId: c.a2, label: "CN2", address: "2 Lê Lợi" });
+    const h = await api("manager", "GET", `${V}/b2b/orders/${o.body.id}/history`);
+    expect(h.body.items.map((x: any) => x.action)).toEqual(expect.arrayContaining(["b2b_order.create", "b2b_order.confirm", "delivery.pick", "delivery.confirm"]));
+    expect((await api("manager", "GET", `${V}/b2b/orders/999999/history`)).status).toBe(404);
+  });
+});

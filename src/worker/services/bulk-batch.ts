@@ -35,6 +35,22 @@ export interface BatchInput {
   aliasesToRemember?: AliasToRemember[];
   /** tên hệ thống chưa nhận ra ngay từ đầu: gom vào "Tên chưa nhận ra". */
   unmatchedNames?: string[];
+  /** N15: chi nhánh đã có đơn mở cùng ngày giao — 'new' (mặc định) vẫn tạo đơn mới, 'skip' bỏ chi nhánh đó. Cộng thêm vào đơn cũ: dùng PUT /b2b/orders/:id. */
+  branchDuplicate?: "new" | "skip";
+}
+
+/** Đơn mở (chưa giao xong) của khách mẹ theo chi nhánh + ngày giao (N11/N15). */
+export async function branchDuplicates(db: D1Database, customerId: number, deliveryDate: string, addressIds: number[]) {
+  if (!addressIds.length) return [] as { addressId: number; orderId: number; orderCode: string; status: string; total: number }[];
+  const { results } = await db
+    .prepare(
+      `SELECT o.address_id, o.id, o.code, o.status, o.total FROM orders o
+        WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.delivery_date = ? AND o.status IN ('draft','new','confirmed','preparing')
+          AND o.address_id IN (${addressIds.map(() => "?").join(",")}) ORDER BY o.id`,
+    )
+    .bind(customerId, deliveryDate, ...addressIds)
+    .all<any>();
+  return results.map((r) => ({ addressId: r.address_id as number, orderId: r.id as number, orderCode: r.code as string, status: r.status as string, total: r.total as number }));
 }
 
 /** Cộng dồn các dòng cùng sản phẩm + đơn vị trong một đơn. */
@@ -71,6 +87,9 @@ export interface BatchResult {
   approvalId: number | null;
   total: number;
   orders: { id: number; code: string; addressId: number; status: string; total: number; error?: string }[];
+  /** N15: chi nhánh đã có đơn mở cùng ngày giao (kể cả khi vẫn tạo) và chi nhánh bị bỏ qua. */
+  duplicates?: { addressId: number; orderId: number; orderCode: string; status: string; total: number }[];
+  skipped?: number[];
 }
 
 export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResult> {
@@ -82,8 +101,14 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
 
   if (!DATE_RE.test(input.deliveryDate) || input.deliveryDate < vnDate())
     throw new AppError(422, "invalid_delivery_date", "Ngày giao không hợp lệ (phải từ hôm nay trở đi, dạng YYYY-MM-DD)");
-  const orders = input.orders.filter((o) => o.lines.length > 0);
+  let orders = input.orders.filter((o) => o.lines.length > 0);
   if (!orders.length) throw new AppError(422, "empty_batch", "Chưa có chi nhánh nào có hàng để tạo đơn");
+  const duplicates = await branchDuplicates(db, input.customerId, input.deliveryDate, orders.map((o) => o.addressId));
+  const skipped = input.branchDuplicate === "skip" ? [...new Set(duplicates.map((d) => d.addressId))] : [];
+  if (skipped.length) {
+    orders = orders.filter((o) => !skipped.includes(o.addressId));
+    if (!orders.length) throw new AppError(422, "all_duplicates", "Mọi chi nhánh đã có đơn cùng ngày giao, không còn gì để tạo", { duplicates });
+  }
   const addrIds = orders.map((o) => o.addressId);
   if (new Set(addrIds).size !== addrIds.length) throw new AppError(422, "duplicate_address", "Mỗi chi nhánh chỉ được một đơn trong lô");
   const lineCount = orders.reduce((s, o) => s + o.lines.length, 0);
@@ -181,7 +206,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   }
 
   if (chk.ok) await confirmBatchOrders(c, batchId, null);
-  return { ...(await batchSummary(db, batchId)), replay: false };
+  return { ...(await batchSummary(db, batchId)), replay: false, duplicates, skipped };
 }
 
 /** Giữ hàng (FEFO / PO tự động) cho các đơn `new` của lô; lỗi từng đơn không làm hỏng lô (đơn đó ở lại `new`). */
