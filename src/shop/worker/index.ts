@@ -75,6 +75,9 @@ app.route("/", seoRoutes);
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: "Không tìm thấy" } }, 404));
 app.onError(onError);
 
+// Trang giỏ quà biếu đã bỏ: chuyển hướng vĩnh viễn về danh mục
+app.get("/gio-qua", (c) => c.redirect("/san-pham", 301));
+
 // Ngoài /api: SPA tĩnh (Workers Static Assets)
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 

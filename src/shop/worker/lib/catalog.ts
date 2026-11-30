@@ -29,7 +29,6 @@ export interface ProductCard {
   imageUrl: string | null;
   inStock: boolean;
   availableMilli: number;
-  allowPreorder: boolean;
   stepMilli: number;
   sellByWeight: boolean;
   units: { unit: string; factorMilli: number }[];
@@ -61,7 +60,7 @@ export async function queryCards(db: D1Database, o: CatalogOpts) {
   const binds: unknown[] = [now, o.groupId ?? null, o.customerId ?? null, store, ...(o.binds ?? [])];
   const published = o.onlyPublished === false ? "" : "AND p.published_online = 1 AND p.slug IS NOT NULL";
   const sql = `SELECT * FROM (
-      SELECT p.id, p.slug, p.name, p.origin, p.base_unit, p.sell_by_weight, p.allow_preorder, p.online_step_milli, p.images_json,
+      SELECT p.id, p.slug, p.name, p.origin, p.base_unit, p.sell_by_weight, p.online_step_milli, p.images_json,
              p.description, p.group_id, p.featured, p.online_sort, g.name AS group_name,
              ${PRICE_SQL(o.channel)} AS price, ${AVAIL_SQL} AS avail
         FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
@@ -92,7 +91,6 @@ export async function queryCards(db: D1Database, o: CatalogOpts) {
       imageUrl: imageUrl(parseImages(r.images_json)[0]),
       inStock: publicAvail(r.avail, stepOf(r.base_unit, r.online_step_milli)) >= stepOf(r.base_unit, r.online_step_milli),
       availableMilli: publicAvail(r.avail, stepOf(r.base_unit, r.online_step_milli)),
-      allowPreorder: !!r.allow_preorder,
       stepMilli: stepOf(r.base_unit, r.online_step_milli),
       sellByWeight: !!r.sell_by_weight,
       units: [{ unit: r.base_unit, factorMilli: 1000 }, ...(units.get(r.id) ?? []).filter((x) => x.unit !== r.base_unit)],

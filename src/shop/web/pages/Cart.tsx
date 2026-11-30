@@ -78,7 +78,6 @@ export function CartPage() {
                   <Link to={`/san-pham/${encodeURIComponent(it.slug)}`} className="line-name">{it.name}</Link>
                   <p className="muted small">{money(unitPriceOf(it))}/{unitName(it.unit)}</p>
                   {it.sellByWeight && <p className="weight-note sm">Giá tạm tính, chốt theo cân thực tế</p>}
-                  {l && l.preorderMilli > 0 && <p className="stock pre sm">Phần thiếu {num(l.preorderMilli / 1000)} {unitName(it.baseUnit)} sẽ giao khi hàng về (đặt trước)</p>}
                   {issues.map((i) => <p key={i.code} className="hint err">{i.message}</p>)}
                   <div className="line-ctl">
                     <Stepper allowRemove item={it} onChange={(m) => cartActions.setQty(it.productId, it.unit, m)} compact />

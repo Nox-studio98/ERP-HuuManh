@@ -16,7 +16,7 @@ describe("catalog", () => {
     expect(ids).not.toContain(904); // không có giá
     const cam = r.body.items.find((p: any) => p.id === 901);
     // 300 kg thật → hiển thị tối đa 99 kg
-    expect(cam).toMatchObject({ slug: "cam-sanh", price: 50000, baseUnit: "kg", unitLabel: "kg", inStock: true, availableMilli: 99000, stepMilli: 500, allowPreorder: false, imageUrl: "/img/products/901/a.webp" });
+    expect(cam).toMatchObject({ slug: "cam-sanh", price: 50000, baseUnit: "kg", unitLabel: "kg", inStock: true, availableMilli: 99000, stepMilli: 500, imageUrl: "/img/products/901/a.webp" });
     expect(cam.units).toEqual([{ unit: "kg", factorMilli: 1000 }, { unit: "thung", factorMilli: 10000 }]);
     // tồn thật 2 kg, bước 0,5 → 2000; hết hàng → inStock false
     expect(r.body.items.find((p: any) => p.id === 902).availableMilli).toBe(2000);
@@ -65,7 +65,7 @@ describe("quote and delivery", () => {
     const r = await call("POST", "/api/cart/quote", { items: [item()], district: "quận 1" });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ subtotal: 150000, shippingFee: 20000, total: 170000, zone: { id: 1, name: "Nội thành" }, estimated: false, issues: [] });
-    expect(r.body.lines[0]).toMatchObject({ productId: 901, unit: "kg", qty: 3, qtyMilli: 3000, unitPrice: 50000, lineTotal: 150000, available: true, preorderMilli: 0, sellByWeight: false });
+    expect(r.body.lines[0]).toMatchObject({ productId: 901, unit: "kg", qty: 3, qtyMilli: 3000, unitPrice: 50000, lineTotal: 150000, available: true, sellByWeight: false });
     const free = await call("POST", "/api/cart/quote", { items: [item({ qty: 6 })], district: "Quan 1" });
     expect(free.body).toMatchObject({ subtotal: 300000, shippingFee: 0, total: 300000 });
     const thung = await call("POST", "/api/cart/quote", { items: [item({ unit: "thung", qty: 1 })], district: "Quận 3" });
@@ -83,7 +83,7 @@ describe("quote and delivery", () => {
     expect(u.body.lines).toEqual([]);
     const s = await call("POST", "/api/cart/quote", { items: [{ productId: 902, unit: "kg", qty: 3 }] });
     expect(s.body.issues[0]).toMatchObject({ productId: 902, code: "insufficient" });
-    expect(s.body.lines[0]).toMatchObject({ available: false, preorderMilli: 1000 }); // 902 cho đặt trước
+    expect(s.body.lines[0]).toMatchObject({ available: false }); // thiếu hàng: không còn đặt trước
     const o = await call("POST", "/api/cart/quote", { items: [{ productId: 906, unit: "kg", qty: 1 }] });
     expect(o.body.issues[0].code).toBe("out_of_stock");
     const w = await call("POST", "/api/cart/quote", { items: [{ productId: 905, unit: "kg", qty: 1 }] });
@@ -118,6 +118,12 @@ describe("static endpoints and security headers", () => {
     expect((await call("GET", "/img/products/zzz.png")).status).toBe(404);
   });
 
+  it("/gio-qua (trang đã bỏ) chuyển hướng 301 về /san-pham", async () => {
+    const r = await call("GET", "/gio-qua");
+    expect(r.status).toBe(301);
+    expect(r.res.headers.get("location")).toBe("/san-pham");
+  });
+
   it("robots, sitemap and CSP", async () => {
     const r = await call("GET", "/robots.txt");
     expect(r.text).toContain("Disallow: /api/");
@@ -128,6 +134,7 @@ describe("static endpoints and security headers", () => {
     expect(s.text).toContain("mua-cam");
     expect(s.text).not.toContain("tao-an");
     expect(s.text).not.toContain("nhap<");
+    expect(s.text).not.toContain("gio-qua");
     const h = await call("GET", "/api/health");
     const csp = h.res.headers.get("content-security-policy")!;
     expect(csp).toContain("script-src 'self' https://challenges.cloudflare.com");

@@ -59,7 +59,7 @@ function Sellers({ q, cost }: { q: Q; cost: boolean }) {
         { label: "Giá trị TB / đơn", value: money(t?.saleCount ? Math.round(t.sales / t.saleCount) : 0) },
         ...(cost ? [{ label: "Lãi gộp", value: money(t?.grossProfit ?? 0), tone: "ok" as const, sub: `Biên ${pct(t?.grossProfit ?? 0, t?.revenue ?? 0)}` }] : []),
       ]} />
-      <div className="small muted">Doanh thu không gồm thu khác (cùng cơ sở hoa hồng và thưởng doanh số). Thu khác (phí đóng gói, giỏ quà...) hiển thị riêng ở cột "Thu khác"{d?.groupId != null ? "; khi lọc theo nhóm hàng, số liệu tính trên dòng hàng của nhóm (không gồm phí giao) và cột này không áp dụng" : ""}.</div>
+      <div className="small muted">Doanh thu không gồm thu khác (cùng cơ sở hoa hồng và thưởng doanh số). Thu khác (phí đóng gói...) hiển thị riêng ở cột "Thu khác"{d?.groupId != null ? "; khi lọc theo nhóm hàng, số liệu tính trên dòng hàng của nhóm (không gồm phí giao) và cột này không áp dụng" : ""}.</div>
       {!rows.length ? <Card>{EMPTY}</Card> : (
         <>
           <Card title="Doanh thu thuần theo người bán"><BarChart width={wide ? 1000 : 560} height={wide ? 220 : 180} maxBar={wide ? 56 : 44} labelMax={wide ? 14 : 9} data={rows.slice(0, 10).map((x) => ({ label: x.sellerName, value: x.revenue }))} /></Card>

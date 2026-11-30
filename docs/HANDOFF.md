@@ -38,7 +38,7 @@ Tài liệu bàn giao trạng thái dự án sau **Đợt 1–4, phần bổ sun
 
 ### Đợt 3 — Website và ứng dụng khách (M8)
 - Worker riêng `huu-manh-shop` (công khai), PWA cài lên điện thoại.
-- Danh mục, tìm kiếm, sản phẩm, giỏ hàng (server tính lại giá/phí), khung giờ giao 7 ngày (giới hạn số đơn, giờ chốt), COD / chuyển khoản **VietQR**, đặt trước, giá đổi → khách xác nhận (EC-11), theo dõi đơn bằng link + 4 số cuối SĐT, xác nhận lệch cân (EC-03), tài khoản, sổ địa chỉ, mua lại, xoá tài khoản (NĐ 13/2023), đặt sỉ cho khách sỉ đã liên kết.
+- Danh mục, tìm kiếm, sản phẩm, giỏ hàng (server tính lại giá/phí), khung giờ giao 7 ngày (giới hạn số đơn, giờ chốt), COD / chuyển khoản **VietQR**, giá đổi → khách xác nhận (EC-11), theo dõi đơn bằng link + 4 số cuối SĐT, xác nhận lệch cân (EC-03), tài khoản, sổ địa chỉ, mua lại, xoá tài khoản (NĐ 13/2023), đặt sỉ cho khách sỉ đã liên kết.
 - ERP: màn hình **Đơn online** gộp website/Fresco/mạng xã hội; state machine có chốt chặn đồng thời; cân & đóng gói; chặn giao khi chưa nhận tiền chuyển khoản (EC-05); tự huỷ đơn chuyển khoản quá 30 phút; quản lý website (sản phẩm online, ảnh, banner, bài viết, khu vực/khung giờ giao).
 - Web Push (VAPID) và email qua outbox (đang dùng nhà cung cấp `fake`).
 

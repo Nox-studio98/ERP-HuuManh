@@ -1,4 +1,4 @@
-// E2E Đợt 4 (khuyến mãi / voucher / tích điểm / giỏ quà & đặt trước / giá đối thủ / gợi ý đặt hàng / báo cáo tài chính)
+// E2E Đợt 4 (khuyến mãi / voucher / tích điểm / giá đối thủ / gợi ý đặt hàng / báo cáo tài chính)
 // Giao diện thật + Worker thật. Chạy: node e2e/d4.mjs
 // Biến môi trường: ERP (http://localhost:8792), SHOP (http://localhost:8793), OWNER_USER / OWNER_PASS, SHOTS=0 để bỏ chụp ảnh.
 // Điều kiện: ERP + Shop worker dùng chung một DB; `loyalty.enabled=1` trong settings (script tự bật qua API /settings).
@@ -336,62 +336,7 @@ try {
   void tk;
   await sp.ctx.close();
 
-  // ================= 7. Giỏ quà → đóng giỏ =================
-  step("Giỏ quà: kiểm tra thành phần → đóng 3 giỏ → tồn giỏ tăng");
-  const before = (await products()).find((p) => p.id === 25).availableMilli ?? 0;
-  await goErp(pg, "/bundles");
-  await pg.getByText("Thành phần cho 1 giỏ").waitFor();
-  await pg.locator(".gd-table tbody tr", { hasText: "Táo Envy" }).first().waitFor();
-  assert((await pg.locator(".gd-table tbody tr").count()) >= 3, "giỏ quà Tết có ≥ 3 thành phần");
-  await pg.getByRole("tab", { name: "Đóng giỏ" }).click();
-  await pg.getByLabel("Số giỏ cần đóng").fill("3");
-  await pg.locator(".tbl tbody tr").first().waitFor();
-  await pg.getByText("Đủ", { exact: true }).first().waitFor();
-  await pg.getByRole("button", { name: "Đóng 3 giỏ" }).click();
-  await pg.getByText(/Đã đóng giỏ/).first().waitFor();
-  const after = (await products()).find((p) => p.id === 25).availableMilli ?? 0;
-  assert(after - before === 3000, `tồn Giỏ quà Tết tăng 3 (${before / 1000} → ${after / 1000})`);
-  await noHScroll(pg, "Giỏ quà");
-  await shot(pg, "d4-bundles.png", { fullPage: false });
-
-  step("Đặt trước: đặt cọc → giao hàng (thu phần còn lại); huỷ đơn khác hoàn cọc");
-  await pg.getByRole("tab", { name: "Đặt trước" }).click();
-  await pg.getByRole("button", { name: "+ Đơn đặt trước" }).click();
-  {
-    const dlg = pg.getByRole("dialog").first();
-    await dlg.getByLabel("Tên khách").fill("Khách đặt giỏ " + RUN);
-    await dlg.getByLabel("Số điện thoại").fill("0988" + String(Math.floor(100000 + Math.random() * 899999)));
-    await dlg.getByRole("button", { name: "+ Thêm hàng" }).click();
-    const pk = pg.getByRole("dialog").last();
-    await pk.getByLabel("Tìm sản phẩm").fill("Giỏ quà Tết");
-    await pk.locator("button.dt-card", { hasText: "Giỏ quà Tết" }).first().click();
-    await dlg.getByRole("button", { name: /^Nhận cọc/ }).click();
-  }
-  await pg.getByRole("dialog").getByText(/Đặt trước DH|Đặt trước /).first().waitFor();
-  await pg.getByRole("dialog").getByText("Đang giữ cọc").first().waitFor();
-  const dlgPre = pg.getByRole("dialog").first();
-  assert((await dlgPre.innerText()).includes("Còn phải thu khi giao"), "chi tiết đơn đặt trước hiển thị tiền cọc + còn phải thu");
-  await shot(pg, "d4-preorder.png");
-  await dlgPre.getByRole("button", { name: "Giao hàng" }).click();
-  await dlgPre.getByRole("button", { name: "Xác nhận giao" }).click();
-  await toastOk(pg, /Đã giao hàng/);
-  await dlgPre.getByText("Đã trừ vào đơn").waitFor();
-  ok("đơn đặt trước đã giao, cọc chuyển sang “Đã trừ vào đơn”");
-  await dlgPre.getByRole("button", { name: "Đóng", exact: true }).click();
-  // đơn thứ hai (API) rồi huỷ qua UI
-  const pre2 = await erp("POST", "/pos/preorders", { customer: { name: "Khách huỷ " + RUN, phone: "0977" + String(Math.floor(100000 + Math.random() * 899999)) }, pickupDate: new Date(Date.now() + 2 * 86400000 + 7 * 3600000).toISOString().slice(0, 10), lines: [{ productId: 26, unit: "hop", qty: 1 }], deposit: { amount: 300000, method: "cash" } }, 201);
-  await pg.getByRole("button", { name: "Đã huỷ", exact: true }).click(); // đổi bộ lọc để làm mới
-  await pg.getByRole("button", { name: "Chờ giao", exact: true }).click();
-  await pg.locator(".dt-card", { hasText: pre2.code }).first().click();
-  await pg.getByRole("dialog").first().getByRole("button", { name: "Huỷ đơn" }).click();
-  await pg.getByRole("dialog").first().getByLabel("Lý do huỷ").fill("Khách đổi ý");
-  await pg.getByRole("dialog").first().getByRole("button", { name: "Xác nhận huỷ" }).click();
-  await toastOk(pg, /hoàn cọc/);
-  const pre2v = await erp("GET", `/pos/preorders/${pre2.id}`);
-  assert(pre2v.status === "cancelled" && pre2v.deposit.status === "refunded", "huỷ đơn đặt trước → cọc “refunded”");
-  await pg.getByRole("button", { name: "Đóng", exact: true }).click();
-
-  // ================= 8. Gợi ý đặt hàng =================
+  // ================= 7. Gợi ý đặt hàng =================
   step("Gợi ý đặt hàng → tạo phiếu nhập nháp");
   await goErp(pg, "/purchasing");
   await pg.getByLabel("Chọn Cherry Mỹ").waitFor();
@@ -408,7 +353,7 @@ try {
   const docs = (await erp("GET", "/stock-docs?type=receipt&limit=10")).items ?? [];
   assert(docs.some((d) => d.code === rc && d.status === "draft"), `phiếu ${rc} ở trạng thái nháp trong Kho (API)`);
 
-  // ================= 9. Giá đối thủ =================
+  // ================= 8. Giá đối thủ =================
   step("Giá đối thủ: nhập giá tay → ghép sản phẩm → so sánh → gợi ý giá");
   const cm = await newPage(desktop, "chủ-desktop");
   cp = cm.page;
@@ -462,7 +407,7 @@ try {
   await cp.getByRole("tab", { name: "Nguồn & thu thập" }).click();
   await cp.getByText("Nguồn dữ liệu").waitFor();
 
-  // ================= 10. Báo cáo tài chính =================
+  // ================= 9. Báo cáo tài chính =================
   step("Báo cáo tài chính: dòng tiền, lãi lỗ kênh, thuế, ngân sách");
   await goErp(cp, "/fin-reports");
   await cp.locator(".kpi", { hasText: "Tổng thu" }).waitFor();

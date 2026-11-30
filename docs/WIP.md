@@ -29,7 +29,7 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 ## 2c. Website bán hàng mới theo concept 1 "Siêu thị gọn" — code xong, chờ chủ xem PR nháp (30/11)
 - **Trạng thái:** nhánh `claude/website-moi` (PR nháp, chưa gộp). Chỉ đổi `src/shop/web` (+ font trong `public/fonts`, sửa bước chọn nhóm hàng ở `e2e/shop.mjs` cho điện thoại). API/luồng nghiệp vụ (`src/shop/worker`) giữ nguyên.
 - **Đã làm:** font Be Vietnam Pro tự lưu (4 file woff2 đã cắt Latin + Việt, không CDN); thanh tiện ích + header (tìm kiếm, "Giao đến" chọn quận lưu ở trình duyệt, giỏ có tạm tính) + chân trang lấy từ `/api/site`; trang chủ dựng từ `/api/home` `blocks` theo thứ tự CMS (banner, danh mục, giá tốt, nổi bật, mua lại nhanh cho khách đã đăng nhập qua `/me/orders`, cam kết, bài viết); danh mục có bộ lọc bên (nhóm, xuất xứ, khoảng giá — lọc **trên các sản phẩm đã tải**, API chưa có lọc xuất xứ/giá); chi tiết có chọn nhanh khối lượng; giỏ có thanh "còn X để miễn phí giao"; thanh toán, VietQR (bước + "đang chờ tiền về"), theo dõi (mốc ngang ở máy tính), đăng nhập/đăng ký (NĐ13), tài khoản (menu bên), `/gio-qua`, `/si`, `/ncc` đổi theo bảng màu mới. Điện thoại: thanh điều hướng đáy 4 mục, thanh giỏ nổi, tiêu đề có nút quay lại ở giỏ/thanh toán/chi tiết, thanh mua dính. Bundle tách riêng cho `/si`, tài khoản, `/ncc`.
-- **Quyết định tự chọn (cần chủ xác nhận):** bỏ giao diện tối; tiền hiển thị "342.000đ" (không cách); `/gio-qua` là danh sách sản phẩm của nhóm có chữ "quà" (chưa có API in thiệp/lời nhắn nên chưa làm ô "Lời nhắn in thiệp" — cần mở rộng API checkout nếu muốn); không hiện nhãn giảm giá % và giá gạch (dữ liệu chưa có giá gốc); không có khối shipper ở trang theo dõi (chưa có dữ liệu).
+- **Quyết định tự chọn (cần chủ xác nhận):** bỏ giao diện tối; tiền hiển thị "342.000đ" (không cách); (30/11 trang `/gio-qua` đã bỏ, chuyển 301 về `/san-pham`); không hiện nhãn giảm giá % và giá gạch (dữ liệu chưa có giá gốc); không có khối shipper ở trang theo dõi (chưa có dữ liệu).
 - **Còn lại:** phân trang số (hiện nút "Xem thêm"); Lighthouse chưa đo; xem ảnh chụp trong thư mục chụp ảnh phiên và đối chiếu lại với chủ.
 
 ## 3. AI đọc ảnh bảng (nguồn "Ảnh bảng" của Nhập đơn hàng loạt) — code xong, chờ gộp PR + đo ảnh thật (30/11)
@@ -47,8 +47,8 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 ## 4. ⏸ Bộ slide hướng dẫn sử dụng — dừng 29/11
 - Artifact (riêng tư, tài khoản cũ): `https://claude.ai/artifact/5eu189UHAuKTASt7AXMjxC` — mới có slide bìa được đăng.
 - **Nguồn đã viết** lưu ở `docs/wip/slides-huong-dan/` (định dạng của loại artifact "Slides"): `deck.json` (thứ tự 43 slide, 9 phần theo vai trò: tổng quan, chủ/quản lý, thu ngân, kho, bán sỉ, online, kế toán, nhân sự, mẹo), `deck.css` (màu và chữ theo app: xanh `#1d7f46`, nền `#f6f7f2`, chữ Be Vietnam Pro), 12 slide chữ đã xong (`cover`, `he-thong`, `vai-tro`, `thiet-lap`, 7 trang mở phần, `meo`).
-- **Còn lại:** 31 slide có ảnh màn hình (`dang-nhap`, `nguoi-dung`, `hang-hoa`, `nhap-excel`, `gia`, `cai-dat`, `dau-ky`, `ban-hang`, `thanh-toan`, `don-hang`, `khach-le`, `chot-ca`, `kho`, `nhap-kho`, `dat-ncc`, `gio-qua`, `khach-si`, `don-si`, `nhap-chat`, `nhap-excel-cn`, `quy-chuan`, `soan-giao`, `don-online`, `website-khach`, `quan-ly-web`, `thu-chi`, `cong-no`, `bao-cao`, `cham-cong`, `bang-cham-cong`, `luong`) + một slide "Ảnh bảng" khi tính năng xong. Bố cục đã định trong `deck.css`: `.duo` (chữ 560px + ảnh 1040×650 `.shot`) và `.duo.phone` (ảnh điện thoại `.phone-shot`).
-- **Ảnh màn hình:** cần chụp lại trên bản "Rau Huy Hùng" (ảnh cũ trong artifact gallery còn tên Hữu Mạnh). Cách chụp: dựng DB (`scripts/e2e-db.sh`), chạy các bộ E2E `smoke b2b pos-kv po bulk-batch bulk-chat gift-designer shop hr-board` trên cùng DB để có dữ liệu, rồi `BASE=… OUT=… SIZES=1440,390 node e2e/ux-audit-shots.mjs` (chụp mọi màn trong menu + hộp thoại chính).
+- **Còn lại:** 31 slide có ảnh màn hình (`dang-nhap`, `nguoi-dung`, `hang-hoa`, `nhap-excel`, `gia`, `cai-dat`, `dau-ky`, `ban-hang`, `thanh-toan`, `don-hang`, `khach-le`, `chot-ca`, `kho`, `nhap-kho`, `dat-ncc`, `khach-si`, `don-si`, `nhap-chat`, `nhap-excel-cn`, `quy-chuan`, `soan-giao`, `don-online`, `website-khach`, `quan-ly-web`, `thu-chi`, `cong-no`, `bao-cao`, `cham-cong`, `bang-cham-cong`, `luong`) + một slide "Ảnh bảng" khi tính năng xong. Bố cục đã định trong `deck.css`: `.duo` (chữ 560px + ảnh 1040×650 `.shot`) và `.duo.phone` (ảnh điện thoại `.phone-shot`).
+- **Ảnh màn hình:** cần chụp lại trên bản "Rau Huy Hùng" (ảnh cũ trong artifact gallery còn tên Hữu Mạnh). Cách chụp: dựng DB (`scripts/e2e-db.sh`), chạy các bộ E2E `smoke b2b pos-kv po bulk-batch bulk-chat shop hr-board` trên cùng DB để có dữ liệu, rồi `BASE=… OUT=… SIZES=1440,390 node e2e/ux-audit-shots.mjs` (chụp mọi màn trong menu + hộp thoại chính).
 
 ## 5. Chờ chủ dự án / khách (👤)
 | Việc | Ghi chú |
@@ -64,13 +64,11 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 ## 6. Giả định đã chọn, cần chủ xác nhận
 - Audit đợt 10: chủ cũng không tự chấm công/ghi thưởng cho chính mình trừ khi không còn chủ/quản lý khác; chỉ chủ ghi thưởng tiền, mỗi khoản ≤ `hr.bonus_max_vnd` (2.000.000đ); phiếu thu/chi không chặn quỹ âm (chỉ chuyển quỹ chặn); nhận PO có thể giữ cả tồn đang trống cho phần thiếu đơn sỉ.
 - PR #23: hoa hồng chỉ tính đơn tại quầy; chỉ chủ sửa quy tắc hoa hồng; màn khách lẻ dùng quyền xem khách sỉ (thủ kho thấy, SĐT bị che); chuyển quỹ không cho quỹ nguồn âm, không dùng quỹ chờ đối soát; thu nợ chuyển khoản tay cần `debt.write`.
-- Giỏ quà: biến thể/nhân bản không chép giá bán; "sắp hết hạn" = 7 ngày; thành phần hết hàng lấy giá nhập gần nhất; chưa có nút đổi tên mẫu trên giao diện.
 - Nhập hàng loạt: lô tối đa 60 chi nhánh / 2000 dòng; vượt hạn mức → cả lô chờ chủ duyệt rồi mới giữ hàng; "Đậu" có thể gợi ý cả "Dâu tây" (không dấu) — chủ thêm vào từ điển một lần.
 
 ## 7. Nợ kỹ thuật nhỏ (🤖, không chặn vận hành)
 - Chấm phép hàng loạt trên Bảng chấm công chưa cảnh báo vượt số dư phép.
 - Trần tạm ứng (`hr.advance_max_bp`) đã chặn trong batch nhưng chưa có test riêng.
-- Giá giỏ quà đi qua nhánh "chờ duyệt" chưa có test (không có vai trò nào có `prices.write` mà thiếu `prices.approve`).
 - Màn nhập Excel nhiều chi nhánh: ô "Mặt hàng" trên desktop hơi chật ở hàng cần chọn sản phẩm.
 - Script chụp ảnh `e2e/ux-audit-shots.mjs`: 4 hộp thoại thanh toán POS (ghi nợ, giao hàng, chuyển khoản, thẻ) không bấm trúng nút.
 - Bộ E2E `pos-kv-b` lỗi khi chạy nối tiếp sau nhiều bộ khác trên cùng DB (chạy riêng DB mới thì đạt).

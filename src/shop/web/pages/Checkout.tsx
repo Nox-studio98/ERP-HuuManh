@@ -32,7 +32,6 @@ export function CheckoutPage() {
   const [slotKey, setSlotKey] = useState<{ date: string; id: number } | null>(null);
   const [date, setDate] = useState("");
   const [pay, setPay] = useState("cod");
-  const [accept, setAccept] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [formErr, setFormErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,8 +84,6 @@ export function CheckoutPage() {
   // Giỏ/mã đổi làm trần điểm giảm: kéo số điểm dùng xuống; báo giá bị từ chối vì điểm → bỏ đổi điểm
   useEffect(() => { if (redeem > pointsMax && quote?.pointsMax != null) setRedeem(pointsMax); }, [redeem, pointsMax, quote?.pointsMax]);
   useEffect(() => { if (redeem > 0 && qerr && (qerr.code === "redeem_too_high" || qerr.code === "points_insufficient")) setRedeem(0); }, [qerr, redeem]);
-  const preLines = quote?.lines.filter((l) => l.preorderMilli > 0) ?? [];
-  const needAccept = preLines.length > 0;
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
   const hasWeight = cart.some((c) => c.sellByWeight);
 
@@ -112,7 +109,6 @@ export function CheckoutPage() {
       if (!me && f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = "Email chưa hợp lệ";
     }
     if (!slotKey) e.slot = "Vui lòng chọn ngày và khung giờ giao";
-    if (needAccept && !accept) e.accept = "Vui lòng xác nhận đồng ý đặt trước";
     return e;
   };
 
@@ -136,7 +132,7 @@ export function CheckoutPage() {
         ? { addressId: saved.id }
         : { receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(), addressLine: f.addressLine.trim(), ward: f.ward.trim() || undefined, district: f.district, province: f.province.trim() || PROVINCE },
       slotDate: slotKey!.date, slotId: slotKey!.id, paymentMethod: pay, note: f.note.trim() || undefined,
-      acceptPreorder: needAccept ? accept : undefined, email: !me && f.email.trim() ? f.email.trim() : undefined,
+      email: !me && f.email.trim() ? f.email.trim() : undefined,
       voucherCode: vc.code && quote?.voucher?.applied ? vc.code : undefined,
       redeemPoints: redeemEff > 0 ? redeemEff : undefined,
     };
@@ -284,19 +280,6 @@ export function CheckoutPage() {
               {(p) => <textarea {...p} rows={2} maxLength={500} value={f.note} onChange={set("note")} placeholder="Ví dụ: chọn trái chín vừa, gọi trước khi giao…" />}
             </Field>
           </section>
-
-          {needAccept && (
-            <section className="card-box warn" aria-labelledby="h-pre">
-              <h2 id="h-pre">Hàng đặt trước</h2>
-              <ul>
-                {preLines.map((l) => (
-                  <li key={l.productId}><strong>{l.name}</strong>: thiếu {num(l.preorderMilli / 1000)} {unitName(cart.find((c) => c.productId === l.productId)?.baseUnit ?? "")} — sẽ giao khi hàng về, cửa hàng liên hệ xác nhận.</li>
-                ))}
-              </ul>
-              <label className="check"><input type="checkbox" checked={accept} aria-invalid={errs.accept ? true : undefined} onChange={(e) => { setAccept(e.target.checked); setErrs((x) => { const { accept: _a, ...rest } = x; return rest; }); }} /> Tôi đồng ý đặt trước phần hàng còn thiếu</label>
-              {errs.accept && <p className="hint err" role="alert">{errs.accept}</p>}
-            </section>
-          )}
         </div>
 
         <aside className="summary" aria-label="Đơn hàng của bạn">

@@ -42,7 +42,6 @@ const CheckoutSchema = z.object({
   slotId: z.number().int().positive(),
   paymentMethod: z.enum(["cod", "transfer", "gateway"]),
   note: z.string().trim().max(500).optional(),
-  acceptPreorder: z.boolean().optional(),
   email: z.string().trim().email().max(200).optional(),
   voucherCode: z.string().trim().min(1).max(40).optional(), // Đợt 4
   redeemPoints: z.number().int().positive().max(100_000_000).optional(), // đổi điểm thành viên (chỉ tài khoản bán lẻ đăng nhập)
@@ -194,10 +193,10 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
 
   for (let attempt = 0; ; attempt++) {
     const short = await applyStock(db, storeId, lines);
-    for (const s of short)
-      if (!s.line.allowPreorder || !b.acceptPreorder)
-        throw conflict("insufficient_stock", "Không đủ hàng cho một số sản phẩm", { productId: s.line.productId, availableMilli: publicRemaining(s.line, s.remainingBefore) });
-    const isPreorder = lines.some((l) => l.preorderMilli > 0);
+    // Website không nhận đơn đặt trước: thiếu hàng là từ chối (client gửi acceptPreorder cũng bị bỏ qua)
+    const s = short[0];
+    if (s)
+      throw conflict("insufficient_stock", "Không đủ hàng cho một số sản phẩm", { productId: s.line.productId, availableMilli: publicRemaining(s.line, s.remainingBefore) });
 
     let plans: { pos: number; plan: ReservationPlan }[] = [];
     try {
@@ -211,7 +210,7 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
       throw e;
     }
 
-    const status = b.paymentMethod === "cod" ? (autoConfirm && !isPreorder ? "confirmed" : "new") : "awaiting_payment";
+    const status = b.paymentMethod === "cod" ? (autoConfirm ? "confirmed" : "new") : "awaiting_payment";
     const payStatus = b.paymentMethod === "cod" ? "unpaid" : "pending";
     const stmts: D1PreparedStatement[] = [];
     // Chốt chặn đồng thời (trong batch): khung giờ còn chỗ và SĐT chưa vượt trần đơn mở — đặt ĐẦU batch
@@ -240,7 +239,7 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
            VALUES (?,?,'online','sale',?, COALESCE(?, (SELECT id FROM customers WHERE code = ?)), ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,'none', ?)`,
         )
         .bind(
-          code, b.clientUuid, storeId, account?.customerId ?? knownGuestId, guestCustomerCode, status, isPreorder ? 1 : 0,
+          code, b.clientUuid, storeId, account?.customerId ?? knownGuestId, guestCustomerCode, status, 0,
           totals.subtotal, orderDiscount, shippingFee, finalTotal, b.note ?? null,
           account?.id ?? null, token, addr.receiverName, phone, shipAddress, zone.id, b.slotDate, b.slotId,
           b.paymentMethod, payStatus, finalTotal,
@@ -256,7 +255,7 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
              VALUES (${ORD}, ?2, ?3, ?4, ?5, ?8, ?6, ?4, ?7)`,
           )
           // A-08: giảm giá/voucher/điểm đã phân bổ theo dòng → báo cáo theo dòng khớp doanh thu (phí giao báo riêng ở orders.shipping_fee)
-          .bind(code, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.lineTotal - (promo.lineDiscounts[li] ?? 0), l.preorderMilli, promo.lineDiscounts[li] ?? 0),
+          .bind(code, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.lineTotal - (promo.lineDiscounts[li] ?? 0), 0, promo.lineDiscounts[li] ?? 0),
       );
     stmts.push(...reserveByPosition(db, code, plans));
     stmts.push(
@@ -289,7 +288,7 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
         orderCode: code, status, accountId: account?.id ?? null, email: account ? null : guestMailOk ? b.email ?? null : null, link,
         ...(!account && !guestMailOk ? { skipEmail: true } : {}), // bị mailguard chặn / không có email: không gửi tới hồ sơ cũ
       }),
-      enqueueByRef(db, "notify.staff_new_order", "order", code, { orderCode: code, total: finalTotal, isPreorder }),
+      enqueueByRef(db, "notify.staff_new_order", "order", code, { orderCode: code, total: finalTotal }),
     );
 
     try {

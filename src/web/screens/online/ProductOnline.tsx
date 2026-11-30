@@ -13,12 +13,12 @@ export function ProductOnline({ productId }: { productId: number }) {
   const cur = p ?? d.data;
   if (d.loading && !cur) return <Spinner />;
   if (!cur) return <Banner tone="danger">Không tải được cài đặt bán online.</Banner>;
-  const form = f ?? { slug: cur.slug ?? "", description: cur.description ?? "", publishedOnline: cur.publishedOnline, featured: cur.featured, allowPreorder: cur.allowPreorder, onlineSort: cur.onlineSort ?? 0, step: cur.onlineStepMilli ? cur.onlineStepMilli / 1000 : ("" as number | "") };
+  const form = f ?? { slug: cur.slug ?? "", description: cur.description ?? "", publishedOnline: cur.publishedOnline, featured: cur.featured, onlineSort: cur.onlineSort ?? 0, step: cur.onlineStepMilli ? cur.onlineStepMilli / 1000 : ("" as number | "") };
   const set = (k: string, v: any) => setF({ ...form, [k]: v });
   const save = async () => {
     setBusy(true);
     try {
-      const r = await put(`/products/${productId}/online`, { slug: form.slug.trim() || null, description: form.description, publishedOnline: form.publishedOnline, featured: form.featured, allowPreorder: form.allowPreorder, onlineSort: Number(form.onlineSort) || 0, onlineStepMilli: form.step === "" || !form.step ? null : Math.round(Number(form.step) * 1000) });
+      const r = await put(`/products/${productId}/online`, { slug: form.slug.trim() || null, description: form.description, publishedOnline: form.publishedOnline, featured: form.featured, onlineSort: Number(form.onlineSort) || 0, onlineStepMilli: form.step === "" || !form.step ? null : Math.round(Number(form.step) * 1000) });
       setP(r); setF(null); toast("Đã lưu cài đặt bán online", "ok");
     } catch { /* toast */ } finally { setBusy(false); }
   };
@@ -33,7 +33,7 @@ export function ProductOnline({ productId }: { productId: number }) {
     <div className="stack" data-testid="product-online">
       {!cur.hasOnlinePrice && <Banner>Chưa có giá bán kênh online — khách sẽ không đặt được. Thêm giá ở mục Giá.</Banner>}
       <Toggle label="Hiển thị trên website (công khai)" checked={form.publishedOnline} onChange={(v) => set("publishedOnline", v)} />
-      <div className="grid2"><Toggle label="Nổi bật trang chủ" checked={form.featured} onChange={(v) => set("featured", v)} /><Toggle label="Cho phép đặt trước" checked={form.allowPreorder} onChange={(v) => set("allowPreorder", v)} /></div>
+      <Toggle label="Nổi bật trang chủ" checked={form.featured} onChange={(v) => set("featured", v)} />
       <Input label="Slug (đường dẫn)" value={form.slug} placeholder="để trống: tự sinh từ tên" onChange={(e) => set("slug", e.target.value)} hint="Chữ thường, số, dấu gạch ngang." />
       <div className="grid2">
         <DecInput label="Bước đặt (kg hoặc đơn vị)" value={form.step} onChange={(n) => set("step", n || "")} />

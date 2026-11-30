@@ -10,7 +10,7 @@ export class ApiError extends Error {
 export interface Unit { unit: string; factorMilli: number }
 export interface Card {
   id: number; slug: string; name: string; origin: string | null; baseUnit: string; unitLabel: string; price: number;
-  imageUrl: string | null; inStock: boolean; availableMilli: number; allowPreorder: boolean; stepMilli: number;
+  imageUrl: string | null; inStock: boolean; availableMilli: number; stepMilli: number;
   sellByWeight: boolean; units: Unit[];
   /** Chỉ có ở /b2b/catalog: thuế suất GTGT (bp; -1 = không chịu thuế). */
   vatRateBp?: number;
@@ -19,7 +19,7 @@ export interface ProductDetail extends Card { description: string; images: strin
 export interface PostCard { slug: string; title: string; excerpt: string | null; coverUrl: string | null; publishedAt: string | null }
 export interface HomeBlock { key: string; title?: string; data: any }
 export interface Home { banners: { id: number; title: string; imageUrl: string | null; linkUrl: string | null }[]; featured: Card[]; groups: { id: number; name: string }[]; posts: PostCard[]; blocks?: HomeBlock[] }
-export interface QuoteLine { productId: number; name: string; unit: string; qty: number; qtyMilli: number; unitPrice: number; lineTotal: number; available: boolean; preorderMilli: number; sellByWeight: boolean; discount?: number }
+export interface QuoteLine { productId: number; name: string; unit: string; qty: number; qtyMilli: number; unitPrice: number; lineTotal: number; available: boolean; sellByWeight: boolean; discount?: number }
 export interface Issue { productId: number | null; code: string; message: string }
 export interface QuoteDiscount { promotionId: number; amount: number; description: string }
 export interface QuoteVoucher { code: string; applied: boolean; reason?: string }

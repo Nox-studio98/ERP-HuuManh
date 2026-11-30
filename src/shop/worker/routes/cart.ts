@@ -50,7 +50,7 @@ cartRoutes.post("/cart/quote", optionalAuth, async (c) => {
     issues.push({
       productId: s.line.productId,
       code: s.remainingBefore <= 0 ? "out_of_stock" : "insufficient",
-      message: s.line.allowPreorder ? "Không đủ hàng, phần thiếu sẽ giao khi hàng về (đặt trước)" : s.remainingBefore <= 0 ? "Sản phẩm tạm hết hàng" : "Không đủ số lượng yêu cầu",
+      message: s.remainingBefore <= 0 ? "Sản phẩm tạm hết hàng" : "Không đủ số lượng yêu cầu",
     } as CartIssue);
   const t = await computeTotals(db, lines, district);
   if (district && !t.zone) issues.push({ productId: null, code: "zone_unsupported", message: "Chưa hỗ trợ giao hàng tới khu vực này" });
@@ -70,7 +70,7 @@ cartRoutes.post("/cart/quote", optionalAuth, async (c) => {
   return c.json({
     lines: lines.map((l, i) => ({
       productId: l.productId, name: l.name, unit: l.unit, qty: l.qty, qtyMilli: l.qtyMilli, unitPrice: l.unitPrice, lineTotal: l.lineTotal,
-      available: l.coveredMilli >= l.qtyMilli, preorderMilli: l.preorderMilli, sellByWeight: l.sellByWeight, discount: promo.lineDiscounts[i],
+      available: l.coveredMilli >= l.qtyMilli, sellByWeight: l.sellByWeight, discount: promo.lineDiscounts[i],
     })),
     subtotal: t.subtotal,
     discount: promo.promoTotal,

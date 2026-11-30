@@ -83,10 +83,10 @@ describe("checkout COD", () => {
   });
 });
 
-describe("stock, preorder and slots", () => {
+describe("stock and slots", () => {
   const dau = (qty: number) => [{ productId: 902, unit: "kg", qty, expectedUnitPrice: 200000 }];
 
-  it("insufficient stock → 409 with masked availability; acceptPreorder → partial reservation", async () => {
+  it("insufficient stock → 409 with masked availability; acceptPreorder is ignored (no preorder on website)", async () => {
     const r = await call("POST", "/api/checkout", checkoutBody({ items: [{ productId: 906, unit: "kg", qty: 6, expectedUnitPrice: 20000 }] }));
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("insufficient_stock");
@@ -96,20 +96,15 @@ describe("stock, preorder and slots", () => {
     expect(noAccept.status).toBe(409);
     expect(noAccept.body.error.details).toEqual({ productId: 902, availableMilli: 2000 });
 
+    // Website không còn nhận đơn đặt trước: dù sản phẩm còn cờ allow_preorder và client gửi acceptPreorder, vẫn từ chối, không giữ hàng, không tạo đơn
     const before = await lot(902);
+    const ordersBefore = (await db().prepare(`SELECT COUNT(*) n FROM orders WHERE channel='online'`).first<{ n: number }>())!.n;
     const p = await call("POST", "/api/checkout", checkoutBody({ items: dau(3), acceptPreorder: true }));
-    expect(p.status).toBe(201);
-    expect(p.body.lines[0]).toMatchObject({ orderedQty: 3, qty: 3, preorderMilli: 1000 });
-    expect((await lot(902)).r).toBe(before.r + 2000); // chỉ giữ phần có hàng
-    const o = await orderRow(p.body.code);
-    expect(o.is_preorder).toBe(1);
-    // đơn preorder không tự xác nhận
-    await db().prepare(`UPDATE settings SET value='1' WHERE key='online.auto_confirm'`).run();
-    const p2 = await call("POST", "/api/checkout", checkoutBody({ items: dau(1), acceptPreorder: true }));
-    await db().prepare(`UPDATE settings SET value='0' WHERE key='online.auto_confirm'`).run();
-    expect(p2.status).toBe(201); // phần còn lại của lô 902 đã hết → toàn bộ là preorder
-    expect(p2.body.status).toBe("new");
-    expect(p2.body.lines[0].preorderMilli).toBe(1000);
+    expect(p.status).toBe(409);
+    expect(p.body.error.code).toBe("insufficient_stock");
+    expect(p.body.error.details).toEqual({ productId: 902, availableMilli: 2000 });
+    expect((await lot(902)).r).toBe(before.r);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE channel='online'`).first<{ n: number }>())!.n).toBe(ordersBefore);
     // trả lại tồn cho các test sau
     await db().prepare(`UPDATE lots SET qty_reserved_milli=0 WHERE id=902`).run();
     await db().prepare(`UPDATE reservations SET status='released' WHERE lot_id=902`).run();

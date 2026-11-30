@@ -16,7 +16,7 @@ Chú thích: ĐC = Đã có; MP = Một phần; CC = Chưa có.
 | Thuộc tính / biến thể (size, màu) | CC | Không có bảng/route. Với trái cây ít cần: dùng SKU riêng hoặc đơn vị |
 | Đơn vị quy đổi (thùng = 10 kg) | ĐC | bảng `product_units` (factor_milli, barcode riêng theo đơn vị), `normalizeUnits` trong products.ts |
 | Bán theo cân | ĐC | `products.sell_by_weight`; mã vạch tem cân EAN-2 (khối lượng/tiền) CC (POS-KV đợt B8) |
-| Combo / giỏ quà | ĐC | `routes/promo-bundles.ts` (`/bundles/:id/components`, `/assembly-orders` đóng giỏ trừ thành phần FEFO), `services/bundle-assembly.ts`, màn `d4/Bundles.tsx`; KM combo trong `promotions.ts` |
+| Combo / giỏ quà | ĐC | `routes/promo-bundles.ts` (`/bundles/:id/components`, `/assembly-orders` đóng giỏ trừ thành phần FEFO), `services/bundle-assembly.ts`, màn `d4/Bundles.tsx` (đã gỡ khỏi giao diện 30/11); KM combo trong `promotions.ts` |
 | Lô, hạn dùng, cách ly, truy vết | ĐC (vượt KiotViet) | `/stock/lots`, `/stock/lots/:lotCode/trace`, `/lots/:id/quarantine` |
 | Gộp mã trùng | ĐC | `POST /products/:id/merge-into/:targetId` |
 | Giá vốn bình quân/lô, tồn tối thiểu | ĐC | `min_stock_milli`, `/stock/alerts` |
@@ -115,7 +115,7 @@ Chú thích: ĐC = Đã có; MP = Một phần; CC = Chưa có.
 | Nhân viên, chấm công, lương, BHXH, TNCN | ĐC (vượt KiotViet) | `hr.ts`, `hr-board.ts`, `payroll.ts`, `screens/hr/*` |
 
 ### Bán online, Giao hàng, HĐĐT
-| Website bán hàng + PWA | ĐC | `src/shop` (catalog, cart, checkout COD/VietQR, đặt trước, tài khoản, theo dõi đơn, khung giờ giao); ERP `online-orders.ts`, `cms.ts` |
+| Website bán hàng + PWA | ĐC | `src/shop` (catalog, cart, checkout COD/VietQR, tài khoản, theo dõi đơn, khung giờ giao); ERP `online-orders.ts`, `cms.ts` |
 |---|---|---|
 | Sàn TMĐT (Shopee/Lazada/TikTok Shop) | CC | chỉ có kênh `fresco`/`social` (nhập webhook/CSV, định dạng giả định) và `marketplace_clearing` để đối soát; không đồng bộ đơn/tồn/giá sàn |
 | Mạng xã hội (Zalo/Facebook) | MP | kênh `social` nhập tay trong Đơn online |

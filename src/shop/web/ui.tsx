@@ -203,12 +203,11 @@ export function Stepper({ item, onChange, compact, allowRemove }: { allowRemove?
 
 /* ---------- thẻ sản phẩm ---------- */
 export function ProductCard({ p, eager }: { p: Card; eager?: boolean }) {
-  const soldOut = !p.inStock && !p.allowPreorder;
+  const soldOut = !p.inStock;
   return (
     <article className="pcard">
       <div className="pcard-badges">
         {soldOut && <span className="badge dark">Tạm hết</span>}
-        {!p.inStock && p.allowPreorder && <span className="badge accent">Đặt trước</span>}
         {p.sellByWeight && p.inStock && <span className="badge soft">Cân theo ký</span>}
       </div>
       <Link to={`/san-pham/${encodeURIComponent(p.slug)}`} className="pcard-link" aria-label={`${p.name}, ${money(p.price)} một ${unitName(p.baseUnit)}`}>
