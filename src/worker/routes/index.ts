@@ -5,6 +5,7 @@ import { inventoryRoutes } from "./inventory";
 import { priceRoutes } from "./prices";
 import { posRoutes } from "./pos";
 import { posCreditRoutes } from "./pos-credit";
+import { posBanLeRoutes } from "./pos-ban-le";
 import { posReturnRoutes } from "./pos-returns";
 import { financeRoutes } from "./finance";
 import { reportRoutes } from "./reports";
@@ -55,6 +56,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", priceRoutes);
   v1.route("/", posRoutes);
   v1.route("/", posCreditRoutes);
+  v1.route("/", posBanLeRoutes);
   v1.route("/", posReturnRoutes);
   v1.route("/", financeRoutes);
   v1.route("/", reportRoutes);

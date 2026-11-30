@@ -191,9 +191,9 @@ export async function ingestTransaction(env: Env, tx: SepayTx, source: "webhook"
 // ------------------------------------------------------------------ quyết định
 type Outcome =
   | { act: "pay"; kind: Flow; refId: number; refCode: string; run: (finalize: D1PreparedStatement[]) => Promise<void> }
-  | { act: "park"; status: "unmatched" | "refund_pending"; reason: string; kind?: Flow; refId?: number; refCode?: string };
+  | { act: "park"; status: "unmatched" | "refund_pending"; reason: string; kind?: Flow; refId?: number; refCode?: string; stmts?: D1PreparedStatement[] };
 
-const park = (status: "unmatched" | "refund_pending", reason: string, extra: { kind?: Flow; refId?: number; refCode?: string } = {}): Outcome => ({ act: "park", status, reason, ...extra });
+const park = (status: "unmatched" | "refund_pending", reason: string, extra: { kind?: Flow; refId?: number; refCode?: string; stmts?: D1PreparedStatement[] } = {}): Outcome => ({ act: "park", status, reason, ...extra });
 
 /** Câu lệnh gắn kết quả vào dòng sự kiện (chỉ đổi được khi còn ở trạng thái cho phép → hai bên xử lý song song chỉ một thắng). */
 function claimStmts(db: D1Database, ev: { id: number }, from: EventStatus[], to: { status: EventStatus; verdict: 0 | 1; reason: string | null; kind?: string; refId?: number; refCode?: string; resolution?: string; resolvedBy?: number }) {
@@ -305,12 +305,30 @@ async function payInvoice(c: Ctx, ev: EventRow, inv: { id: number; customer_id: 
 async function decidePos(env: Env, ev: EventRow, code: string, requestId: number, cfg: Cfg): Promise<Outcome> {
   if (!cfg.flow.pos) return park("unmatched", "flow_disabled");
   const db = env.DB;
-  const q = await db.prepare(`SELECT id, amount, status, expires_at FROM pos_qr_requests WHERE id = ?`).bind(requestId).first<any>();
+  const q = await db.prepare(`SELECT id, amount, status, expires_at, manual_by, event_id FROM pos_qr_requests WHERE id = ?`).bind(requestId).first<any>();
   if (!q) return park("unmatched", "unknown_code");
   const ref = { kind: "pos" as const, refId: q.id as number, refCode: code };
+  // N1: QR đã được quản lý xác nhận thủ công mà giao dịch thật chưa về → khớp đúng số tiền thì gắn sự kiện vào QR, KHÔNG ghi quỹ lần nữa (đơn đã ghi tiền)
+  if ((q.status === "paid" || q.status === "used") && q.manual_by && !q.event_id && ev.amount === q.amount) {
+    return {
+      act: "pay", kind: "pos", refId: q.id, refCode: code,
+      run: async (finalize) => {
+        await db.batch([
+          assertStmt(db, "sepay.pos_qr_manual", `SELECT manual_by IS NOT NULL AND event_id IS NULL FROM pos_qr_requests WHERE id = ?`, [q.id]),
+          db.prepare(`UPDATE pos_qr_requests SET event_id = ? WHERE id = ? AND event_id IS NULL`).bind(ev.id, q.id),
+          sysAuditStmt(db, { action: "sepay.pos_qr_manual_matched", entity: "pos_qr", entityId: q.id, after: { eventId: ev.id, amount: ev.amount } }),
+          ...finalize,
+        ]);
+      },
+    };
+  }
   if (q.status === "paid" || q.status === "used") return park("refund_pending", "already_paid", ref);
   if (q.status === "cancelled") return park("refund_pending", "qr_cancelled", ref);
   if (q.status === "expired" || (ev.txn_at && ev.txn_at > q.expires_at)) return park("refund_pending", "qr_expired", ref);
+  if (ev.amount < q.amount) {
+    // N1: nhận thiếu — tiền vào khoản chờ như cũ, đồng thời đánh dấu QR "nhận thiếu" để thu ngân chọn thu nốt / ghi nợ / huỷ (POST /pos/qr-requests/:id/resolve)
+    return park("unmatched", "amount_mismatch", { ...ref, stmts: [db.prepare(`UPDATE pos_qr_requests SET received_amount = ?, partial_event_id = ? WHERE id = ? AND status = 'pending' AND received_amount = 0`).bind(ev.amount, ev.id, q.id)] });
+  }
   if (ev.amount !== q.amount) return park("unmatched", "amount_mismatch", ref);
   return {
     act: "pay", kind: "pos", refId: q.id, refCode: code,
@@ -341,6 +359,7 @@ export async function processEvent(env: Env, eventId: number): Promise<Verdict> 
         await db.batch([
           ...claimStmts(db, ev, ["received"], { status: out.status, verdict: 0, reason: out.reason, kind: out.kind, refId: out.refId, refCode: out.refCode }),
           ...hold,
+          ...(out.stmts ?? []),
           sysAuditStmt(db, { action: `sepay.${out.status}`, entity: "sepay_event", entityId: ev.id, after: { reason: out.reason, amount: ev.amount, code: ev.code, kind: out.kind ?? null } }),
         ]);
       } else {

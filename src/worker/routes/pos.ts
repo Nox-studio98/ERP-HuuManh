@@ -25,6 +25,8 @@ import { cashFormula } from "../services/shift-report";
 import { chargeInputSchema, chargeStmts, MAX_CHARGES, resolveCharges } from "../services/order-charges";
 import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditLimitGuard, creditReceiptInfo, creditSettings, creditTermsDays, openDebtOf } from "../services/pos-credit";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import { CLEARING_FUND_TYPES } from "../services/finance-reports";
+import { shiftDepositStmts } from "../services/shift-cash";
 
 export const posRoutes = new Hono<AppBindings>();
 
@@ -38,6 +40,16 @@ async function parseBody<T extends z.ZodTypeAny>(c: Ctx, schema: T): Promise<z.i
 export const MAX_VND = 10_000_000_000;
 export const MAX_QTY = 1_000_000;
 export const METHODS = ["cash", "transfer", "qr", "card", "ewallet"] as const;
+/** N8: mệnh giá tiền Việt Nam được phép trong bảng kê đếm tiền. */
+export const DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500] as const;
+export const denomsSchema = z.record(z.string(), z.number().int().min(0).max(100000)).refine((d) => Object.keys(d).every((k) => (DENOMS as readonly number[]).includes(Number(k))), { message: "Mệnh giá không hợp lệ" });
+/** Tổng tiền của bảng kê mệnh giá; ném 422 nếu không khớp số tiền khai báo. */
+export function checkDenoms(denoms: Record<string, number> | undefined, amount: number, what: string) {
+  if (!denoms) return null;
+  const sum = Object.entries(denoms).reduce((t, [k, n]) => t + Number(k) * n, 0);
+  if (sum !== amount) throw new AppError(422, "denoms_mismatch", `Bảng kê mệnh giá (${sum}đ) không khớp số tiền ${what} (${amount}đ)`, { sum, amount });
+  return JSON.stringify(Object.fromEntries(Object.entries(denoms).filter(([, n]) => n > 0)));
+}
 export const isCheckFail = (e: unknown) => /CHECK constraint failed/i.test(String((e as Error)?.message ?? ""));
 
 async function storeIdOf(c: Ctx) {
@@ -110,11 +122,12 @@ posRoutes.get("/shifts/last", requirePerm("pos.shift"), async (c) => {
     .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS rev FROM orders WHERE shift_id = ? AND kind='sale' AND status = 'completed'`)
     .bind(s.id)
     .first<{ n: number; rev: number }>();
-  return c.json({ shift: { id: s.id, openedAt: s.opened_at, closedAt: s.closed_at, openingCash: s.opening_cash, expectedCash: s.expected_cash, countedCash: s.counted_cash, diffCash: s.diff_cash, orderCount: t?.n ?? 0, revenue: t?.rev ?? 0 } });
+  return c.json({ shift: { id: s.id, openedAt: s.opened_at, closedAt: s.closed_at, openingCash: s.opening_cash, expectedCash: s.expected_cash, countedCash: s.counted_cash, diffCash: s.diff_cash, keptCash: s.kept_cash ?? null, orderCount: t?.n ?? 0, revenue: t?.rev ?? 0 } });
 });
 
 posRoutes.post("/shifts/open", requirePerm("pos.shift"), async (c) => {
-  const body = await parseBody(c, z.object({ openingCash: z.number().int().min(0).max(MAX_VND) }));
+  const body = await parseBody(c, z.object({ openingCash: z.number().int().min(0).max(MAX_VND), denoms: denomsSchema.optional() }));
+  const openDenoms = checkDenoms(body.denoms, body.openingCash, "đầu ca");
   const db = c.env.DB;
   const user = c.get("user");
   if (await openShiftOf(db, user.id)) throw conflict("shift_already_open", "Bạn đang có ca đang mở");
@@ -127,7 +140,7 @@ posRoutes.post("/shifts/open", requirePerm("pos.shift"), async (c) => {
   // L-1: ghi ca + audit trong MỘT batch (id ca lấy theo người mở + trạng thái open; chỉ một ca mở/người nhờ unique index)
   try {
     await db.batch([
-      db.prepare(`INSERT INTO shifts(store_id, user_id, fund_id, opening_cash) VALUES (?,?,?,?)`).bind(storeId, user.id, fund.id, body.openingCash),
+      db.prepare(`INSERT INTO shifts(store_id, user_id, fund_id, opening_cash, opening_denoms_json) VALUES (?,?,?,?,?)`).bind(storeId, user.id, fund.id, body.openingCash, openDenoms),
       db
         .prepare(
           `INSERT INTO audit_log(user_id, action, entity, entity_id, after_json, ip, device_id, request_id)
@@ -151,13 +164,34 @@ async function expectedCash(db: D1Database, shift: any) {
 
 posRoutes.post("/shifts/:id/close", requirePerm("pos.shift"), async (c) => {
   const id = Number(c.req.param("id"));
-  const body = await parseBody(c, z.object({ countedCash: z.number().int().min(0).max(MAX_VND), diffReason: z.string().trim().min(3).max(500).optional() }));
+  const body = await parseBody(
+    c,
+    z.object({
+      countedCash: z.number().int().min(0).max(MAX_VND),
+      diffReason: z.string().trim().min(3).max(500).optional(),
+      denoms: denomsSchema.optional(), // N8: bảng kê mệnh giá lúc đếm
+      keptCash: z.number().int().min(0).max(MAX_VND).optional(), // N8: tiền giữ lại két cho ca sau (mặc định = toàn bộ, không nộp)
+      depositFundId: z.number().int().positive().optional(), // N8: nộp phần còn lại (đếm − giữ lại) về quỹ này, cùng batch với chốt ca
+    }),
+  );
   const db = c.env.DB;
   const user = c.get("user");
   const shift = await db.prepare(`SELECT * FROM shifts WHERE id = ?`).bind(id).first<any>();
   if (!shift) throw notFound("shift_not_found", "Không tìm thấy ca");
   if (shift.status !== "open") throw conflict("shift_closed", "Ca đã được chốt");
   if (shift.user_id !== user.id && !can(user.role, "approvals.decide")) throw forbidden("forbidden", "Chỉ người mở ca hoặc quản lý mới được chốt ca");
+  const closeDenoms = checkDenoms(body.denoms, body.countedCash, "kiểm đếm");
+  const keptCash = body.keptCash ?? body.countedCash;
+  if (keptCash > body.countedCash) throw new AppError(422, "kept_exceeds_counted", "Tiền giữ lại két không được lớn hơn tiền kiểm đếm");
+  const depositAmount = body.countedCash - keptCash;
+  let depositFund: { id: number; name: string; type: string } | null = null;
+  if (depositAmount > 0 && !body.depositFundId) throw new AppError(422, "deposit_fund_required", "Có tiền nộp về quỹ: chọn quỹ nhận (hoặc giữ lại toàn bộ trong két)", { depositAmount });
+  if (body.depositFundId) {
+    if (depositAmount <= 0) throw new AppError(422, "nothing_to_deposit", "Không còn tiền để nộp: tiền giữ lại bằng tiền kiểm đếm");
+    depositFund = await db.prepare(`SELECT id, name, type FROM funds WHERE id = ? AND active = 1`).bind(body.depositFundId).first<any>();
+    if (!depositFund || depositFund.id === shift.fund_id || CLEARING_FUND_TYPES.includes(depositFund.type)) throw new AppError(422, "fund_not_found", "Quỹ nhận không hợp lệ (phải là quỹ đang hoạt động khác quỹ tiền mặt của ca, không phải quỹ chờ đối soát)");
+    await assertPeriodOpen(db, new Date(), "nộp két về quỹ");
+  }
   const expected = await expectedCash(db, shift);
   const diff = body.countedCash - expected;
   if (diff !== 0 && !body.diffReason) {
@@ -185,25 +219,29 @@ posRoutes.post("/shifts/:id/close", requirePerm("pos.shift"), async (c) => {
         .bind(user.id, vCode, JSON.stringify({ code: vCode, direction: dir, amount: Math.abs(diff), refType: "shift", shiftId: id }), c.req.header("cf-connecting-ip") ?? null, user.deviceId ?? c.req.header("x-device-id") ?? null, c.get("requestId") ?? null),
     );
   }
+  // N8: nộp két = cặp phiếu chuyển quỹ (chi quỹ tiền mặt của ca, thu quỹ nhận) cùng batch chốt ca
+  const depositStmts: D1PreparedStatement[] = [];
+  if (depositFund) depositStmts.push(...(await shiftDepositStmts(db, c, { shiftId: id, fromFundId: shift.fund_id, to: depositFund, amount: depositAmount })));
   try {
   await db.batch([
     // Chốt ca bấm 2 lần / hai người cùng chốt: chỉ một lần chạy (lần sau 409), không ghi 2 audit
     assertStmt(db, "shift.close", `SELECT status = 'open' FROM shifts WHERE id = ?`, [id]),
     db
       .prepare(
-        `UPDATE shifts SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), expected_cash=?, counted_cash=?, diff_cash=?, diff_reason=?
+        `UPDATE shifts SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), expected_cash=?, counted_cash=?, diff_cash=?, diff_reason=?, closing_denoms_json=?, kept_cash=?
           WHERE id=? AND status='open'`,
       )
-      .bind(expected, body.countedCash, diff, body.diffReason ?? null, id),
+      .bind(expected, body.countedCash, diff, body.diffReason ?? null, closeDenoms, keptCash, id),
     auditStmt(c, {
       action: "shift.close",
       entity: "shift",
       entityId: id,
       before: { status: "open", openingCash: shift.opening_cash },
-      after: { expectedCash: expected, countedCash: body.countedCash, diff },
+      after: { expectedCash: expected, countedCash: body.countedCash, diff, keptCash, ...(depositFund ? { depositFundId: depositFund.id, depositAmount } : {}) },
       reason: body.diffReason,
     }),
     ...diffStmts,
+    ...depositStmts,
   ]);
   } catch (e) {
     if (/state_changed/.test(String((e as Error)?.message))) throw conflict("shift_closed", "Ca đã được chốt");
@@ -227,6 +265,9 @@ const checkoutSchema = z.object({
         qty: z.number().positive().max(MAX_QTY),
         unitPriceOverride: z.number().int().min(0).max(MAX_VND).optional(), // VND / đơn vị chính
         discount: z.number().int().min(0).max(MAX_VND).optional(), // VND, giảm trực tiếp trên dòng
+        discountReason: z.string().trim().max(200).optional(), // N2: lý do giảm giá dòng (client quy % ra ₫, server chỉ lưu ₫ + lý do)
+        note: z.string().trim().max(200).optional(), // N3: "chọn quả to", "chín mềm" — hiện trên phiếu in và phiếu soạn, không ảnh hưởng tiền/kho
+        tareMilli: z.number().int().min(0).max(100_000).optional(), // N4: bì đã trừ (milli-kg); qty là khối lượng tịnh
       }),
     )
     .min(1)
@@ -295,7 +336,7 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   const lots = (
     await db
       .prepare(
-        `SELECT oll.order_line_id, oll.lot_id, l.lot_code, oll.qty_milli, oll.unit_cost
+        `SELECT oll.order_line_id, oll.lot_id, l.lot_code, l.expires_at, oll.qty_milli, oll.unit_cost
            FROM order_line_lots oll JOIN lots l ON l.id = oll.lot_id
           WHERE oll.order_line_id IN (SELECT id FROM order_lines WHERE order_id = ?) ORDER BY oll.id`,
       )
@@ -392,7 +433,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const items = [] as {
     productId: number; unit: string; qtyMilli: number; unitPrice: number; listPrice: number; priceListId: number;
     gross: number; lineDiscount: number; discount: number; lineTotal: number; listGross: number; promoDiscount: number;
+    note: string | null; discountReason: string | null; tareMilli: number;
   }[];
+  const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
+  if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
@@ -415,6 +459,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     items.push({
       productId: l.productId, unit: l.unit, qtyMilli, unitPrice, listPrice: listUnit, priceListId: resolved.priceListId,
       gross, lineDiscount, discount: lineDiscount, lineTotal: gross - lineDiscount, listGross: lineAmount(listUnit, qtyMilli), promoDiscount: 0,
+      note: l.note || null, discountReason: lineDiscount > 0 ? l.discountReason || null : null, tareMilli: l.tareMilli ?? 0,
     });
   }
   const baseSum = items.reduce((s, i) => s + i.gross - i.lineDiscount, 0);
@@ -475,7 +520,8 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const cashTotal = body.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
   const change = body.credit ? 0 : paid - total;
   if (change > cashTotal) throw new AppError(422, "payment_mismatch", "Tổng thanh toán vượt tổng tiền đơn (chỉ tiền mặt được thối lại)", { total, paid });
-  const recorded = body.payments.map((p) => ({ ...p }));
+  // N5: lưu tiền khách đưa (tiền mặt) để in/đối soát két; tiền thừa = tendered − amount
+  const recorded = body.payments.map((p) => ({ ...p, tendered: p.method === "cash" ? p.amount : null }));
   let toCut = change;
   for (let i = recorded.length - 1; i >= 0 && toCut > 0; i--) {
     if (recorded[i].method !== "cash") continue;
@@ -576,10 +622,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       const it = items[i];
       const r = await db
         .prepare(
-          `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, below_cost_approval_id)
-           VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+          `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, below_cost_approval_id, note, discount_reason, tare_milli)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
         )
-        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i], p.belowCost ? approvalUsed : null)
+        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i], p.belowCost ? approvalUsed : null, it.note, it.discountReason, it.tareMilli)
         .first<{ id: number }>();
       lineIds.push(r!.id);
     }
@@ -614,8 +660,8 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       if (pay.amount <= 0) continue;
       stmts.push(
         db
-          .prepare(`INSERT INTO payments(order_id, method, amount, fund_id, ref, status) VALUES (?,?,?,?,?, 'confirmed')`)
-          .bind(orderId, pay.method, pay.amount, payFunds.get(pay.method)!, pay.ref ?? null),
+          .prepare(`INSERT INTO payments(order_id, method, amount, fund_id, ref, status, tendered) VALUES (?,?,?,?,?, 'confirmed', ?)`)
+          .bind(orderId, pay.method, pay.amount, payFunds.get(pay.method)!, pay.ref ?? null, pay.tendered),
       );
     }
     stmts.push(...chargeStmts(db, orderId, charges));
@@ -835,6 +881,8 @@ posRoutes.get("/pos/receipt/:id", requirePerm("orders.view"), async (c) => {
     customer: o.customer,
     lines: o.lines.map((l: any) => ({
       name: l.product_name, unit: l.unit, qtyMilli: l.qty_milli, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total,
+      note: l.note ?? null, tareMilli: l.tare_milli ?? 0,
+      lots: (l.lots ?? []).map((x: any) => ({ code: x.lot_code, expiresAt: x.expires_at ?? null })), // N3: lô + HSD (chỉ đọc)
     })),
     subtotal: o.subtotal,
     discount: o.discount,
@@ -842,7 +890,7 @@ posRoutes.get("/pos/receipt/:id", requirePerm("orders.view"), async (c) => {
     total: o.total,
     charges: o.charges.map((x: any) => ({ name: x.name, amount: x.amount })),
     credit: o.credit,
-    payments: o.payments.map((p: any) => ({ method: p.method, amount: p.amount, ref: p.ref })),
+    payments: o.payments.map((p: any) => ({ method: p.method, amount: p.amount, ref: p.ref, tendered: p.tendered ?? null })),
     note: o.note,
   });
 });
@@ -1335,9 +1383,11 @@ async function requireReturnApproval(c: Ctx, origId: number, body: z.infer<typeo
 
 // ===================== Huỷ đơn =====================
 
-posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
-  const id = Number(c.req.param("id"));
-  const body = await parseBody(c, z.object({ reason: z.string().trim().min(3).max(300) }));
+/**
+ * Kiểm tra mọi điều kiện huỷ và gom dữ liệu cần để huỷ (dùng chung cho huỷ một đơn, huỷ hàng loạt và xem trước hậu quả).
+ * Chỉ đọc; ném AppError nếu không huỷ được.
+ */
+async function loadVoidContext(c: Ctx, id: number) {
   const db = c.env.DB;
   const user = c.get("user");
   const o = await db.prepare(`SELECT * FROM orders WHERE id = ?`).bind(id).first<any>();
@@ -1355,11 +1405,11 @@ posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
   // A-06 (EC-32): đơn của ca đã chốt chỉ quản lý huỷ; tiền mặt hoàn lấy từ két CA ĐANG MỞ của người huỷ → gắn vào ca đó,
   // số liệu ca đã chốt giữ nguyên. Không có ca mở mà đơn có tiền mặt → 409 no_open_shift.
   let refundShiftId: number | null = null;
+  const cash = await db.prepare(`SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE order_id = ? AND method='cash' AND status='confirmed'`).bind(id).first<{ s: number }>();
   if (o.shift_id) {
     const sh = await db.prepare(`SELECT status FROM shifts WHERE id = ?`).bind(o.shift_id).first<{ status: string }>();
     if (sh?.status === "closed") {
       if (user.role !== "manager" && user.role !== "owner") throw forbidden("forbidden", "Đơn thuộc ca đã chốt, chỉ quản lý/chủ mới được huỷ");
-      const cash = await db.prepare(`SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE order_id = ? AND method='cash' AND status='confirmed'`).bind(id).first<{ s: number }>();
       if ((cash?.s ?? 0) > 0) {
         const cur = await openShiftOf(db, user.id);
         if (!cur) throw conflict("no_open_shift", "Đơn của ca đã chốt có tiền mặt: cần mở ca để hoàn tiền từ két hiện tại");
@@ -1374,18 +1424,27 @@ posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
   if (credInv) {
     const paidOn = await db.prepare(`SELECT 1 AS x FROM debt_allocations x LEFT JOIN debt_payments p ON p.id = x.payment_id LEFT JOIN debt_adjustments d ON d.id = x.adjustment_id WHERE x.invoice_id = ? AND (p.status = 'posted' OR d.status = 'posted') LIMIT 1`).bind(credInv.id).first();
     if (paidOn) throw conflict("credit_already_paid", "Hoá đơn nợ của đơn này đã được thu một phần — dùng Trả hàng thay vì huỷ đơn", { invoiceId: credInv.id });
-    await assertPeriodOpen(db, new Date(), "huỷ đơn ghi nợ");
   }
-  const voidAdjCode = credInv ? await nextCode(db, "HDB") : null;
   const rows = (
     await db
       .prepare(
-        `SELECT ol.product_id, oll.lot_id, oll.qty_milli, oll.unit_cost
-           FROM order_line_lots oll JOIN order_lines ol ON ol.id = oll.order_line_id WHERE ol.order_id = ? ORDER BY oll.id`,
+        `SELECT ol.product_id, oll.lot_id, l.lot_code, p.name AS product_name, oll.qty_milli, oll.unit_cost
+           FROM order_line_lots oll JOIN order_lines ol ON ol.id = oll.order_line_id JOIN lots l ON l.id = oll.lot_id JOIN products p ON p.id = ol.product_id
+          WHERE ol.order_id = ? ORDER BY oll.id`,
       )
       .bind(id)
       .all<any>()
   ).results;
+  return { o, period, refundShiftId, credInv, rows, cashAmount: cash?.s ?? 0 };
+}
+
+/** Huỷ một đơn bán POS (nghiệp vụ cũ giữ nguyên): nhập lại kho đúng lô, đảo điểm/voucher, đơn nợ → hoá đơn điều chỉnh, tiền mặt hoàn vào két ca. */
+async function voidOrderCore(c: Ctx, id: number, reason: string) {
+  const db = c.env.DB;
+  const user = c.get("user");
+  const { o, period, refundShiftId, credInv, rows } = await loadVoidContext(c, id);
+  if (credInv) await assertPeriodOpen(db, new Date(), "huỷ đơn ghi nợ");
+  const voidAdjCode = credInv ? await nextCode(db, "HDB") : null;
   const byProduct = new Map<number, LotAllocation[]>();
   for (const r of rows) byProduct.set(r.product_id, [...(byProduct.get(r.product_id) ?? []), { lotId: r.lot_id, qtyMilli: r.qty_milli, unitCost: r.unit_cost }]);
   const stmts: D1PreparedStatement[] = [
@@ -1408,7 +1467,7 @@ posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
     );
   stmts.push(...(await reversalStatements(db, { ...o, total: o.total - (o.charges_total ?? 0) }, o.total - (o.charges_total ?? 0), user.id, "huỷ đơn")));
   stmts.push(
-    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=?, refund_shift_id=? WHERE id=? AND status='completed'`).bind(user.id, body.reason, refundShiftId, id),
+    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=?, refund_shift_id=? WHERE id=? AND status='completed'`).bind(user.id, reason, refundShiftId, id),
     db.prepare(`UPDATE payments SET status='refunded' WHERE order_id=?`).bind(id),
     auditStmt(c, {
       action: "order.void",
@@ -1416,9 +1475,66 @@ posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
       entityId: id,
       before: { status: o.status, total: o.total, shiftId: o.shift_id },
       after: { status: "cancelled", refundShiftId },
-      reason: body.reason,
+      reason,
     }),
   );
   await db.batch(stmts);
+}
+
+posRoutes.post("/orders/:id/void", requirePerm("pos.void"), async (c) => {
+  const id = Number(c.req.param("id"));
+  const body = await parseBody(c, z.object({ reason: z.string().trim().min(3).max(300) }));
+  await voidOrderCore(c, id, body.reason);
   return c.json(await getOrderFull(c, id));
+});
+
+/**
+ * N7: xem trước hậu quả của việc huỷ (chỉ đọc, không đổi nghiệp vụ): kho nhập lại lô nào, tiền hoàn bao nhiêu và vào két ca nào,
+ * khoản không phải tiền mặt (chuyển khoản/QR/thẻ) chỉ đánh dấu đã hoàn — cửa hàng tự hoàn lại cho khách —, đơn nợ → hoá đơn điều chỉnh.
+ * Không có "giữ phiếu thu": phiếu thu bất biến, gắn vào đơn đã huỷ sẽ làm lệch quỹ.
+ */
+posRoutes.get("/orders/:id/void-preview", requirePerm("pos.void"), async (c) => {
+  const id = Number(c.req.param("id"));
+  const db = c.env.DB;
+  let ctx;
+  try {
+    ctx = await loadVoidContext(c, id);
+  } catch (e) {
+    if (e instanceof AppError && e.status !== 404) return c.json({ voidable: false, blocker: { code: e.code, message: e.message } });
+    throw e;
+  }
+  const { o, refundShiftId, credInv, rows, cashAmount } = ctx;
+  const pays = (await db.prepare(`SELECT method, SUM(amount) AS amount FROM payments WHERE order_id = ? AND status='confirmed' AND amount > 0 GROUP BY method`).bind(id).all<{ method: string; amount: number }>()).results;
+  const cur = await openShiftOf(db, c.get("user").id);
+  const cashShiftId = refundShiftId ?? o.shift_id ?? null;
+  return c.json({
+    voidable: true,
+    order: { id: o.id, code: o.code, total: o.total },
+    stock: rows.map((r) => ({ productId: r.product_id, productName: r.product_name, lotId: r.lot_id, lotCode: r.lot_code, qtyMilli: r.qty_milli })),
+    money: {
+      cash: { amount: cashAmount, shiftId: cashShiftId, shiftKind: refundShiftId ? "current" : "original", currentShiftId: cur?.id ?? null },
+      manualRefund: pays.filter((p) => p.method !== "cash" && p.method !== "credit").map((p) => ({ method: p.method, amount: p.amount })),
+    },
+    debt: credInv ? { invoiceId: credInv.id, amount: credInv.total, adjustment: true } : null,
+  });
+});
+
+/** N10: huỷ hàng loạt — mỗi đơn một batch riêng (đảo kho khác nhau), một lý do chung, báo cáo từng đơn; tối đa 50 đơn. */
+posRoutes.post("/orders/void/bulk", requirePerm("pos.void"), async (c) => {
+  const body = await parseBody(c, z.object({ ids: z.array(z.number().int().positive()).min(1).max(50), reason: z.string().trim().min(3).max(300) }));
+  const ids = [...new Set(body.ids)];
+  const results: { id: number; ok: boolean; code?: string; error?: string }[] = [];
+  for (const id of ids) {
+    try {
+      await voidOrderCore(c, id, body.reason);
+      results.push({ id, ok: true });
+    } catch (e) {
+      if (e instanceof AppError) results.push({ id, ok: false, code: e.code, error: e.message });
+      else if (/state_changed/.test(String((e as Error)?.message))) results.push({ id, ok: false, code: "state_changed", error: "Đơn vừa thay đổi, thử lại" });
+      else throw e;
+    }
+  }
+  const ok = results.filter((r) => r.ok).length;
+  await auditStmt(c, { action: "order.void_bulk", entity: "order", entityId: ids.join(",").slice(0, 200), after: { requested: ids.length, ok, failed: ids.length - ok }, reason: body.reason }).run();
+  return c.json({ requested: ids.length, ok, failed: ids.length - ok, results });
 });
