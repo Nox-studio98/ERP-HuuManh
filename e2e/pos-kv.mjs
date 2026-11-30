@@ -69,9 +69,9 @@ async function login(page, u, p) {
   await page.getByLabel("Tên đăng nhập").fill(u);
   await page.getByLabel("Mật khẩu").fill(p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const noOverflow = async (page, what) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert(w <= 390, `390px: ${what} không tràn ngang (scrollWidth=${w})`);
