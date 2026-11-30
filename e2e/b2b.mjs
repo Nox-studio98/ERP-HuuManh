@@ -111,7 +111,7 @@ try {
     await d.getByLabel("SĐT người nhận").fill("0909123456");
     const save = d.getByRole("button", { name: "Lưu", exact: true });
     assert(await save.isDisabled(), "thiếu nhóm giá và địa chỉ giao → không lưu được");
-    await d.getByLabel("Nhóm giá").click();
+    await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
     await o.page.getByRole("option").first().click();
     await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
     await d.getByLabel("Hạn mức nợ chung").fill("2000000");
@@ -143,7 +143,7 @@ try {
 
   // ============ 4. Báo giá ============
   step("Báo giá từ khách → thêm hàng → lưu → gửi (PDF)");
-  await o.page.getByRole("link", { name: "Tạo báo giá" }).click();
+  await o.page.getByRole("button", { name: "Tạo báo giá" }).click();
   await o.page.getByRole("button", { name: "Lưu báo giá" }).waitFor();
   await o.page.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
   await o.page.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
@@ -377,7 +377,7 @@ try {
       await d.getByLabel("Mã chi nhánh").first().fill(`${code}-CN01`);
       await d.getByLabel("Tên chi nhánh").first().fill("Chi nhánh Tây Hồ");
       await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
-      await d.getByLabel("Nhóm giá").click();
+      await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
       await pg.getByRole("option").first().click();
       await d.getByLabel("Hạn mức nợ chung").fill("50000000");
       await d.getByLabel("Kỳ hạn thanh toán").fill("7");

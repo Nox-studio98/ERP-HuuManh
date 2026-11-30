@@ -179,7 +179,7 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
         back={<Link href="/khach-hang" onClick={(e) => { e.preventDefault(); navigate("/khach-hang?type=b2b"); }}><HStack gap={1} vAlign="center"><Icon icon={ArrowLeft} size="sm" /><Text type="supporting">Tất cả khách</Text></HStack></Link>}
         title={c.name}
         sub={`${c.code}${c.taxCode ? ` · MST ${c.taxCode}` : ""}`}
-        actions={compact ? undefined : <>
+        actions={<>
           {can("b2b.write") ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
           {can("b2b.write") ? <Button label="Tạo đơn" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders?new=${id}`)} /> : null}
           {canDebt && can("debt.write") ? <Button label="Thu tiền" size="sm" variant="primary" icon={<Icon icon={HandCoins} />} isDisabled={used <= 0} onClick={() => open("thu")} /> : null}
