@@ -14,6 +14,8 @@ import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { Switch } from "@astryxdesign/core/Switch";
+import { WeighDialog } from "./ban-le/WeighDialog";
+import { DiscountDialog } from "./ban-le/DiscountDialog";
 import { PosDeliverySheet } from "../components/PosDeliverySheet";
 import { PosDebtSheet } from "../components/PosDebtSheet";
 import { PosQuickReturnSheet } from "../components/PosQuickReturnSheet";
@@ -26,7 +28,7 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number };
+type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 type Cust = { id: number; name: string; phone?: string | null };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
@@ -110,6 +112,9 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
 
 function Sell({ shift }: { shift: any }) {
   const [moveOpen, setMoveOpen] = useState(false);
+  const [weighKey, setWeighKey] = useState<string | null>(null), [discKey, setDiscKey] = useState<string | null>(null);
+  // P1: chọn nhiều hàng rồi thêm một lần (điện thoại): bấm ô để chọn / bỏ chọn, thanh dưới "Xong (N)" đưa cả loạt vào giỏ
+  const [multi, setMulti] = useState(false), [picked, setPicked] = useState<Map<number, Product>>(new Map());
   // N4: bì cân — chỉ hiện khi bật cài đặt; qty trên giao diện là khối lượng CẢ bì, gửi lên là khối lượng tịnh + bì
   const tare = useAsync(async () => { try { return await get("/tare-types", undefined, { silent: true }); } catch { return { enabled: false, items: [] }; } }, []);
   const tareOf = (l: Line) => (tare.data?.enabled && l.tareId ? (tare.data.items.find((t: any) => t.id === l.tareId)?.tareMilli ?? 0) : 0);
@@ -321,7 +326,7 @@ function Sell({ shift }: { shift: any }) {
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
-    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
+    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(discount ? { discount } : {}),
     ...(charges.length ? { charges: charges.map((c) => ({ ...(c.chargeTypeId ? { chargeTypeId: c.chargeTypeId } : { name: c.name }), amount: c.amount })) } : {}),
@@ -362,13 +367,16 @@ function Sell({ shift }: { shift: any }) {
               {groups.data.map((g) => <button key={g.id} className="chip" aria-pressed={groupId === g.id} onClick={() => setGroupId(g.id)}>{g.name}</button>)}
             </div>
           )}
+          <label className="row small" style={{ gap: 6 }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
           <Segmented value={pview} onChange={chooseView} fit options={[{ v: "list", label: "Bán nhanh (danh sách)" }, { v: "grid", label: "Bán thường (lưới ảnh)" }]} />
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
         {prods.loading ? <Spinner /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
+          <>
           <div className={"pgrid" + (pview === "grid" ? " photos" : "")} data-testid={pview === "grid" ? "pos-photo-grid" : undefined}>
             {prods.data.map((p) => (
-              <button key={p.id} className={"ptile" + (pview === "grid" ? " photo" : "")} onClick={() => add(p)} aria-label={`Thêm ${p.name}`}>
+              <button key={p.id} className={"ptile" + (pview === "grid" ? " photo" : "") + (multi && picked.has(p.id) ? " picked" : "")} aria-pressed={multi ? picked.has(p.id) : undefined}
+                onClick={() => (multi ? setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; }) : add(p))} aria-label={`${multi ? (picked.has(p.id) ? "Bỏ chọn" : "Chọn") : "Thêm"} ${p.name}`}>
                 {pview === "grid" && <ProductThumb p={p} />}
                 <span className="n">{p.name}</span>
                 <span className="small muted">{p.sellByWeight ? "Bán theo cân" : "Bán theo " + unitLabel(p.baseUnit)}{p.availableMilli != null ? ` · tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
@@ -376,6 +384,14 @@ function Sell({ shift }: { shift: any }) {
               </button>
             ))}
           </div>
+          {multi && picked.size > 0 && (
+            <div className="multi-bar" role="region" aria-label="Hàng đã chọn">
+              <span>Đã chọn <b>{picked.size}</b> mặt hàng</span>
+              <span className="row"><Button size="sm" variant="ghost" onClick={() => setPicked(new Map())}>Bỏ chọn</Button>
+                <Button size="sm" data-testid="pos-multi-done" onClick={() => { for (const p of picked.values()) add(p, undefined, 1); setPicked(new Map()); setMulti(false); setView("cart"); }}>Xong ({picked.size})</Button></span>
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -402,6 +418,8 @@ function Sell({ shift }: { shift: any }) {
                       </div>
                       <div className="row" style={{ justifyContent: "flex-end" }}>
                         <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
+                        <Button size="sm" variant="ghost" aria-label={`Giảm % ${l.product.name}`} data-testid="pos-disc-pct" onClick={() => setDiscKey(l.key)}>%</Button>
+                        {l.product.sellByWeight && <Button size="sm" variant="ghost" aria-label={`Cân ${l.product.name}`} data-testid="pos-weigh" onClick={() => setWeighKey(l.key)}>Cân</Button>}
                         {tare.data?.enabled && l.product.sellByWeight && (
                           <select className="input" style={{ width: 120 }} aria-label={`Trừ bì ${l.product.name}`} value={l.tareId ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, tareId: e.target.value ? Number(e.target.value) : undefined } : x)))}>
                             <option value="">Không trừ bì</option>{tare.data.items.map((t: any) => <option key={t.id} value={t.id}>{t.name} −{t.tareMilli}g</option>)}
@@ -452,6 +470,14 @@ function Sell({ shift }: { shift: any }) {
             <Button size="sm" variant="ghost" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
           </span>
           <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
+          {(() => {
+            const dl = shown.find((x) => x.key === discKey);
+            return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;
+          })()}
+          {(() => {
+            const wl = lines.find((x) => x.key === weighKey);
+            return wl ? <WeighDialog name={wl.product.name} unitPrice={unitPrice(wl.product, wl.unit)} initial={wl.qty} tareId={wl.tareId} tares={tare.data?.enabled ? tare.data.items : null} isOpen onApply={(g, t) => setLines((ls) => ls.map((x) => (x.key === wl.key ? { ...x, qty: g, tareId: t } : x)))} setOpen={(v) => { if (!v) setWeighKey(null); }} /> : null;
+          })()}
         </div>
       </div>
 

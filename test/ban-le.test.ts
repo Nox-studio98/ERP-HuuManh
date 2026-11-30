@@ -315,3 +315,13 @@ describe("M20: sổ quỹ có số dư luỹ kế", () => {
     expect((await api("owner", "GET", `${V}/funds/999/ledger?from=${day}&to=${day}`)).status).toBe(404);
   });
 });
+
+describe("P4: sắp xếp hoá đơn", () => {
+  it("sort=asc trả đơn cũ nhất trước, phân trang theo con trỏ không lặp", async () => {
+    const all = (await api("manager", "GET", `${V}/orders?limit=200`)).body.items.map((x: any) => x.id);
+    const asc = (await api("manager", "GET", `${V}/orders?sort=asc&limit=2`)).body;
+    expect(asc.items.map((x: any) => x.id)).toEqual([...all].reverse().slice(0, 2));
+    const next = (await api("manager", "GET", `${V}/orders?sort=asc&limit=2&cursor=${asc.nextCursor}`)).body;
+    expect(next.items[0].id).toBeGreaterThan(asc.items[1].id);
+  });
+});

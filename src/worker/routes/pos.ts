@@ -746,7 +746,8 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
   const { where, params } = buildOrderFilter(q, pii);
   const join = `FROM orders o LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id LEFT JOIN customers cu ON cu.id = o.customer_id`;
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
-  const cursorCond = q.cursor ? `${where ? where + " AND" : "WHERE"} o.id < ?` : where;
+  const asc = q.sort === "asc"; // P4: sắp xếp Cũ nhất / Mới nhất
+  const cursorCond = q.cursor ? `${where ? where + " AND" : "WHERE"} o.id ${asc ? ">" : "<"} ?` : where;
   const rows = (
     await c.env.DB
       .prepare(
@@ -755,7 +756,7 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
                 COALESCE(o.seller_id, o.created_by) AS seller_id, COALESCE(sl.full_name, u.full_name) AS seller_name, o.note,
                 COALESCE(cu.name, o.receiver_name) AS customer_name, COALESCE(cu.phone, o.receiver_phone) AS customer_phone,
                 (SELECT GROUP_CONCAT(DISTINCT pm.method) FROM payments pm WHERE pm.order_id = o.id AND pm.status = 'confirmed') AS methods
-           ${join} ${cursorCond} ORDER BY o.id DESC LIMIT ?`,
+           ${join} ${cursorCond} ORDER BY o.id ${asc ? "ASC" : "DESC"} LIMIT ?`,
       )
       .bind(...params, ...(q.cursor ? [Number(q.cursor)] : []), limit + 1)
       .all<any>()

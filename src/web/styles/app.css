@@ -982,3 +982,13 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
   .page-side > .filterbar-side .fb-adv { display: flex; flex-direction: column; gap: var(--s-3); }
   .page-side > .filterbar-side .filter-reset { align-self: flex-start; }
 }
+
+/* Chi tiết hoá đơn mở rộng ngay dưới dòng (BL3) */
+.dt-table tr.dt-expand > td { padding: 0; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.detail-inline { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.detail-inline > header { display: flex; align-items: center; justify-content: space-between; }
+.detail-inline > header h2 { margin: 0; font-size: 1.05rem; }
+
+/* P1: chọn nhiều hàng */
+.ptile.picked { outline: 2px solid var(--accent); background: var(--accent-soft, var(--surface-2)); }
+.multi-bar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-3); background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 12px rgba(0,0,0,.06); }

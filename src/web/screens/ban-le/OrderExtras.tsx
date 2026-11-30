@@ -1,5 +1,4 @@
 // Chi tiết hoá đơn: lịch sử thanh toán (kèm tiền khách đưa), lịch sử giao hàng, QR thu nợ lẻ (dùng mã HDS của hoá đơn nợ).
-import { useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Card } from "@astryxdesign/core/Card";
@@ -14,16 +13,24 @@ function Kv({ k, v }: { k: string; v: string }) {
   return <HStack hAlign="between" gap={3}><Text color="secondary">{k}</Text><Text hasTabularNumbers weight="medium">{v}</Text></HStack>;
 }
 
-export function OrderExtras({ d }: { d: any }) {
-  const isDelivery = d.source === "pos" || !!d.receiverName || !!d.carrier;
-  const [tab, setTab] = useState<"pay" | "ship">("pay");
+export const isDeliveryOrder = (d: any) => d.source === "pos" || !!d.receiverName || !!d.carrier;
+export type OrderTab = "info" | "pay" | "ship";
+
+/** Thanh 3 tab của chi tiết hoá đơn (BL3): Thông tin / Lịch sử thanh toán / Lịch sử giao hàng (chỉ đơn giao). */
+export function OrderTabsBar({ d, tab, onChange }: { d: any; tab: OrderTab; onChange: (t: OrderTab) => void }) {
+  return (
+    <SegmentedControl label="Chi tiết hoá đơn" size="sm" value={tab} onChange={(v) => onChange(v as OrderTab)}>
+      <SegmentedControlItem value="info" label="Thông tin" />
+      <SegmentedControlItem value="pay" label="Lịch sử thanh toán" />
+      {isDeliveryOrder(d) ? <SegmentedControlItem value="ship" label="Lịch sử giao hàng" /> : null}
+    </SegmentedControl>
+  );
+}
+
+export function OrderExtras({ d, tab }: { d: any; tab: "pay" | "ship" }) {
   const cr = d.credit;
   return (
     <VStack gap={3} data-testid="order-extras">
-      <SegmentedControl label="Chi tiết hoá đơn" size="sm" value={tab} onChange={(v) => setTab(v as "pay" | "ship")}>
-        <SegmentedControlItem value="pay" label="Lịch sử thanh toán" />
-        {isDelivery ? <SegmentedControlItem value="ship" label="Lịch sử giao hàng" /> : null}
-      </SegmentedControl>
       {tab === "pay" ? (
         <VStack gap={2}>
           {(d.payments ?? []).length === 0 ? <Text color="secondary">Chưa có khoản thanh toán.</Text> : (d.payments as any[]).map((p) => (

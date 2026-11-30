@@ -213,7 +213,7 @@ export function SplitLayout({ open, panel, children }: { open: boolean; panel: R
   if (wide && open) return <div className="split open"><div className="split-main">{children}</div><div className="split-side">{panel}</div></div>;
   return <>{children}{open && panel}</>;
 }
-export function DetailPanel({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function DetailPanel({ title, onClose, children, footer, inline }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; /** mở rộng dưới dòng của bảng (BL3) thay vì khung bên phải */ inline?: boolean }) {
   const wide = useWide();
   useEffect(() => {
     if (!wide) return;
@@ -222,6 +222,15 @@ export function DetailPanel({ title, onClose, children, footer }: { title: strin
     return () => document.removeEventListener("keydown", k);
   }, [wide]); // eslint-disable-line
   if (!wide) return <Sheet open onClose={onClose} wide title={title} footer={footer}>{children}</Sheet>;
+  if (inline) {
+    return (
+      <section className="detail-inline" aria-label={title}>
+        <header><h2>{title}</h2><Button variant="ghost" className="icon-btn" aria-label="Đóng" onClick={onClose}>✕</Button></header>
+        <div className="dp-body">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </section>
+    );
+  }
   return (
     <aside className="detail-panel card" aria-label={title}>
       <header><h2>{title}</h2><Button variant="ghost" className="icon-btn" aria-label="Đóng" onClick={onClose}>✕</Button></header>

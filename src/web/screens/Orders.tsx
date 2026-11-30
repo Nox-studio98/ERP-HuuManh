@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ApiError, api, get, items, post } from "../api";
 import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Select, Sheet, Spinner, TextArea, useAsync, type Col } from "../components/ui";
-import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, useColumnPrefs, usePagedList, type DateRange } from "../components/list";
+import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, useWide, rangeOf, useColumnPrefs, usePagedList, type DateRange } from "../components/list";
 import { Receipt, lineName, receiptText } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { CHANNELS, METHODS, ORDER_STATUS, fmtDateTime, fmtTime, money, qtyText, todayVN, unitLabel, withShown } from "../format";
@@ -13,7 +13,7 @@ import { ExchangeForm } from "./Exchange";
 import { CorrectionForm } from "./OrderCorrection";
 import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
-import { OrderExtras } from "./ban-le/OrderExtras";
+import { OrderExtras, OrderTabsBar, type OrderTab } from "./ban-le/OrderExtras";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
@@ -22,19 +22,20 @@ const sp = () => new URLSearchParams(location.search);
 
 export default function Orders() {
   const can = useCan();
+  const wide = useWide();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
   const [channel, setChannel] = useState(""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [q, setQ] = useState(() => sp().get("q") ?? "");
-  const [debt, setDebt] = useState(""), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
+  const [sort, setSort] = useState(""), [debt, setDebt] = useState(""), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
   const cashiers = useAsync(() => get("/orders/cashiers").then((r) => items<{ id: number; name: string }>(r)), []);
   const sellers = useSellers();
-  const query = { from: range.from, to: range.to, channel, cashierId: cashier, sellerId: seller, method, q, debt, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
-  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, status, cashier, seller, method, q, debt, JSON.stringify(adv)]);
+  const query = { from: range.from, to: range.to, channel, cashierId: cashier, sellerId: seller, method, q, debt, sort, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
+  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, status, cashier, seller, method, q, debt, sort, JSON.stringify(adv)]);
   const sum = list.extra?.summary;
   const dirty = !!(channel || status || cashier || seller || method || q || debt || Object.values(adv).some(Boolean));
-  const reset = () => { setChannel(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setDebt(""); setAdv(EMPTY_ADV); setQuery({ q: undefined }); };
+  const reset = () => { setChannel(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setDebt(""); setSort(""); setAdv(EMPTY_ADV); setQuery({ q: undefined }); };
   const canEdit = can("orders.edit");
   const selectable = (o: any) => o.kind === "sale";
   const toggle = (id: number) => setPicked((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -83,11 +84,12 @@ export default function Orders() {
           { label: "Thanh toán", value: (o) => (o.methods ?? []).map((m: string) => METHODS[m] ?? m).join(" + ") }, { label: "Giảm giá", value: (o) => o.discount }, { label: "Tổng", value: signed },
         ]} /></>} />
       <div className="page-side">
-      <FilterBar side dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, ...Object.values(adv)].filter(Boolean).length} advanced={<>
+      <FilterBar side dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, sort, ...Object.values(adv)].filter(Boolean).length} advanced={<>
         <FilterSelect label="Kênh" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUS_OPTS} />
         <FilterSelect label="Thu ngân" value={cashier} onChange={setCashier} options={(cashiers.data ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
         <FilterSelect label="Người bán" value={seller} onChange={setSeller} options={(sellers ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
+        <FilterSelect label="Sắp xếp" value={sort} onChange={setSort} options={[{ v: "asc", label: "Cũ nhất trước" }]} />
         <FilterSelect label="Công nợ" value={debt} onChange={setDebt} options={[{ v: "open", label: "Còn nợ" }, { v: "closed", label: "Đã thu đủ nợ" }]} />
         <FilterSelect label="Thanh toán" value={method} onChange={setMethod} options={Object.entries(METHODS).map(([v, label]) => ({ v, label }))} />
       </>}>
@@ -116,15 +118,17 @@ export default function Orders() {
       )}
       <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); }} />
       {bulkOpen && <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} />}
-      <SplitLayout open={sel != null} panel={sel != null ? <OrderDetail id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null}>
-        {list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>
+      {(() => {
+        const table = list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>
           : list.loading ? <Spinner /> : (
-            <DataTable rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
+            <DataTable rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(sel === o.id && wide ? null : o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
+              expandedKey={wide && !picking ? sel : null} renderExpanded={() => (sel != null ? <OrderDetail inline id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null)}
               hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
               footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.rowsTotal}` : ""} phiếu${sum ? ` · Tổng cộng: bán ${money(sum.saleTotal)} − trả ${money(sum.returnTotal)} = ${money(sum.revenue)}` : ""}`}
               cols={cp.cols} />
-          )}
-      </SplitLayout>
+          );
+        return wide ? table : <SplitLayout open={sel != null} panel={sel != null ? <OrderDetail id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null}>{table}</SplitLayout>;
+      })()}
       </div>
       </div>
     </div>
@@ -140,15 +144,16 @@ function useSellers() {
 const fmtDay = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const fmtDayShort = (iso: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit" }).format(new Date(iso));
 
-function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: () => void; onChanged: () => void; onOpen: (id: number) => void }) {
+function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline?: boolean; id: number; onClose: () => void; onChanged: () => void; onOpen: (id: number) => void }) {
   const can = useCan();
   const o = useAsync(() => get(`/orders/${id}`), [id]);
   const pmap = useUnitMap();
   const [mode, setMode] = useState<"view" | "return" | "exchange" | "correct" | "receipt" | "meta">("view");
   const [voidOpen, setVoidOpen] = useState(false);
+  const [tab, setTab] = useState<OrderTab>("info");
   const d = o.data && pmap ? withShown(o.data, pmap) : o.data;
   return (
-    <DetailPanel onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
+    <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
       {o.loading || !d || !pmap ? <Spinner /> : mode === "receipt" ? (
         <div className="stack"><Receipt order={d} /><Button variant="ghost" onClick={() => setMode("view")}>← Quay lại</Button></div>
       ) : mode === "meta" ? (
@@ -162,28 +167,29 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: 
       ) : (
         <div className="stack">
           <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
+          <OrderTabsBar d={d} tab={tab} onChange={setTab} />
           {d.voidReason && <Banner tone="danger">Đã huỷ: {d.voidReason}</Banner>}
           {d.correction && <Banner tone="info">{d.correction.role === "replacement" ? "Đơn này thay thế đơn đã sửa" : "Đơn đã được sửa — đơn thay thế"}: <Button size="sm" variant="soft" onClick={() => onOpen(d.correction.linkedId)}>{d.correction.linkedCode}</Button></Banner>}
           {d.kind === "return" && !d.originalOrderId && <Banner tone="info">Trả hàng nhanh (không có hoá đơn gốc).{d.note ? <> {d.note}</> : null}</Banner>}
           {d.exchange && <Banner tone="info">{d.exchange.role === "new_sale" ? "Đơn đổi hàng từ đơn" : "Phiếu trả của lần đổi hàng, đơn mới:"} <b>{d.exchange.linkedCode}</b></Banner>}
-          {d.kind === "sale" && (
+          {tab === "info" && d.kind === "sale" && (
             <div className="small stack" style={{ gap: 2 }}>
               <div><span className="muted">Người bán: </span><b>{d.sellerName ?? d.cashierName ?? "—"}</b>{d.sellerId && d.sellerId !== d.createdBy ? <span className="muted"> · thu ngân {d.cashierName}</span> : null}</div>
               {d.note ? <div><span className="muted">Ghi chú: </span>{d.note}</div> : null}
             </div>
           )}
-          <DataTable rows={d.lines ?? []} rowKey={(l: any) => l.id} cols={[
+          {tab === "info" && <DataTable rows={d.lines ?? []} rowKey={(l: any) => l.id} cols={[
             { key: "n", label: "Hàng", title: true, render: (l: any) => lineName(l) },
             { key: "q", label: "SL", right: true, render: (l: any) => qtyText(l.qtyShown, l.unit) },
             { key: "p", label: "Đơn giá", right: true, render: (l: any) => money(l.priceShown) },
             { key: "t", label: "Thành tiền", right: true, render: (l: any) => money(l.lineTotal) },
-          ]} />
-          <div className="totals">
+          ]} />}
+          {tab === "info" && <div className="totals">
             {d.discount ? <div><span className="muted">Giảm giá</span><span className="money">-{money(d.discount)}</span></div> : null}
             <div className="grand"><span>Tổng</span><span className="money">{money(d.total)}</span></div>
             {(d.payments ?? []).map((p: any, i: number) => <div key={i}><span className="muted">{METHODS[p.method] ?? p.method}</span><span className="money">{money(p.amount)}</span></div>)}
-          </div>
-          <OrderExtras d={d} />
+          </div>}
+          {tab !== "info" && <OrderExtras d={d} tab={tab} />}
           <div className="row wrap">
             <Button variant="soft" onClick={() => { o.reload(); setMode("receipt"); }}>In lại</Button>{/* tải lại để QR/số còn nợ trên phiếu là số hiện tại */}
             <Button variant="ghost" onClick={() => shareReceipt(d)}>Chia sẻ</Button>
