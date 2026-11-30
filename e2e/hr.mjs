@@ -66,7 +66,7 @@ const toastOk = (page, re) => page.locator(".toast").filter({ hasText: re }).fir
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const dlg = (page) => page.getByRole("dialog").last();
 const btn = (scope, name) => scope.getByRole("button", { name, exact: true });
 
@@ -81,7 +81,7 @@ async function login(page, u, p, newPass) {
     await page.getByLabel("Nhập lại mật khẩu mới").fill(newPass);
     await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
   }
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 
 // ---- ngày giờ VN
@@ -165,8 +165,10 @@ try {
   const s = await newPage(mobile, "staff");
   await login(s.page, STAFF.u, created.tmp, STAFF.np);
   await s.page.getByTestId("privacy").waitFor();
-  const links = await s.page.locator(".tabbar a").allInnerTexts();
-  assert(links.length === 1 && /Chấm công/.test(links[0]) && (await s.page.locator(".tabbar button").count()) === 0, `thanh dưới chỉ có "Chấm công" (${links.join(",")})`);
+  await s.page.getByRole("button", { name: "Mở điều hướng" }).click();
+  const links = await s.page.getByRole("dialog").getByRole("link").allInnerTexts();
+  assert(links.length === 1 && /Chấm công/.test(links[0]), `menu điện thoại chỉ có "Chấm công" (${links.join(",")})`);
+  await s.page.keyboard.press("Escape");
   assert((await s.page.getByTestId("privacy").innerText()).includes("Vị trí chỉ ghi lúc bấm chấm công"), "có ghi chú quyền riêng tư vị trí");
   await s.page.getByText("Ca sáng").first().waitFor();
   ok("hiện ca hôm nay");
@@ -438,14 +440,14 @@ try {
   await go(m.page, "/hr/employees");
   await m.page.getByText("Bạn không có quyền xem lương").waitFor();
   assert((await m.page.locator(".dt-table th", { hasText: "Lương" }).count()) === 0, "bảng nhân viên không có cột Lương");
-  assert((await m.page.locator(".sidebar a", { hasText: "Bảng lương" }).count()) === 0, "menu không có Bảng lương");
+  assert((await m.page.getByRole("navigation", { name: "Điều hướng" }).getByRole("link", { name: "Bảng lương" }).count()) === 0, "menu không có Bảng lương");
   const me = await apiGet(m.ctx, `/employees/${A.id}`);
   assert(me.baseSalary === undefined && me.bankAccount === undefined && me.idNumber === undefined, "API không trả trường nhạy cảm cho quản lý");
 
   step("Màn hình rộng: bảng nhân viên + nhóm Nhân sự trong sidebar");
   await go(w.page, "/hr/employees");
   await w.page.locator(".dt-table tbody tr").first().waitFor();
-  assert(await w.page.locator(".sidebar").getByText("Nhân sự", { exact: true }).isVisible(), "sidebar có nhóm Nhân sự");
+  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByText("Nhân sự", { exact: true }).isVisible(), "sidebar có nhóm Nhân sự");
 } catch (e) {
   if (!String(e.message).startsWith("assert:")) fail("LỖI: " + (e.stack ?? e.message));
 } finally {

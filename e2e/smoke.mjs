@@ -79,9 +79,9 @@ async function firstLogin(page, u, tmp) {
   await page.getByLabel("Mật khẩu mới", { exact: true }).fill(NEWPW);
   await page.getByLabel("Nhập lại mật khẩu mới").fill(NEWPW);
   await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const cashierName = `thungan_${RUN}`, warehouseName = `thukho_${RUN}`;
 
 try {
@@ -91,7 +91,7 @@ try {
   await o.page.goto(BASE + "/");
   await shot(o.page, "login-m.png");
   await login(o.page, OWNER.u, OWNER.p);
-  await o.page.locator(".tabbar").waitFor();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
   const cookies = await o.ctx.cookies();
   assert(cookies.some((c) => c.name === "__Host-hm_session"), "trình duyệt nhận cookie __Host-hm_session");
   assert((await o.page.locator("h1").first().innerText()).length > 0, "vào được ứng dụng sau đăng nhập");
