@@ -63,11 +63,11 @@ async function erpLogin(page) {
   await page.getByLabel("Tên đăng nhập").fill(OWNER.u);
   await page.getByLabel("Mật khẩu").fill(OWNER.p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 const noOverflow = async (page, what) => assert(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `không tràn ngang ở 390px: ${what}`);
 const toast = (page, re) => page.locator(".toast, [role=status], [role=alert]").filter({ hasText: re }).first().waitFor();
-const nccReady = (page) => page.locator("main#main, .ncc-auth").first().waitFor();
+const nccReady = (page) => page.locator("#main, .ncc-auth").first().waitFor();
 
 try {
   step("Chuẩn bị: NCC mới, sản phẩm, PO đã gửi (qua API ERP)");

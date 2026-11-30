@@ -36,9 +36,9 @@ for (const [tag, opt] of Object.entries(SIZES)) {
   await page.getByLabel("Tên đăng nhập").fill(USER);
   await page.getByLabel("Mật khẩu").fill(PASS);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForTimeout(500);
-  const go = async (p) => { await page.goto(BASE + p); await page.locator("main#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(700); };
+  const go = async (p) => { await page.goto(BASE + p); await page.locator("#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(700); };
   await go("/reports/daily"); await shot("daily", true);
   await go("/shift-history"); await shot("shift-history", true);
   const row = page.locator("tr.click:visible, button.dt-card:visible").first();

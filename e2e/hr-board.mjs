@@ -57,7 +57,7 @@ async function login(page) {
   await page.getByLabel("Tên đăng nhập").fill(OWNER.u);
   await page.getByLabel("Mật khẩu").fill(OWNER.p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 
 const TZ = "Asia/Ho_Chi_Minh";
