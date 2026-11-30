@@ -188,6 +188,17 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
       </Grid>
       {retail ? <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} /> : <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />}
+      {!retail && can("b2b.approve") ? (
+        <VStack gap={2}>
+          <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Đổi mã cần quyền duyệt." />
+          {f.code.trim().toUpperCase() !== c.code ? (
+            <VStack gap={2}>
+              <Banner status="warning" title="Mã chi nhánh cũ không tự đổi" description="Hoá đơn và PDF đã phát hành vẫn mang mã cũ. Bật bên dưới để đổi tiền tố mã chi nhánh theo mã mới." collapsible={false} />
+              <Switch label="Đổi luôn mã chi nhánh theo mã khách mới" value={f.renameBranches} onChange={(v) => set({ renameBranches: v })} />
+            </VStack>
+          ) : null}
+        </VStack>
+      ) : null}
       <TextArea label="Ghi chú" isOptional rows={2} value={f.note} onChange={(v) => set({ note: v })} />
       {retail ? <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} /> : null}
     </Modal>

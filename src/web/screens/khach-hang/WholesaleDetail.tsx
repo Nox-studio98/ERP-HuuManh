@@ -285,8 +285,8 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
       {tab === "analysis" ? <PhanTich id={id} si branches={brInfo} /> : null}
       <Text type="supporting">Hoá đơn đã phát hành không sửa được; sai sót xử lý bằng chứng từ điều chỉnh.</Text>
 
-      <SuaKhachDialog isOpen={dlg === "sua"} onOpenChange={(o) => setDlg(o ? "sua" : null)} c={c} onDone={reload} />
-      <HanMucDialog isOpen={dlg === "limit"} onOpenChange={(o) => setDlg(o ? "limit" : null)} c={c} onDone={reload} />
+      <SuaKhachDialog key={`s${c.version}`} isOpen={dlg === "sua"} onOpenChange={(o) => setDlg(o ? "sua" : null)} c={c} onDone={reload} />
+      <HanMucDialog key={`h${c.version}`} isOpen={dlg === "limit"} onOpenChange={(o) => setDlg(o ? "limit" : null)} c={c} onDone={reload} />
       <ThuTienDialog isOpen={dlg === "thu"} onOpenChange={(o) => setDlg(o ? "thu" : null)} c={c} presetInvoiceIds={preset} onDone={reload} />
       <DieuChinhDialog isOpen={dlg === "adj"} onOpenChange={(o) => setDlg(o ? "adj" : null)} c={c} onDone={reload} />
       <QrDialog isOpen={dlg === "qr"} onOpenChange={(o) => setDlg(o ? "qr" : null)} c={c} branches={brInfo} invoiceIds={preset} onDone={reload} onManual={() => open("thu", preset)} />

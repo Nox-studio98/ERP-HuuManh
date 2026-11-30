@@ -171,12 +171,12 @@ export function RetailDetail({ id, inPanel = false, initialTab = "orders", onClo
       ) : null}
       {c.version ? (
         <>
-          <SuaKhachDialog isOpen={dlg === "sua"} onOpenChange={(o) => setDlg(o ? "sua" : null)} c={{ ...c, ...x }} onDone={reload} />
+          <SuaKhachDialog key={`s${c.version}`} isOpen={dlg === "sua"} onOpenChange={(o) => setDlg(o ? "sua" : null)} c={{ ...c, ...x }} onDone={reload} />
           <ThuTienDialog isOpen={dlg === "thu"} onOpenChange={(o) => setDlg(o ? "thu" : null)} c={c} onDone={reload} />
           <DieuChinhDialog isOpen={dlg === "adj"} onOpenChange={(o) => setDlg(o ? "adj" : null)} c={c} onDone={reload} />
           <QrDialog isOpen={dlg === "qr"} onOpenChange={(o) => setDlg(o ? "qr" : null)} c={c} onDone={reload} onManual={() => setDlg("thu")} />
           <DieuChinhDiemDialog isOpen={dlg === "diem"} onOpenChange={(o) => setDlg(o ? "diem" : null)} c={{ ...c, points: c.points ?? 0 }} onDone={reload} />
-          <HanMucDialog isOpen={dlg === "limit"} onOpenChange={(o) => setDlg(o ? "limit" : null)} c={c} onDone={reload} />
+          <HanMucDialog key={`h${c.version}`} isOpen={dlg === "limit"} onOpenChange={(o) => setDlg(o ? "limit" : null)} c={c} onDone={reload} />
           <LyDoDialog isOpen={dlg === "active"} onOpenChange={(o) => setDlg(o ? "active" : null)} title={c.active ? "Ngừng hoạt động" : "Kích hoạt lại khách"} subtitle={`${c.name} · ${c.code}`} confirm={c.active ? "Ngừng hoạt động" : "Kích hoạt"} minLen={0}
             onSubmit={async (why) => { await post(`/retail-customers/${id}/active`, { active: !c.active, version: c.version, reason: why || undefined }); toast(c.active ? "Đã ngừng khách" : "Đã kích hoạt khách", "ok"); reload(); }} />
           <LyDoDialog isOpen={dlg === "anon"} onOpenChange={(o) => setDlg(o ? "anon" : null)} title="Ẩn danh theo yêu cầu NĐ 13" subtitle={`${c.name} · ${c.code}`} confirm="Ẩn danh" danger
