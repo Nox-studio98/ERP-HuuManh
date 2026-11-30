@@ -113,7 +113,7 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
   const unit = unitName(p.baseUnit);
   const addLabel = soldOut ? `${p.name} tạm hết hàng` : `Thêm ${p.name} vào giỏ`;
   return (
-    <ClickableCard label={`${p.name}, ${money(p.price)} một ${unit}`} href={`/san-pham/${encodeURIComponent(p.slug)}`} padding={compact ? 2 : 3}>
+    <ClickableCard label={`${p.name}, ${money(p.price)} một ${unit}`} href={`/san-pham/${encodeURIComponent(p.slug)}`} padding={compact ? 2 : 3} data-testid="product-card">
       <VStack gap={compact ? 2 : 3}>
         <Img src={p.imageUrl} alt="" ratio={compact ? 1 : 5 / 4} eager={eager} />
         <VStack gap={1}>
@@ -123,7 +123,7 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
               <Text type="supporting" size="xsm" color="secondary" maxLines={1}>{p.origin}</Text>
             </HStack>
           )}
-          <Heading level={3} maxLines={2}>{p.name}</Heading>
+          <Heading level={3} maxLines={2} data-testid="product-name">{p.name}</Heading>
         </VStack>
         <HStack gap={1} wrap="wrap">
           {soldOut && <Badge label="Tạm hết" variant="warning" />}
@@ -131,7 +131,7 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
         </HStack>
         <HStack hAlign="between" vAlign="center" gap={2}>
           <HStack gap={1} vAlign="end" wrap="wrap">
-            <Text type={compact ? "body" : "large"} weight="bold" hasTabularNumbers>{money(p.price)}</Text>
+            <Text type={compact ? "body" : "large"} weight="bold" hasTabularNumbers data-testid="price">{money(p.price)}</Text>
             <Text type="supporting" size="sm" color="secondary">/ {unit}</Text>
           </HStack>
           <Button label={addLabel} isIconOnly variant="primary" size="sm" isDisabled={soldOut} icon={<Icon icon={ShoppingBasket} />} tooltip={soldOut ? undefined : "Thêm vào giỏ"} onClick={() => cartActions.add(p)} />
@@ -180,7 +180,7 @@ export function CopyButton({ text, what, label }: { text: string; what: string; 
   const [done, setDone] = useState(false);
   return (
     <Button
-      label={done ? "Đã chép" : label ?? `Sao chép ${what}`}
+      label={`Sao chép ${what}`}
       variant="secondary"
       size="sm"
       icon={<Icon icon={done ? Check : Copy} />}
@@ -195,7 +195,7 @@ export function CopyButton({ text, what, label }: { text: string; what: string; 
         setDone(true);
         setTimeout(() => setDone(false), 1800);
       }}
-    />
+    >{done ? "Đã chép" : label ?? "Chép"}</Button>
   );
 }
 
