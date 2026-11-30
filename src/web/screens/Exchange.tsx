@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { ApiError, get, items, post } from "../api";
 import { Banner, Button, DecInput, Input, MoneyInput, Select, Spinner, TextArea, useAsync, useDebounced } from "../components/ui";
 import { lineName } from "../components/Receipt";
@@ -101,6 +102,7 @@ export function ExchangeForm({ order, onCancel, onDone }: { order: any; onCancel
       )}
       <div className="hint">Giá hàng mới theo bảng giá hiện hành, máy chủ tính lại khi xác nhận. Tiền chênh lệch đi qua két của ca đang mở.</div>
       {approval && <Banner tone="info">Đổi hàng này cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu duyệt #{approval.id}; khi quản lý duyệt xong, bấm “Xác nhận đổi hàng” lại.</Banner>}
+      {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
       <div className="row"><Button variant="ghost" onClick={onCancel}>Quay lại</Button><Button className="grow" loading={busy} disabled={!ready} onClick={submit}>Xác nhận đổi hàng</Button></div>
     </div>
   );

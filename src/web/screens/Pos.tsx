@@ -100,7 +100,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
             )}
           </Card>
           <Card title="Phím tắt khi bán hàng">
-            <div className="kbd-list"><span><kbd>F2</kbd> Tìm sản phẩm</span><span><kbd>F3</kbd> Hoá đơn mới</span><span><kbd>Ctrl</kbd>+<kbd>1…9</kbd> Chuyển hoá đơn</span><span><kbd>F4</kbd> Quét mã</span><span><kbd>F9</kbd> Thanh toán</span><span><kbd>Esc</kbd> Đóng hộp thoại</span></div>
+            <div className="kbd-list"><span><kbd>F2</kbd> Tìm sản phẩm</span><span><kbd>F3</kbd> Hoá đơn mới</span><span><kbd>Ctrl</kbd>+<kbd>1…9</kbd> Chuyển hoá đơn</span><span><kbd>F4</kbd> Quét mã</span><span><kbd>F6</kbd> Nhập nhanh</span><span><kbd>F8</kbd> Giảm giá đơn</span><span><kbd>F9</kbd> Thanh toán</span><span><kbd>F10</kbd> Giao hàng</span><span><kbd>Esc</kbd> Đóng hộp thoại</span></div>
           </Card>
         </div>
       </div>
@@ -185,6 +185,9 @@ function Sell({ shift }: { shift: any }) {
       if (e.key === "F2") { e.preventDefault(); (document.querySelector("[data-pos-search]") as HTMLInputElement | null)?.focus(); }
       else if (e.key === "F3") { e.preventDefault(); keyApi.current.addTab(); }
       else if (e.key === "F4") { e.preventDefault(); setScan(true); }
+      else if (e.key === "F6") { e.preventDefault(); const el = document.querySelector("[data-pos-search]") as HTMLInputElement | null; el?.focus(); el?.select(); }
+      else if (e.key === "F8") { e.preventDefault(); const lb = [...document.querySelectorAll("label")].find((x) => x.textContent?.includes("Giảm giá cả đơn")); (lb && (document.getElementById(lb.htmlFor) ?? lb.querySelector("input")) as HTMLInputElement | null)?.focus(); }
+      else if (e.key === "F10" && totalRef.current > 0) { e.preventDefault(); (document.querySelector('[data-testid="pos-delivery"]') as HTMLButtonElement | null)?.click(); }
       else if (e.key === "F9" && totalRef.current > 0) { e.preventDefault(); setCheckout(true); }
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); keyApi.current.gotoTab(Number(e.key) - 1); }
     };

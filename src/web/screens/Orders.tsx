@@ -12,6 +12,7 @@ import { downloadFile } from "../download";
 import { ExchangeForm } from "./Exchange";
 import { CorrectionForm } from "./OrderCorrection";
 import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
+import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
@@ -303,6 +304,7 @@ function ReturnForm({ order, onCancel, onDone }: { order: any; onCancel: () => v
       {!restock && <div className="hint">Không nhập lại kho: ghi nhận hao hụt.</div>}
       <Select label="Hoàn tiền bằng" value={method} onChange={(e) => setMethod(e.target.value)}>{["cash", "transfer", "qr", "card"].map((m) => <option key={m} value={m}>{METHODS[m]}</option>)}</Select>
       {approval && <Banner tone="info">Trả hàng này cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu duyệt #{approval.id}; khi quản lý duyệt xong, bấm “Xác nhận trả hàng” lại.</Banner>}
+      {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
       <TextArea label="Lý do trả hàng" value={reason} onChange={(e) => setReason(e.target.value)} />
       <div className="row"><Button variant="ghost" onClick={onCancel}>Quay lại</Button><Button className="grow" loading={busy} disabled={!chosen.length || !reason.trim()} onClick={submit}>Xác nhận trả hàng</Button></div>
     </div>
