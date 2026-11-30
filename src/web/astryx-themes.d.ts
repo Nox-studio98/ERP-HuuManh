@@ -1,0 +1,1 @@
+export const themes: Record<string, any>; export const defaultThemeSlug: string;

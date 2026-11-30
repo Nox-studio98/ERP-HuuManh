@@ -63,7 +63,7 @@ const parseVnd = (s) => parseInt(String(s).replace(/[^\d-]/g, ""), 10);
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const dlg = (page) => page.getByRole("dialog").last();
 
 async function login(page, u, p) {
@@ -71,7 +71,7 @@ async function login(page, u, p) {
   await page.getByLabel("Tên đăng nhập").fill(u);
   await page.getByLabel("Mật khẩu").fill(p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -85,11 +85,10 @@ try {
   step("Chủ đăng nhập (390x844), menu có nhóm Bán online");
   const o = await newPage(mobile, "owner");
   await login(o.page, OWNER.u, OWNER.p);
-  await o.page.locator(".tabbar").waitFor();
-  assert((await o.page.locator(".tabbar > *").count()) <= 5, "thanh dưới tối đa 5 mục");
-  await o.page.getByRole("button", { name: "Thêm" }).click();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).click();
   await o.page.getByRole("dialog").getByText("Bán online", { exact: true }).waitFor();
-  for (const t of ["Đơn online", "Website", "Khu vực giao", "Tài khoản khách"]) assert(await o.page.getByRole("dialog").getByRole("link", { name: t }).isVisible(), `menu Thêm có "${t}"`);
+  for (const t of ["Đơn online", "Website", "Khu vực giao", "Tài khoản khách"]) assert(await o.page.getByRole("dialog").getByRole("link", { name: t }).isVisible(), `menu điện thoại có "${t}"`);
   await o.page.keyboard.press("Escape");
 
   step("Nhập kho (API) để có tồn: 30 kg Táo Envy + 30 trái Lựu");
@@ -354,7 +353,7 @@ try {
   await login(w.page, OWNER.u, OWNER.p);
   await go(w.page, "/online-orders");
   await w.page.getByTestId("online-list").waitFor();
-  assert(await w.page.locator(".sidebar").getByText("Bán online").isVisible(), "sidebar có nhóm Bán online");
+  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByText("Bán online").isVisible(), "sidebar có nhóm Bán online");
   await shot(w.page, "online-list-d.png");
 } catch (e) {
   if (!String(e.message).startsWith("assert:")) fail("LỖI: " + (e.stack ?? e.message));

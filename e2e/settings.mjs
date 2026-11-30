@@ -88,7 +88,7 @@ async function login(page, u, p, newPass) {
     await page.getByLabel("Nhập lại mật khẩu mới").fill(newPass);
     await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
   }
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 const row = (page, key) => page.locator(`.set-row[data-key="${key}"]`);
 const tab = (page, name) => page.getByRole("tab", { name, exact: true });

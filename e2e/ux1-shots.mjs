@@ -28,13 +28,13 @@ for (const [tag, opts] of sizes) {
   await page.getByLabel("Tên đăng nhập").fill("chu");
   await page.getByLabel("Mật khẩu").fill("ChuCuaHang-2026");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForURL(/\/dashboard/);
   await page.getByText("Việc cần làm").waitFor();
   await page.waitForTimeout(400);
   await shot("tong-quan");
 
-  await page.goto(BASE + "/orders"); await page.locator("main#main").waitFor();
+  await page.goto(BASE + "/orders"); await page.locator("#main").waitFor();
   await page.locator("b:visible", { hasText: "HD-" }).first().waitFor();
   await shot("don-hang");
   // lọc: kênh Tại quầy + tìm "HD"
@@ -48,21 +48,21 @@ for (const [tag, opts] of sizes) {
   await page.getByText("Xem / in hoá đơn").waitFor();
   await shot("don-hang-chi-tiet");
   // trống: Hôm qua
-  await page.goto(BASE + "/orders"); await page.locator("main#main").waitFor();
+  await page.goto(BASE + "/orders"); await page.locator("#main").waitFor();
   await page.getByRole("button", { name: "Tháng trước" }).first().click();
   await page.getByText("Không có đơn nào").first().waitFor();
   await page.waitForTimeout(500);
   await shot("don-hang-trong");
 
   if (tag !== "390") {
-    await page.goto(BASE + "/orders"); await page.locator("main#main").waitFor();
+    await page.goto(BASE + "/orders"); await page.locator("#main").waitFor();
     await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
     await page.waitForTimeout(300);
     await shot("sidebar-thu-gon");
     await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
   }
   // Ctrl+K
-  await page.goto(BASE + "/dashboard"); await page.locator("main#main").waitFor();
+  await page.goto(BASE + "/dashboard"); await page.locator("#main").waitFor();
   if (tag === "390") await page.getByRole("button", { name: "Tìm nhanh" }).first().click(); else await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Tìm nhanh" }).waitFor();
   await page.getByRole("combobox").fill("DS");
@@ -71,7 +71,7 @@ for (const [tag, opts] of sizes) {
   await shot("ctrl-k");
   await page.keyboard.press("Escape");
 
-  await page.goto(BASE + "/me"); await page.locator("main#main").waitFor();
+  await page.goto(BASE + "/me"); await page.locator("#main").waitFor();
   await page.getByText("chưa gắn hồ sơ nhân viên").waitFor();
   await shot("me-chu");
   await ctx.close();

@@ -32,7 +32,7 @@ for (const tag of want) {
     if (w[0] > w[1] || w[2] > 0) over.push(`[${tag}] ${name}: scrollWidth ${w[0]} > ${w[1]} / dialog ${w[2]}`);
     await page.screenshot({ path: `${OUT}/fix5-${name}-${tag}.png` });
   };
-  const go = async (path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(500); };
+  const go = async (path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(500); };
   const section = async (name, fn) => {
     if (only && !only.includes(name)) return;
     try { await fn(); } catch (e) { skipped.push(`[${tag}] ${name}: ${String(e.message).split("\n")[0]}`); await page.screenshot({ path: `${OUT}/fix5-LOI-${name}-${tag}.png` }).catch(() => {}); }
@@ -41,7 +41,7 @@ for (const tag of want) {
   await page.getByLabel("Tên đăng nhập").fill(USER);
   await page.getByLabel("Mật khẩu").fill(PASS);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForTimeout(600);
 
   await section("tra-hang-ncc", async () => {

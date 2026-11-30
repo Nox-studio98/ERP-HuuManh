@@ -52,7 +52,7 @@ for (const tag of want) {
     }
     await page.screenshot({ path: join(OUT, `${name}-${tag}.png`) });
   };
-  const go = async (p) => { cur = p; await page.goto(BASE + p); await page.locator("main#main").waitFor().catch(() => {}); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(700); };
+  const go = async (p) => { cur = p; await page.goto(BASE + p); await page.locator("#main").waitFor().catch(() => {}); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(700); };
   const close = async () => { await page.keyboard.press("Escape"); await page.waitForTimeout(200); };
   const click = async (name, scope = page) => { const b = scope.getByRole("button", { name }).first(); await b.click({ timeout: 3000 }); await page.waitForTimeout(500); };
   const step = async (name, fn) => { try { await fn(); } catch (e) { log.notes.push(`[${tag}] ${name}: ${e.message.split("\n")[0]}`); await close(); } };
@@ -61,7 +61,7 @@ for (const tag of want) {
   await page.getByLabel("Mật khẩu").fill("ChuCuaHang-2026");
   await shot("login-filled");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForTimeout(700);
   for (const [p] of paths) {
     const n = slug(p);
