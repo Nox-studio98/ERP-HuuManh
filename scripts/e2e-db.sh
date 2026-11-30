@@ -21,7 +21,7 @@ if [ "${AI_MOCK:-}" = "1" ]; then
 fi
 rm -rf "$S"
 npx wrangler d1 migrations apply DB --local --persist-to "$S" >/dev/null
-for f in seed/seed.sql seed/seed-dot3.sql seed/seed-dot4.sql; do npx wrangler d1 execute DB --local --persist-to "$S" --file "$f" >/dev/null; done
+for f in seed/seed.sql seed/seed-dot3.sql seed/seed-dot4.sql seed/seed-rau.sql; do npx wrangler d1 execute DB --local --persist-to "$S" --file "$f" >/dev/null; done
 npx wrangler d1 execute DB --local --persist-to "$S" --command "UPDATE stores SET lat=10.7769,lng=106.7009,geofence_m=150 WHERE id=1" >/dev/null
 F=node_modules/@expo-google-fonts/be-vietnam-pro
 npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Regular.ttf --local --persist-to "$S" --file $F/400Regular/BeVietnamPro_400Regular.ttf >/dev/null 2>&1 || true

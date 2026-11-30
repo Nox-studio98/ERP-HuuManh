@@ -35,6 +35,10 @@ function inline(text: string, key: string): ReactNode[] {
   return out;
 }
 
+export const slugOf = (t: string) => "m-" + t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** Mục lục (tiêu đề ## trở lên) của một bài markdown. */
+export const tocOf = (src: string) => [...src.replace(/\r\n?/g, "\n").matchAll(/^#{1,3}\s+(.+)$/gm)].slice(1).map((m) => ({ text: m[1].trim(), id: slugOf(m[1].trim()) }));
+
 export function Content({ source }: { source: string }) {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
@@ -47,7 +51,7 @@ export function Content({ source }: { source: string }) {
     if (!line.trim()) { i++; continue; }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
-      blocks.push(<Heading key={key} level={Math.min(h[1].length + 1, 5) as 2 | 3 | 4 | 5}>{inline(h[2].trim(), key)}</Heading>);
+      blocks.push(<Heading key={key} id={slugOf(h[2].trim())} level={Math.min(h[1].length + 1, 5) as 2 | 3 | 4 | 5}>{inline(h[2].trim(), key)}</Heading>);
       i++; continue;
     }
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { blocks.push(<Divider key={key} />); i++; continue; }
