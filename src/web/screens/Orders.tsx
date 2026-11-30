@@ -11,6 +11,8 @@ import { useCan } from "../store";
 import { downloadFile } from "../download";
 import { ExchangeForm } from "./Exchange";
 import { CorrectionForm } from "./OrderCorrection";
+import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
+import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
 const STATUS_OPTS = [...Object.entries(ORDER_STATUS).filter(([k]) => k !== "draft").map(([v, label]) => ({ v, label })), { v: "returns", label: "Phiếu trả hàng" }];
@@ -20,16 +22,17 @@ export default function Orders() {
   const can = useCan();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
   const [channel, setChannel] = useState(""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
-  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [q, setQ] = useState(() => sp().get("q") ?? "");
+  const [debt, setDebt] = useState(""), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
   const cashiers = useAsync(() => get("/orders/cashiers").then((r) => items<{ id: number; name: string }>(r)), []);
   const sellers = useSellers();
-  const query = { from: range.from, to: range.to, channel, cashierId: cashier, sellerId: seller, method, q, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
-  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, status, cashier, seller, method, q]);
+  const query = { from: range.from, to: range.to, channel, cashierId: cashier, sellerId: seller, method, q, debt, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
+  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, status, cashier, seller, method, q, debt, JSON.stringify(adv)]);
   const sum = list.extra?.summary;
-  const dirty = !!(channel || status || cashier || seller || method || q);
-  const reset = () => { setChannel(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setQuery({ q: undefined }); };
+  const dirty = !!(channel || status || cashier || seller || method || q || debt || Object.values(adv).some(Boolean));
+  const reset = () => { setChannel(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setDebt(""); setAdv(EMPTY_ADV); setQuery({ q: undefined }); };
   const canEdit = can("orders.edit");
   const selectable = (o: any) => o.kind === "sale";
   const toggle = (id: number) => setPicked((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -77,16 +80,19 @@ export default function Orders() {
           { label: "Khách hàng", value: (o) => o.customerName }, { label: "SĐT", value: (o) => o.customerPhone }, { label: "Thu ngân", value: (o) => o.cashierName }, { label: "Người bán", value: (o) => o.sellerName },
           { label: "Thanh toán", value: (o) => (o.methods ?? []).map((m: string) => METHODS[m] ?? m).join(" + ") }, { label: "Giảm giá", value: (o) => o.discount }, { label: "Tổng", value: signed },
         ]} /></>} />
-      <FilterBar dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method].filter(Boolean).length} advanced={<>
+      <FilterBar dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, ...Object.values(adv)].filter(Boolean).length} advanced={<>
         <FilterSelect label="Kênh" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUS_OPTS} />
         <FilterSelect label="Thu ngân" value={cashier} onChange={setCashier} options={(cashiers.data ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
         <FilterSelect label="Người bán" value={seller} onChange={setSeller} options={(sellers ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
+        <FilterSelect label="Công nợ" value={debt} onChange={setDebt} options={[{ v: "open", label: "Còn nợ" }, { v: "closed", label: "Đã thu đủ nợ" }]} />
         <FilterSelect label="Thanh toán" value={method} onChange={setMethod} options={Object.entries(METHODS).map(([v, label]) => ({ v, label }))} />
       </>}>
         <DateRangeFilter value={range} onChange={setRange} />
         <SearchInput value={q} onSearch={(v) => { setQ(v); setQuery({ q: v || undefined }); }} placeholder="Mã đơn, SĐT, khách, tên hàng, ghi chú…" label="Tìm đơn hàng" />
+        <Button variant="ghost" size="sm" onClick={() => setAdvOpen(true)}>Tìm nâng cao</Button>
       </FilterBar>
+      <AdvancedSearch key={JSON.stringify(adv)} value={adv} onApply={setAdv} isOpen={advOpen} setOpen={setAdvOpen} />
       <KpiRow items={[
         { label: "Số đơn", value: sum ? sum.orderCount : "—", sub: sum ? `${sum.saleCount} đã hoàn tất` : undefined },
         { label: "Doanh thu", value: sum ? money(sum.revenue) : "—", sub: sum && sum.returnTotal ? `đã trừ trả ${money(sum.returnTotal)}` : "đơn hoàn tất", tone: "ok" },
@@ -100,9 +106,11 @@ export default function Orders() {
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set(list.rows.filter(selectable).slice(0, 100).map((o: any) => o.id)))}>Chọn tất cả đang hiển thị</Button>
             <Button size="sm" variant="ghost" disabled={!picked.size} onClick={() => setPicked(new Set())}>Bỏ chọn</Button>
             <Button size="sm" disabled={!picked.size} onClick={() => setBulkOpen(true)}>Sửa người bán / ghi chú</Button>
+            {can("pos.void") && <Button size="sm" variant="danger" disabled={!picked.size} onClick={() => setBulkVoid(true)}>Huỷ hàng loạt</Button>}
           </div>
         </div>
       )}
+      <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); }} />
       {bulkOpen && <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} />}
       <SplitLayout open={sel != null} panel={sel != null ? <OrderDetail id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null}>
         {list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>
@@ -130,7 +138,8 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: 
   const can = useCan();
   const o = useAsync(() => get(`/orders/${id}`), [id]);
   const pmap = useUnitMap();
-  const [mode, setMode] = useState<"view" | "return" | "exchange" | "correct" | "void" | "receipt" | "meta">("view");
+  const [mode, setMode] = useState<"view" | "return" | "exchange" | "correct" | "receipt" | "meta">("view");
+  const [voidOpen, setVoidOpen] = useState(false);
   const d = o.data && pmap ? withShown(o.data, pmap) : o.data;
   return (
     <DetailPanel onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
@@ -144,8 +153,6 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: 
         <ExchangeForm order={d} onCancel={() => setMode("view")} onDone={() => { onChanged(); o.reload(); setMode("view"); }} />
       ) : mode === "correct" ? (
         <CorrectionForm order={d} onCancel={() => setMode("view")} onDone={(r: any) => { onChanged(); o.reload(); setMode("view"); if (r?.sale?.id) onOpen(r.sale.id); }} />
-      ) : mode === "void" ? (
-        <VoidForm order={d} onCancel={() => setMode("view")} onDone={() => { onChanged(); onClose(); }} />
       ) : (
         <div className="stack">
           <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
@@ -178,10 +185,11 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: 
             {can("pos.return") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="ghost" onClick={() => setMode("return")}>Trả hàng</Button>}
             {can("pos.return") && can("pos.sell") && d.kind !== "return" && d.status === "completed" && d.channel === "pos" && <Button variant="ghost" onClick={() => setMode("exchange")}>Đổi hàng</Button>}
             {can("orders.edit") && can("pos.sell") && can("pos.return") && d.kind === "sale" && d.status === "completed" && d.channel === "pos" && d.correction?.role !== "replaced" && <Button variant="ghost" data-testid="order-correct-btn" onClick={() => setMode("correct")}>Sửa hoá đơn</Button>}
-            {can("pos.void") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="danger" onClick={() => setMode("void")}>Huỷ đơn</Button>}
+            {can("pos.void") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="danger" onClick={() => setVoidOpen(true)}>Huỷ đơn</Button>}
           </div>
         </div>
       )}
+      {d && <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} />}
     </DetailPanel>
   );
 }
@@ -301,14 +309,4 @@ function ReturnForm({ order, onCancel, onDone }: { order: any; onCancel: () => v
   );
 }
 
-function VoidForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: () => void }) {
-  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
-  return (
-    <div className="stack">
-      <Banner>Huỷ đơn sẽ hoàn kho đúng lô và ghi nhật ký. Chỉ huỷ được đơn trong ca đang mở (đơn ca đã chốt chỉ quản lý huỷ, và tiền mặt hoàn trả khách được tính vào két của CA ĐANG MỞ của người huỷ). Đơn đặt trước đã giao không huỷ được — hãy dùng “Trả hàng”.</Banner>
-      <TextArea label="Lý do huỷ đơn" value={reason} onChange={(e) => setReason(e.target.value)} />
-      <div className="row"><Button variant="ghost" onClick={onCancel}>Quay lại</Button><Button variant="danger" className="grow" loading={busy} disabled={!reason.trim()} onClick={async () => { setBusy(true); try { await post(`/orders/${order.id}/void`, { reason }); toast("Đã huỷ đơn", "ok"); onDone(); } catch {} finally { setBusy(false); } }}>Huỷ đơn {order.code}</Button></div>
-    </div>
-  );
-}
 export { EmptyState };

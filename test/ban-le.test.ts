@@ -207,6 +207,8 @@ describe("N8: mệnh giá, giữ lại két và nộp két khi đóng ca", () =>
     expect((await api("cashier", "POST", `${V}/shifts/open`, { openingCash: 500, denoms: { "500": 1 } })).status).toBe(409); // đã có ca mở
     expect(mgr).toBeTruthy();
     // đếm: 1 tờ 500k + 2 tờ 200k = 900k (khác dự kiến → cần lý do)
+    const df = await api("cashier", "GET", `${V}/shifts/deposit-funds`);
+    expect(df.body.items.map((f: any) => f.id)).toEqual([2]);
     const mismatch = await api("cashier", "POST", `${V}/shifts/${cashierShift}/close`, { countedCash: 900000, denoms: { "500000": 1, "200000": 1 }, diffReason: "đếm" });
     expect(mismatch.status).toBe(422);
     expect(mismatch.body.error.code).toBe("denoms_mismatch");

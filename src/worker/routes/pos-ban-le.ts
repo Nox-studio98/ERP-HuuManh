@@ -14,6 +14,7 @@ import { cashFormula } from "../services/shift-report";
 import { SHIFT_CASH_KINDS } from "../services/shift-cash";
 import { PIN_RE, hashPin, pinEnabled, verifyApproverPin } from "../services/approval-pin";
 import { parseBody } from "../services/http";
+import { CLEARING_FUND_TYPES } from "../services/finance-reports";
 
 /** Nhóm Bán lẻ (KiotViet-gap): PIN duyệt tại quầy (N6), bì cân (N4), thu/chi két trong ca (N9), QR quầy thiếu/thủ công (N1). */
 export const posBanLeRoutes = new Hono<AppBindings>();
@@ -244,4 +245,11 @@ posBanLeRoutes.post("/pos/qr-requests/:id/resolve", requirePerm("pos.sell"), asy
     auditStmt(c, { action: "pos.qr_partial_settle", entity: "pos_qr", entityId: id, after: { expected: q.amount, received: q.received_amount, shortfall: q.amount - q.received_amount } }),
   ]);
   return c.json({ id, status: "paid", amount: q.received_amount, shortfall: q.amount - q.received_amount });
+});
+
+/** N8: quỹ có thể nhận tiền nộp khi đóng ca (đang hoạt động, không phải quỹ tiền mặt của ca, không phải quỹ chờ đối soát). */
+posBanLeRoutes.get("/shifts/deposit-funds", requirePerm("pos.shift"), async (c) => {
+  const cur = await c.env.DB.prepare(`SELECT fund_id FROM shifts WHERE user_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1`).bind(c.get("user").id).first<{ fund_id: number }>();
+  const { results } = await c.env.DB.prepare(`SELECT id, name, type FROM funds WHERE active = 1 AND id <> ? ORDER BY type, id`).bind(cur?.fund_id ?? 0).all<{ id: number; name: string; type: string }>();
+  return c.json({ items: results.filter((f) => !CLEARING_FUND_TYPES.includes(f.type)) });
 });

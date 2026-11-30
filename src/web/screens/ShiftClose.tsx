@@ -9,6 +9,14 @@ import { syncQueue, useQueue } from "../offline";
 import { PayTable } from "../components/pay-breakdown";
 import { PrintButtons, usePrintDoc } from "../components/report-print";
 import { ShiftHandoverDoc } from "../components/shift-detail";
+import { VStack, HStack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Selector } from "@astryxdesign/core/Selector";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Button as AxButton } from "@astryxdesign/core/Button";
+import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
+import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 
 /** Báo cáo cuối ca (backend salesSummary): byChannel[{channel,orders,revenue}], byMethod[{method,amount}], topProducts[{productId,name,qtyMilli,revenue}] */
 type Row = { label: string; value: number; extra?: string };
@@ -19,6 +27,9 @@ export default function ShiftClose() {
   const cur = useAsync(async () => { try { const r = await get("/shifts/current", undefined, { silent: true }); return r?.shift ?? (r?.id ? r : null); } catch { return null; } }, []);
   const [counted, setCounted] = useState(0), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   const [report, setReport] = useState<any>(null);
+  // N8: đếm theo mệnh giá, giữ lại két, nộp phần còn lại về quỹ; N9: thu/chi két
+  const [byDenom, setByDenom] = useState(false), [denoms, setDenoms] = useState<Denoms>({}), [keep, setKeep] = useState<number | null>(null), [fundId, setFundId] = useState(""), [moveOpen, setMoveOpen] = useState(false);
+  const funds = useAsync(async () => { try { return (await get("/shifts/deposit-funds", undefined, { silent: true })).items as { id: number; name: string }[]; } catch { return []; } }, []);
   const [srvExpected, setSrvExpected] = useState<number | undefined>();
   // Tổng kết theo hình thức thanh toán ngay trên màn chốt ca để đối chiếu máy POS thẻ / sao kê chuyển khoản
   const sum = useAsync(async () => (cur.data?.id ? get(`/shifts/${cur.data.id}/summary`, undefined, { silent: true }).catch(() => null) : null), [cur.data?.id]);
@@ -29,10 +40,12 @@ export default function ShiftClose() {
   const expected: number | undefined = srvExpected;
   const diff = expected != null ? counted - expected : undefined;
   const needReason = diff !== undefined ? diff !== 0 : false;
+  const keptCash = keep == null ? counted : Math.min(keep, counted);
+  const deposit = counted - keptCash;
   const close = async () => {
     setBusy(true);
     try {
-      const r = await post(`/shifts/${s.id}/close`, { countedCash: counted, ...(reason ? { diffReason: reason } : {}) }, { silent: true });
+      const r = await post(`/shifts/${s.id}/close`, { countedCash: counted, ...(reason ? { diffReason: reason } : {}), ...(byDenom ? { denoms: Object.fromEntries(Object.entries(denoms).filter(([, n]) => n > 0)) } : {}), ...(keptCash < counted ? { keptCash, depositFundId: Number(fundId) } : {}) }, { silent: true });
       toast("Đã chốt ca", "ok"); setReport(r); window.dispatchEvent(new Event("hm:shift"));
     } catch (e) {
       if (e instanceof ApiError) {
@@ -57,10 +70,24 @@ export default function ShiftClose() {
               <Button size="sm" variant="soft" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button>
             </Banner>
           )}
-          <MoneyInput label="Tiền mặt kiểm đếm thực tế (₫)" value={counted} onChange={setCounted} />
+          <VStack gap={3}>
+            <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+              <Switch label="Đếm theo mệnh giá" value={byDenom} onChange={(v) => { setByDenom(v); if (v) setCounted(denomsTotal(denoms)); }} />
+              <AxButton label="Thu / chi két trong ca" size="sm" onClick={() => setMoveOpen(true)} />
+            </HStack>
+            {byDenom ? <DenomCounter value={denoms} onChange={(d) => { setDenoms(d); setCounted(denomsTotal(d)); }} /> : <MoneyInput label="Tiền mặt kiểm đếm thực tế (₫)" value={counted} onChange={setCounted} />}
+            <NumberInput label="Giữ lại trong két cho ca sau (₫)" min={0} max={counted} isIntegerOnly value={keptCash} onChange={(n) => setKeep(Math.max(0, n || 0))} />
+            {deposit > 0 && (
+              <VStack gap={2} data-testid="deposit-block">
+                <Text type="supporting" color="secondary">Nộp {money(deposit)} về quỹ (cặp phiếu chuyển quỹ, ghi cùng lúc chốt ca):</Text>
+                <Selector label="Quỹ nhận tiền nộp" value={fundId} onChange={(v) => setFundId(String(v ?? ""))} options={(funds.data ?? []).map((f) => ({ value: String(f.id), label: f.name }))} />
+              </VStack>
+            )}
+          </VStack>
+          <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
           {diff !== undefined && <div className={"banner " + (diff === 0 ? "info" : "")}>{diff === 0 ? "Khớp, không chênh lệch." : `Chênh lệch ${diff > 0 ? "thừa" : "thiếu"} ${money(Math.abs(diff))}`}</div>}
           <TextArea label={needReason ? "Lý do chênh lệch (bắt buộc)" : "Lý do chênh lệch (nếu có)"} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <Button size="lg" block loading={busy} disabled={queue.length > 0 || (needReason && reason.trim().length < 3)} onClick={close}>Chốt ca</Button>
+          <Button size="lg" block loading={busy} disabled={queue.length > 0 || (needReason && reason.trim().length < 3) || (deposit > 0 && !fundId)} onClick={close}>Chốt ca</Button>
         </div>
       </Card>
       <Card title="Thông tin ca">

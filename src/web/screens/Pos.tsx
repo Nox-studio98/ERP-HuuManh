@@ -9,6 +9,11 @@ import { enqueue, useQueue, syncQueue } from "../offline";
 import { navigate, setQuery } from "../router";
 import { createScanDetector, loadScannerSettings, saveScannerSettings, type ScannerSettings } from "../scanner";
 import { QrImage } from "../components/QrImage";
+import { QrManualDialog, QrPartialPanel } from "./ban-le/QrExtras";
+import { PinApprovalPanel } from "./ban-le/PinApproval";
+import { CashMoveDialog } from "./ban-le/CashMoveDialog";
+import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
+import { Switch } from "@astryxdesign/core/Switch";
 import { PosDeliverySheet } from "../components/PosDeliverySheet";
 import { PosDebtSheet } from "../components/PosDebtSheet";
 import { PosQuickReturnSheet } from "../components/PosQuickReturnSheet";
@@ -21,7 +26,7 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-type Line = { key: string; product: Product; unit: string; qty: number; discount: number };
+type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string };
 type Cust = { id: number; name: string; phone?: string | null };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
@@ -59,11 +64,11 @@ export default function Pos() {
 }
 
 function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boolean }) {
-  const [cash, setCash] = useState(0), [busy, setBusy] = useState(false);
+  const [cash, setCash] = useState(0), [busy, setBusy] = useState(false), [byDenom, setByDenom] = useState(false), [denoms, setDenoms] = useState<Denoms>({});
   const auth = useAuth();
   const last = useAsync(async () => { try { return (await get("/shifts/last", undefined, { silent: true }))?.shift ?? null; } catch { return null; } }, []);
   const l = last.data;
-  const open = async () => { setBusy(true); try { await post("/shifts/open", { openingCash: cash }); toast("Đã mở ca", "ok"); window.dispatchEvent(new Event("hm:shift")); onOpened(); } catch {} finally { setBusy(false); } };
+  const open = async () => { setBusy(true); try { await post("/shifts/open", { openingCash: cash, ...(byDenom ? { denoms: Object.fromEntries(Object.entries(denoms).filter(([, n]) => n > 0)) } : {}) }); toast("Đã mở ca", "ok"); window.dispatchEvent(new Event("hm:shift")); onOpened(); } catch {} finally { setBusy(false); } };
   return (
     <div className="hero-panel">
       <div className="hero-grid">
@@ -74,8 +79,9 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
               <div className="muted">{auth.user?.storeName ? `${auth.user.storeName} · ` : ""}{auth.user?.fullName ?? ""} · {fmtDate(new Date().toISOString())}</div>
             </div>
             <div className="muted">Chưa có ca đang mở. Đếm tiền mặt đầu ca trong két và nhập vào để bắt đầu bán hàng.</div>
-            <MoneyInput label="Tiền đầu ca (₫)" value={cash} onChange={setCash} hint={l ? `Gợi ý: ca trước kiểm đếm ${money(l.countedCash)}` : undefined} />
-            {l && l.countedCash > 0 && cash !== l.countedCash && <div><Button size="sm" variant="soft" onClick={() => setCash(l.countedCash)}>Dùng số tiền ca trước ({money(l.countedCash)})</Button></div>}
+            <Switch label="Đếm theo mệnh giá" value={byDenom} onChange={(v) => { setByDenom(v); if (v) setCash(denomsTotal(denoms)); }} />
+            {byDenom ? <DenomCounter value={denoms} onChange={(d) => { setDenoms(d); setCash(denomsTotal(d)); }} /> : <MoneyInput label="Tiền đầu ca (₫)" value={cash} onChange={setCash} hint={l ? `Gợi ý: ca trước kiểm đếm ${money(l.countedCash)}` : undefined} />}
+            {l && (l.keptCash ?? l.countedCash) > 0 && !byDenom && cash !== (l.keptCash ?? l.countedCash) && <div><Button size="sm" variant="soft" onClick={() => setCash(l.keptCash ?? l.countedCash)}>Dùng {l.keptCash != null ? "số tiền giữ lại" : "số tiền"} ca trước ({money(l.keptCash ?? l.countedCash)})</Button></div>}
             <Button size="lg" block loading={busy} disabled={!allowed} onClick={open}>Mở ca</Button>
             {!allowed && <div className="err">Bạn không có quyền mở ca.</div>}
           </div>
@@ -103,6 +109,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
 }
 
 function Sell({ shift }: { shift: any }) {
+  const [moveOpen, setMoveOpen] = useState(false);
   const auth = useAuth();
   const can = useCan();
   const [tabs, setTabs] = useState<Cart[]>(saved.tabs);
@@ -308,7 +315,7 @@ function Sell({ shift }: { shift: any }) {
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
-    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, ...(l.discount ? { discount: l.discount } : {}) })),
+    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, ...(l.discount ? { discount: l.discount } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(discount ? { discount } : {}),
     ...(charges.length ? { charges: charges.map((c) => ({ ...(c.chargeTypeId ? { chargeTypeId: c.chargeTypeId } : { name: c.name }), amount: c.amount })) } : {}),
@@ -389,6 +396,7 @@ function Sell({ shift }: { shift: any }) {
                       </div>
                       <div className="row" style={{ justifyContent: "flex-end" }}>
                         <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
+                        <input className="input" style={{ width: 130, minHeight: 36 }} maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="Ghi chú (chọn quả to…)" value={l.note ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, note: e.target.value } : x)))} />
                         <Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button>
                       </div>
                     </div>
@@ -429,7 +437,11 @@ function Sell({ shift }: { shift: any }) {
         </Card>
         <div className="row between" style={{ marginTop: 8 }}>
           <span className="small muted">Ca #{shift.id} · mở {shift.openedAt ? new Date(shift.openedAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" }) : ""}</span>
-          <Button size="sm" variant="ghost" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
+          <span className="row">
+            <Button size="sm" variant="ghost" data-testid="pos-cash-move" onClick={() => setMoveOpen(true)}>Thu/chi két</Button>
+            <Button size="sm" variant="ghost" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
+          </span>
+          <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
         </div>
       </div>
 
@@ -561,22 +573,22 @@ function WeightSheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; on
   );
 }
 
-type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string };
+type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
 type Pay = { method: string; amount: number; qr?: QrState };
 
 /** QR tại quầy (SePay): tạo mã theo đơn, hỏi backend ~3 giây/lần (không gọi SePay), báo đã nhận tiền. */
-function QrLine({ amount, qr, onChange }: { amount: number; qr?: QrState; onChange: (q: QrState | undefined) => void }) {
-  const [busy, setBusy] = useState(false);
+function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrState; onChange: (q: QrState | undefined) => void; onSettled: (received: number, shortfall: number) => void }) {
+  const [busy, setBusy] = useState(false), [manual, setManual] = useState(false);
   const stale = !!qr && qr.amount !== amount;
   const cur = useRef(qr); cur.current = qr;
   useEffect(() => {
-    if (!qr || qr.status !== "pending") return;
+    if (!qr || (qr.status !== "pending" && qr.status !== "partial")) return;
     let live = true;
     const tick = async () => {
       if (document.hidden) return;
       try {
         const r = await get(`/pos/qr-requests/${qr.id}`, undefined, { silent: true });
-        if (live && cur.current?.id === qr.id && r.status !== cur.current.status) { onChange({ ...cur.current, status: r.status }); if (r.status === "paid") toast(`Đã nhận ${money(r.amount)} qua QR`, "ok"); }
+        if (live && cur.current?.id === qr.id && (r.status !== cur.current.status || r.receivedAmount !== cur.current.receivedAmount)) { onChange({ ...cur.current, status: r.status, receivedAmount: r.receivedAmount }); if (r.status === "paid") toast(`Đã nhận ${money(r.amount)} qua QR`, "ok"); }
       } catch { /* mất mạng: thử lại lần sau */ }
     };
     const t = setInterval(tick, 3000);
@@ -604,12 +616,16 @@ function QrLine({ amount, qr, onChange }: { amount: number; qr?: QrState; onChan
         <span className="small muted">Mã {qr.code} · bấm “Hoàn tất” để lập đơn</span>
       </div>
     );
+  if (qr.status === "partial")
+    return <div style={{ marginTop: 8 }}><QrPartialPanel id={qr.id} amount={qr.amount} received={qr.receivedAmount ?? 0} onSettled={onSettled} onCancelled={() => onChange(undefined)} /></div>;
   return (
     <div className="qr-wait" style={{ marginTop: 8 }} data-testid="pos-qr-wait">
       <QrImage value={qr.payload} size={200} label={`Mã VietQR ${money(qr.amount)}`} />
       <b className="num" data-testid="pos-qr-code">{qr.code}</b>
       <span className="small muted">Khách quét mã và giữ nguyên nội dung · đang chờ tiền về…</span>
       <Button size="sm" variant="ghost" onClick={() => { void post(`/pos/qr-requests/${qr.id}/cancel`, {}, { silent: true }).catch(() => {}); onChange(undefined); }}>Huỷ mã</Button>
+      <Button size="sm" variant="ghost" onClick={() => setManual(true)}>SePay chậm? Xác nhận thủ công</Button>
+      <QrManualDialog qrId={qr.id} amount={qr.amount} isOpen={manual} setOpen={setManual} onConfirmed={() => onChange({ ...qr, status: "paid" })} />
     </div>
   );
 }
@@ -788,6 +804,7 @@ function CheckoutSheet({ total: localTotal, charges, payloadBase, customer, onCl
           <div className="banner" role="alert">
             <b>Cần quản lý duyệt</b>
             <div className="small">{approval.message} Mã yêu cầu duyệt: <b>#{approval.id ?? "?"}</b>. Báo quản lý duyệt trong mục “Duyệt”, sau đó bấm <b>Thử lại</b>.</div>
+            {approval.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
           </div>
         )}
         {needReason && (
@@ -823,7 +840,8 @@ function CheckoutSheet({ total: localTotal, charges, payloadBase, customer, onCl
               {pays.length > 1 && <Button size="sm" variant="ghost" aria-label="Bỏ dòng thanh toán" onClick={() => { setPays((ps) => ps.filter((_, j) => j !== i)); setActive(0); }}>✕</Button>}
             </div>
             <div style={{ marginTop: 8 }}><MoneyInput label={`Số tiền (${METHODS[p.method]})`} value={p.amount} onChange={(n) => setAmt(i, n)} /></div>
-            {p.method === "qr" && sepayPos && <QrLine amount={p.amount} qr={p.qr} onChange={(q) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, qr: q } : x)))} />}
+            {p.method === "qr" && sepayPos && <QrLine amount={p.amount} qr={p.qr} onChange={(q) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, qr: q } : x)))}
+              onSettled={(rec, short) => setPays((ps) => [...ps.map((x, j) => (j === i ? { ...x, amount: rec, qr: x.qr ? { ...x.qr, status: "paid" as const, amount: rec } : x.qr } : x)), ...(short > 0 && ps.length < 3 ? [{ method: "cash", amount: short }] : [])])} />}
             {active === i && p.method === "cash" && (
               <div className="stack" style={{ marginTop: 8 }}>
                 <div className="chips">{quick.map((v) => <button key={v} className="chip" onClick={() => setAmt(i, v)}>{money(v)}</button>)}</div>
