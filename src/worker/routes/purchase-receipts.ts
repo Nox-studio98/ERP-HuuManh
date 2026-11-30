@@ -14,6 +14,8 @@ import { addVnRange, guarded, likeOf, pageParams, parseBody } from "../services/
 import { calcFromDoc, findDuplicateRef, getVatMode, loadDocCosts, normRef, priceWarnings, supplierCredits } from "../services/purchase-post";
 import { unitCostOf } from "../services/purchase-calc";
 import { docShape, loadDoc, loadLines } from "./inventory";
+import { fmtDate, fmtVnd } from "../services/pdf";
+import { renderReportPdf, type PdfBlock } from "../services/report-pdf";
 
 /**
  * Màn "Nhập hàng" (nhóm Mua hàng): danh sách phiếu nhập kèm NCC / số HĐ / còn nợ, chi tiết (hàng, chi phí, thanh toán, trả hàng),
@@ -488,3 +490,32 @@ purchaseReceiptRoutes.delete("/purchase-cost-types/:id", requirePerm("purchasing
 });
 
 void normRef;
+
+// ---------------------------------------------------------------- PDF phiếu nhập (DX-17): không có giá nếu người xem không có prices.view_cost
+purchaseReceiptRoutes.get("/purchase-receipts/:id/pdf", requirePerm("inventory.view"), async (c) => {
+  const db = c.env.DB;
+  const role = c.get("user").role;
+  const id = idOf(c);
+  const d = await loadDoc(db, id);
+  if (d.type !== "receipt") throw notFound("not_found", "Không phải phiếu nhập hàng");
+  const cost = can(role, "prices.view_cost");
+  const debt = can(role, "debt.view");
+  const lines = await loadLines(db, id, role);
+  const sup = d.supplier_id ? await db.prepare(`SELECT name, phone FROM suppliers WHERE id = ?`).bind(d.supplier_id).first<any>() : null;
+  const bill = debt ? await db.prepare(`SELECT b.total, ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.stock_doc_id = ?`).bind(id).first<any>() : null;
+  const qty = (m: number) => String(m / 1000).replace(".", ",");
+  const rows = lines.map((l: any, i: number) => [String(i + 1), l.productName, `${qty(l.qtyMilli)} ${l.unit === "kg" ? "kg" : "đv chính"}`, ...(cost ? [fmtVnd(l.unitCost ?? 0), fmtVnd(l.discount ?? 0), fmtVnd(l.amount ?? 0)] : [])]);
+  const cols = cost
+    ? [{ header: "#", w: 0.6 }, { header: "Mặt hàng", w: 4 }, { header: "Thực nhận", w: 2, align: "right" as const }, { header: "Đơn giá", w: 2, align: "right" as const }, { header: "Giảm giá", w: 1.8, align: "right" as const }, { header: "Thành tiền", w: 2.2, align: "right" as const }]
+    : [{ header: "#", w: 0.6 }, { header: "Mặt hàng", w: 5 }, { header: "Thực nhận", w: 2.5, align: "right" as const }];
+  const blocks: PdfBlock[] = [
+    { t: "kv", rows: [{ label: "Nhà cung cấp", value: sup?.name ?? "—", bold: true }, ...(d.supplier_ref ? [{ label: "Số hoá đơn NCC", value: d.supplier_ref }] : []), ...(d.invoice_date ? [{ label: "Ngày hoá đơn", value: fmtDate(d.invoice_date) }] : [])] },
+    { t: "table", cols, rows },
+  ];
+  if (cost && bill) {
+    blocks.push({ t: "kv", rows: [{ label: "Giảm giá phiếu", value: fmtVnd(d.discount_amount ?? 0) }, { label: "Chi phí nhập", value: fmtVnd(d.cost_amount ?? 0) }, { label: "Cần trả NCC", value: fmtVnd(bill.total), bold: true }, { label: "Còn nợ", value: fmtVnd(Math.max(bill.os, 0)) }] });
+  }
+  if (d.note) blocks.push({ t: "text", text: `Ghi chú: ${d.note}` });
+  const bytes = await renderReportPdf(c.env, { title: "Phiếu nhập hàng", code: d.code, subtitle: [`Ngày: ${fmtDate(vnDate(new Date(d.posted_at ?? d.created_at)))}`, ...(d.status !== "posted" ? ["Chưa ghi sổ"] : [])], blocks });
+  return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${d.code}.pdf"`, "cache-control": "no-store" } });
+});

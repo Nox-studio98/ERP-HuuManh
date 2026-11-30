@@ -2,6 +2,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
 import { allocateProportional, computeReceipt } from "../src/worker/services/purchase-calc";
 import { vnDate } from "../src/worker/lib/time";
+import { FONT_KEYS } from "../src/worker/services/pdf";
+import regularFont from "@expo-google-fonts/be-vietnam-pro/400Regular/BeVietnamPro_400Regular.ttf?inline";
+import boldFont from "@expo-google-fonts/be-vietnam-pro/700Bold/BeVietnamPro_700Bold.ttf?inline";
+const fromDataUri = (u: string) => Uint8Array.from(atob(u.slice(u.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
 // Nhóm Giao dịch — đợt 1: phiếu nhập hàng (DX-1 trả NCC ngay, DX-2 giảm giá, DX-3 chi phí nhập, DX-4 trùng số HĐ, DX-5 NCC ngừng, DX-6 ngày HĐ, DX-7 cảnh báo giá, DX-17 sao chép/sửa)
 const V = "/api/v1";
@@ -319,5 +323,22 @@ describe("tương thích: phiếu không có giảm giá / chi phí vẫn như c
     expect((await lotOf(id, 9403)).unit_cost).toBe(33_333);
     const b = await billOf(id);
     expect([b.total, b.vat_amount]).toEqual([666_660, 10_000]);
+  });
+});
+
+describe("DX-17: PDF phiếu nhập", () => {
+  it("xuất PDF; thu ngân (không giá vốn) vẫn xem được bản không giá", async () => {
+    await testEnv.FILES.put(FONT_KEYS.regular, fromDataUri(regularFont));
+    await testEnv.FILES.put(FONT_KEYS.bold, fromDataUri(boldFont));
+    const id = (await db().prepare(`SELECT id FROM stock_docs WHERE supplier_ref = 'HD-TRA-1'`).first<any>()).id;
+    const { app } = await import("../src/worker/index");
+    const { login } = await import("./helpers");
+    for (const role of ["manager", "cashier"]) {
+      const res = await app.request(`${V}/purchase-receipts/${id}/pdf`, { headers: { authorization: `Bearer ${await login(role)}` } }, testEnv);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("%PDF");
+    }
   });
 });
