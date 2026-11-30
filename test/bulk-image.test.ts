@@ -1,3 +1,4 @@
+import { vnDate } from "../src/worker/lib/time";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
 import { AI_MODEL, AiQuotaError, buildGrid, isQuotaError, isRetryable, num, parseTileJson, readTile, type TileRead } from "../src/worker/services/bulk-image";
@@ -398,6 +399,35 @@ describe("POST /bulk-import/read-image", () => {
     expect(fakeAi.calls).toBe(1);
     await setLimit(3);
     expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200);
+  });
+
+  it("A11-04: lỗi bất ngờ sau khi giữ chỗ → dòng 'started' chuyển 'failed', hạn mức được trả lại", async () => {
+    await setLimit(1);
+    // trigger làm batch hoàn tất (status → 'done') ném lỗi: mô phỏng yêu cầu chết giữa chừng
+    await db().prepare(`CREATE TRIGGER a11_04_boom BEFORE UPDATE ON bulk_image_reads WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run();
+    try {
+      const r = await api("owner", "POST", "/api/v1/bulk-import/read-image", body());
+      expect(r.status).toBe(500);
+    } finally {
+      await db().prepare(`DROP TRIGGER a11_04_boom`).run();
+    }
+    expect((await db().prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE status = 'started'`).first<any>()).n).toBe(0);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE status = 'failed'`).first<any>()).n).toBe(1);
+    // hạn mức 1 ảnh/ngày vẫn còn chỗ cho lần sau
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200);
+  });
+
+  it("A11-04: dòng 'started' cũ hơn 5 phút (Worker bị cắt) không còn giữ chỗ hạn mức; dòng mới vẫn giữ", async () => {
+    await setLimit(2);
+    const day = vnDate();
+    await db().batch([
+      db().prepare(`INSERT INTO bulk_image_reads(day, customer_id, tiles, status, created_at) VALUES (?, ?, 1, 'started', strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))`).bind(day, custId),
+      db().prepare(`INSERT INTO bulk_image_reads(day, customer_id, tiles, status) VALUES (?, ?, 1, 'started')`).bind(day, custId),
+    ]);
+    const st = await api("owner", "GET", "/api/v1/bulk-import/image-status");
+    expect(st.body.usedToday).toBe(1);
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200); // còn 1 chỗ
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(429);
   });
 
   it("Workers AI hết hạn mức ngày → 429 ai_quota_exhausted, lần đó không tính vào hạn mức", async () => {
