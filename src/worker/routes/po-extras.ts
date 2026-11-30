@@ -83,3 +83,95 @@ poExtraRoutes.post("/purchase-orders/:id/copy", requirePerm("purchasing.write"),
   await db.prepare(`UPDATE purchase_orders SET copied_from_id = ? WHERE id = ?`).bind(id, newId).run();
   return c.json({ id: newId, copiedFromId: id }, 201);
 });
+
+// ---------------------------------------------------------------- phía ERP của cổng NCC mở rộng (DX-16): xem bảng giá, báo giao hàng, hoá đơn NCC gửi, xác nhận số dư
+poExtraRoutes.get("/supplier-quotes", requirePerm("purchasing.view", "prices.view_cost"), async (c) => {
+  const db = c.env.DB;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query("date") ?? "") ? c.req.query("date")! : new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  const supplierId = Number(c.req.query("supplierId")) || null;
+  const { results } = await db
+    .prepare(
+      `SELECT q.*, s.name AS supplier_name, p.name AS product_name, p.base_unit,
+              (SELECT l.unit_cost FROM lots l WHERE l.product_id = q.product_id AND l.supplier_id = q.supplier_id ORDER BY l.received_at DESC, l.id DESC LIMIT 1) AS last_cost
+         FROM supplier_quotes q JOIN suppliers s ON s.id = q.supplier_id JOIN products p ON p.id = q.product_id
+        WHERE q.quote_date = ? ${supplierId ? "AND q.supplier_id = ?" : ""} ORDER BY p.name, q.price LIMIT 500`,
+    )
+    .bind(date, ...(supplierId ? [supplierId] : []))
+    .all<any>();
+  return c.json({
+    date,
+    items: results.map((q) => ({
+      supplierId: q.supplier_id, supplierName: q.supplier_name, productId: q.product_id, productName: q.product_name, unit: q.base_unit, price: q.price, note: q.note, lastCost: q.last_cost ?? null,
+      vsLastPct: q.last_cost ? Math.round(((q.price - q.last_cost) / q.last_cost) * 1000) / 10 : null,
+    })),
+    nextCursor: null,
+  });
+});
+
+poExtraRoutes.get("/supplier-submissions", requirePerm("purchasing.view"), async (c) => {
+  const db = c.env.DB;
+  const deliveries = (
+    await db
+      .prepare(`SELECT d.code, d.eta, d.vehicle, d.driver_phone, d.note, d.status, po.code AS po_code, po.id AS po_id, s.name AS supplier_name FROM po_deliveries d JOIN purchase_orders po ON po.id = d.po_id JOIN suppliers s ON s.id = d.supplier_id WHERE d.status = 'announced' ORDER BY d.eta LIMIT 100`)
+      .all<any>()
+  ).results;
+  const invoices = (
+    await db
+      .prepare(`SELECT u.id, u.invoice_no, u.invoice_date, u.total, u.vat_amount, u.status, s.name AS supplier_name, u.supplier_id FROM supplier_invoice_uploads u JOIN suppliers s ON s.id = u.supplier_id WHERE u.status = 'new' ORDER BY u.id DESC LIMIT 100`)
+      .all<any>()
+  ).results;
+  const disputes = (
+    await db
+      .prepare(`SELECT b.period, b.our_balance, b.their_balance, b.note, s.name AS supplier_name, b.supplier_id FROM supplier_balance_confirms b JOIN suppliers s ON s.id = b.supplier_id WHERE b.result = 'dispute' ORDER BY b.id DESC LIMIT 50`)
+      .all<any>()
+  ).results;
+  return c.json({
+    deliveries: deliveries.map((d) => ({ code: d.code, eta: d.eta, vehicle: d.vehicle, driverPhone: d.driver_phone, note: d.note, poId: d.po_id, poCode: d.po_code, supplierName: d.supplier_name })),
+    invoices: invoices.map((i) => ({ id: i.id, supplierId: i.supplier_id, supplierName: i.supplier_name, invoiceNo: i.invoice_no, invoiceDate: i.invoice_date, total: i.total, vatAmount: i.vat_amount })),
+    balanceDisputes: disputes.map((d) => ({ supplierId: d.supplier_id, supplierName: d.supplier_name, period: d.period, ourBalance: d.our_balance, theirBalance: d.their_balance, note: d.note })),
+  });
+});
+
+/** Nhận hoá đơn NCC gửi lên vào danh sách hoá đơn đầu vào (trạng thái Mới) hoặc từ chối. */
+poExtraRoutes.post("/supplier-invoice-uploads/:id/accept", requirePerm("purchasing.approve"), async (c) => {
+  const db = c.env.DB;
+  const u = c.get("user");
+  const id = idOf(c);
+  const r = await db.prepare(`SELECT u.*, s.name AS sname, s.tax_code FROM supplier_invoice_uploads u JOIN suppliers s ON s.id = u.supplier_id WHERE u.id = ?`).bind(id).first<any>();
+  if (!r) throw notFound();
+  if (r.status !== "new") throw conflict("not_new", "Hoá đơn đã xử lý");
+  const code = await nextCode(db, "HDV");
+  await db.batch([
+    assertStmt(db, "upload.accept", `SELECT status = 'new' FROM supplier_invoice_uploads WHERE id = ?`, [id]),
+    db
+      .prepare(`INSERT INTO purchase_invoices(code, supplier_id, seller_name, seller_tax_code, series, invoice_no, invoice_date, subtotal, vat_amount, total, source, status, note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?, 'manual','new',?,?)`)
+      .bind(code, r.supplier_id, r.sname, r.tax_code ?? null, r.series, r.invoice_no, r.invoice_date, Math.max(r.total - r.vat_amount, 0), r.vat_amount, r.total, `NCC gửi qua cổng${r.note ? ": " + r.note : ""}`, u.id),
+    db.prepare(`UPDATE supplier_invoice_uploads SET status = 'accepted', purchase_invoice_id = (SELECT id FROM purchase_invoices WHERE code = ?) WHERE id = ? AND status = 'new'`).bind(code, id),
+    auditStmt(c, { action: "supplier_invoice.accept", entity: "supplier_invoice_upload", entityId: id, after: { purchaseInvoice: code } }),
+  ]);
+  return c.json({ purchaseInvoiceCode: code }, 201);
+});
+
+poExtraRoutes.post("/supplier-invoice-uploads/:id/reject", requirePerm("purchasing.approve"), async (c) => {
+  const db = c.env.DB;
+  const id = idOf(c);
+  const b = await parseBody(c, z.object({ reason: z.string().trim().min(3).max(200) }));
+  const r = await db.prepare(`SELECT status FROM supplier_invoice_uploads WHERE id = ?`).bind(id).first<any>();
+  if (!r) throw notFound();
+  if (r.status !== "new") throw conflict("not_new", "Hoá đơn đã xử lý");
+  await db.batch([
+    db.prepare(`UPDATE supplier_invoice_uploads SET status = 'rejected', note = COALESCE(note || ' — ', '') || ? WHERE id = ? AND status = 'new'`).bind(b.reason, id),
+    auditStmt(c, { action: "supplier_invoice.reject", entity: "supplier_invoice_upload", entityId: id, reason: b.reason }),
+  ]);
+  return c.json({ ok: true });
+});
+
+poExtraRoutes.post("/po-deliveries/:code/received", requirePerm("purchasing.write"), async (c) => {
+  const db = c.env.DB;
+  const code = c.req.param("code");
+  const d = await db.prepare(`SELECT id, status FROM po_deliveries WHERE code = ?`).bind(code).first<any>();
+  if (!d) throw notFound();
+  if (d.status !== "announced") throw conflict("not_announced", "Phiếu báo giao đã xử lý");
+  await db.batch([db.prepare(`UPDATE po_deliveries SET status = 'received' WHERE id = ? AND status = 'announced'`).bind(d.id), auditStmt(c, { action: "po_delivery.received", entity: "po_delivery", entityId: code })]);
+  return c.json({ code, status: "received" });
+});
