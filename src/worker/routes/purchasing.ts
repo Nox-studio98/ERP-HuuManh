@@ -63,7 +63,17 @@ purchasingRoutes.get("/purchasing/suggestions", requirePerm("purchasing.view"), 
       .prepare(`SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY (supplier_id = ?) DESC, received_at DESC, id DESC LIMIT 1`)
       .bind(l.product_id, l.supplier_id)
       .first<{ unit_cost: number }>();
-    const available = st!.onhand - st!.reserved;
+    // DX-13: hàng đã đặt NCC nhưng chưa về (PO đã gửi/xác nhận/nhận một phần) — không đề xuất đặt trùng; SO đang thiếu hiển thị riêng
+    const inc = await db
+      .prepare(
+        `SELECT COALESCE(SUM(MAX(COALESCE(pl.confirmed_qty_milli, pl.qty_milli) - pl.received_milli, 0)), 0) AS q
+           FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.po_id WHERE pl.product_id = ? AND po.status IN ('sent','supplier_proposed','confirmed','partially_received')`,
+      )
+      .bind(l.product_id)
+      .first<{ q: number }>();
+    const shortage = await db.prepare(`SELECT COALESCE(SUM(qty_milli),0) AS q FROM so_shortages WHERE product_id = ? AND status = 'open'`).bind(l.product_id).first<{ q: number }>();
+    const incoming = inc?.q ?? 0;
+    const available = st!.onhand - st!.reserved + incoming;
     const totalSold = Math.max(0, sold!.q);
     const avgDaily = Math.round(totalSold / lookback);
     const f = l.order_unit ? await unitFactor(db, l.product_id, l.order_unit).catch(() => 1000) : 1000;
@@ -72,7 +82,7 @@ purchasingRoutes.get("/purchasing/suggestions", requirePerm("purchasing.view"), 
     if (onlyNeeded && suggested === 0) continue;
     items.push({
       productId: l.product_id, name: l.name, baseUnit: l.base_unit,
-      onHandMilli: st!.onhand, reservedMilli: st!.reserved, expiringMilli: st!.expiring,
+      onHandMilli: st!.onhand, reservedMilli: st!.reserved, expiringMilli: st!.expiring, incomingMilli: incoming, shortageMilli: shortage?.q ?? 0,
       avgDailySalesMilli: avgDaily,
       daysCover: avgDaily > 0 ? Math.round((available / avgDaily) * 10) / 10 : null,
       leadTimeDays: l.lead_time_days, orderUnit: l.order_unit ?? l.base_unit, orderQty: suggested / f, minOrderMilli: l.min_order_milli,

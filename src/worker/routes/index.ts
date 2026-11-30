@@ -33,6 +33,7 @@ import { purchaseReportRoutes } from "./purchase-reports";
 import { supplierExtRoutes } from "./suppliers-ext";
 import { servicePurchaseRoutes } from "./service-purchases";
 import { purchaseInvoiceRoutes } from "./purchase-invoices";
+import { poExtraRoutes } from "./po-extras";
 import { promotionRoutes } from "./promotions";
 import { financeExtraRoutes } from "./finance-extra";
 import { dashboardRoutes } from "./dashboard";
@@ -86,6 +87,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", supplierExtRoutes);
   v1.route("/", servicePurchaseRoutes);
   v1.route("/", purchaseInvoiceRoutes);
+  v1.route("/", poExtraRoutes);
   v1.route("/", promotionRoutes);
   v1.route("/", financeExtraRoutes);
   v1.route("/", dashboardRoutes);
