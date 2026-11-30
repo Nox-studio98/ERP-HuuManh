@@ -205,7 +205,7 @@ function Shell() {
     <div className={"shell" + (collapsed ? " sb-collapsed" : "")}>
       <nav className={"sidebar" + (collapsed ? " collapsed" : "")} aria-label="Điều hướng chính">
         <div className="brand">
-          <img src="/icon.svg" alt="" /><span className="brand-name">Rau Huy Hùng</span>
+          <img src="/logo-256.webp" alt="" /><span className="brand-name">Rau Huy Hùng</span>
           <button type="button" className="sidebar-toggle" onClick={() => setColl(!collapsed)} aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} title={collapsed ? "Mở rộng" : "Thu gọn"}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={collapsed ? "M13 6l6 6-6 6M5 6l6 6-6 6" : "M11 6l-6 6 6 6M19 6l-6 6 6 6"} /></svg>
           </button>

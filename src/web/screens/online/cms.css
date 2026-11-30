@@ -36,7 +36,7 @@
 .cms-prev-cap { padding: var(--s-2) var(--s-3); background: var(--surface-2); color: var(--muted); font-size: .78rem; display: flex; justify-content: space-between; gap: var(--s-2); }
 .cms-prev-util { background: #1d7f46; color: #fff; padding: 6px var(--s-3); display: flex; justify-content: space-between; gap: var(--s-2); font-size: .74rem; }
 .cms-prev-head { background: #fff; padding: var(--s-3); display: flex; align-items: center; gap: var(--s-3); border-bottom: 1px solid #dde3d6; }
-.cms-prev-logo { width: 30px; height: 30px; border-radius: 9px; background: #1d7f46; flex: none; }
+.cms-prev-logo { width: 34px; height: 34px; object-fit: contain; flex: none; }
 .cms-prev-name { font-weight: 700; font-size: .95rem; line-height: 1.1; }
 .cms-prev-name small { display: block; font-weight: 400; color: #5b6760; font-size: .72rem; }
 .cms-prev-search { flex: 1; min-width: 0; height: 28px; border-radius: 14px; background: #eef1e9; color: #5b6760; padding: 0 var(--s-3); display: flex; align-items: center; font-size: .72rem; }

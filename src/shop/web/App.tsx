@@ -86,7 +86,7 @@ function Header({ path }: { path: string }) {
       <header className={`top ${simple ? "simple-route" : ""}`}>
         <div className="wrap top-in">
           <Link to="/" className="brand" aria-label={`${brand} — trang chủ`}>
-            <LogoMark size={36} />
+            <LogoMark size={48} />
             <span className="brand-name">{brand}</span>
           </Link>
           <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/san-pham${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ""}`); }}>
@@ -170,7 +170,7 @@ function Footer() {
     <footer className="foot">
       <div className="wrap foot-in">
         <div className="foot-col">
-          <span className="foot-brand">{brand}</span>
+          <span className="foot-brand"><LogoMark size={64} />{brand}</span>
           {site?.address && <span>{site.address}</span>}
           {site?.hours && <span>Mở cửa {site.hours}</span>}
           {site?.hotline && <span>Hotline <a href={`tel:${tel}`}>{site.hotline}</a></span>}

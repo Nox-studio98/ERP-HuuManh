@@ -14,7 +14,7 @@ export default function Login() {
     <div className="auth">
       <form className="card stack" onSubmit={submit} aria-labelledby="lt">
         <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 8 }}>
-          <img className="logo" src="/icon.svg" alt="" />
+          <img className="logo" src="/logo-256.webp" alt="Logo Rau Huy Hùng" />
           <h1 id="lt">Rau Huy Hùng ERP</h1>
           <div className="muted small">Đăng nhập để bắt đầu ca làm việc</div>
         </div>
