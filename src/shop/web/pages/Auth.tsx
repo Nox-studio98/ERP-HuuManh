@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -240,4 +241,13 @@ export function VerifyEmailPage() {
       {st === "loading" ? <Loading label="Đang xác minh…" /> : st === "ok" ? <VStack gap={4}><Notice kind="ok">Email của bạn đã được xác minh. Cảm ơn bạn!</Notice><Button label="Vào tài khoản" variant="primary" size="lg" href="/tai-khoan" /></VStack> : <Notice kind="err">{msg || "Liên kết không hợp lệ hoặc đã hết hạn."}</Notice>}
     </Shell>
   );
+}
+
+/** Điểm vào duy nhất để App tải trang đăng nhập/đăng ký theo yêu cầu (một chunk). */
+export default function AuthPages({ which }: { which: "login" | "register" | "forgot" | "reset" | "verify" }) {
+  if (which === "login") return <LoginPage />;
+  if (which === "register") return <RegisterPage />;
+  if (which === "forgot") return <ForgotPage />;
+  if (which === "reset") return <ResetPage />;
+  return <VerifyEmailPage />;
 }

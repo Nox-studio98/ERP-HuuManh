@@ -1,4 +1,4 @@
-import { VStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
 import { Heading } from "@astryxdesign/core/Text";
 import { api } from "../lib/api";
 import { Content } from "../lib/content";

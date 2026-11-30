@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -13,7 +14,8 @@ import { addDaysYmd } from "./util";
 import { fmtDate, money, todayVN } from "../../lib/format";
 import { DOC_LABEL, downloadCsv, METHOD_LABEL, nccApi, type NccBill, type NccStatementLine } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
-import { DateField, Empty, ErrorBox, Loading, MoneyRow, ResponsiveTable, useAsync } from "../../kit";
+import { Empty, ErrorBox, Loading, MoneyRow, useAsync } from "../../kit";
+import { DateField, ResponsiveTable } from "../../kit-table";
 
 /** Công nợ + sao kê, và lịch sử thanh toán — chỉ dữ liệu của chính nhà cung cấp, khớp sổ công nợ phải trả của cửa hàng. */
 

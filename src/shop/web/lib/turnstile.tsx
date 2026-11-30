@@ -1,4 +1,4 @@
-import { VStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
 import { s } from "../styles";
 import { Text } from "@astryxdesign/core/Text";
 import { useCallback, useEffect, useRef, useState } from "react";

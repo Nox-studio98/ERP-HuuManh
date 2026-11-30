@@ -1,9 +1,8 @@
 // Bộ khung và thành phần dùng chung của website Rau Huy Hùng. Chỉ dùng component Astryx (nguồn: concept ax-shop).
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AppShell } from "@astryxdesign/core/AppShell";
-import { TopNav, TopNavHeading, TopNavItem } from "@astryxdesign/core/TopNav";
-import { Layout, LayoutContent, VStack, HStack } from "@astryxdesign/core/Layout";
+import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -16,26 +15,19 @@ import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { Center } from "@astryxdesign/core/Center";
 import { Section } from "@astryxdesign/core/Section";
-import { TextInput } from "@astryxdesign/core/TextInput";
-import { Selector } from "@astryxdesign/core/Selector";
-import { Dialog } from "@astryxdesign/core/Dialog";
-import { Banner } from "@astryxdesign/core/Banner";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Breadcrumbs, BreadcrumbItem } from "@astryxdesign/core/Breadcrumbs";
-import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { Token } from "@astryxdesign/core/Token";
-import { Search, ShoppingBasket, UserRound, MapPin, Truck, Phone, Mail, Leaf, QrCode, Banknote, Plus, Minus, Check, Copy, TriangleAlert, Clock } from "lucide-react";
+import { Search, ShoppingBasket, UserRound, MapPin, Truck, Phone, Mail, Leaf, QrCode, Banknote, Plus, Minus, Check, Copy, TriangleAlert, Clock, Info, CircleCheck } from "lucide-react";
 import { ApiError, errMsg, type Card as ProductData } from "./lib/api";
 import { money, num, unitName } from "./lib/format";
-import { useDistricts } from "./lib/geo";
 import { navigate, useLocation, useQuery } from "./lib/router";
 import { brandName, useSite } from "./lib/site";
 import { cartActions, prefs, stepInUnit, useAuth, useCart, useDistrict, type CartItem } from "./lib/store";
 import { s } from "./styles";
 
 export { s };
-export const useMobile = () => useMediaQuery("(max-width: 767px)");
+const MQ = "(max-width: 767px)";
+const mqSub = (f: () => void) => { const m = window.matchMedia(MQ); m.addEventListener("change", f); return () => m.removeEventListener("change", f); };
+export const useMobile = () => useSyncExternalStore(mqSub, () => window.matchMedia(MQ).matches, () => false);
 export const isNetErr = (e: unknown) => e instanceof ApiError && e.status === 0;
 
 /* ---------- tải dữ liệu ---------- */
@@ -58,8 +50,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 
 export function Loading({ label = "Đang tải…" }: { label?: string }) {
   return (
-    <HStack gap={3} hAlign="center" vAlign="center" paddingBlock={8}>
-      <Spinner label={label} />
+    <HStack gap={3} hAlign="center" vAlign="center" paddingBlock={8} role="status">
+      <Icon icon={Leaf} color="success" />
       <Text color="secondary">{label}</Text>
     </HStack>
   );
@@ -80,10 +72,21 @@ export function Empty({ title, children, actions }: { title: string; children?: 
   return <EmptyState icon={<Icon icon={Leaf} color="secondary" />} title={title} description={children} actions={actions} />;
 }
 
-/** Thông báo trong trang: info / warn / err / ok. */
+/** Thông báo trong trang: info / warn / err / ok (nhẹ, không dùng Banner của Astryx để giữ bundle nhỏ). */
 export function Notice({ kind = "info", title, children }: { kind?: "info" | "warn" | "err" | "ok"; title?: ReactNode; children?: ReactNode }) {
-  const status = ({ info: "info", warn: "warning", err: "error", ok: "success" } as const)[kind];
-  return <Banner status={status} title={title ?? children} description={title ? children : undefined} collapsible={false} />;
+  const v = ({ info: "blue", warn: "yellow", err: "red", ok: "green" } as const)[kind];
+  const ic = ({ info: Info, warn: TriangleAlert, err: TriangleAlert, ok: CircleCheck } as const)[kind];
+  return (
+    <Card variant={v} padding={4} role={kind === "err" ? "alert" : "status"}>
+      <HStack gap={3} vAlign="start">
+        <Icon icon={ic} />
+        <VStack gap={0.5}>
+          {title && <Text weight="semibold">{title}</Text>}
+          {children && <Text>{children}</Text>}
+        </VStack>
+      </HStack>
+    </Card>
+  );
 }
 
 /* ---------- ảnh sản phẩm ---------- */
@@ -124,7 +127,7 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
         </VStack>
         <HStack gap={1} wrap="wrap">
           {soldOut && <Badge label="Tạm hết" variant="warning" />}
-          {p.sellByWeight && !soldOut && <Token label="Cân theo ký" />}
+          {p.sellByWeight && !soldOut && <Badge label="Cân theo ký" variant="neutral" />}
         </HStack>
         <HStack hAlign="between" vAlign="center" gap={2}>
           <HStack gap={1} vAlign="end" wrap="wrap">
@@ -198,34 +201,29 @@ export function CopyButton({ text, what, label }: { text: string; what: string; 
 
 export function Crumbs({ items }: { items: { label: string; href?: string }[] }) {
   return (
-    <Breadcrumbs variant="supporting">
-      {items.map((i, k) => <BreadcrumbItem key={k} href={i.href}>{i.label}</BreadcrumbItem>)}
-    </Breadcrumbs>
+    <HStack gap={2} vAlign="center" wrap="wrap" role="navigation" aria-label="Đường dẫn">
+      {items.map((i, k) => (
+        <HStack key={k} gap={2} vAlign="center">
+          {k > 0 && <Text type="supporting" size="sm" color="secondary" aria-hidden="true">/</Text>}
+          {i.href ? <Link href={i.href} color="secondary" isStandalone>{i.label}</Link> : <Text type="supporting" size="sm" weight="semibold" aria-current="page">{i.label}</Text>}
+        </HStack>
+      ))}
+    </HStack>
   );
 }
 
-/** Nội dung trang: cột 1200, đệm đều. */
+/** Nội dung trang: cột giữa tối đa `width`, đệm đều. */
 export function Page({ children, width = 1200, gap = 8 }: { children: ReactNode; width?: number; gap?: 4 | 5 | 6 | 8 | 10 }) {
   return (
-    <Layout height="auto" contentWidth={width} content={<LayoutContent role="main" padding={5} isScrollable={false}><VStack gap={gap} paddingBlockEnd={8}>{children}</VStack></LayoutContent>} />
+    <Center>
+      <VStack gap={gap} width="100%" maxWidth={width} padding={5} paddingBlockEnd={8} role="main">{children}</VStack>
+    </Center>
   );
 }
 
 /* ---------- khung trang ---------- */
-function DeliveryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const district = useDistrict();
-  const list = useDistricts();
-  return (
-    <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={420} purpose="form">
-      <VStack gap={4}>
-        <Heading level={2}>Giao đến khu vực nào?</Heading>
-        <Text color="secondary">Chọn quận/huyện để xem phí giao hàng và khung giờ phù hợp.</Text>
-        <Selector label="Quận/huyện" placeholder="Chọn quận/huyện…" value={district || undefined} onChange={(v) => prefs.setDistrict(v ?? "")} options={list.map((d) => ({ value: d, label: d }))} />
-        <HStack hAlign="end"><Button label="Xong" variant="primary" onClick={onClose} /></HStack>
-      </VStack>
-    </Dialog>
-  );
-}
+const I18nLazy = lazy(() => import("./i18n"));
+const Extras = lazy(() => import("./shell-extras"));
 
 function ShopFooter() {
   const site = useSite();
@@ -241,15 +239,15 @@ function ShopFooter() {
   const tel = site?.hotline ? site.hotline.replace(/[^\d+]/g, "") : "";
   return (
     <Section variant="muted" padding={0} xstyle={s.footer}>
-      <Layout height="auto" contentWidth={1200} content={
-        <VStack gap={6} paddingBlock={8} paddingInline={5} role="contentinfo">
+      <Center>
+        <VStack gap={6} paddingBlock={8} paddingInline={5} width="100%" maxWidth={1200} role="contentinfo">
           <Grid columns={{ minWidth: 200, max: 4 }} gap={6}>
             <VStack gap={3}>
               <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={48} height={48} alt="" /><Heading level={4}>{brand}</Heading></HStack>
               {site?.tagline && <Text type="supporting" size="sm" color="secondary">{site.tagline}. Cân đúng ký, giao tận nơi.</Text>}
               <HStack gap={2} wrap="wrap">
-                <Token label="COD" icon={<Icon icon={Banknote} size="xsm" />} />
-                <Token label="VietQR" icon={<Icon icon={QrCode} size="xsm" />} />
+                <Badge label="COD" variant="neutral" icon={<Icon icon={Banknote} size="xsm" />} />
+                <Badge label="VietQR" variant="neutral" icon={<Icon icon={QrCode} size="xsm" />} />
               </HStack>
             </VStack>
             {col("Mua sắm", [["Tất cả sản phẩm", "/san-pham"], ["Giỏ hàng", "/gio-hang"], ["Theo dõi đơn", "/tai-khoan/don-hang"], ["Khách sỉ, nhà hàng", "/si"], ["Nhà cung cấp", "/ncc"]])}
@@ -270,10 +268,11 @@ function ShopFooter() {
             {site?.legalLine && <Text type="supporting" size="sm" color="secondary">{site.legalLine}</Text>}
           </VStack>
         </VStack>
-      } />
+      </Center>
     </Section>
   );
 }
+
 
 const NAV = [
   { label: "Rau củ quả", href: "/san-pham", match: (p: string) => p.startsWith("/san-pham") },
@@ -287,87 +286,58 @@ export function ShopFrame({ children }: { children: ReactNode }) {
   const { me } = useAuth();
   const cart = useCart();
   const district = useDistrict();
-  const q = useQuery();
   const loc = useLocation();
   const path = loc.split("?")[0].replace(/\/+$/, "") || "/";
-  const [term, setTerm] = useState(q.get("q") ?? "");
   const [pick, setPick] = useState(false);
-  useEffect(() => { if (!path.startsWith("/san-pham")) setTerm(""); }, [path]);
   const brand = brandName(site);
   const count = cart.length;
-  const go = () => navigate(`/san-pham${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ""}`);
   const acctHref = me ? "/tai-khoan" : "/dang-nhap";
   const acctLabel = me ? "Tài khoản của tôi" : "Đăng nhập";
+  const deliverLabel = `Giao đến ${district || "chưa chọn khu vực"}, bấm để đổi`;
   return (
-    <>
-      <AppShell
-        height="auto"
-        variant="section"
-        contentPadding={0}
-        banner={
-          <Section variant="transparent" padding={0} paddingBlock={2} paddingInline={4} xstyle={s.band}>
-            <HStack hAlign="center" vAlign="center" gap={2} wrap="wrap">
-              <Icon icon={Truck} size="sm" color="inherit" />
-              <Text type="supporting" size="sm" color="inherit" textWrap="balance">
-                {mobile ? "Giao trong ngày tại Hà Nội" : `Giao trong ngày tại Hà Nội · Cân đúng ký, thiếu hoàn chênh${site?.hours ? ` · Mở cửa ${site.hours}` : ""}`}
-              </Text>
+    <VStack gap={0}>
+      <Section variant="transparent" padding={0} paddingBlock={2} paddingInline={4} xstyle={s.band}>
+        <HStack hAlign="center" vAlign="center" gap={2} wrap="wrap">
+          <Icon icon={Truck} size="sm" color="inherit" />
+          <Text type="supporting" size="sm" color="inherit" textWrap="balance">
+            {mobile ? "Giao trong ngày tại Hà Nội" : `Giao trong ngày tại Hà Nội · Cân đúng ký, thiếu hoàn chênh${site?.hours ? ` · Mở cửa ${site.hours}` : ""}`}
+          </Text>
+        </HStack>
+      </Section>
+      <Section variant="transparent" padding={0} xstyle={s.header} role="banner">
+        <Center>
+          <HStack gap={3} vAlign="center" hAlign="between" width="100%" maxWidth={1200} paddingBlock={2} paddingInline={5}>
+            <HStack gap={4} vAlign="center">
+              <Link href="/" aria-label={`${brand} — trang chủ`} isStandalone>
+                <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={40} height={40} alt="" /><Heading level={2} xstyle={s.nowrap}>{brand}</Heading></HStack>
+              </Link>
+              {!mobile && (
+                <HStack gap={1} role="navigation" aria-label="Điều hướng chính">
+                  {NAV.map((n) => <Button key={n.href} label={n.label} variant={n.match(path) ? "secondary" : "ghost"} href={n.href} aria-current={n.match(path) ? "page" : undefined} />)}
+                </HStack>
+              )}
             </HStack>
-          </Section>
-        }
-        topNav={
-          <TopNav
-            label="Điều hướng chính"
-            xstyle={s.navInset}
-            heading={<TopNavHeading logo={<img src="/logo-256.webp" width={40} height={40} alt="" />} heading={brand} headingHref="/" />}
-            startContent={mobile ? undefined : NAV.map((n) => <TopNavItem key={n.href} label={n.label} href={n.href} isSelected={n.match(path)} />)}
-            endContent={mobile ? (
+            {mobile ? (
               <HStack gap={1} vAlign="center">
-                <Button label="Tìm kiếm" variant="ghost" isIconOnly icon={<Icon icon={Search} />} href="/san-pham" />
+                <Button label={deliverLabel} variant="ghost" isIconOnly icon={<Icon icon={MapPin} />} onClick={() => setPick(true)} />
+                <Button label="Tìm kiếm" variant="ghost" isIconOnly icon={<Icon icon={Search} />} href="/san-pham?tim=1" />
                 <Button label={acctLabel} variant="ghost" isIconOnly icon={<Icon icon={UserRound} />} href={acctHref} />
                 <Button label={`Giỏ hàng, ${count} mặt hàng`} variant="primary" href="/gio-hang" isIconOnly={count === 0} icon={<Icon icon={ShoppingBasket} />}>{count > 0 ? String(count) : undefined}</Button>
               </HStack>
             ) : (
               <HStack gap={2} vAlign="center">
-                <TextInput type="search" label="Tìm rau, củ, quả" isLabelHidden placeholder="Tìm rau, củ, quả…" startIcon={<Icon icon={Search} />} value={term} onChange={setTerm} onEnter={go} enterKeyHint="search" width={200} />
-                <Button label={`Giao đến ${district || "chưa chọn khu vực"}, bấm để đổi`} variant="ghost" icon={<Icon icon={MapPin} />} onClick={() => setPick(true)}>{district || "Chọn khu vực"}</Button>
+                <Button label="Tìm rau, củ, quả" variant="secondary" icon={<Icon icon={Search} />} href="/san-pham?tim=1">Tìm rau, củ, quả…</Button>
+                <Button label={deliverLabel} variant="ghost" icon={<Icon icon={MapPin} />} onClick={() => setPick(true)}>{district || "Chọn khu vực"}</Button>
                 <Button label={acctLabel} variant="ghost" icon={<Icon icon={UserRound} />} href={acctHref}>{me ? me.fullName.split(" ").slice(-1)[0] : "Đăng nhập"}</Button>
                 <Button label={`Giỏ hàng, ${count} mặt hàng`} variant="primary" href="/gio-hang" icon={<Icon icon={ShoppingBasket} />} endContent={count > 0 ? <Badge label={String(count)} variant="warning" /> : undefined}>Giỏ hàng</Button>
               </HStack>
             )}
-          />
-        }
-      >
-        <VStack gap={0}>
-          {children}
-          <ShopFooter />
-        </VStack>
-      </AppShell>
-      <DeliveryDialog open={pick} onClose={() => setPick(false)} />
-    </>
+          </HStack>
+        </Center>
+      </Section>
+      {children}
+      <ShopFooter />
+      {pick && <Suspense fallback={null}><I18nLazy><Extras open={pick} onClose={() => setPick(false)} /></I18nLazy></Suspense>}
+    </VStack>
   );
-}
-
-/* ---------- bảng: Table ở máy tính, danh sách thẻ ở điện thoại ---------- */
-import { Table } from "@astryxdesign/core/Table";
-import { DateInput } from "@astryxdesign/core/DateInput";
-export interface Col<T> { key: string; header: string; align?: "start" | "end"; width?: number; renderCell: (r: T) => ReactNode }
-export function ResponsiveTable<T extends { [k: string]: any }>({ data, idKey, columns, mobileRow, testId }: { data: T[]; idKey: string; columns: Col<T>[]; mobileRow: (r: T) => ReactNode; testId?: string }) {
-  const mobile = useMobile();
-  if (mobile) {
-    return (
-      <VStack gap={3} data-testid={testId}>
-        {data.map((r) => <Card key={String(r[idKey])} padding={4}>{mobileRow(r)}</Card>)}
-      </VStack>
-    );
-  }
-  return (
-    <Card padding={0} data-testid={testId}>
-      <Table data={data as any} idKey={idKey} density="balanced" columns={columns as any} />
-    </Card>
-  );
-}
-
-/** Ô chọn ngày (YYYY-MM-DD). */
-export function DateField({ label, value, onChange, min, max, isHiddenLabel }: { label: string; value: string; onChange: (v: string) => void; min?: string; max?: string; isHiddenLabel?: boolean }) {
-  return <DateInput label={label} isLabelHidden={isHiddenLabel} value={(value || undefined) as any} min={min as any} max={max as any} onChange={(v) => onChange(v ?? "")} />;
 }

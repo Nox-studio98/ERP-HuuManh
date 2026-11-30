@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Quote } from "./api";
 import { money } from "./format";
-import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";

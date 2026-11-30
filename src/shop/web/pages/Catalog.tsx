@@ -1,23 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
-import { VStack, HStack, Layout, LayoutContent, LayoutPanel } from "@astryxdesign/core/Layout";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
-import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
-import { Switch } from "@astryxdesign/core/Switch";
-import { Token } from "@astryxdesign/core/Token";
-import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Divider } from "@astryxdesign/core/Divider";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { api, type Card, type Home } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { useSite } from "../lib/site";
-import { Crumbs, Empty, ErrorBox, Loading, Notice, Page, ProductCard, useAsync, useMobile } from "../kit";
+import { s, Crumbs, Empty, ErrorBox, Loading, Notice, Page, ProductCard, useAsync, useMobile } from "../kit";
+
+const FilterSheet = lazy(() => import("./FilterSheet"));
 
 const SORTS = [
   { value: "popular", label: "Nổi bật" },
@@ -103,49 +100,60 @@ export function Catalog() {
   const [term, setTerm] = useState(q);
   useEffect(() => setTerm(q), [q]);
 
+  const chip = (label: string, on: boolean, onClick: () => void, extra?: string) => (
+    <Button key={label} label={extra ? `${label} (${extra})` : label} size="sm" variant={on ? "primary" : "secondary"} aria-pressed={on} onClick={onClick} />
+  );
   const filters = (
     <VStack gap={5}>
-      <RadioList label="Nhóm hàng" value={groupId || "all"} onChange={(v) => set("groupId", v === "all" ? "" : v)}>
-        <RadioListItem value="all" label="Tất cả" />
-        {chipGroups.map((g) => <RadioListItem key={g.id} value={String(g.id)} label={g.name} />)}
-      </RadioList>
+      <VStack gap={2} role="group" aria-label="Nhóm hàng">
+        <Text type="label" weight="semibold">Nhóm hàng</Text>
+        <HStack gap={2} wrap="wrap">
+          {chip("Tất cả", !groupId, () => set("groupId", ""))}
+          {chipGroups.map((g) => chip(g.name, String(g.id) === groupId, () => set("groupId", String(g.id))))}
+        </HStack>
+      </VStack>
       {origins.length > 1 && (
         <>
           <Divider />
-          <CheckboxList label="Xuất xứ" value={pf.origins} onChange={(v) => setPf((f) => ({ ...f, origins: v }))}>
-            {origins.map((o) => <CheckboxListItem key={o} value={o} label={o} endContent={<Text type="supporting" size="sm" color="secondary" hasTabularNumbers>{items.filter((p) => (p.origin ?? "Khác") === o).length}</Text>} />)}
-          </CheckboxList>
+          <VStack gap={2} role="group" aria-label="Xuất xứ">
+            <Text type="label" weight="semibold">Xuất xứ</Text>
+            <HStack gap={2} wrap="wrap">
+              {origins.map((o) => chip(o, pf.origins.includes(o), () => setPf((f) => ({ ...f, origins: f.origins.includes(o) ? f.origins.filter((x) => x !== o) : [...f.origins, o] })), String(items.filter((p) => (p.origin ?? "Khác") === o).length)))}
+            </HStack>
+          </VStack>
         </>
       )}
       <Divider />
-      <RadioList label="Giá mỗi đơn vị" value={pf.price != null ? String(pf.price) : "none"} onChange={(v) => setPf((f) => ({ ...f, price: v === "none" ? null : Number(v), pmin: "", pmax: "" }))}>
-        <RadioListItem value="none" label="Mọi mức giá" />
-        {PRICES.map((r, i) => <RadioListItem key={r.t} value={String(i)} label={r.t} />)}
-      </RadioList>
-      <HStack gap={2} vAlign="center">
-        <TextInput label="Giá thấp nhất" isLabelHidden placeholder="Từ" inputMode="numeric" value={pf.pmin} onChange={(v) => setPf((f) => ({ ...f, pmin: v.replace(/\D/g, ""), price: null }))} />
-        <Text color="secondary">–</Text>
-        <TextInput label="Giá cao nhất" isLabelHidden placeholder="Đến" inputMode="numeric" value={pf.pmax} onChange={(v) => setPf((f) => ({ ...f, pmax: v.replace(/\D/g, ""), price: null }))} />
-      </HStack>
+      <VStack gap={2} role="group" aria-label="Giá mỗi đơn vị">
+        <Text type="label" weight="semibold">Giá mỗi đơn vị</Text>
+        <HStack gap={2} wrap="wrap">
+          {PRICES.map((r, i) => chip(r.t, pf.price === i, () => setPf((f) => ({ ...f, price: f.price === i ? null : i, pmin: "", pmax: "" }))))}
+        </HStack>
+        <HStack gap={2} vAlign="center">
+          <TextInput label="Giá thấp nhất" isLabelHidden placeholder="Từ" inputMode="numeric" value={pf.pmin} onChange={(v) => setPf((f) => ({ ...f, pmin: v.replace(/\D/g, ""), price: null }))} />
+          <Text color="secondary">–</Text>
+          <TextInput label="Giá cao nhất" isLabelHidden placeholder="Đến" inputMode="numeric" value={pf.pmax} onChange={(v) => setPf((f) => ({ ...f, pmax: v.replace(/\D/g, ""), price: null }))} />
+        </HStack>
+      </VStack>
       <Divider />
-      <Switch label="Chỉ hiện còn hàng" value={inStock} onChange={setInStock} />
+      {chip("Chỉ hiện còn hàng", inStock, () => setInStock(!inStock))}
     </VStack>
   );
 
   const toolbar = (
     <VStack gap={3}>
       <HStack gap={3} vAlign="end" wrap="wrap">
-        <TextInput label="Tìm trong cửa hàng" isLabelHidden type="search" placeholder="Tìm rau, củ, quả…" value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} hasClear width={mobile ? "100%" : 360} enterKeyHint="search" />
+        <TextInput label="Tìm trong cửa hàng" isLabelHidden type="search" placeholder="Tìm rau, củ, quả…" value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} hasClear hasAutoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
         {mobile && <Button label={`Bộ lọc${nFilters ? ` (${nFilters})` : ""}`} icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} />}
-        <Selector label="Sắp xếp" isLabelHidden variant="secondary" value={sort} onChange={(v) => set("sort", !v || v === "popular" ? "" : v)} options={SORTS} />
+        <HStack gap={1} wrap="wrap" role="group" aria-label="Sắp xếp">{SORTS.map((o) => <Button key={o.value} label={o.label} size="sm" variant={sort === o.value ? "secondary" : "ghost"} aria-pressed={sort === o.value} onClick={() => set("sort", o.value === "popular" ? "" : o.value)} />)}</HStack>
       </HStack>
       {nFilters > 0 && (
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text type="supporting" size="sm" color="secondary">Đang lọc:</Text>
-          {groupId && gName && <Token label={`Nhóm: ${gName}`} onRemove={() => set("groupId", "")} />}
-          {pf.origins.map((o) => <Token key={o} label={o} onRemove={() => setPf((f) => ({ ...f, origins: f.origins.filter((x) => x !== o) }))} />)}
-          {hasPrice && <Token label={`Giá: ${pf.price != null ? PRICES[pf.price].t : `${pf.pmin ? money(Number(pf.pmin)) : "…"} – ${pf.pmax ? money(Number(pf.pmax)) : "…"}`}`} onRemove={() => setPf((f) => ({ ...f, price: null, pmin: "", pmax: "" }))} />}
-          {inStock && <Token label="Còn hàng" onRemove={() => setInStock(false)} />}
+          {groupId && gName && <Button label={`Bỏ lọc nhóm ${gName}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => set("groupId", "")}>{gName}</Button>}
+          {pf.origins.map((o) => <Button key={o} label={`Bỏ lọc ${o}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, origins: f.origins.filter((x) => x !== o) }))}>{o}</Button>)}
+          {hasPrice && <Button label="Bỏ lọc giá" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, price: null, pmin: "", pmax: "" }))}>{`Giá: ${pf.price != null ? PRICES[pf.price].t : `${pf.pmin ? money(Number(pf.pmin)) : "…"} – ${pf.pmax ? money(Number(pf.pmax)) : "…"}`}`}</Button>}
+          {inStock && <Button label="Bỏ lọc còn hàng" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setInStock(false)}>Còn hàng</Button>}
           <Button label="Xoá bộ lọc" variant="ghost" size="sm" onClick={clearAll} />
         </HStack>
       )}
@@ -179,18 +187,9 @@ export function Catalog() {
         </VStack>
       </VStack>
       {mobile ? grid : (
-        <Layout height="auto" start={<LayoutPanel width={260} aria-label="Bộ lọc">{filters}</LayoutPanel>} content={<LayoutContent isScrollable={false}>{grid}</LayoutContent>} />
+        <Grid columns={2} gap={8} xstyle={s.filterCols} align="start"><VStack gap={0} aria-label="Bộ lọc" role="complementary">{filters}</VStack>{grid}</Grid>
       )}
-      <BottomSheet isOpen={sheet} onOpenChange={setSheet} label="Bộ lọc">
-        <VStack gap={5}>
-          <Heading level={3}>Bộ lọc</Heading>
-          {filters}
-          <HStack gap={3}>
-            <Button label="Xoá lọc" variant="secondary" size="lg" onClick={clearAll} />
-            <Button label={`Xem ${shown.length} sản phẩm`} variant="primary" size="lg" onClick={() => setSheet(false)} />
-          </HStack>
-        </VStack>
-      </BottomSheet>
+      {sheet && <Suspense fallback={null}><FilterSheet onClose={() => setSheet(false)} onClear={clearAll} count={shown.length}>{filters}</FilterSheet></Suspense>}
     </Page>
   );
 }

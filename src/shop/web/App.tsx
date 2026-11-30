@@ -6,19 +6,26 @@ import { match, useLocation, usePageMeta } from "./lib/router";
 import { AuthContext, LOGGED_FLAG, ls, useLive } from "./lib/store";
 import { Empty, Loading, Page, ShopFrame } from "./kit";
 import { Home } from "./pages/Home";
-import { Catalog } from "./pages/Catalog";
-import { ProductPage } from "./pages/Product";
-import { CartPage } from "./pages/Cart";
-import { CheckoutPage } from "./pages/Checkout";
-import { TrackPage } from "./pages/Track";
-import { ForgotPage, LoginPage, RegisterPage, ResetPage, VerifyEmailPage } from "./pages/Auth";
-import { PostPage } from "./pages/Post";
-import { StaticPage } from "./pages/Page";
+const Catalog = lazy(() => import("./pages/Catalog").then((m) => ({ default: m.Catalog })));
+const ProductPage = lazy(() => import("./pages/Product").then((m) => ({ default: m.ProductPage })));
+const CartPage = lazy(() => import("./pages/Cart").then((m) => ({ default: m.CartPage })));
+const CheckoutPage = lazy(() => import("./pages/Checkout").then((m) => ({ default: m.CheckoutPage })));
+const TrackPage = lazy(() => import("./pages/Track").then((m) => ({ default: m.TrackPage })));
+const AuthPages = lazy(() => import("./pages/Auth"));
+const LoginPage = () => <AuthPages which="login" />;
+const RegisterPage = () => <AuthPages which="register" />;
+const ForgotPage = () => <AuthPages which="forgot" />;
+const ResetPage = () => <AuthPages which="reset" />;
+const VerifyEmailPage = () => <AuthPages which="verify" />;
+const PostPage = lazy(() => import("./pages/Post").then((m) => ({ default: m.PostPage })));
+const StaticPage = lazy(() => import("./pages/Page").then((m) => ({ default: m.StaticPage })));
 
 // Trang ít dùng tách bundle riêng: cổng nhà cung cấp (/ncc), khách sỉ (/si), tài khoản.
 const NccApp = lazy(() => import("./pages/ncc/NccShell"));
 const B2bPage = lazy(() => import("./pages/B2b").then((m) => ({ default: m.B2bPage })));
 const AccountPage = lazy(() => import("./pages/Account").then((m) => ({ default: m.AccountPage })));
+
+const I18n = lazy(() => import("./i18n"));
 
 const cleanPath = (loc: string) => loc.split("?")[0].replace(/\/+$/, "") || "/";
 
@@ -35,8 +42,12 @@ function NotFound() {
 function Routes(): ReactNode {
   const loc = useLocation();
   const path = cleanPath(loc);
-  let m: Record<string, string> | null;
   if (path === "/") return <Home />;
+  return <Suspense fallback={<Page><Loading /></Page>}><I18n><OtherRoutes path={path} /></I18n></Suspense>;
+}
+
+function OtherRoutes({ path }: { path: string }): ReactNode {
+  let m: Record<string, string> | null;
   if (path === "/san-pham") return <Catalog />;
   if ((m = match("/san-pham/:slug", path))) return <ProductPage key={m.slug} slug={m.slug} />;
   if (path === "/gio-hang") return <CartPage />;
@@ -75,6 +86,6 @@ function ShopApp() {
 
 export function App() {
   const path = useLocation().split("?")[0];
-  if (path === "/ncc" || path.startsWith("/ncc/")) return <Suspense fallback={<Loading />}><NccApp /></Suspense>;
+  if (path === "/ncc" || path.startsWith("/ncc/")) return <Suspense fallback={<Loading />}><I18n><NccApp /></I18n></Suspense>;
   return <ShopApp />;
 }

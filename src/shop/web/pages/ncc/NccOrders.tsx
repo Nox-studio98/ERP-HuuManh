@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -20,7 +21,8 @@ import { fmtDate, fmtDateTime, money, num, parseDec, todayVN } from "../../lib/f
 import { nccApi, qtyKg, STATUS_LABEL, type NccLine, type NccOrder, type NccOrderDetail } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
 import { announce } from "../../lib/store";
-import { DateField, Empty, ErrorBox, Loading, MoneyRow, Notice, ResponsiveTable, s, useAsync, useMobile } from "../../kit";
+import { Empty, ErrorBox, Loading, MoneyRow, Notice, s, useAsync, useMobile } from "../../kit";
+import { DateField, ResponsiveTable } from "../../kit-table";
 
 const TONE: Record<string, "warning" | "info" | "success" | "error" | "neutral"> = { sent: "warning", supplier_proposed: "info", confirmed: "info", partially_received: "info", received: "success", rejected: "error", cancelled: "error", closed: "neutral" };
 const Status = ({ st }: { st: string }) => <Badge variant={TONE[st] ?? "neutral"} label={STATUS_LABEL[st] ?? st} />;

@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { VStack, HStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Card } from "@astryxdesign/core/Card";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Divider } from "@astryxdesign/core/Divider";
-import { SelectableCard } from "@astryxdesign/core/SelectableCard";
 import { AspectRatio } from "@astryxdesign/core/AspectRatio";
-import { ToggleButton, ToggleButtonGroup } from "@astryxdesign/core/ToggleButton";
-import { Collapsible, CollapsibleGroup } from "@astryxdesign/core/Collapsible";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { ShoppingBasket, MapPin, Truck, Scale, Leaf, Phone } from "lucide-react";
+import { ShoppingBasket, MapPin, Truck, Scale, Leaf, Phone, Check, TriangleAlert } from "lucide-react";
 import { api, type ProductDetail } from "../lib/api";
 import { money, num, unitName } from "../lib/format";
 import { useSite } from "../lib/site";
@@ -31,9 +29,9 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
       {list.length > 1 && (
         <Grid columns={4} gap={3}>
           {list.map((src, k) => (
-            <SelectableCard key={k} label={`Xem ảnh ${k + 1}`} isSelected={k === i} onChange={() => setI(k)} padding={0} variant="muted">
+            <ClickableCard key={k} label={`Xem ảnh ${k + 1}`} onClick={() => setI(k)} padding={0} variant={k === i ? "green" : "muted"}>
               <AspectRatio ratio={1.4}>{src ? <img src={src} alt="" loading="lazy" {...stylex.props(s.fill)} /> : null}</AspectRatio>
-            </SelectableCard>
+            </ClickableCard>
           ))}
         </Grid>
       )}
@@ -88,21 +86,22 @@ export function ProductPage({ slug }: { slug: string }) {
                 <Text type="display-3" weight="bold" hasTabularNumbers>{money(pricePer)}</Text>
                 <Text type="large" color="secondary">/ {unitName(unit)}</Text>
               </HStack>
-              {p.inStock
-                ? <StatusDot variant="success" label={`Còn hàng${p.availableMilli < 99000 ? ` (còn khoảng ${num(p.availableMilli / 1000)} ${unitName(p.baseUnit)})` : ""}`} />
-                : <StatusDot variant="warning" label="Tạm hết hàng" />}
+              <HStack gap={2} vAlign="center">
+                <Icon icon={p.inStock ? Check : TriangleAlert} size="sm" color={p.inStock ? "success" : "warning"} />
+                <Text type="supporting" size="sm" color="secondary">{p.inStock ? `Còn hàng${p.availableMilli < 99000 ? ` (còn khoảng ${num(p.availableMilli / 1000)} ${unitName(p.baseUnit)})` : ""}` : "Tạm hết hàng"}</Text>
+              </HStack>
             </VStack>
             <Divider />
             {p.units.length > 1 && (
-              <ToggleButtonGroup label="Đơn vị mua" value={unit} onChange={(v) => { if (v) { setUnit(v); setQty(null); } }}>
-                {p.units.map((u) => <ToggleButton key={u.unit} value={u.unit} label={unitName(u.unit)}>{unitName(u.unit)}</ToggleButton>)}
-              </ToggleButtonGroup>
+              <HStack gap={2} wrap="wrap" role="group" aria-label="Đơn vị mua">
+                {p.units.map((u) => <Button key={u.unit} label={unitName(u.unit)} variant={u.unit === unit ? "primary" : "secondary"} aria-pressed={u.unit === unit} onClick={() => { setUnit(u.unit); setQty(null); }} />)}
+              </HStack>
             )}
             <VStack gap={3}>
               <HStack hAlign="between" vAlign="center"><Text type="label" weight="semibold">Số lượng</Text></HStack>
-              <ToggleButtonGroup label="Chọn nhanh số lượng" value={String(q)} onChange={(v) => v && setQty(Number(v))}>
-                {picks.map((m) => <ToggleButton key={m} value={String(m)} label={pickLabel(m, unit)}>{pickLabel(m, unit)}</ToggleButton>)}
-              </ToggleButtonGroup>
+              <HStack gap={2} wrap="wrap" role="group" aria-label="Chọn nhanh số lượng">
+                {picks.map((m) => <Button key={m} label={pickLabel(m, unit)} size="sm" variant={m === q ? "primary" : "secondary"} aria-pressed={m === q} onClick={() => setQty(m)} />)}
+              </HStack>
               <HStack gap={3} vAlign="center" wrap="wrap">
                 <Stepper item={item} onChange={(m) => setQty(Math.max(step, m))} />
                 <VStack gap={0}>
@@ -130,26 +129,17 @@ export function ProductPage({ slug }: { slug: string }) {
                 {site?.hotline && <><Divider /><HStack gap={3} vAlign="center"><Icon icon={Phone} color="accent" /><Text>Cần tư vấn: {site.hotline}</Text></HStack></>}
               </VStack>
             </Card>
-            <CollapsibleGroup type="multiple" defaultValue={["mo-ta", "thong-tin"]}>
-              <Divider />
-              {p.description && (
-                <>
-                  <Collapsible value="mo-ta" trigger={<Heading level={4} accessibilityLevel={2}>Mô tả</Heading>}>
-                    <Content source={p.description} />
-                  </Collapsible>
-                  <Divider />
-                </>
-              )}
-              <Collapsible value="thong-tin" trigger={<Heading level={4} accessibilityLevel={2}>Thông tin sản phẩm</Heading>}>
-                <MetadataList columns="single" label={{ position: "start", width: 140 }}>
-                  {p.groupName && <MetadataListItem label="Nhóm hàng">{p.groupName}</MetadataListItem>}
-                  {p.origin && <MetadataListItem label="Xuất xứ">{p.origin}</MetadataListItem>}
-                  <MetadataListItem label="Đơn vị bán">{p.units.map((u) => unitName(u.unit)).join(", ") || unitName(p.baseUnit)}</MetadataListItem>
-                  <MetadataListItem label="Cách tính giá">{p.sellByWeight ? "Theo cân, chốt theo khối lượng thực tế" : "Theo đơn vị bán"}</MetadataListItem>
-                </MetadataList>
-              </Collapsible>
-              <Divider />
-            </CollapsibleGroup>
+            <Divider />
+            {p.description && <VStack gap={3}><Heading level={2}>Mô tả</Heading><Content source={p.description} /></VStack>}
+            <VStack gap={3}>
+              <Heading level={2}>Thông tin sản phẩm</Heading>
+              <MetadataList columns="single" label={{ position: "start", width: 140 }}>
+                {p.groupName && <MetadataListItem label="Nhóm hàng">{p.groupName}</MetadataListItem>}
+                {p.origin && <MetadataListItem label="Xuất xứ">{p.origin}</MetadataListItem>}
+                <MetadataListItem label="Đơn vị bán">{p.units.map((u) => unitName(u.unit)).join(", ") || unitName(p.baseUnit)}</MetadataListItem>
+                <MetadataListItem label="Cách tính giá">{p.sellByWeight ? "Theo cân, chốt theo khối lượng thực tế" : "Theo đơn vị bán"}</MetadataListItem>
+              </MetadataList>
+            </VStack>
           </VStack>
         </Grid>
       </VStack>

@@ -15,6 +15,8 @@ export const s = stylex.create({
   midIcon: { width: spacingVars["--spacing-6"], height: spacingVars["--spacing-6"] },
   slide: { width: "min(100%, 520px)", flexShrink: 0 },
   errorText: { color: colorVars["--color-error"] },
+  header: { backgroundColor: colorVars["--color-background-surface"], borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: colorVars["--color-border"], position: "sticky", top: 0, zIndex: 10 },
+  filterCols: { gridTemplateColumns: "260px minmax(0, 1fr)" },
   fill: { width: "100%", height: "100%", objectFit: "cover", display: "block" },
   sticky: { position: "sticky", top: "calc(var(--spacing-12) * 2)", alignSelf: "start" },
   stickyBottom: { position: "sticky", bottom: 0, zIndex: 5, backgroundColor: colorVars["--color-background-surface"], boxShadow: shadowVars["--shadow-high"] },
