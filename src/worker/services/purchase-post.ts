@@ -93,7 +93,7 @@ export function calcFromDoc(doc: any, lines: any[], costs: any[], vatMode: VatMo
 export async function priceWarnings(db: D1Database, doc: any, lines: any[], calc: CalcResult): Promise<PurchaseWarning[]> {
   const out: PurchaseWarning[] = [];
   const alertPct = await getSettingInt(db, "purchase.price_alert_pct", 15);
-  const minMarginBp = await getSettingInt(db, "purchase.min_margin_bp", 800);
+  const minMarginBp = await getSettingInt(db, "prices.min_margin_bp", 800);
   for (const l of lines) {
     const cl = calc.lines.find((x) => x.id === l.id)!;
     const newCost = cl.adjusted ? unitCostOf(cl.landed, l.qty_milli) : l.unit_cost ?? 0;

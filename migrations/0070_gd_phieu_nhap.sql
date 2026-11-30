@@ -69,5 +69,4 @@ INSERT OR IGNORE INTO settings(key, value, note) VALUES
   ('purchase.vat_mode', 'cost', '[Cần xác nhận] Thuế GTGT đầu vào: off = không theo dõi, cost = tính vào giá vốn (mặc định), deduct = khấu trừ (giá nhập chưa thuế, VAT tách riêng)'),
   ('purchase.price_alert_pct', '15', 'Cảnh báo khi giá nhập lệch hơn mức % này so với lần nhập trước'),
   ('purchase.provisional_alert_days', '7', 'Cảnh báo hoá đơn mua tạm tính (chưa có số HĐ NCC) quá số ngày này'),
-  ('purchase.warehouse_cash_limit_vnd', '2000000', 'Thủ kho được ghi "đã trả tiền mặt cho NCC" khi nhập hàng, tối đa mức này mỗi ngày; kế toán đối soát [Cần xác nhận]'),
-  ('purchase.min_margin_bp', '800', 'Cảnh báo khi giá bán hiện hành thấp hơn giá vốn mới cộng biên lãi tối thiểu (bp)');
+  ('purchase.warehouse_cash_limit_vnd', '2000000', 'Thủ kho được ghi "đã trả tiền mặt cho NCC" khi nhập hàng, tối đa mức này mỗi ngày; kế toán đối soát [Cần xác nhận]');
