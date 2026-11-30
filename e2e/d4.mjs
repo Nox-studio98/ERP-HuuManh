@@ -287,11 +287,12 @@ try {
   sh = sp.page;
   await sh.goto(SHOP + "/san-pham/tao-envy");
   await sh.getByRole("heading", { level: 1 }).waitFor();
-  { const qi = sh.getByRole("group", { name: /^Số lượng/ }).locator("input"); await qi.fill("1"); await qi.press("Tab"); }
+  await sh.getByRole("group", { name: /^Số lượng/ }).getByRole("button", { name: /^Tăng/ }).click(); // 0,5 → 1 kg
   await sh.getByRole("button", { name: /Thêm (nữa )?vào giỏ/ }).click();
   await sh.locator("[role=status][aria-live=polite]").filter({ hasText: /Đã thêm|vào giỏ/ }).first().waitFor({ state: "attached" });
   await sh.goto(SHOP + "/gio-hang");
-  await sh.getByLabel("Giao đến quận/huyện").selectOption("Quận 1");
+  await sh.getByRole("combobox", { name: "Giao đến quận/huyện", exact: true }).click();
+  await sh.getByRole("option", { name: "Quận 1", exact: true }).click();
   await sh.locator("[data-testid=ship-fee]", { hasText: /\d/ }).waitFor();
   await sh.getByLabel("Mã giảm giá").fill(vShop);
   await sh.getByRole("button", { name: "Áp dụng" }).click();
@@ -307,15 +308,17 @@ try {
   await sh.addStyleTag({ content: ".tabbar{display:none!important}" });
   await noHScroll(sh, "giỏ hàng shop");
   await shot(sh, "d4-shop-voucher.png", { fullPage: true });
-  await sh.getByRole("button", { name: "Tiến hành đặt hàng" }).click();
+  await sh.getByRole("button", { name: /^Tiến hành đặt hàng/ }).click();
   await sh.waitForURL(/\/thanh-toan/);
   await sh.getByLabel("Họ tên người nhận").fill("Khách E2E Đợt 4");
   await sh.getByLabel("Số điện thoại").fill("0909" + String(Math.floor(100000 + Math.random() * 899999)));
   await sh.getByLabel("Số nhà, tên đường").fill("12 Nguyễn Huệ");
   await sh.getByLabel("Phường/xã").fill("Bến Nghé");
-  await sh.getByLabel("Quận/huyện", { exact: true }).selectOption("Quận 1");
-  await sh.locator(".slot:not(.off)").first().waitFor();
-  await sh.locator(".slot:not(.off)").first().click();
+  await sh.getByRole("combobox", { name: "Quận/huyện", exact: true }).click();
+  await sh.getByRole("option", { name: "Quận 1", exact: true }).click();
+  const slotIn = sh.getByRole("radiogroup", { name: "Chọn khung giờ" }).locator("input[type=radio]:not([disabled])").first();
+  await slotIn.waitFor({ state: "attached" });
+  await slotIn.check({ force: true });
   await sh.locator("[data-testid=voucher-ok]").waitFor();
   assert(digits(await sh.locator("[data-testid=grand-total]").innerText()) === quote2.total, "trang thanh toán giữ voucher, tổng = báo giá");
   await sh.getByRole("button", { name: /^Đặt hàng ·/ }).click();
