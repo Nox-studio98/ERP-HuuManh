@@ -126,6 +126,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "sepay.prefix_b2b", group: "Thanh toán SePay", label: "Tiền tố mã thanh toán nợ sỉ", help: "2–5 chữ cái in hoa, + 8 chữ số. Phải khớp một 'Cấu trúc mã thanh toán' ở my.sepay.vn (Số nguyên, hậu tố 8–8). [Cần xác nhận]", type: "text", maxLen: 5 },
   { key: "sepay.prefix_pos", group: "Thanh toán SePay", label: "Tiền tố mã QR tại quầy", help: "2–5 chữ cái in hoa, + 8 chữ số. Phải khớp một 'Cấu trúc mã thanh toán' ở my.sepay.vn (Số nguyên, hậu tố 8–8), khác tiền tố nợ sỉ. [Cần xác nhận]", type: "text", maxLen: 5 },
   { key: "sepay.pos_qr_ttl_min", group: "Thanh toán SePay", label: "Thời hạn mã QR tại quầy", help: "Quá số phút này mã hết hiệu lực; tiền về sau đó vào danh sách chờ hoàn.", type: "int", unit: "phút", min: 1, max: 120 },
+  { key: "sepay.collect_qr_ttl_hours", group: "Thanh toán SePay", label: "Thời hạn mã QR thu nợ theo tổng", help: "Mã QR thu nợ nhiều hoá đơn của một khách còn hiệu lực bấy nhiêu giờ; tiền về sau đó vào danh sách chờ hoàn.", type: "int", unit: "giờ", min: 1, max: 720 },
   { key: "sepay.api_base", group: "Thanh toán SePay", label: "Địa chỉ API SePay (đối soát)", help: "Production: https://userapi.sepay.vn/v2 · Sandbox: https://userapi-sandbox.sepay.vn/v2. Đối soát chỉ chạy khi có secret SEPAY_API_KEY. [Cần xác nhận]", type: "text", maxLen: 100 },
 
   // ===== Tích điểm & khuyến mãi =====

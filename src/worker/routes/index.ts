@@ -32,6 +32,7 @@ import { promotionRoutes } from "./promotions";
 import { financeExtraRoutes } from "./finance-extra";
 import { dashboardRoutes } from "./dashboard";
 import { sepayRoutes } from "./sepay";
+import { debtCollectRoutes } from "./debt-collect";
 import { purchaseOrderRoutes } from "./purchase-orders";
 import { supplierPortalRoutes } from "./supplier-portal";
 import { shiftReportRoutes } from "./shift-report";
@@ -80,6 +81,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", financeExtraRoutes);
   v1.route("/", dashboardRoutes);
   v1.route("/", sepayRoutes);
+  v1.route("/", debtCollectRoutes);
   v1.route("/", purchaseOrderRoutes);
   v1.route("/", supplierPortalRoutes);
   v1.route("/", shiftReportRoutes);
