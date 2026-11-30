@@ -22,7 +22,7 @@ CREATE TABLE purchase_invoices (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 -- Một hoá đơn (NCC + ký hiệu + số) chỉ nhập một lần; một hoá đơn chỉ gắn một phiếu.
-CREATE UNIQUE INDEX uq_pinv_number ON purchase_invoices(supplier_id, COALESCE(series, ''), invoice_no) WHERE supplier_id IS NOT NULL AND status <> 'duplicate';
+CREATE UNIQUE INDEX uq_pinv_number ON purchase_invoices(supplier_id, COALESCE(series, ''), invoice_no) WHERE supplier_id IS NOT NULL AND status NOT IN ('duplicate','ignored');
 CREATE UNIQUE INDEX uq_pinv_doc ON purchase_invoices(stock_doc_id) WHERE stock_doc_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_pinv_service ON purchase_invoices(service_purchase_id) WHERE service_purchase_id IS NOT NULL;
 CREATE INDEX idx_pinv_status ON purchase_invoices(status, invoice_date);
