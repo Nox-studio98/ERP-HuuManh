@@ -34,6 +34,15 @@ export function misaConfigFromEnv(env: Env): MisaConfig | null {
 
 const ymd = (d: string) => d; // [Cần xác nhận với tài liệu MISA] định dạng ngày (ở đây yyyy-MM-dd)
 
+const vatName = (bp: number) => (bp < 0 ? "KCT" : `${bp / 100}%`);
+/** A11-06: tên thuế suất ở đầu hoá đơn. Hoá đơn thuế theo dòng: một mức chung của mọi dòng thì ghi mức đó, lẫn mức thì "Nhiều mức" (không ghi 0%/5% sai). */
+export function headerVatRateName(inv: EInvoiceDoc) {
+  const rates = [...new Set(inv.lines.map((l) => l.vatRateBp).filter((x): x is number => x != null))];
+  if (rates.length > 1) return "Nhiều mức";
+  if (rates.length === 1 && inv.lines.every((l) => l.vatRateBp != null)) return vatName(rates[0]);
+  return vatName(inv.vatRateBp);
+}
+
 /** Ánh xạ hoá đơn nội bộ → JSON kiểu meInvoice. [Cần xác nhận với tài liệu MISA] toàn bộ tên trường. */
 export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reason?: string) {
   return {
@@ -48,7 +57,7 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
     BuyerAddress: inv.buyerAddress ?? "",
     BuyerEmail: inv.buyerEmail ?? "",
     TotalAmountWithoutVAT: inv.subtotal,
-    VATRateName: `${inv.vatRateBp / 100}%`, // [Cần xác nhận với tài liệu MISA] (KCT / 0% / 5% / 8% / 10%)
+    VATRateName: headerVatRateName(inv), // [Cần xác nhận với tài liệu MISA] (KCT / 0% / 5% / 8% / 10% / nhiều mức)
     TotalVATAmount: inv.vatAmount,
     TotalAmount: inv.total,
     Note: inv.note ?? "",
@@ -68,7 +77,7 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
       Quantity: l.qtyMilli / 1000,
       UnitPrice: l.unitPrice,
       Amount: l.amount,
-      VATRateName: l.vatRateBp != null ? (l.vatRateBp < 0 ? "KCT" : `${l.vatRateBp / 100}%`) : `${inv.vatRateBp / 100}%`,
+      VATRateName: l.vatRateBp != null ? vatName(l.vatRateBp) : vatName(inv.vatRateBp),
       VATAmount: l.vatAmount != null ? l.vatAmount : inv.subtotal ? Math.round((l.amount * inv.vatAmount) / inv.subtotal) : 0,
     })),
   };
