@@ -184,13 +184,13 @@ try {
   const w = await newPage(D, "shop-pc");
   await w.page.goto(SHOP + "/trang/chinh-sach-giao-hang");
   await w.page.getByRole("heading", { name: "Chính sách giao hàng" }).first().waitFor();
-  assert((await w.page.locator("article").innerText()).includes(MARK), "/trang/chinh-sach-giao-hang hiện nội dung mới");
-  const foot = await w.page.locator("footer.foot").innerText();
+  assert((await w.page.getByRole("article").innerText()).includes(MARK), "/trang/chinh-sach-giao-hang hiện nội dung mới");
+  const foot = await w.page.getByRole("contentinfo").innerText();
   assert(foot.includes("0900 111 222") && foot.includes(`Số ${RUN} ngõ Thử`) && foot.includes("6:00 – 21:00") && foot.includes("MST 0123456789") && foot.includes("Hộ kinh doanh Thử"), "chân trang hiện hotline, địa chỉ, giờ, pháp lý");
-  assert((await w.page.locator("footer.foot a", { hasText: "Đổi trả và hoàn tiền" }).count()) === 1, "chân trang có link trang tĩnh");
-  assert((await w.page.locator('footer.foot a[href^="https://facebook.com/"]').count()) === 1, "chân trang có link Facebook https");
-  assert((await w.page.locator("footer.foot a", { hasText: `Trang nháp ${RUN}` }).count()) === 0, "trang nháp không hiện ở chân trang");
-  await w.page.locator("footer.foot").scrollIntoViewIfNeeded();
+  assert((await w.page.getByRole("contentinfo").getByRole("link", { name: "Đổi trả và hoàn tiền" }).count()) === 1, "chân trang có link trang tĩnh");
+  assert((await w.page.getByRole("contentinfo").locator('a[href^="https://facebook.com/"]').count()) === 1, "chân trang có link Facebook https");
+  assert((await w.page.getByRole("contentinfo").getByRole("link", { name: `Trang nháp ${RUN}` }).count()) === 0, "trang nháp không hiện ở chân trang");
+  await w.page.getByRole("contentinfo").scrollIntoViewIfNeeded();
   await shot(w.page, "04-website-chan-trang-pc.png");
   await w.page.goto(SHOP + "/trang/chinh-sach-giao-hang");
   await w.page.getByRole("heading", { name: "Chính sách giao hàng" }).first().waitFor();
@@ -249,7 +249,7 @@ try {
   await wm.page.getByRole("heading", { name: "Chính sách giao hàng" }).first().waitFor();
   await noHScroll(wm.page, "trang tĩnh website");
   await shot(wm.page, "05-website-trang-tinh-mobile.png");
-  await wm.page.locator("footer.foot").scrollIntoViewIfNeeded();
+  await wm.page.getByRole("contentinfo").scrollIntoViewIfNeeded();
   await wm.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await noHScroll(wm.page, "chân trang website");
   await shot(wm.page, "04-website-chan-trang-mobile.png");
