@@ -26,7 +26,7 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string };
+type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number };
 type Cust = { id: number; name: string; phone?: string | null };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
@@ -110,6 +110,9 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
 
 function Sell({ shift }: { shift: any }) {
   const [moveOpen, setMoveOpen] = useState(false);
+  // N4: bì cân — chỉ hiện khi bật cài đặt; qty trên giao diện là khối lượng CẢ bì, gửi lên là khối lượng tịnh + bì
+  const tare = useAsync(async () => { try { return await get("/tare-types", undefined, { silent: true }); } catch { return { enabled: false, items: [] }; } }, []);
+  const tareOf = (l: Line) => (tare.data?.enabled && l.tareId ? (tare.data.items.find((t: any) => t.id === l.tareId)?.tareMilli ?? 0) : 0);
   const auth = useAuth();
   const can = useCan();
   const [tabs, setTabs] = useState<Cart[]>(saved.tabs);
@@ -212,7 +215,7 @@ function Sell({ shift }: { shift: any }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customer?.id, prodKey]);
   const shown = useMemo(() => lines.map((l) => (custPrices[l.product.id] != null ? { ...l, product: { ...l.product, price: custPrices[l.product.id] } } : l)), [lines, custPrices]);
-  const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(l.qty * unitPrice(l.product, l.unit)) - l.discount, 0), [shown]);
+  const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
   const total = Math.max(0, subtotal - discount) + chargesTotal;
   totalRef.current = total;
@@ -318,7 +321,7 @@ function Sell({ shift }: { shift: any }) {
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
-    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, ...(l.discount ? { discount: l.discount } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
+    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(discount ? { discount } : {}),
     ...(charges.length ? { charges: charges.map((c) => ({ ...(c.chargeTypeId ? { chargeTypeId: c.chargeTypeId } : { name: c.name }), amount: c.amount })) } : {}),
@@ -399,6 +402,10 @@ function Sell({ shift }: { shift: any }) {
                       </div>
                       <div className="row" style={{ justifyContent: "flex-end" }}>
                         <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
+                        {tare.data?.enabled && l.product.sellByWeight && (
+                          <select className="input" style={{ width: 120 }} aria-label={`Trừ bì ${l.product.name}`} value={l.tareId ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, tareId: e.target.value ? Number(e.target.value) : undefined } : x)))}>
+                            <option value="">Không trừ bì</option>{tare.data.items.map((t: any) => <option key={t.id} value={t.id}>{t.name} −{t.tareMilli}g</option>)}
+                          </select>)}
                         <input className="input" style={{ width: 130, minHeight: 36 }} maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="Ghi chú (chọn quả to…)" value={l.note ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, note: e.target.value } : x)))} />
                         <Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button>
                       </div>

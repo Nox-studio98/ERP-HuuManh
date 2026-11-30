@@ -13,6 +13,7 @@ import { ExchangeForm } from "./Exchange";
 import { CorrectionForm } from "./OrderCorrection";
 import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
+import { OrderExtras } from "./ban-le/OrderExtras";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
@@ -118,7 +119,7 @@ export default function Orders() {
           : list.loading ? <Spinner /> : (
             <DataTable rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
               hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
-              footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.rowsTotal}` : ""} phiếu`}
+              footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.rowsTotal}` : ""} phiếu${sum ? ` · Tổng cộng: bán ${money(sum.saleTotal)} − trả ${money(sum.returnTotal)} = ${money(sum.revenue)}` : ""}`}
               cols={cp.cols} />
           )}
       </SplitLayout>
@@ -178,6 +179,7 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: number; onClose: 
             <div className="grand"><span>Tổng</span><span className="money">{money(d.total)}</span></div>
             {(d.payments ?? []).map((p: any, i: number) => <div key={i}><span className="muted">{METHODS[p.method] ?? p.method}</span><span className="money">{money(p.amount)}</span></div>)}
           </div>
+          <OrderExtras d={d} />
           <div className="row wrap">
             <Button variant="soft" onClick={() => { o.reload(); setMode("receipt"); }}>In lại</Button>{/* tải lại để QR/số còn nợ trên phiếu là số hiện tại */}
             <Button variant="ghost" onClick={() => shareReceipt(d)}>Chia sẻ</Button>
