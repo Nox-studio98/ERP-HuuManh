@@ -345,7 +345,7 @@ try {
   ok("màn Tài khoản khách tải được");
   assert((await o.page.getByLabel("Thông báo đơn online mới").count()) === 0, "không có khoá VAPID → ẩn công tắc push");
   await go(o.page, "/approvals");
-  await o.page.locator("main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
+  await o.page.locator("#main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
   ok("hộp Duyệt tải được");
 
   step("Màn hình rộng 1280x800");
