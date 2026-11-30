@@ -15,6 +15,8 @@ import { SHIFT_CASH_KINDS } from "../services/shift-cash";
 import { PIN_RE, hashPin, pinEnabled, verifyApproverPin } from "../services/approval-pin";
 import { parseBody } from "../services/http";
 import { CLEARING_FUND_TYPES } from "../services/finance-reports";
+import { FUND_ORDER_OK } from "../services/fund-sql";
+import { vnDayRangeUtc, parseDayRange } from "../lib/time";
 
 /** Nhóm Bán lẻ (KiotViet-gap): PIN duyệt tại quầy (N6), bì cân (N4), thu/chi két trong ca (N9), QR quầy thiếu/thủ công (N1). */
 export const posBanLeRoutes = new Hono<AppBindings>();
@@ -252,4 +254,50 @@ posBanLeRoutes.get("/shifts/deposit-funds", requirePerm("pos.shift"), async (c) 
   const cur = await c.env.DB.prepare(`SELECT fund_id FROM shifts WHERE user_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1`).bind(c.get("user").id).first<{ fund_id: number }>();
   const { results } = await c.env.DB.prepare(`SELECT id, name, type FROM funds WHERE active = 1 AND id <> ? ORDER BY type, id`).bind(cur?.fund_id ?? 0).all<{ id: number; name: string; type: string }>();
   return c.json({ items: results.filter((f) => !CLEARING_FUND_TYPES.includes(f.type)) });
+});
+
+/**
+ * Sổ quỹ có số dư luỹ kế (M20): mỗi dòng là một phiếu thu/chi đã ghi sổ hoặc một khoản thanh toán đơn vào quỹ, theo thời gian.
+ * Quỹ đầu kỳ = số dư trước ngày bắt đầu; tồn quỹ = đầu kỳ + thu − chi. Phiếu đảo hiện như phiếu ngược chiều. Chỉ đọc.
+ */
+posBanLeRoutes.get("/funds/:id/ledger", requirePerm("finance.view"), async (c) => {
+  const id = Number(c.req.param("id"));
+  const q = c.req.query();
+  const db = c.env.DB;
+  const fund = await db.prepare(`SELECT id, name, type FROM funds WHERE id = ?`).bind(id).first<any>();
+  if (!fund) throw notFound("fund_not_found", "Không tìm thấy quỹ");
+  const range = parseDayRange(q.from, q.to);
+  if (!range) throw new AppError(422, "validation_error", "Cần from và to (YYYY-MM-DD)");
+  const { from } = vnDayRangeUtc(range.from);
+  const { to } = vnDayRangeUtc(range.to);
+  const sens = can(c.get("user").role, "hr.sensitive");
+  const rows = (
+    await db
+      .prepare(
+        `SELECT * FROM (
+           SELECT v.created_at AS at, v.code AS code, 'voucher' AS source, CASE WHEN v.reverses_id IS NOT NULL THEN 1 ELSE 0 END AS reversal, v.direction AS direction, v.amount AS amount,
+                  COALESCE(v.counterparty, v.note, cc.name) AS label, cc.name AS category
+             FROM cash_vouchers v LEFT JOIN cash_categories cc ON cc.id = v.category_id
+            WHERE v.fund_id = ?1 AND v.status = 'posted' ${sens ? "" : "AND COALESCE(v.ref_type,'') NOT IN ('payroll_item','salary_advance','payroll') AND COALESCE(cc.code,'') <> 'LUONG'"}
+           UNION ALL
+           SELECT p.created_at, o.code, 'payment', 0, CASE WHEN p.amount >= 0 THEN 'in' ELSE 'out' END, ABS(p.amount), 'Thanh toán đơn ' || o.code, 'Bán hàng'
+             FROM payments p JOIN orders o ON o.id = p.order_id
+            WHERE p.fund_id = ?1 AND p.status = 'confirmed' AND ${FUND_ORDER_OK}
+         ) WHERE at < ?2 ORDER BY at, code`,
+      )
+      .bind(id, to)
+      .all<any>()
+  ).results;
+  // Số dư luỹ kế dùng đúng quy tắc số dư quỹ của GET /funds (cộng theo chiều ghi trên từng phiếu).
+  let bal = 0;
+  let opening = 0, totalIn = 0, totalOut = 0;
+  const out: any[] = [];
+  for (const r of rows) {
+    const delta = r.direction === "in" ? r.amount : -r.amount;
+    if (r.at < from) { opening += delta; bal += delta; continue; }
+    bal += delta;
+    if (delta > 0) totalIn += delta; else totalOut += -delta;
+    out.push({ at: r.at, code: r.code, source: r.source, reversal: !!r.reversal, direction: r.direction, amount: r.amount, label: r.label, category: r.category, balance: bal });
+  }
+  return c.json({ fund, from: range.from, to: range.to, opening, totalIn, totalOut, closing: bal, items: out });
 });

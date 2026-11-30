@@ -299,3 +299,19 @@ describe("N1: QR quầy nhận thiếu / xác nhận thủ công", () => {
     void ACCOUNT;
   });
 });
+
+describe("M20: sổ quỹ có số dư luỹ kế", () => {
+  it("đầu kỳ + thu − chi = tồn quỹ khớp /funds; thu ngân không xem được", async () => {
+    const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const led = await api("owner", "GET", `${V}/funds/1/ledger?from=${day}&to=${day}`);
+    expect(led.status).toBe(200);
+    expect(led.body.opening + led.body.totalIn - led.body.totalOut).toBe(led.body.closing);
+    const funds = (await api("owner", "GET", `${V}/funds`)).body.items.find((f: any) => f.id === 1);
+    expect(led.body.closing).toBe(funds.balance);
+    const last = led.body.items[led.body.items.length - 1];
+    expect(last.balance).toBe(led.body.closing);
+    expect(led.body.items.some((r: any) => r.source === "payment")).toBe(true);
+    expect((await api("cashier", "GET", `${V}/funds/1/ledger?from=${day}&to=${day}`)).status).toBe(403);
+    expect((await api("owner", "GET", `${V}/funds/999/ledger?from=${day}&to=${day}`)).status).toBe(404);
+  });
+});
