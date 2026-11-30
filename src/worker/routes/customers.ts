@@ -10,6 +10,7 @@ import { guarded, pageParams } from "../services/http";
 import { assertStmt } from "../services/guard";
 import { getSettingInt } from "../services/settings";
 import { registerApprovalHandler } from "../services/approval-registry";
+import { nextBranchCode } from "../services/branch-code";
 
 export const customerRoutes = new Hono<AppBindings>();
 
@@ -92,16 +93,6 @@ async function nextCustomerCode(db: D1Database) {
     .prepare(`INSERT INTO doc_sequences(prefix, day, seq) VALUES ('KH','-',1) ON CONFLICT(prefix, day) DO UPDATE SET seq = seq + 1 RETURNING seq`)
     .first<{ seq: number }>();
   return `KH-${String(r!.seq).padStart(4, "0")}`;
-}
-
-/** Mã chi nhánh kế tiếp của khách: <mã khách>-CN01, -CN02… (bỏ qua số đã dùng, kể cả mã nhập tay trong `taken`). */
-function nextBranchCode(customerCode: string, taken: Set<string>) {
-  let n = 1;
-  for (const t of taken) {
-    const m = t.startsWith(`${customerCode}-CN`) ? /^\d+$/.exec(t.slice(customerCode.length + 3)) : null;
-    if (m) n = Math.max(n, Number(m[0]) + 1);
-  }
-  return `${customerCode}-CN${String(n).padStart(2, "0")}`;
 }
 
 const SEL = `SELECT cu.*, g.name AS group_name, u.full_name AS owner_name

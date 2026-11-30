@@ -74,9 +74,9 @@ Theo `docs/GO-LIVE.md` Bước 3. Làm trên `https://app.rauhuyhung.com`:
 ## Audit đợt 11 (30/11): đã sửa ở nhánh `claude/audit-fixes`, phần còn lại
 Chi tiết bảng mã A11-01..13 ở `docs/audit/README.md`. Việc còn lại / quyết định:
 - **A11-12 — thuế mặc định 5% (chủ đã chốt GIỮ):** `product.default_vat_bp` = 5% tự áp cho hàng chưa đặt thuế riêng, gồm báo giá cũ (không thuế theo dòng) khi chuyển thành đơn, đơn lặp cũ từ lần sinh kế tiếp, nhập hàng loạt và cổng khách sỉ. Hệ quả cần biết: tổng đơn sinh từ báo giá cũ đã gửi khách (không thuế) cao hơn tổng báo giá 5%; hai tham số cùng nhãn "Thuế suất GTGT mặc định" (`invoice.vat_rate_bp` cho đơn cũ, `product.default_vat_bp` cho đơn mới) dễ nhầm; nếu chủ đang đặt `invoice.vat_rate_bp = 0` thì migration 0054 không kế thừa giá trị đó. Chủ xác nhận lại trước go-live; việc nên làm sau: đổi nhãn hai tham số, thông báo trên màn báo giá cũ/đơn lặp.
-- **A11-11 — nợ kỹ thuật:** `src/web/screens/b2b/bulk/ImageMode.tsx:42-43` cắt dải ảnh PNG ≤ 2,3 triệu ký tự, ngược lại JPEG 0.92 không kiểm lại độ dài, trong khi server nhận tối đa 2,5 triệu ký tự/dải (`bulk-image.ts`) → ảnh lớn nhiều màu có thể bị 422 chung chung sau khi chờ. Cần vòng lặp giảm chất lượng/tỉ lệ tới khi vừa và kiểm tổng 12 MB trước khi gửi; làm khi đo ảnh thật.
-- **A11-13 — nợ kỹ thuật:** smoke test sau deploy trong `.github/workflows/ci.yml` chấp nhận ERP 200/302/401/403 và website `/robots.txt` 200/403/503, nên bản deploy hỏng nhưng trả 403/503 vẫn qua. Cần thêm một route công khai trả nội dung xác định (ví dụ `/api/health` → `{"ok":true}`) hoặc dùng service token của Access cho ERP.
-- **A11-09 — còn tồn:** khách tạo bằng nhập Excel (`import-excel.ts`) có địa chỉ không mã chi nhánh; cần sinh `<mã khách>-CN01` trong lệnh INSERT.
+- **A11-11 — đã sửa (30/11):** `ImageMode.tsx` giảm dần chất lượng/kích thước JPEG cho vừa 2,5 triệu ký tự/dải và kiểm tổng 12 MB trước khi gửi (`fitTileEncoding`, `tilesSizeError` trong `image-grid.ts`). Vẫn nên đo với ảnh thật.
+- **A11-13 — đã sửa (30/11):** smoke test website kiểm `/api/health` phải 200 và `"ok":true`; ERP giữ 302/401/403, nếu 200 thì body phải có `"ok":true`.
+- **A11-09 — đã sửa (30/11):** địa chỉ của khách nhập Excel có mã `<mã khách>-CN01`.
 
 ## Nợ kỹ thuật: e2e/gaps2.mjs chập chờn ở bước "form xin nghỉ của NV" (30/11)
 - Triệu chứng: assert `form xin nghỉ của NV có loại nghỉ mới từ API` đôi khi thấy danh sách loại nghỉ chưa có "Nghỉ cưới" vừa tạo (chỉ Phép năm, Nghỉ ốm, Nghỉ không lương).

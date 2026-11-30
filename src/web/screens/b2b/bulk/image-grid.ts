@@ -181,6 +181,38 @@ export function tileScale(g: Geom, plan: TilePlan): number {
   return Math.max(0.5, f);
 }
 
+// ---------------------------------------------------------------- giới hạn kích thước gửi lên (A11-11)
+
+/** Khớp `MAX_TILE_BYTES` / `MAX_TOTAL_BYTES` ở src/worker/routes/bulk-image.ts (đếm theo độ dài chuỗi data URL). */
+export const MAX_TILE_CHARS = 2_500_000;
+export const MAX_TOTAL_CHARS = 12_000_000;
+const JPEG_QUALITIES = [0.92, 0.8, 0.7, 0.6];
+const FIT_SCALES = [1, 0.85, 0.7, 0.55, 0.4];
+
+/**
+ * Chọn cách mã hoá một dải cho vừa `max` ký tự: PNG (chữ rõ) → JPEG chất lượng 0.92→0.8→0.7→0.6 → thu nhỏ rồi thử lại JPEG.
+ * `encode(kind, scale, quality)` vẽ dải ở tỉ lệ `scale` (1 = kích thước gốc) và trả data URL. Trả null nếu thu nhỏ hết mức vẫn quá.
+ */
+export function fitTileEncoding(encode: (kind: "png" | "jpeg", scale: number, quality?: number) => string, max = MAX_TILE_CHARS): string | null {
+  const png = encode("png", 1);
+  if (png.length <= max) return png;
+  for (const scale of FIT_SCALES) {
+    for (const q of JPEG_QUALITIES) {
+      const out = encode("jpeg", scale, q);
+      if (out.length <= max) return out;
+    }
+  }
+  return null;
+}
+
+/** Thông báo lỗi tiếng Việt nếu các dải đã mã hoá vượt giới hạn máy chủ; null nếu ổn. */
+export function tilesSizeError(tiles: (string | null)[], maxTile = MAX_TILE_CHARS, maxTotal = MAX_TOTAL_CHARS): string | null {
+  if (tiles.some((t) => t === null)) return "Một dải ảnh vẫn quá lớn dù đã giảm chất lượng và thu nhỏ. Hãy cắt gọn vùng bảng (bỏ phần thừa) hoặc chụp lại với độ phân giải thấp hơn.";
+  const total = tiles.reduce((s, t) => s + (t as string).length, 0);
+  if (tiles.some((t) => (t as string).length > maxTile) || total > maxTotal) return `Ảnh quá lớn để gửi (${(total / 1_000_000).toFixed(1)} MB, tối đa ${maxTotal / 1_000_000} MB). Hãy cắt gọn vùng bảng hoặc chia thành nhiều ảnh nhỏ.`;
+  return null;
+}
+
 // ---------------------------------------------------------------- vạch ↔ mẫu bảng
 
 /** Áp mẫu đã lưu (tỉ lệ theo chiều rộng ảnh) lên ảnh mới; mỗi vạch bám vào vạch dò được gần nhất trong `snap` px. */

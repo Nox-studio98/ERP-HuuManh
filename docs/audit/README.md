@@ -150,11 +150,11 @@ Rà toàn bộ diff từ bản production `v1.0.1` tới `main` sau khi gộp #3
 | A11-06 | Nhỏ | Thuế suất đầu hoá đơn sai khi lẫn mức/KCT/0% | **Đã sửa** — đầu hoá đơn = mức chung của mọi dòng (KCT = -1), lẫn mức thì 0 và MISA ghi "Nhiều mức"; `test/a11-invoice.test.ts` |
 | A11-07 | Nhỏ | Báo cáo GTGT đếm trùng hoá đơn nhiều mức | **Đã sửa** — `COUNT(DISTINCT)` toàn kỳ |
 | A11-08 | Nhỏ | `PUT /cms/site` cho `products.write` đổi MST/tên hộ kinh doanh/dòng pháp lý | **Đã sửa** — ba trường pháp lý đòi `settings.manage` (như `PUT /settings`), giao diện khoá ô; test trong `cms-site.test.ts` |
-| A11-09 | Nhỏ | Khách tạo bằng nhập Excel không có mã chi nhánh (`code = NULL`) | **Còn tồn** (chưa sửa, ngoài phạm vi đợt này) |
+| A11-09 | Nhỏ | Khách tạo bằng nhập Excel không có mã chi nhánh (`code = NULL`) | **Đã sửa** — INSERT địa chỉ của nhập Excel có `code = <mã khách>-CN01` (helper `services/branch-code.ts` dùng chung với `routes/customers.ts`); test trong `import-excel.test.ts` |
 | A11-10 | Nhỏ | `/api/delivery/zones` bị cache 5 phút | **Đã sửa** — 30 giây; middleware chỉ cho allowlist route công khai tự đặt cache |
-| A11-11 | Nhỏ | Giao diện cắt dải ảnh có thể vượt 2,5 MB/dải của server | **Nợ kỹ thuật** (ghi ở `docs/WIP.md`, chưa tái hiện với ảnh thật) |
+| A11-11 | Nhỏ | Giao diện cắt dải ảnh có thể vượt 2,5 MB/dải của server | **Đã sửa** — `fitTileEncoding` (PNG → JPEG 0.92/0.8/0.7/0.6 → thu nhỏ) + `tilesSizeError` kiểm tổng trước khi POST, báo lỗi tiếng Việt; test trong `bulk-image.test.ts` |
 | A11-12 | Cần xác minh | Thuế mặc định 5% tự áp cho báo giá cũ chuyển đơn, đơn lặp cũ, nhập hàng loạt, cổng khách sỉ | **Chủ đã chốt giữ 5%** — ghi rõ ở `docs/WIP.md`; khuyến nghị: giải thích trên màn đơn lặp/báo giá cũ, đổi nhãn hai tham số cùng tên "Thuế suất GTGT mặc định" |
-| A11-13 | Cần xác minh | CI smoke test sau deploy quá lỏng (chấp nhận 403/503) | **Nợ kỹ thuật** (ghi ở `docs/WIP.md`) |
+| A11-13 | Cần xác minh | CI smoke test sau deploy quá lỏng (chấp nhận 403/503) | **Đã sửa** — smoke test website kiểm `/api/health` phải 200 và `"ok":true` (bỏ 403/503); ERP giữ 302/401/403, nếu 200 thì body phải có `"ok":true` |
 
 Quyết định liên quan: doanh thu/lãi gộp/hoa hồng theo tiền hàng CHƯA thuế; công nợ, hoá đơn và hạn mức nợ theo tổng ĐÃ GỒM thuế.
 Còn ghi nhận thêm (không tính mức): đổi mã khách đồng thời trả 500 thay vì 409; PDF báo giá đã cache còn mã khách cũ; `/shop-info` (bảng `stores`) và website (`shop.address`) hai nguồn địa chỉ; banner/ảnh CMS ghi dữ liệu rồi audit bằng lệnh riêng (vi phạm quy ước từ trước #34).
