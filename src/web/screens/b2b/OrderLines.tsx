@@ -4,6 +4,7 @@ import { get, items } from "../../api";
 import { Badge, Button, Input, MoneyInput, Sheet, Spinner, useDebounced } from "../../components/ui";
 import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
+import { fallbackVatBp } from "./vat-default";
 
 /** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT). */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
@@ -40,15 +41,27 @@ export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
     ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}),
   }));
 
+let defaultVatCache: number | null = null;
+/** Ghi nhớ product.default_vat_bp từ phản hồi GET /products (mọi nơi gọi danh sách hàng đều có thể cập nhật). */
+export function noteDefaultVat(r: any) { if (typeof r?.defaultVatBp === "number") defaultVatCache = r.defaultVatBp; }
+
 /** Báo giá + thuế suất cho một mặt hàng (giá bảng sỉ, hoặc gợi ý từ giá nhập khi chưa có giá). */
 export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; customerId?: number | null }, init?: { qty?: number; unit?: string; vat?: number }): Promise<GridLine> {
-  let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined, vat = 500;
+  let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined;
+  // A11-03: mặc định theo hàng (vatRateBp) ?? tham số product.default_vat_bp, không ghi cứng 5%; quote thành công thì lấy thuế quote trả về
+  let vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
   try {
     const r = await get("/prices/quote", { productId: p.id, channel: "b2b", customerGroupId: ctx.groupId ?? undefined, customerId: ctx.customerId ?? undefined }, { silent: true });
     listPrice = r?.unitPrice ?? null;
-    vat = r?.vatRateBp ?? 500;
+    vat = r?.vatRateBp ?? vat;
     if (r?.source === "suggested") { source = "suggested"; sug = { suggested: r.suggested, marginBp: r.marginBp, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier }; } else if (listPrice != null) source = "price_list";
-  } catch { /* chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá */ }
+  } catch {
+    // chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá: thuế theo hàng; hàng chưa đặt thuế riêng mà chưa biết mặc định → hỏi một lần
+    if (p.vatRateBp == null && defaultVatCache == null) {
+      try { noteDefaultVat(await get("/products", { limit: 1 }, { silent: true })); } catch { /* giữ 5% */ }
+      vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
+    }
+  }
   return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
 }
 
@@ -63,13 +76,13 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);
   const [rows, setRows] = useState<(ProductLite & { vatRateBp?: number | null })[] | null>(null);
-  const [defVat, setDefVat] = useState(500);
+  const [defVat, setDefVat] = useState(defaultVatCache ?? 500);
   const [sel, setSel] = useState<Map<number, ProductLite>>(new Map());
   useEffect(() => { if (open) { setSel(new Map()); setQ(""); } }, [open]);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
+    get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); noteDefaultVat(r); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
     return () => { live = false; };
   }, [dq, open]);
   const toggle = (p: ProductLite) => setSel((m) => { const n = new Map(m); n.has(p.id) ? n.delete(p.id) : n.set(p.id, p); return n; });
