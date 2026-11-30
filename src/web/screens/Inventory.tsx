@@ -7,7 +7,8 @@ import { DOC_STATUS, DOC_TYPES, fmtDate, fmtDateTime, money, qtyText, todayVN, u
 import { useUnitMap } from "../units";
 import { useCan } from "../store";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, rangeOf, usePagedList, type DateRange } from "../components/list";
-import { navigate } from "../router";
+import { navigate, useSearch } from "../router";
+import { AttachmentsPanel, BulkCountDialog, CopyDocButton, ExpiryTab, MergeCountDialog, WasteReport } from "./hh/InventoryExt";
 import type { Product } from "./Pos";
 import ReceivePoSheet from "./d4/ReceivePo";
 import CountImportSheet from "./CountImport";
@@ -19,8 +20,10 @@ const pname = (x: any) => x.productName ?? x.name ?? `#${x.productId}`;
 
 export default function Inventory() {
   const can = useCan();
-  const [tab, setTab] = useState<"alerts" | "docs" | "trace">("alerts");
-  const [editor, setEditor] = useState<{ type?: string; id?: number } | null>(null);
+  const sp = new URLSearchParams(useSearch());
+  const [tab, setTab] = useState<"alerts" | "expiry" | "docs" | "waste" | "trace">(sp.get("trace") ? "trace" : sp.get("tab") === "expiry" ? "expiry" : "alerts");
+  const [editor, setEditor] = useState<{ type?: string; id?: number } | null>(sp.get("doc") ? { type: sp.get("doc")! } : sp.get("open") ? { id: Number(sp.get("open")) } : null);
+  const [merging, setMerging] = useState(false);
   const [rev, setRev] = useState(0);
   const [recvPo, setRecvPo] = useState(false);
   return (
@@ -33,13 +36,17 @@ export default function Inventory() {
             <Button variant="soft" onClick={() => setEditor({ type: "waste" })}>Huỷ hàng</Button>
             <Button variant="soft" onClick={() => setEditor({ type: "internal_use" })}>Xuất dùng nội bộ</Button>
             <Button variant="soft" onClick={() => setEditor({ type: "count" })}>Kiểm kê</Button>
+            <Button variant="soft" onClick={() => setMerging(true)}>Gộp kiểm kê</Button>
             <Button variant="soft" onClick={() => setEditor({ type: "transfer" })}>Chuyển kho</Button>
           </>
         )} />
-      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "alerts", label: "Cảnh báo" }, { v: "docs", label: "Chứng từ" }, { v: "trace", label: "Truy vết lô" }]} />
+      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "alerts", label: "Cảnh báo" }, { v: "expiry", label: "Lô – HSD" }, { v: "docs", label: "Chứng từ" }, { v: "waste", label: "Hao hụt" }, { v: "trace", label: "Truy vết lô" }]} />
       {tab === "alerts" && <Alerts key={rev} onGoDocs={() => setTab("docs")} />}
       {tab === "docs" && <Docs key={rev} onOpen={(id) => setEditor({ id })} onCreate={() => setEditor({ type: "receipt" })} />}
-      {tab === "trace" && <Trace />}
+      {tab === "expiry" && <ExpiryTab key={rev} onWaste={() => setEditor({ type: "waste" })} />}
+      {tab === "waste" && <WasteReport key={rev} />}
+      {tab === "trace" && <Trace initial={sp.get("trace") ?? ""} />}
+      {merging && <MergeCountDialog onClose={() => setMerging(false)} onDone={() => { setMerging(false); setRev((r) => r + 1); setTab("docs"); }} />}
       {recvPo && <ReceivePoSheet onClose={() => { setRecvPo(false); setRev((r) => r + 1); }} />}
       {editor && <DocEditor {...editor} onClose={() => { setEditor(null); setRev((r) => r + 1); }} />}
     </div>
@@ -190,6 +197,7 @@ function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: number;
   const [receiving, setReceiving] = useState(false);
   const [returning, setReturning] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [bulkCount, setBulkCount] = useState(false);
   const can = useCan();
   const d = doc.data && pmap ? withShown(doc.data, pmap) : doc.data;
   const editable = !d || d.status === "draft";
@@ -228,6 +236,11 @@ function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: number;
             { key: "e", label: type === "waste" ? "Lý do" : "HSD", render: (l) => (type === "waste" ? REASONS.find((r) => r[0] === l.reason)?.[1] ?? l.reason ?? "—" : fmtDate(l.expiresAt)) },
             ...(editable ? [{ key: "x", label: "", render: (l: any) => <Button size="sm" variant="ghost" aria-label="Xoá dòng" onClick={async () => { try { await api_del(id, l.id); doc.reload(); } catch {} }}>✕</Button> }] : []),
           ]} />
+          {d.mergedInto && <Banner>Phiếu này đã được gộp vào phiếu khác nên không ghi sổ được.</Banner>}
+          {type === "waste" && <AttachmentsPanel docId={d.id} editable={d.status === "draft" || d.status === "pending_approval"} attachments={d.attachments ?? []} onChanged={doc.reload} />}
+          {bulkCount && <BulkCountDialog docId={d.id} onClose={() => setBulkCount(false)} onDone={() => { setBulkCount(false); doc.reload(); }} />}
+          {editable && type === "count" && can("inventory.write") && <Button variant="soft" onClick={() => setBulkCount(true)}>Thêm hàng theo nhóm</Button>}
+          {type !== "receipt" && can("inventory.write") && <div><CopyDocButton docId={d.id} onCopied={(nid) => setId(nid)} /></div>}
           {importing && d && <CountImportSheet docId={d.id} docCode={d.code} onClose={() => setImporting(false)} onDone={() => { setImporting(false); doc.reload(); }} />}
           {editable && type === "count" && can("inventory.write") && !adding && <Button variant="soft" onClick={() => setImporting(true)} data-testid="count-import-open">Nhập kết quả từ Excel / CSV</Button>}
           {editable && (adding ? <LineForm type={type} docId={id} onDone={() => { setAdding(false); doc.reload(); }} onCancel={() => setAdding(false)} /> : <Button variant="soft" onClick={() => setAdding(true)}>+ Thêm dòng (quét / tìm)</Button>)}
@@ -426,8 +439,8 @@ const fmtVal = (k: string, v: any) => (typeof v === "string" && /At$|^at$|Date$/
 
 const MOVE: Record<string, string> = { receipt: "Nhập kho", sale: "Bán", return: "Trả hàng", waste: "Huỷ hàng", adjust: "Điều chỉnh", transfer_in: "Nhận chuyển kho", transfer_out: "Xuất chuyển kho" };
 /** Backend: { lot, receipt:{code,postedAt,supplierName,supplierRef}|null, moves[{at,moveType,qtyDeltaMilli}], orders[{code,kind,channel,status,createdAt,qtyMilli}] } */
-function Trace() {
-  const [code, setCode] = useState("");
+function Trace({ initial = "" }: { initial?: string }) {
+  const [code, setCode] = useState(initial);
   const r = useAsync(async () => { if (!code) return null; try { return await get(`/stock/lots/${encodeURIComponent(code)}/trace`, undefined, { silent: true }); } catch { return null; } }, [code]);
   const pmap = useUnitMap();
   const d = r.data;

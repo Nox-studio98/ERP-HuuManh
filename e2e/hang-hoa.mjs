@@ -1,0 +1,305 @@
+// E2E nhóm Hàng hoá / Giá / Kho (đối chiếu KiotViet, giao diện Astryx). Chạy trên DB MỚI:
+//   AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/e-hh 9663
+//   BASE=http://localhost:9663 SHOTS=1 OUT=<thư mục ảnh> node e2e/hang-hoa.mjs
+// Biến: BASE, OWNER_USER / OWNER_PASS, SHOTS=0 bỏ chụp ảnh, OUT thư mục ảnh (mặc định docs/screenshots).
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const BASE = process.env.BASE ?? "http://localhost:8787";
+const OWNER = { u: process.env.OWNER_USER ?? "chu", p: process.env.OWNER_PASS ?? "ChuCuaHang-2026" };
+const SHOTS = process.env.SHOTS !== "0";
+const OUT = process.env.OUT ?? join(dirname(fileURLToPath(import.meta.url)), "..", "docs", "screenshots");
+if (SHOTS) mkdirSync(OUT, { recursive: true });
+const RUN = Date.now().toString(36).slice(-5);
+const failures = [];
+const fail = (m) => { failures.push(m); console.error("  ✗ " + m); };
+const ok = (t) => console.log("  ✓ " + t);
+let stepNo = 0;
+const step = (t) => console.log(`\n[${String(++stepNo).padStart(2, "0")}] ${t}`);
+function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert: " + m); } ok(m); }
+const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
+
+const browser = await chromium.launch();
+const common = { serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh", acceptDownloads: true };
+const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, ...common };
+const mobile = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...common };
+const ctx = await browser.newContext(desktop);
+const page = await ctx.newPage();
+page.setDefaultTimeout(9000);
+const allowed = [];
+page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) fail(`console.error: ${m.text()}`); });
+page.on("pageerror", (e) => fail(`pageerror: ${e.message}`));
+page.on("response", (r) => {
+  const u = new URL(r.url());
+  if (!u.pathname.startsWith("/api/") || r.status() < 400) return;
+  if (r.status() === 401 && /auth\/me$/.test(u.pathname)) return;
+  const i = allowed.findIndex((a) => a.status === r.status() && a.re.test(u.pathname));
+  if (i >= 0) { allowed.splice(i, 1); return; }
+  fail(`${r.request().method()} ${u.pathname} → ${r.status()} (không dự kiến)`);
+});
+const allow = (status, re) => allowed.push({ status, re });
+const api = async (method, path, body) => {
+  const r = await ctx.request.fetch(BASE + "/api/v1" + path, { method, headers: hdr, data: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await r.text();
+  return { status: r.status(), body: t ? JSON.parse(t) : null };
+};
+const must = async (method, path, body) => { const r = await api(method, path, body); if (r.status >= 300) throw new Error(`${method} ${path} → ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+const go = async (path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
+const goProducts = async () => { await go("/products"); await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG); await page.waitForTimeout(600); };
+const shot = async (name, p = page) => {
+  if (!SHOTS) return;
+  await p.locator(".toast").first().waitFor({ state: "detached", timeout: 7000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: join(OUT, `hh-${name}.png`) });
+};
+const toastOk = (re) => page.locator(".toast").filter({ hasText: re }).first().waitFor();
+const tab = (v) => page.locator(`[data-tab-value="${v}"]`);
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const RUN_TAG = `HH-${RUN}`;
+const iso = (d) => new Date(Date.now() + d * 86400000).toISOString();
+
+try {
+  step("Đăng nhập chủ + dựng dữ liệu mẫu (rau củ quả: nhóm 2 cấp, lô, giá, bán, dịch vụ)");
+  await page.goto(BASE + "/");
+  await page.getByLabel("Tên đăng nhập").fill(OWNER.u);
+  await page.getByLabel("Mật khẩu").fill(OWNER.p);
+  await page.getByRole("button", { name: "Đăng nhập" }).click();
+  await page.locator("#main").waitFor();
+  const gRau = await must("POST", "/product-groups", { name: `Rau ăn lá ${RUN}` });
+  const gCai = await must("POST", "/product-groups", { name: `Rau cải ${RUN}`, parentId: gRau.id });
+  const gCu = await must("POST", "/product-groups", { name: `Củ quả ${RUN}` });
+  const sup = await must("POST", "/suppliers", { name: `Vựa Đà Lạt ${RUN}` });
+  const SP = [
+    // [tên, nhóm, đơn vị, giá bán, giá vốn, SL (kg), HSD (ngày), xuất xứ, bán/ngày (kg)]
+    ["Rau muống", gCai.id, "kg", 28000, 17000, 22, 2, "Củ Chi", 9],
+    ["Cải ngọt", gCai.id, "kg", 32000, 20000, 30, 3, "Đà Lạt", 6],
+    ["Xà lách búp", gRau.id, "kg", 45000, 29000, 12, 1, "Đà Lạt", 5],
+    ["Cà chua", gCu.id, "kg", 36000, 22000, 40, 6, "Lâm Đồng", 4],
+    ["Cà rốt", gCu.id, "kg", 30000, 18000, 55, 14, "Đà Lạt", 3],
+    ["Khoai tây", gCu.id, "kg", 34000, 21000, 80, 30, "Đà Lạt", 2],
+    ["Bí đỏ", gCu.id, "kg", 26000, 15000, 3, 10, "Long An", 1],
+    ["Nấm rơm", gRau.id, "kg", 90000, 61000, 6, 2, "Long An", 2],
+  ];
+  const made = [];
+  for (const [name, groupId, baseUnit, price, cost, q, hsd, origin, perDay] of SP) {
+    const p = await must("POST", "/products", { sku: `HH-${RUN}-${made.length + 1}`, name, groupId, baseUnit, sellByWeight: true, origin, minStockMilli: 10000, shelfLifeDays: hsd });
+    made.push({ ...p, name, price, cost, q, hsd, perDay });
+  }
+  const rc = await must("POST", "/stock-docs", { type: "receipt", locationId: 1, supplierId: sup.id, supplierRef: `NCC-${RUN}` });
+  for (const p of made) await must("POST", `/stock-docs/${rc.id}/lines`, { productId: p.id, unit: "kg", qty: p.q, unitCost: p.cost, expiresAt: iso(p.hsd) });
+  await must("POST", `/stock-docs/${rc.id}/post`);
+  await must("POST", "/prices/bulk", { priceListId: 1, items: made.map((p) => ({ productId: p.id, unitPrice: p.price })), overrideMargin: true, note: "giá mẫu E2E" });
+  // doanh số 14 ngày gần nhất (stock_moves 'sale') để tính "còn bán được": đi qua phiếu xuất dùng? Không có API trực tiếp → bán thật qua POS
+  const shift = await api("POST", "/shifts/open", { openingCash: 500000 });
+  if (shift.status < 300) {
+    for (const p of made.slice(0, 5)) {
+      const r = await api("POST", "/pos/orders", { clientUuid: crypto.randomUUID(), lines: [{ productId: p.id, unit: "kg", qty: p.perDay }], payments: [{ method: "cash", amount: p.price * p.perDay + 1000 }] });
+      if (r.status >= 300) console.log("  (bán mẫu lỗi " + r.status + ")");
+    }
+  }
+  const prods = Object.fromEntries(made.map((p) => [p.name, p]));
+  ok(`đã dựng ${made.length} mặt hàng + 1 phiếu nhập + doanh số mẫu`);
+
+  step("Danh sách hàng hoá: lọc trái, KPI, còn bán được, tìm kiếm");
+  await goProducts();
+  await page.locator("#main").getByRole("heading", { name: "Hàng hoá", level: 1 }).waitFor();
+  await page.getByText("Rau muống").first().waitFor();
+  await page.getByText("Bộ lọc").first().waitFor();
+  ok("danh sách + cột lọc trái hiển thị");
+  await shot("m1-danh-sach-1440");
+  const r1 = await api("GET", `/products?q=${encodeURIComponent("Rau muống")}`);
+  assert(r1.body.items[0].daysCover != null, "API trả daysCover cho hàng có doanh số");
+  await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("Cải ngọt");
+  await page.getByText("Cải ngọt").first().waitFor();
+  assert(await page.getByText("Rau muống").count() === 0, "tìm kiếm thu hẹp danh sách");
+  await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("");
+  await page.getByText("Rau muống").first().waitFor();
+  await page.getByText("Dưới tồn tối thiểu").first().click();
+  await page.getByText("Bí đỏ").first().waitFor();
+  assert(await page.getByText("Khoai tây").count() === 0, "KPI 'Dưới tồn tối thiểu' lọc đúng (Bí đỏ 3 kg)");
+  await page.getByRole("button", { name: "Xoá lọc" }).first().click();
+  await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG);
+
+  step("Xem nhanh một hàng: 4 tab (Thông tin / Tồn kho / Lô – HSD / Thẻ kho)");
+  await page.getByText("Rau muống").first().click();
+  await page.getByText("Mã vạch", { exact: true }).waitFor();
+  ok("panel xem nhanh mở, tab Thông tin");
+  await shot("m2-xem-nhanh-thong-tin-1440");
+  await tab("stock").click();
+  await page.getByText("Tổng khả dụng").waitFor();
+  await tab("lots").click();
+  await page.getByText(/HML\d+/).first().waitFor();
+  await shot("m2-xem-nhanh-lo-hsd-1440");
+  await tab("card").click();
+  await page.getByText("Tồn đầu").waitFor();
+  ok("tab Tồn kho, Lô – HSD, Thẻ kho có dữ liệu thật");
+  await page.keyboard.press("Escape");
+
+  step("Thêm Dịch vụ (phí giao hàng) rồi ngừng bán, xoá");
+  await page.getByRole("button", { name: "Thêm mới" }).click();
+  await page.getByRole("menuitem", { name: "Dịch vụ" }).click();
+  await shot("m4-form-dich-vu-1440");
+  await page.getByLabel("Tên dịch vụ (bắt buộc)").fill(`Phí giao hàng ${RUN}`);
+  await page.getByRole("spinbutton", { name: "Giá bán (₫)" }).fill("15000");
+  await page.getByRole("spinbutton", { name: "Giá bán (₫)" }).blur();
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await toastOk(/Đã lưu dịch vụ/);
+  const sv = (await api("GET", `/products?q=${encodeURIComponent("Phí giao hàng " + RUN)}`)).body.items[0];
+  assert(sv && sv.kind === "service" && sv.price === 15000, "dịch vụ được tạo kèm giá bán 15.000");
+  await page.getByText(`Phí giao hàng ${RUN}`).first().waitFor();
+  await page.getByRole("button", { name: "Thêm thao tác" }).click();
+  await page.getByRole("menuitem", { name: "Ngừng bán" }).click();
+  await shot("m6-ngung-ban-1440");
+  await page.getByRole("button", { name: "Ngừng bán", exact: true }).last().click();
+  await toastOk(/Đã ngừng bán/);
+  assert((await api("GET", `/products/${sv.id}`)).body.active === false, "dịch vụ đã ngừng bán");
+  await page.getByRole("button", { name: "Thêm thao tác" }).click();
+  await page.getByRole("menuitem", { name: "Xoá" }).click();
+  await page.getByRole("button", { name: "Xoá hàng" }).click();
+  await toastOk(/Đã xoá hàng/);
+  assert((await api("GET", `/products/${sv.id}`)).status === 404, "hàng chưa có chứng từ xoá được");
+
+  step("Chọn nhiều + thao tác hàng loạt (đổi nhóm), nhóm hàng, xuất file, in tem");
+  await goProducts();
+  await page.getByText("Rau muống").first().waitFor();
+  await page.getByRole("checkbox", { name: /Chọn.*Cà chua|Cà chua/ }).first().check();
+  await page.getByRole("checkbox", { name: /Chọn.*Cà rốt|Cà rốt/ }).first().check();
+  await page.getByText("Đã chọn 2 hàng").waitFor();
+  await shot("m7-chon-nhieu-1440");
+  await page.getByRole("button", { name: "Đổi nhóm" }).click();
+  await page.getByRole("combobox", { name: "Nhóm hàng mới" }).click().catch(() => {});
+  await page.getByRole("option", { name: new RegExp(`Rau ăn lá ${RUN}$`) }).first().click();
+  await page.getByRole("button", { name: "Đổi nhóm", exact: true }).last().click();
+  await toastOk(/Đã đổi nhóm/);
+  const cc = (await api("GET", `/products?q=${encodeURIComponent("Cà chua")}`)).body.items[0];
+  assert(cc.groupId === gRau.id, "Cà chua đã chuyển sang nhóm mới");
+  await page.getByRole("button", { name: "Quản lý nhóm" }).click();
+  await shot("m5-nhom-hang-1440");
+  await page.getByRole("button", { name: "Thêm nhóm" }).click();
+  await page.getByLabel("Tên nhóm").fill(`Nấm ${RUN}`);
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await toastOk(/Đã lưu nhóm hàng/);
+  await page.getByRole("button", { name: "Đóng" }).last().click();
+  // xuất file
+  await page.getByRole("button", { name: "Xuất file" }).first().click();
+  await shot("m10-xuat-file-1440");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Xuất file", exact: true }).last().click()]);
+  assert(/hang-hoa/.test(dl.suggestedFilename()), `tải được file xuất ${dl.suggestedFilename()}`);
+  await page.keyboard.press("Escape");
+  // in tem
+  await page.getByRole("button", { name: /In tem Rau muống/ }).click();
+  await page.getByText("Xem trước").waitFor();
+  await page.locator(".label-card").first().waitFor();
+  await shot("m8-in-tem-1440");
+  await page.getByRole("radio", { name: "Tem cân" }).click().catch(() => page.getByText("Tem cân").click());
+  await page.getByText(/kg ·/).first().waitFor();
+  ok("tem cân hiện khối lượng + thành tiền");
+  await page.keyboard.press("Escape");
+
+  step("Phân tích một hàng + kế hoạch đặt NCC");
+  await page.getByText("Rau muống").first().click();
+  await page.getByRole("button", { name: "Phân tích" }).click();
+  await page.getByText("Số lượng bán theo ngày").waitFor();
+  await shot("m11-phan-tich-1440");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  step("Giá: Đổi giá có công thức, Bảng giá có công thức, So sánh");
+  const sub = await must("POST", "/price-lists", { name: `Sỉ -10% ${RUN}`, channel: "b2b", kind: "group", priority: 5, customerGroupId: 2, baseListId: 1, formulaPctBp: -1000, roundTo: 1000, roundMode: "down", autoFollow: true, fillMissing: true });
+  await must("POST", `/price-lists/${sub.id}/apply-formula`, {});
+  await go("/prices");
+  await page.locator("#main").getByRole("heading", { name: "Giá", level: 1 }).waitFor();
+  await shot("m12-doi-gia-1440");
+  await tab("compare").click();
+  await page.getByText("Giá vốn BQ").first().waitFor();
+  await shot("m12-so-sanh-1440");
+  await page.getByRole("button", { name: /Giá ≤ giá vốn/ }).click();
+  await page.getByText(/Không có giá nào chạm vốn|Rau|Cà/).first().waitFor();
+  ok("tab So sánh + rà soát giá ≤ vốn");
+  await tab("lists").click();
+  await page.getByText(/−10%/).first().waitFor();
+  await shot("m13-bang-gia-1440");
+  await page.getByRole("button", { name: `Sỉ -10% ${RUN}` }).click();
+  await page.getByText("Công thức", { exact: true }).first().waitFor();
+  await shot("m13-bang-gia-cong-thuc-1440");
+  await page.keyboard.press("Escape");
+  // N11 chặn biên tối thiểu
+  const blocked = await api("POST", "/prices/bulk", { priceListId: 1, items: [{ productId: prods["Cà rốt"].id, unitPrice: 18000 }] });
+  assert(blocked.status === 422 && blocked.body.error.code === "below_min_margin", "giá ≤ vốn bị chặn bởi biên tối thiểu");
+
+  step("Kho: Lô – HSD, Hao hụt, gộp phiếu kiểm kê, ảnh chứng từ huỷ");
+  await go("/inventory");
+  await tab("expiry").click();
+  await page.getByText("Còn ≤ 2 ngày").waitFor();
+  await page.getByText(/HML\d+/).first().waitFor();
+  await shot("m14-lo-hsd-1440");
+  const d1 = await must("POST", "/stock-docs", { type: "count", locationId: 1 });
+  const d2 = await must("POST", "/stock-docs", { type: "count", locationId: 1 });
+  const lot = (await api("GET", `/stock/lots?productId=${prods["Cà chua"].id}`)).body.items[0];
+  await must("POST", `/stock-docs/${d1.id}/lines`, { lotId: lot.id, countedQty: 39, unit: "kg" });
+  await must("POST", `/stock-docs/${d2.id}/lines`, { lotId: lot.id, countedQty: 38.5, unit: "kg" });
+  await go("/inventory");
+  await page.getByRole("button", { name: "Gộp kiểm kê" }).click();
+  await shot("m15-gop-kiem-ke-1440");
+  for (const c of await page.getByRole("checkbox").all()) await c.check().catch(() => {});
+  await page.getByRole("button", { name: /Gộp \d+ phiếu/ }).click();
+  await page.getByText(/Đã tạo phiếu KK/).waitFor();
+  await page.getByText(/được đếm ở nhiều phiếu/).waitFor();
+  ok("gộp phiếu: lô đếm ở nhiều phiếu không cộng dồn, có cảnh báo");
+  await page.getByRole("button", { name: "Xong" }).click();
+  // phiếu huỷ lớn cần ảnh
+  const wd = await must("POST", "/stock-docs", { type: "waste", locationId: 1 });
+  const lotRm = (await api("GET", `/stock/lots?productId=${prods["Cà rốt"].id}`)).body.items[0];
+  await must("POST", `/stock-docs/${wd.id}/lines`, { lotId: lotRm.id, qty: 30, unit: "kg", reason: "heo" });
+  await go(`/inventory?open=${wd.id}`);
+  await page.getByText("Ảnh chứng từ").waitFor();
+  await shot("m18-xuat-huy-1440");
+  await page.getByRole("button", { name: "Ghi sổ" }).click();
+  await page.locator(".toast").filter({ hasText: /ảnh chứng từ/ }).first().waitFor();
+  ok("ghi sổ huỷ giá trị lớn bị chặn đến khi có ảnh");
+  allow(422, /stock-docs\/\d+\/post$/);
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "huy.png", mimeType: "image/png", buffer: png });
+  await page.locator('img[alt="Ảnh chứng từ"]').first().waitFor();
+  ok("ảnh chứng từ đã đính kèm");
+  await tab("waste").count();
+  await go("/inventory");
+  await tab("waste").click();
+  await page.getByText(/Chưa có hao hụt trong kỳ|Tổng hao hụt/).first().waitFor();
+  await shot("m18-bao-cao-hao-hut-1440");
+
+  step("Nhập Excel hàng hoá: cảnh báo 'Có thể trùng', chọn cột ghi đè");
+  await go("/import?kind=products");
+  const csv = "Mã hàng,Tên hàng,Đơn vị chính,Xuất xứ\r\n" + `NEW-${RUN},Rau muong,kg,Củ Chi\r\n`;
+  await page.locator('[data-testid="imp-file"]').setInputFiles({ name: "hh.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + csv) });
+  await page.getByText("Có thể trùng").first().waitFor();
+  await shot("m9-nhap-excel-1440");
+  ok("dòng tên gần giống 'Rau muống' được cảnh báo Có thể trùng");
+
+  if (SHOTS) {
+    step("Ảnh điện thoại 390px");
+    const mctx = await browser.newContext(mobile);
+    const mp = await mctx.newPage();
+    mp.setDefaultTimeout(9000);
+    await mp.goto(BASE + "/");
+    await mp.getByLabel("Tên đăng nhập").fill(OWNER.u);
+    await mp.getByLabel("Mật khẩu").fill(OWNER.p);
+    await mp.getByRole("button", { name: "Đăng nhập" }).click();
+    await mp.locator("#main").waitFor();
+    const mgo = async (path) => { await mp.goto(BASE + path); await mp.locator("#main").waitFor(); await mp.waitForTimeout(700); };
+    await mgo("/products"); await mp.getByText("Rau muống").first().waitFor(); await shot("m1-danh-sach-390", mp);
+    await mp.getByText("Rau muống").first().click(); await mp.getByText("Mã vạch", { exact: true }).waitFor(); await shot("m2-xem-nhanh-390", mp);
+    await mgo("/products"); await mp.getByRole("button", { name: "Bộ lọc" }).click(); await mp.waitForTimeout(500); await shot("m1-bo-loc-390", mp);
+    await mgo("/prices"); await shot("m12-doi-gia-390", mp);
+    await mgo("/inventory?tab=expiry"); await mp.getByText("Còn ≤ 2 ngày").waitFor(); await shot("m14-lo-hsd-390", mp);
+    await mgo("/import?kind=products"); await shot("m9-nhap-excel-390", mp);
+    await mctx.close();
+  }
+} catch (e) {
+  fail("EXCEPTION: " + String(e.message).split("\n").slice(0, 3).join(" | "));
+  if (SHOTS) await page.screenshot({ path: join(OUT, "hh-LOI.png") }).catch(() => {});
+}
+await browser.close();
+if (failures.length) { console.error(`\nE2E THẤT BẠI (${failures.length} lỗi):`); failures.forEach((f) => console.error(" - " + f)); process.exit(1); }
+console.log("\nE2E PASS");

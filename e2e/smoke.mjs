@@ -167,19 +167,20 @@ try {
   step("Chủ kiểm tra giá hiện hành, đổi giá Dưa lưới, xem lịch sử giá");
   await go(o.page, "/prices");
   await o.page.getByLabel("Tìm hàng").fill("Dưa lưới");
-  const priceInput = o.page.locator('input[aria-label="Giá mới Dưa lưới Đài Loan"]:visible');
+  const priceInput = o.page.getByRole("spinbutton", { name: "Giá mới Dưa lưới Đài Loan" });
   await priceInput.waitFor();
   const cur = parseInt((await priceInput.getAttribute("placeholder")).replace(/\D/g, ""), 10);
   assert(cur > 0, `Dưa lưới đã có giá bán hiện hành (${vnd(cur)})`);
   const newPrice = (cur / 1000) % 2 ? cur + 1000 : cur - 1000; // dao động để chạy lại nhiều lần không trôi giá
   await priceInput.fill(String(newPrice));
+  await priceInput.blur(); // ô số Astryx ghi nhận giá trị khi rời ô
   await o.page.getByRole("button", { name: /Áp dụng 1 mức giá/ }).click();
   await toastOk(o.page, /Đã áp dụng giá mới/);
   const q1 = (await apiGet(o.ctx, "/products?q=" + encodeURIComponent("Dưa lưới"))).items[0];
   assert(q1.price === newPrice, `giá POS của Dưa lưới = ${vnd(newPrice)} sau khi đổi`);
-  await o.page.getByRole("tab", { name: "Lịch sử" }).click();
+  await o.page.locator('[data-tab-value="history"]').click();
   await o.page.getByLabel("Tìm hàng để xem lịch sử giá").fill("Dưa lưới");
-  await o.page.locator("button.dt-card", { hasText: "Dưa lưới" }).first().click();
+  await o.page.getByText("Dưa lưới Đài Loan", { exact: true }).first().click();
   await o.page.getByText("Giá bán: Dưa lưới Đài Loan").waitFor();
   await o.page.getByText("Giá mua theo lô / NCC").waitFor();
   ok("lịch sử giá bán + giá mua theo lô hiển thị");
@@ -272,7 +273,7 @@ try {
   await c.page.getByLabel(/Lý do chênh lệch/).fill("Thiếu tiền lẻ");
   await c.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
   await c.page.getByText("Tổng kết cuối ca", { exact: true }).waitFor();
-  const sum = await c.page.locator("main").innerText();
+  const sum = await c.page.locator("#main").innerText();
   assert(sum.includes(vnd(expectedCash)) && /Chênh lệch/.test(sum), "tổng kết hiển thị dự kiến + chênh lệch");
   const kRev = parseVnd(await c.page.locator(".kpi", { hasText: "Doanh thu" }).locator(".v").innerText());
   assert(kRev === total - Math.round(tao.price * 0.5), `doanh thu ca = bán − trả = ${vnd(kRev)}`);
@@ -385,7 +386,7 @@ try {
   // ============ 11. Hộp duyệt, Kho cảnh báo, truy vết lô ============
   step("Hộp Duyệt tải được; Kho: cảnh báo + truy vết lô");
   await go(o.page, "/approvals");
-  await o.page.locator("main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
+  await o.page.locator("#main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
   ok("hộp Duyệt tải được");
   await go(o.page, "/inventory");
   await o.page.getByText("Sắp hết hàng").first().waitFor();

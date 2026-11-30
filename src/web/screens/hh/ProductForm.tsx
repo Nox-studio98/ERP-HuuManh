@@ -1,0 +1,134 @@
+// M3 thêm/sửa/sao chép hàng hoá, M4 form Dịch vụ rút gọn. Ngăn kéo phải; đơn vị chính khoá khi hàng đã có lô/chứng từ.
+import { useEffect, useState } from "react";
+import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Switch } from "@astryxdesign/core/Switch";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Plus, Trash2 } from "lucide-react";
+import { ApiError, get, post, put, items } from "../../api";
+import { toast } from "../../components/toast";
+import { UNIT_OPTIONS, unitLabel } from "../../format";
+import { ProductOnline } from "../online/ProductOnline";
+import { SideSheet, type Group, type Product } from "./kit";
+
+type UnitRow = { unit: string; factor: number | undefined; barcode: string };
+const VAT = [{ value: "", label: "Theo mặc định" }, { value: "0", label: "0%" }, { value: "500", label: "5%" }, { value: "800", label: "8%" }, { value: "1000", label: "10%" }, { value: "-1", label: "Không chịu thuế (KCT)" }];
+
+export const groupOptions = (groups: Group[]) => {
+  const roots = groups.filter((g) => !g.parentId);
+  return roots.flatMap((r) => [{ value: String(r.id), label: r.name }, ...groups.filter((c) => c.parentId === r.id).map((c) => ({ value: String(c.id), label: `${r.name} › ${c.name}` }))]);
+};
+
+export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp, onClose, onSaved, onManageGroups }: {
+  p: Product | null; mode: "new" | "edit"; kind?: "goods" | "service"; groups: Group[]; locations: { id: number; name: string }[]; defVatBp: number;
+  onClose: () => void; onSaved: (id?: number) => void; onManageGroups: () => void;
+}) {
+  const kind = p?.kind ?? kind0 ?? "goods";
+  const service = kind === "service";
+  const [f, setF] = useState({
+    name: p?.name ?? "", sku: p?.sku ?? "", groupId: p?.groupId ? String(p.groupId) : "", origin: p?.origin ?? "", baseUnit: p?.baseUnit ?? (service ? "lan" : "kg"),
+    barcode: p?.barcode ?? "", shelf: p?.shelfLifeDays ?? (undefined as number | undefined), minStock: p?.minStockMilli != null ? p.minStockMilli / 1000 : (undefined as number | undefined),
+    vat: p?.vatRateBp == null ? "" : String(p.vatRateBp), loc: p?.defaultLocationId ? String(p.defaultLocationId) : "", byWeight: !!p?.sellByWeight, active: p?.active !== false,
+    description: p?.description ?? "", price: undefined as number | undefined,
+  });
+  const [units, setUnits] = useState<UnitRow[]>((p?.units ?? []).filter((u) => u.unit !== p?.baseUnit).map((u) => ({ unit: u.unit, factor: u.factorMilli / 1000, barcode: u.barcode ?? "" })));
+  const [tab, setTab] = useState("info");
+  const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [locked, setLocked] = useState(false);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k]: "" })); };
+  useEffect(() => {
+    if (p) get(`/products/${p.id}/impact`, undefined, { silent: true }).then((r: any) => setLocked((r.deleteBlockedBy ?? []).length > 0)).catch(() => {});
+  }, [p?.id]); // eslint-disable-line
+
+  const save = async () => {
+    const e: Record<string, string> = {};
+    if (!f.name.trim()) e.name = "Nhập tên hàng";
+    if (!f.sku.trim() && p) e.sku = "Nhập mã hàng";
+    if (Object.keys(e).length) { setErrs(e); return; }
+    setBusy(true);
+    const sku = f.sku.trim() || `${service ? "DV" : "SP"}${Date.now().toString(36).toUpperCase()}`;
+    const body: any = {
+      sku, name: f.name.trim(), baseUnit: f.baseUnit, kind, sellByWeight: service ? false : f.byWeight, active: f.active,
+      groupId: f.groupId ? Number(f.groupId) : null, origin: f.origin.trim() || null, barcode: f.barcode.trim() || null,
+      shelfLifeDays: service ? null : f.shelf ?? null, minStockMilli: service ? 0 : Math.round((f.minStock ?? 0) * 1000),
+      vatRateBp: f.vat === "" ? null : Number(f.vat), defaultLocationId: service || !f.loc ? null : Number(f.loc), description: f.description.trim() || null,
+      units: [{ unit: f.baseUnit, factorMilli: 1000 }, ...(service ? [] : units.filter((u) => u.unit && Number(u.factor) > 0).map((u) => ({ unit: u.unit, factorMilli: Math.round(Number(u.factor) * 1000), ...(u.barcode ? { barcode: u.barcode } : {}) })))],
+    };
+    try {
+      let id = p?.id;
+      if (p) await put(`/products/${p.id}`, { ...body, version: p.version }, { silent: true });
+      else {
+        const r: any = await post("/products", body, { silent: true });
+        id = r.id;
+        if (service && f.price) await post("/prices/bulk", { priceListId: (await get("/price-lists").then((x) => items<any>(x).find((l) => l.kind === "base" && l.active)))?.id, items: [{ productId: id, unitPrice: f.price }], note: "Giá dịch vụ khi tạo" }, { silent: true }).catch(() => toast("Đã tạo dịch vụ nhưng chưa đặt được giá — vào Giá để đặt", "info"));
+      }
+      toast(service ? "Đã lưu dịch vụ" : "Đã lưu hàng hoá", "ok");
+      onSaved(id);
+    } catch (x) {
+      if (x instanceof ApiError) {
+        const fields = (x.details?.fields ?? {}) as Record<string, string>;
+        const m: Record<string, string> = { ...fields };
+        if (x.code === "duplicate") { m.sku = "Mã hàng hoặc mã vạch đã tồn tại"; }
+        if (Object.keys(m).length) setErrs(m); else toast(x.message, "error");
+      } else toast("Không lưu được", "error");
+    } finally { setBusy(false); }
+  };
+
+  const title = service ? (p ? `Sửa dịch vụ · ${p.sku}` : "Thêm dịch vụ") : p ? `Sửa hàng hoá · ${p.sku}` : "Thêm hàng hoá";
+  const baseOpts = [...UNIT_OPTIONS, ...(service ? ["lan"] : [])].map((u) => ({ value: u, label: u === "lan" ? "lần" : unitLabel(u) }));
+  return (
+    <SideSheet onClose={onClose} width={service ? 560 : 760} title={title} subtitle={p ? `Phiên bản dữ liệu v${p.version}` : "Để trống mã hàng: hệ thống tự sinh"}
+      footer={<><Button label="Bỏ qua" onClick={onClose} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
+      {p && !service ? <TabList value={tab} onChange={setTab} hasDivider><Tab value="info" label="Thông tin" /><Tab value="online" label="Bán online" /></TabList> : null}
+      {tab === "online" && p ? <ProductOnline productId={p.id} /> : <>
+        {Object.values(errs).some(Boolean) && mode === "edit" && errs.version ? <Banner status="error" title="Chưa lưu được" description={errs.version} container="section" collapsible={false} /> : null}
+        <Grid columns={{ minWidth: 220 }} gap={3}>
+          <TextInput label={service ? "Tên dịch vụ (bắt buộc)" : "Tên hàng (bắt buộc)"} value={f.name} onChange={(v: string) => set("name", v)} status={errs.name ? { type: "error", message: errs.name } : undefined} />
+          <TextInput label="Mã hàng (SKU)" value={f.sku} onChange={(v: string) => set("sku", v)} placeholder="Để trống: tự sinh" status={errs.sku ? { type: "error", message: errs.sku } : undefined} />
+          <Selector label="Nhóm hàng" hasClear hasSearch value={f.groupId || null} onChange={(v: string | null) => set("groupId", v ?? "")} options={groupOptions(groups)} placeholder="Chưa phân nhóm" />
+          <Selector label="Đơn vị chính" value={f.baseUnit} onChange={(v: string) => set("baseUnit", v)} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
+          {!service ? <TextInput label="Xuất xứ" value={f.origin} onChange={(v: string) => set("origin", v)} /> : null}
+          <TextInput label="Mã vạch" value={f.barcode} onChange={(v: string) => set("barcode", v)} placeholder="Quét hoặc để trống" status={errs.barcode ? { type: "error", message: errs.barcode } : undefined} />
+          {!service ? <NumberInput label="Hạn dùng mặc định (ngày)" value={f.shelf} onChange={(v: number | undefined) => set("shelf", v)} /> : null}
+          {!service ? <NumberInput label={`Tồn tối thiểu (${unitLabel(f.baseUnit)})`} value={f.minStock} onChange={(v: number | undefined) => set("minStock", v)} /> : null}
+          <Selector label="Thuế GTGT" value={f.vat} onChange={(v: string) => set("vat", v)} options={VAT.map((o) => (o.value === "" ? { ...o, label: `Theo mặc định (${defVatBp / 100}%)` } : o))} />
+          {!service ? <Selector label="Vị trí mặc định" hasClear value={f.loc || null} onChange={(v: string | null) => set("loc", v ?? "")} options={locations.map((l) => ({ value: String(l.id), label: l.name }))} /> : null}
+          {service && !p ? <NumberInput label="Giá bán (₫)" value={f.price} onChange={(v: number | undefined) => set("price", v)} /> : null}
+        </Grid>
+        <HStack gap={6} wrap="wrap">
+          {!service ? <Switch label="Bán theo cân" value={f.byWeight} onChange={(v: boolean) => set("byWeight", v)} /> : null}
+          <Switch label="Đang bán" value={f.active} onChange={(v: boolean) => set("active", v)} />
+        </HStack>
+        {service ? <Banner status="info" title="Dịch vụ không có tồn kho" description="Ẩn tồn kho, giá vốn, lô – HSD, vị trí, tem. Dùng cho phí giao hàng, túi, công cắt gọt." container="section" collapsible={false} />
+          : <Banner status="info" title="Tồn đầu kỳ nhập qua phiếu nhập" description="Biểu mẫu này không có ô tồn kho / giá vốn. Muốn có tồn đầu, tạo phiếu nhập hoặc phiếu kiểm kê." container="section" collapsible={false} />}
+        {!service ? (
+          <VStack gap={2}>
+            <HStack hAlign="between" vAlign="center"><Heading level={4}>Đơn vị quy đổi</Heading><Button size="sm" label="Thêm đơn vị" icon={<Icon icon={Plus} />} onClick={() => setUnits([...units, { unit: "thung", factor: undefined, barcode: "" }])} /></HStack>
+            {units.map((u, i) => (
+              <HStack key={i} gap={2} vAlign="end" wrap="wrap">
+                <Selector label="Đơn vị" value={u.unit} onChange={(v: string) => setUnits(units.map((x, j) => (j === i ? { ...x, unit: v } : x)))} options={UNIT_OPTIONS.filter((x) => x !== f.baseUnit).map((x) => ({ value: x, label: unitLabel(x) }))} />
+                <NumberInput label={`1 ${unitLabel(u.unit)} = ? ${unitLabel(f.baseUnit)}`} value={u.factor} onChange={(v: number | undefined) => setUnits(units.map((x, j) => (j === i ? { ...x, factor: v } : x)))} />
+                <TextInput label="Mã vạch đơn vị" value={u.barcode} onChange={(v: string) => setUnits(units.map((x, j) => (j === i ? { ...x, barcode: v } : x)))} />
+                <IconButton label="Xoá đơn vị" icon={<Icon icon={Trash2} />} variant="ghost" onClick={() => setUnits(units.filter((_, j) => j !== i))} />
+              </HStack>
+            ))}
+            {!units.length ? <Text type="supporting">Ví dụ: 1 thùng = 10 kg → nhập 2 thùng được 20 kg trong kho.</Text> : null}
+          </VStack>
+        ) : null}
+        <TextArea label="Mô tả" value={f.description} onChange={(v: string) => set("description", v)} />
+        <Button variant="ghost" label="Quản lý nhóm hàng…" onClick={onManageGroups} />
+      </>}
+    </SideSheet>
+  );
+}

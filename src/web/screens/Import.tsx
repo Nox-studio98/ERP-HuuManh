@@ -6,6 +6,11 @@ import { toast } from "../components/toast";
 import { downloadHref } from "../format";
 import { navigate } from "../router";
 import { useCan } from "../store";
+import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { Text as AxText } from "@astryxdesign/core/Text";
+import { VStack as AxVStack } from "@astryxdesign/core/Stack";
+
+const OVERWRITE_COLS: [string, string][] = [["name", "Tên hàng"], ["group", "Nhóm hàng"], ["byWeight", "Bán theo cân"], ["barcode", "Mã vạch"], ["origin", "Xuất xứ"], ["shelfLife", "Hạn dùng"], ["minStock", "Tồn tối thiểu"], ["price", "Giá bán chung"]];
 
 type Kind = "products" | "customers" | "suppliers";
 const KINDS: { v: Kind; label: string; perm: string; noun: string; to: string; toLabel: string }[] = [
@@ -13,8 +18,8 @@ const KINDS: { v: Kind; label: string; perm: string; noun: string; to: string; t
   { v: "customers", label: "Khách sỉ", perm: "b2b.write", noun: "khách sỉ", to: "/customers", toLabel: "Xem khách sỉ" },
   { v: "suppliers", label: "Nhà cung cấp", perm: "inventory.write", noun: "nhà cung cấp", to: "/suppliers", toLabel: "Xem nhà cung cấp" },
 ];
-type Row = { line: number; status: "create" | "exists" | "error" | "merged"; key: string; label: string; errors: string[]; warnings: string[]; changes: string[] };
-type Preview = { filename: string; summary: { lines: number; create: number; exists: number; merged: number; error: number }; ignoredColumns: string[]; rows: Row[] };
+type Row = { possibleDuplicate?: { sku: string; name: string; source: string }; line: number; status: "create" | "exists" | "error" | "merged"; key: string; label: string; errors: string[]; warnings: string[]; changes: string[] };
+type Preview = { filename: string; summary: { lines: number; create: number; exists: number; merged: number; error: number; possibleDuplicate?: number }; ignoredColumns: string[]; rows: Row[] };
 type Done = { created: number; updated: number; skipped: number; errors: number };
 
 const STATUS: Record<Row["status"], { label: string; tone?: "ok" | "warn" | "danger" | "info" }> = {
@@ -43,7 +48,8 @@ function Importer({ kind }: { kind: Kind }) {
   const [pv, setPv] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"skip" | "update">("skip");
-  const [filter, setFilter] = useState<"all" | "error" | "create" | "exists">("all");
+  const [filter, setFilter] = useState<"all" | "error" | "create" | "exists" | "dup">("all");
+  const [overwrite, setOverwrite] = useState<string[]>(OVERWRITE_COLS.map(([k]) => k));
   const [done, setDone] = useState<Done | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
@@ -52,6 +58,8 @@ function Importer({ kind }: { kind: Kind }) {
     const fd = new FormData();
     fd.append("file", f);
     fd.append("mode", mode);
+    // N13: chọn cột được ghi đè khi cập nhật hàng đã có (bỏ trống = mọi cột có dữ liệu)
+    if (kind === "products" && mode === "update" && overwrite.length < OVERWRITE_COLS.length) fd.append("overwrite", overwrite.join(","));
     return api(`/imports/${kind}/${step}`, { method: "POST", body: fd, raw: step === "preview" });
   };
   const pick = async (f: File | undefined | null) => {
@@ -74,7 +82,7 @@ function Importer({ kind }: { kind: Kind }) {
       setDone(r); setPv(null); toast(`Đã nhập ${r.created + r.updated} ${meta.noun}`, "ok");
     } catch { /* toast đã hiện */ } finally { setBusy(false); }
   };
-  const rows = (pv?.rows ?? []).filter((r) => (filter === "all" ? true : filter === "error" ? r.status === "error" : filter === "create" ? r.status === "create" || r.status === "merged" : r.status === "exists"));
+  const rows = (pv?.rows ?? []).filter((r) => (filter === "all" ? true : filter === "dup" ? !!r.possibleDuplicate : filter === "error" ? r.status === "error" : filter === "create" ? r.status === "create" || r.status === "merged" : r.status === "exists"));
 
   return (
     <div className="stack">
@@ -144,6 +152,7 @@ function Importer({ kind }: { kind: Kind }) {
                 { v: "error", label: `Lỗi (${pv.summary.error})` },
                 { v: "create", label: `Tạo mới (${pv.summary.create + pv.summary.merged})` },
                 { v: "exists", label: `Đã có (${pv.summary.exists})` },
+                ...(pv.summary.possibleDuplicate ? [{ v: "dup" as const, label: `Có thể trùng (${pv.summary.possibleDuplicate})` }] : []),
               ]} />
               {pv.summary.exists > 0 && (
                 <div className="imp-mode" role="radiogroup" aria-label="Xử lý dòng trùng mã">
@@ -153,6 +162,17 @@ function Importer({ kind }: { kind: Kind }) {
               )}
             </div>
           </Card>
+          {kind === "products" && mode === "update" && pv.summary.exists > 0 && (
+            <Card title="Cột được ghi đè lên hàng đã có">
+              <AxVStack gap={2}>
+                <CheckboxList label="Cột được ghi đè" isLabelHidden value={overwrite} onChange={setOverwrite} density="compact">
+                  {OVERWRITE_COLS.map(([k, l]) => <CheckboxListItem key={k} value={k} label={l} />)}
+                </CheckboxList>
+                <AxText type="supporting">Tồn kho và giá vốn không bao giờ được cập nhật qua Excel. Cột bỏ chọn giữ nguyên giá trị hiện có.</AxText>
+              </AxVStack>
+            </Card>
+          )}
+          {(pv.summary.possibleDuplicate ?? 0) > 0 && <Banner>Có {pv.summary.possibleDuplicate} dòng mới có tên gần giống hàng đã có (chỉ khác dấu hoặc chữ hoa) — kiểm tra để tránh tạo hàng đôi.</Banner>}
           <div className="imp-confirm">
             <div>
               <b>{willWrite > 0 ? `Sẽ ghi ${willWrite} ${meta.noun}` : "Chưa có dòng nào để ghi"}</b>
@@ -178,6 +198,7 @@ function Importer({ kind }: { kind: Kind }) {
                   {r.errors.map((e, i) => <div key={"e" + i} className="err">{e}</div>)}
                   {r.changes.length > 0 && <div className="small">{mode === "update" ? "Sẽ đổi: " : "Khác file: "}{r.changes.join("; ")}</div>}
                   {r.warnings.map((w, i) => <div key={"w" + i} className="small muted">{w}</div>)}
+                  {r.possibleDuplicate && <div><Badge tone="warn">Có thể trùng</Badge></div>}
                   {r.status === "exists" && !r.changes.length && !r.warnings.length && <span className="small muted">Đã có, không có thay đổi rõ</span>}
                 </div>
               ) },
