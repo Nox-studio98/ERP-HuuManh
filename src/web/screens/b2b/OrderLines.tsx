@@ -4,6 +4,7 @@ import { get, items } from "../../api";
 import { Badge, Button, Input, MoneyInput, Sheet, Spinner, useDebounced } from "../../components/ui";
 import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
+import { fallbackVatBp } from "./vat-default";
 
 /** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT). */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
@@ -13,7 +14,7 @@ export const vatLabel = (bp: number) => (bp < 0 ? "KCT" : `${bp / 100}%`);
 const vatOf = (amount: number, bp: number) => (bp > 0 ? Math.round((amount * bp) / 10000) : 0);
 
 export type PriceSource = "price_list" | "suggested" | "none";
-export type Suggest = { suggested: number; marginBp: number; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
+export type Suggest = { suggested: number; marginBp?: number; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
 /** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá nhập tay / dùng giá gợi ý. */
 export type GridLine = {
   key: string; product: ProductLite; unit: string; qty: number; unitPrice: number;
@@ -40,15 +41,27 @@ export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
     ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}),
   }));
 
+let defaultVatCache: number | null = null;
+/** Ghi nhớ product.default_vat_bp từ phản hồi GET /products (mọi nơi gọi danh sách hàng đều có thể cập nhật). */
+export function noteDefaultVat(r: any) { if (typeof r?.defaultVatBp === "number") defaultVatCache = r.defaultVatBp; }
+
 /** Báo giá + thuế suất cho một mặt hàng (giá bảng sỉ, hoặc gợi ý từ giá nhập khi chưa có giá). */
 export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; customerId?: number | null }, init?: { qty?: number; unit?: string; vat?: number }): Promise<GridLine> {
-  let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined, vat = 500;
+  let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined;
+  // A11-03: mặc định theo hàng (vatRateBp) ?? tham số product.default_vat_bp, không ghi cứng 5%; quote thành công thì lấy thuế quote trả về
+  let vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
   try {
     const r = await get("/prices/quote", { productId: p.id, channel: "b2b", customerGroupId: ctx.groupId ?? undefined, customerId: ctx.customerId ?? undefined }, { silent: true });
     listPrice = r?.unitPrice ?? null;
-    vat = r?.vatRateBp ?? 500;
+    vat = r?.vatRateBp ?? vat;
     if (r?.source === "suggested") { source = "suggested"; sug = { suggested: r.suggested, marginBp: r.marginBp, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier }; } else if (listPrice != null) source = "price_list";
-  } catch { /* chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá */ }
+  } catch {
+    // chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá: thuế theo hàng; hàng chưa đặt thuế riêng mà chưa biết mặc định → hỏi một lần
+    if (p.vatRateBp == null && defaultVatCache == null) {
+      try { noteDefaultVat(await get("/products", { limit: 1 }, { silent: true })); } catch { /* giữ 5% */ }
+      vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
+    }
+  }
   return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
 }
 
@@ -63,13 +76,13 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);
   const [rows, setRows] = useState<(ProductLite & { vatRateBp?: number | null })[] | null>(null);
-  const [defVat, setDefVat] = useState(500);
+  const [defVat, setDefVat] = useState(defaultVatCache ?? 500);
   const [sel, setSel] = useState<Map<number, ProductLite>>(new Map());
   useEffect(() => { if (open) { setSel(new Map()); setQ(""); } }, [open]);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
+    get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); noteDefaultVat(r); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
     return () => { live = false; };
   }, [dq, open]);
   const toggle = (p: ProductLite) => setSel((m) => { const n = new Map(m); n.has(p.id) ? n.delete(p.id) : n.set(p.id, p); return n; });
@@ -119,7 +132,8 @@ function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number;
 /* ---------------- Khung gợi ý giá ---------------- */
 function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: { l: GridLine; canCost: boolean; canPrice: boolean; anchor: HTMLElement | null; onUse: (n: number) => void; onManual: () => void; onClose: () => void }) {
   const s = l.sug!;
-  const pct = (s.marginBp / 100).toString().replace(".", ",");
+  const mbp = s.marginBp ?? 0;
+  const pct = (mbp / 100).toString().replace(".", ",");
   // vẽ ra document.body (bảng có overflow nên không cắt được); đóng khi cuộn / đổi cỡ cửa sổ
   useEffect(() => { const f = () => onClose(); window.addEventListener("resize", f); document.addEventListener("scroll", f, true); return () => { window.removeEventListener("resize", f); document.removeEventListener("scroll", f, true); }; }, []); // eslint-disable-line
   const r = anchor?.getBoundingClientRect();
@@ -136,7 +150,7 @@ function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: 
           <div><span className="muted">Giá nhập gần nhất</span><b>{money(s.lastCost)}/{unitLabel(l.product.baseUnit)}</b></div>
           <div><span className="muted">Lô · nhà cung cấp</span><span>{s.lot?.receivedAt ? s.lot.receivedAt.slice(8, 10) + "/" + s.lot.receivedAt.slice(5, 7) : "—"}{s.supplier ? ` · ${s.supplier}` : ""}</span></div>
           <div><span className="muted">Lãi gợi ý</span><span>{pct}% (đổi ở Cài đặt)</span></div>
-          <div className="small muted">{money(s.lastCost)} × {(1 + s.marginBp / 10000).toString().replace(".", ",")} = {money(Math.round(s.lastCost * (1 + s.marginBp / 10000)))} → làm tròn lên nghìn</div>
+          <div className="small muted">{money(s.lastCost)} × {(1 + mbp / 10000).toString().replace(".", ",")} = {money(Math.round(s.lastCost * (1 + mbp / 10000)))} → làm tròn lên nghìn</div>
         </div>
       )}
       <div className="og-pop-sug"><span className="muted">Gợi ý</span><b>{money(s.suggested)}</b><span className="muted small">/{unitLabel(l.product.baseUnit)}</span></div>

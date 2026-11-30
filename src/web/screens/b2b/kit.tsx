@@ -102,7 +102,7 @@ export function SupplierSelect({ value, onChange }: { value: { id: number; name:
 }
 
 /** Chọn hàng hoá (sheet) */
-export type ProductLite = { id: number; name: string; sku?: string; baseUnit: string; units?: { unit: string; factorMilli: number }[]; avgCost?: number; availableMilli?: number };
+export type ProductLite = { id: number; name: string; sku?: string; baseUnit: string; units?: { unit: string; factorMilli: number }[]; avgCost?: number; availableMilli?: number; vatRateBp?: number | null };
 export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (p: ProductLite) => void }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);

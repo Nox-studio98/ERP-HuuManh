@@ -104,23 +104,22 @@ financeExtraRoutes.put("/cost-allocation-rules", requirePerm("finance.write"), a
 financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) => {
   const period = periodParam(c.req.query("period"));
   const db = c.env.DB;
-  const byRate = (
-    await db
-      .prepare(
-        // Hoá đơn cũ: một thuế suất ở cấp hoá đơn. Hoá đơn đơn sỉ tính thuế theo dòng (vat_by_line = 1): tách theo thuế suất từng dòng (-1 = KCT).
-        `SELECT rateBp, COUNT(DISTINCT invId) AS count, SUM(base) AS base, SUM(vat) AS vat FROM (
-           SELECT vat_rate_bp AS rateBp, id AS invId, subtotal AS base, vat_amount AS vat
+  // Hoá đơn cũ: một thuế suất ở cấp hoá đơn. Hoá đơn đơn sỉ tính thuế theo dòng (vat_by_line = 1): tách theo thuế suất từng dòng (-1 = KCT).
+  const outRows = `SELECT vat_rate_bp AS rateBp, id AS invId, subtotal AS base, vat_amount AS vat
              FROM invoices WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?1 AND vat_by_line = 0
               AND NOT EXISTS (SELECT 1 FROM orders po WHERE po.id = invoices.order_id AND po.channel = 'pos')
            UNION ALL
            SELECT il.vat_rate_bp, il.invoice_id, il.amount, il.vat_amount
              FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
-            WHERE i.status <> 'cancelled' AND i.is_opening = 0 AND substr(i.issue_date,1,7) = ?1 AND i.vat_by_line = 1
-         ) GROUP BY rateBp ORDER BY rateBp`,
-      )
+            WHERE i.status <> 'cancelled' AND i.is_opening = 0 AND substr(i.issue_date,1,7) = ?1 AND i.vat_by_line = 1`;
+  const byRate = (
+    await db
+      .prepare(`SELECT rateBp, COUNT(DISTINCT invId) AS count, SUM(base) AS base, SUM(vat) AS vat FROM (${outRows}) GROUP BY rateBp ORDER BY rateBp`)
       .bind(period)
       .all<{ rateBp: number; count: number; base: number; vat: number }>()
   ).results;
+  // A11-07: số hoá đơn KHÔNG trùng toàn kỳ — hoá đơn nhiều mức thuế nằm ở nhiều dòng byRate nên không được cộng count từng mức
+  const outCount = (await db.prepare(`SELECT COUNT(DISTINCT invId) AS n FROM (${outRows})`).bind(period).first<{ n: number }>())!.n;
   const inp = await db
     .prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(total),0) AS total, COALESCE(SUM(vat_amount),0) AS vat FROM supplier_bills WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?`)
     .bind(period)
@@ -128,7 +127,7 @@ financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) =>
   const outVat = byRate.reduce((s, r) => s + r.vat, 0);
   return c.json({
     period,
-    output: { count: byRate.reduce((s, r) => s + r.count, 0), base: byRate.reduce((s, r) => s + r.base, 0), vat: outVat, byRate },
+    output: { count: outCount, base: byRate.reduce((s, r) => s + r.base, 0), vat: outVat, byRate },
     input: { count: inp!.count, total: inp!.total, vat: inp!.vat },
     payable: outVat - inp!.vat,
     notice: "[Cần xác nhận hình thức kinh doanh] Số liệu tham khảo từ hoá đơn bán B2B và hoá đơn mua đã ghi nhận (không gồm số dư đầu kỳ, doanh thu bán lẻ POS/online và hoá đơn phải thu nội bộ sinh từ ghi nợ POS, kể cả hoá đơn điều chỉnh khi huỷ/trả); thuế phải nộp thực tế theo hình thức kê khai của cửa hàng.",

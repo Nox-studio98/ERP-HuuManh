@@ -129,8 +129,9 @@ export async function openB2bExposure(db: D1Database, customerId: number, exclud
  * chặn nếu có nợ quá hạn hoặc balance + các đơn đang mở chưa xuất hoá đơn + giá trị đơn mới > hạn mức.
  * (Audit #9: trước đây bỏ qua đơn đang mở → nhiều đơn nhỏ cùng vượt hạn mức.) Chỉ chủ (b2b.credit_override) duyệt tay.
  * `exposure` = tổng đơn đang mở (trừ đơn đang xét) đã dùng để so — confirm dùng nó để chốt chặn đồng thời trong batch.
- * A-25 (quyết định của chủ): hạn mức nợ giữ theo tổng đơn CHƯA VAT (orders.total là net), dù công nợ ghi theo hoá đơn có VAT khi
- * `invoice.vat_rate_bp > 0`. Cố ý KHÔNG đổi cơ sở tính sang gross.
+ * Cơ sở tính (A11-05, quyết định của chủ 30/11 thay cho A-25 cũ): hạn mức nợ so theo `orders.total` = tổng thanh toán ĐÃ GỒM thuế GTGT
+ * (đơn sỉ thuế theo dòng: tiền hàng + thuế; đơn cũ không có thuế theo dòng thì total = tiền hàng như trước), khớp với công nợ ghi theo hoá đơn có VAT.
+ * Báo cáo doanh thu thì ngược lại dùng tiền hàng chưa thuế (A11-01, lib/revenue-sql.ts).
  */
 export async function checkCredit(db: D1Database, customerId: number, newOrderAmount: number, excludeOrderId = 0) {
   const s = await customerDebtStatus(db, customerId);

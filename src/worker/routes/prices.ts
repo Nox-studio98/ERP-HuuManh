@@ -143,8 +143,9 @@ priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
     if (!s) throw e;
     return c.json({
       unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: await productVatBp(db, q.productId),
-      suggested: s.suggested, marginBp: s.marginBp,
-      ...(canCost ? { lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}),
+      suggested: s.suggested,
+      // A11-02: biên lãi + giá nhập + lô + NCC cho phép suy ra giá nhập → chỉ khi có prices.view_cost
+      ...(canCost ? { marginBp: s.marginBp, lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}),
     });
   }
 });

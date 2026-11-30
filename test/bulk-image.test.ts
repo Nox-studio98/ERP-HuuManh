@@ -1,10 +1,11 @@
+import { vnDate } from "../src/worker/lib/time";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
 import { AI_MODEL, AiQuotaError, buildGrid, isQuotaError, isRetryable, num, parseTileJson, readTile, type TileRead } from "../src/worker/services/bulk-image";
 import { useAiMock } from "../src/worker/services/bulk-image-mock";
 import { parseSheet } from "../src/worker/services/sheet-parse";
 import {
-  applyTemplate, branchCols, computeMask, dataRows, defaultHeaderRows, detectGeom, detectLines, gridToTsv, lumaOf, maskUsable, planTiles, tileScale, toFractions,
+  applyTemplate, branchCols, computeMask, dataRows, defaultHeaderRows, detectGeom, detectLines, fitTileEncoding, gridToTsv, MAX_TILE_CHARS, tilesSizeError, lumaOf, maskUsable, planTiles, tileScale, toFractions,
   type Px,
 } from "../src/web/screens/b2b/bulk/image-grid";
 
@@ -400,6 +401,35 @@ describe("POST /bulk-import/read-image", () => {
     expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200);
   });
 
+  it("A11-04: lỗi bất ngờ sau khi giữ chỗ → dòng 'started' chuyển 'failed', hạn mức được trả lại", async () => {
+    await setLimit(1);
+    // trigger làm batch hoàn tất (status → 'done') ném lỗi: mô phỏng yêu cầu chết giữa chừng
+    await db().prepare(`CREATE TRIGGER a11_04_boom BEFORE UPDATE ON bulk_image_reads WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run();
+    try {
+      const r = await api("owner", "POST", "/api/v1/bulk-import/read-image", body());
+      expect(r.status).toBe(500);
+    } finally {
+      await db().prepare(`DROP TRIGGER a11_04_boom`).run();
+    }
+    expect((await db().prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE status = 'started'`).first<any>()).n).toBe(0);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE status = 'failed'`).first<any>()).n).toBe(1);
+    // hạn mức 1 ảnh/ngày vẫn còn chỗ cho lần sau
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200);
+  });
+
+  it("A11-04: dòng 'started' cũ hơn 5 phút (Worker bị cắt) không còn giữ chỗ hạn mức; dòng mới vẫn giữ", async () => {
+    await setLimit(2);
+    const day = vnDate();
+    await db().batch([
+      db().prepare(`INSERT INTO bulk_image_reads(day, customer_id, tiles, status, created_at) VALUES (?, ?, 1, 'started', strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))`).bind(day, custId),
+      db().prepare(`INSERT INTO bulk_image_reads(day, customer_id, tiles, status) VALUES (?, ?, 1, 'started')`).bind(day, custId),
+    ]);
+    const st = await api("owner", "GET", "/api/v1/bulk-import/image-status");
+    expect(st.body.usedToday).toBe(1);
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(200); // còn 1 chỗ
+    expect((await api("owner", "POST", "/api/v1/bulk-import/read-image", body())).status).toBe(429);
+  });
+
   it("Workers AI hết hạn mức ngày → 429 ai_quota_exhausted, lần đó không tính vào hạn mức", async () => {
     setAi(async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare's Workers Paid plan"); });
     const r = await api("owner", "POST", "/api/v1/bulk-import/read-image", body());
@@ -497,5 +527,36 @@ describe("mẫu vạch cột theo khách", () => {
     expect((await api("owner", "GET", `/api/v1/bulk-import/image-template?customerId=${custId}`)).body.template).toBeNull();
     const acts = (await db().prepare(`SELECT action FROM audit_log WHERE action LIKE 'bulk.image_template%'`).all<any>()).results.map((x) => x.action);
     expect(acts).toEqual(expect.arrayContaining(["bulk.image_template_save", "bulk.image_template_delete"]));
+  });
+});
+
+describe("A11-11: chọn kích thước dải ảnh gửi lên", () => {
+  const sized = (n: number) => "x".repeat(n);
+  it("PNG vừa thì giữ PNG", () => {
+    const calls: string[] = [];
+    const out = fitTileEncoding((kind, k, q) => { calls.push(`${kind}:${k}:${q}`); return sized(1000); });
+    expect(out).toHaveLength(1000);
+    expect(calls).toEqual(["png:1:undefined"]);
+  });
+  it("PNG quá lớn → JPEG giảm dần chất lượng rồi mới thu nhỏ", () => {
+    const calls: string[] = [];
+    const out = fitTileEncoding((kind, k, q) => {
+      calls.push(`${kind}:${k}:${q}`);
+      if (kind === "png") return sized(MAX_TILE_CHARS + 1);
+      return sized(q! <= 0.7 && k === 1 ? 100 : MAX_TILE_CHARS + 1);
+    });
+    expect(out).toHaveLength(100);
+    expect(calls).toEqual(["png:1:undefined", "jpeg:1:0.92", "jpeg:1:0.8", "jpeg:1:0.7"]);
+  });
+  it("JPEG chất lượng thấp nhất vẫn quá → thu nhỏ tỉ lệ cho tới khi vừa", () => {
+    const out = fitTileEncoding((kind, k) => sized(kind === "png" ? MAX_TILE_CHARS * 4 : Math.round(MAX_TILE_CHARS * 2 * k * k)));
+    expect(out).not.toBeNull();
+    expect(out!.length).toBeLessThanOrEqual(MAX_TILE_CHARS);
+  });
+  it("không cách nào vừa → null và báo lỗi tiếng Việt; tổng quá 12 MB cũng báo lỗi", () => {
+    expect(fitTileEncoding(() => sized(MAX_TILE_CHARS + 1))).toBeNull();
+    expect(tilesSizeError(["a", null])).toContain("quá lớn");
+    expect(tilesSizeError([sized(2_400_000), sized(2_400_000), sized(2_400_000), sized(2_400_000), sized(2_400_000), sized(2_400_000)])).toContain("tối đa 12 MB");
+    expect(tilesSizeError([sized(2_400_000), sized(10)])).toBeNull();
   });
 });

@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
-import { requirePerm } from "../lib/rbac";
-import { AppError, badRequest, conflict, notFound } from "../lib/errors";
+import { can, requirePerm } from "../lib/rbac";
+import { AppError, badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { guarded, parseBody } from "../services/http";
 import { normalizeVi } from "../services/online-orders";
@@ -289,7 +289,10 @@ async function siteInfo(db: D1Database) {
   return Object.fromEntries((Object.keys(SITE_KEYS) as SiteField[]).map((f) => [f, m.get(SITE_KEYS[f]) ?? ""])) as Record<SiteField, string>;
 }
 
-cmsRoutes.get("/cms/site", requirePerm("products.write"), async (c) => c.json(await siteInfo(c.env.DB)));
+/** A11-08: trường pháp lý (hiện ở chân trang theo quy định TMĐT) chỉ người có quyền như PUT /settings (settings.manage) mới đổi; products.write sửa phần còn lại. */
+const LEGAL_FIELDS: SiteField[] = ["legalName", "taxCode", "legalLine"];
+
+cmsRoutes.get("/cms/site", requirePerm("products.write"), async (c) => c.json({ ...(await siteInfo(c.env.DB)), canEditLegal: can(c.get("user").role, "settings.manage") }));
 
 const siteBody = z.object(Object.fromEntries((Object.keys(SITE_KEYS) as SiteField[]).map((f) => [f, z.string().max(400).optional()]))).strict();
 
@@ -298,11 +301,15 @@ cmsRoutes.put("/cms/site", requirePerm("products.write"), async (c) => {
   const db = c.env.DB;
   const before = await siteInfo(db);
   const next: Partial<Record<SiteField, string>> = {};
+  const canLegal = can(c.get("user").role, "settings.manage");
   for (const f of Object.keys(b) as SiteField[]) {
     const def = DEF_BY_KEY.get(SITE_KEYS[f])!;
     const r = validateSetting(def, b[f]);
     if ("error" in r) throw badRequest("invalid_setting", `${def.label}: ${r.error}`);
-    if (r.value !== before[f]) next[f] = r.value;
+    if (r.value !== before[f]) {
+      if (LEGAL_FIELDS.includes(f) && !canLegal) throw forbidden("legal_fields_owner_only", "Chỉ chủ cửa hàng được đổi tên hộ kinh doanh, mã số thuế và dòng pháp lý");
+      next[f] = r.value;
+    }
   }
   const changed = Object.keys(next) as SiteField[];
   if (changed.length) {
@@ -313,7 +320,7 @@ cmsRoutes.put("/cms/site", requirePerm("products.write"), async (c) => {
       ]),
     );
   }
-  return c.json(await siteInfo(db));
+  return c.json({ ...(await siteInfo(db)), canEditLegal: canLegal });
 });
 
 // ====================================================================== Trang tĩnh
