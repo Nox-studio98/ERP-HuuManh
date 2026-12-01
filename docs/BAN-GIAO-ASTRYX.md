@@ -1,6 +1,6 @@
 # Bàn giao: đợt "Astryx + đối chiếu KiotViet" (1/12/2026)
 
-Tài liệu cho tài khoản/phiên Claude Code mới tiếp quản phần đang làm dở. Đọc kèm `CLAUDE.md`, `docs/BAN-GIAO.md` (production, deploy, E2E) và thư mục `docs/wip/kv-astryx/` (đặc tả, concept).
+Tài liệu cho tài khoản/phiên Claude Code mới tiếp quản phần đang làm dở. Hướng dẫn từng bước cho tài khoản mới: `docs/HUONG-DAN-TAI-KHOAN-MOI.md`. Đọc kèm `CLAUDE.md`, `docs/BAN-GIAO.md` (production, deploy, E2E) và thư mục `docs/wip/kv-astryx/` (đặc tả, concept).
 
 ## 1. Bối cảnh và quyết định của chủ
 
