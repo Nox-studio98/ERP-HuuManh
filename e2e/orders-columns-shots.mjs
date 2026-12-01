@@ -19,8 +19,8 @@ for (const [tag, opt] of Object.entries(sizes)) {
   await page.getByLabel("Tên đăng nhập").fill(USER);
   await page.getByLabel("Mật khẩu").fill(PASS);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
-  await page.goto(BASE + "/orders?q=%20"); await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
+  await page.goto(BASE + "/orders?q=%20"); await page.locator("#main").waitFor();
   await page.waitForTimeout(1200);
   const th = (n) => page.locator(`.dt-table th:visible:has-text("${n}")`).count();
   const before = tag === "1440" ? await th("Kênh") : 1;
@@ -31,7 +31,7 @@ for (const [tag, opt] of Object.entries(sizes)) {
     await page.getByRole("group", { name: "Chọn cột hiển thị" }).getByLabel("Kênh").uncheck();
     await page.waitForTimeout(200);
     check(before === 1 && (await th("Kênh")) === 0, "tắt cột Kênh làm cột biến mất");
-    await page.reload(); await page.locator("main#main").waitFor(); await page.waitForTimeout(1000);
+    await page.reload(); await page.locator("#main").waitFor(); await page.waitForTimeout(1000);
     check((await th("Kênh")) === 0, "tải lại vẫn nhớ cột đã tắt");
     await page.getByRole("button", { name: /^Cột/ }).click();
     await page.getByRole("button", { name: "Mặc định" }).click();

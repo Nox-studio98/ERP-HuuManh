@@ -69,9 +69,9 @@ async function login(page, u, p) {
   await page.getByLabel("Tên đăng nhập").fill(u);
   await page.getByLabel("Mật khẩu").fill(p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const noOverflow = async (page, what) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert(w <= 390, `390px: ${what} không tràn ngang (scrollWidth=${w})`);
@@ -211,7 +211,7 @@ try {
   await go(o.page, "/pos");
   await o.page.getByLabel("Tìm sản phẩm").waitFor();
   await o.page.getByTestId("pos-tab-add").click();
-  await o.page.locator("body").click({ position: { x: 5, y: 5 } });
+  await o.page.evaluate(() => document.activeElement?.blur?.()); // bỏ tiêu điểm khỏi ô nhập (khung Astryx: góc 5,5 là liên kết logo)
   assert((await tabBadge(o.page, 2)) === 0, "tab mới trống");
   allow(404, /\/products\/lookup$/, "mã lạ");
   await o.page.keyboard.type(BC_DUA, { delay: 5 });
@@ -224,7 +224,7 @@ try {
   await shot(o.page, "pos-kv-e2e-1440-cai-dat-quay.png");
   await o.page.keyboard.press("Escape");
   await o.page.locator(".sheet-back").waitFor({ state: "detached" });
-  await o.page.locator("body").click({ position: { x: 5, y: 5 } });
+  await o.page.evaluate(() => document.activeElement?.blur?.()); // bỏ tiêu điểm khỏi ô nhập (khung Astryx: góc 5,5 là liên kết logo)
   await o.page.keyboard.type(BC_DUA, { delay: 5 });
   await o.page.keyboard.press("Enter");
   await toastOk(o.page, /Đã thêm: Dưa lưới Đài Loan/);
@@ -243,7 +243,7 @@ try {
   assert((await leLine.locator('select[aria-label="Đơn vị"]').inputValue()) === "thung", "mã vạch đơn vị quy đổi → thêm đúng đơn vị thùng");
   assert((await leLine.getByLabel("Số lượng Lê Hàn Quốc").last().inputValue()) === "1", "Lê thùng số lượng 1");
   const before = await o.page.locator(".cartline").count();
-  await o.page.locator("body").click({ position: { x: 5, y: 5 } });
+  await o.page.evaluate(() => document.activeElement?.blur?.()); // bỏ tiêu điểm khỏi ô nhập (khung Astryx: góc 5,5 là liên kết logo)
   await o.page.keyboard.type(BC_DUA, { delay: 120 }); // gõ tay chậm
   await o.page.keyboard.press("Enter");
   await o.page.waitForTimeout(700);
@@ -353,7 +353,7 @@ try {
   await noOverflow(m.page, "Cài đặt quầy");
   await m.page.keyboard.press("Escape");
   await m.page.locator(".sheet-back").waitFor({ state: "detached" });
-  await m.page.locator("body").click({ position: { x: 5, y: 5 } });
+  await m.page.evaluate(() => document.activeElement?.blur?.()); // bỏ tiêu điểm khỏi ô nhập (khung Astryx: góc 5,5 là liên kết logo)
   await m.page.keyboard.type(BC_DUA, { delay: 5 });
   await m.page.keyboard.press("Enter");
   await toastOk(m.page, /Đã thêm: Dưa lưới Đài Loan/);

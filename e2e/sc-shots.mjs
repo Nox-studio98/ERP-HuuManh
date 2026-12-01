@@ -43,12 +43,12 @@ for (const tag of (process.env.SIZES ?? "1440,390").split(",")) {
     if (w[0] > w[1]) over.push(`[${tag}] ${name}: scrollWidth ${w[0]} > ${w[1]}`);
     await page.screenshot({ path: join(OUT, `${name}-${tag}.png`), fullPage: tag === "390" });
   };
-  const go = async (path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(600); };
+  const go = async (path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(600); };
   await page.goto(BASE + "/");
   await page.getByLabel("Tên đăng nhập").fill(USER);
   await page.getByLabel("Mật khẩu").fill(PASS);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
   await page.waitForTimeout(600);
   const tab = async (name) => { await page.locator(".seg button, [role=tablist] button, button").filter({ hasText: name }).first().click(); await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(500); };
   try {
