@@ -79,9 +79,9 @@ async function firstLogin(page, u, tmp) {
   await page.getByLabel("Mật khẩu mới", { exact: true }).fill(NEWPW);
   await page.getByLabel("Nhập lại mật khẩu mới").fill(NEWPW);
   await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const cashierName = `thungan_${RUN}`, warehouseName = `thukho_${RUN}`;
 
 try {
@@ -91,7 +91,7 @@ try {
   await o.page.goto(BASE + "/");
   await shot(o.page, "login-m.png");
   await login(o.page, OWNER.u, OWNER.p);
-  await o.page.locator(".tabbar").waitFor();
+  await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
   const cookies = await o.ctx.cookies();
   assert(cookies.some((c) => c.name === "__Host-hm_session"), "trình duyệt nhận cookie __Host-hm_session");
   assert((await o.page.locator("h1").first().innerText()).length > 0, "vào được ứng dụng sau đăng nhập");
@@ -272,7 +272,7 @@ try {
   await c.page.getByLabel(/Lý do chênh lệch/).fill("Thiếu tiền lẻ");
   await c.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
   await c.page.getByText("Tổng kết cuối ca", { exact: true }).waitFor();
-  const sum = await c.page.locator("main").innerText();
+  const sum = await c.page.locator("#main").innerText();
   assert(sum.includes(vnd(expectedCash)) && /Chênh lệch/.test(sum), "tổng kết hiển thị dự kiến + chênh lệch");
   const kRev = parseVnd(await c.page.locator(".kpi", { hasText: "Doanh thu" }).locator(".v").innerText());
   assert(kRev === total - Math.round(tao.price * 0.5), `doanh thu ca = bán − trả = ${vnd(kRev)}`);
@@ -385,7 +385,7 @@ try {
   // ============ 11. Hộp duyệt, Kho cảnh báo, truy vết lô ============
   step("Hộp Duyệt tải được; Kho: cảnh báo + truy vết lô");
   await go(o.page, "/approvals");
-  await o.page.locator("main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
+  await o.page.locator("#main").getByText(/Không có yêu cầu chờ duyệt|Chờ duyệt/).first().waitFor();
   ok("hộp Duyệt tải được");
   await go(o.page, "/inventory");
   await o.page.getByText("Sắp hết hàng").first().waitFor();

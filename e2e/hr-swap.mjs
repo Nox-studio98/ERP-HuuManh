@@ -53,7 +53,7 @@ async function login(page, u, p, np) {
     await page.getByLabel("Nhập lại mật khẩu mới").fill(np);
     await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
   }
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
 const myScheduleRow = (page) => page.getByTestId("my-schedule").locator("> div", { hasText: dm(SHIFT_DAY) }).first();
 

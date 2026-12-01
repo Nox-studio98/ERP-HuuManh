@@ -64,9 +64,9 @@ async function login(page, u, p) {
   await page.getByLabel("Tên đăng nhập").fill(u);
   await page.getByLabel("Mật khẩu").fill(p);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.locator("main#main").waitFor();
+  await page.locator("#main").waitFor();
 }
-const go = async (page, path) => { await page.goto(BASE + path); await page.locator("main#main").waitFor(); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const noOverflow = async (page, what) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert(w <= 390, `390px: ${what} không tràn ngang (scrollWidth=${w})`);
@@ -299,7 +299,7 @@ try {
   await go(o.page, "/reports/daily");
   await o.page.getByText("Theo hình thức thanh toán").first().waitFor();
   await o.page.getByText(/gồm thu khác/).first().waitFor();
-  const dailyText = await o.page.locator("main#main").innerText();
+  const dailyText = await o.page.locator("#main").innerText();
   assert(/Công nợ/.test(dailyText) && /gồm thu khác 27\.000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
   const daily = await apiGet(o.ctx, "/reports/daily");
   const credRow = daily.byPayment.find((p) => p.method === "credit");
