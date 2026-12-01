@@ -973,3 +973,6 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 
 /* Astryx reset.css đặt svg { display: block }: trả lại inline cho các màn cũ (căn giữa biểu tượng trạng thái rỗng, biểu tượng cạnh chữ) */
 .main svg, .topbar svg { display: inline-block; vertical-align: middle; }
+
+/* Hộp thoại toàn màn hình (Astryx) trên điện thoại: dùng đúng chiều cao nhìn thấy + vùng an toàn để nút chân hộp thoại không bị cắt */
+dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }

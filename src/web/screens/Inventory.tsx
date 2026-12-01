@@ -16,7 +16,7 @@ import { Alerts, Trace } from "./hh/InvAlerts";
 import { Docs } from "./hh/InvDocs";
 import { DocEditor } from "./hh/InvDoc";
 import { useNarrow } from "./hh/kit";
-import ReceivePoSheet from "./d4/ReceivePo";
+import ReceivePoSheet from "./giao-dich/NhanHangPo";
 
 export { Obj } from "./legacy-obj";
 

@@ -124,11 +124,19 @@ financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) =>
     .prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(total),0) AS total, COALESCE(SUM(vat_amount),0) AS vat FROM supplier_bills WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?`)
     .bind(period)
     .first<{ count: number; total: number; vat: number }>();
+  // DX-10: VAT đầu vào hoàn lại khi trả hàng NCC một phần (trả cả hoá đơn thì hoá đơn đã huỷ, không tính hai lần)
+  const vatRefund = (
+    await db
+      .prepare(`SELECT COALESCE(SUM(vat_refund),0) AS v FROM purchase_returns WHERE status = 'posted' AND bill_cancelled = 0 AND substr(datetime(posted_at,'+7 hours'),1,7) = ?`)
+      .bind(period)
+      .first<{ v: number }>()
+  )!.v;
+  inp!.vat -= vatRefund;
   const outVat = byRate.reduce((s, r) => s + r.vat, 0);
   return c.json({
     period,
     output: { count: outCount, base: byRate.reduce((s, r) => s + r.base, 0), vat: outVat, byRate },
-    input: { count: inp!.count, total: inp!.total, vat: inp!.vat },
+    input: { count: inp!.count, total: inp!.total, vat: inp!.vat, vatRefund },
     payable: outVat - inp!.vat,
     notice: "[Cần xác nhận hình thức kinh doanh] Số liệu tham khảo từ hoá đơn bán B2B và hoá đơn mua đã ghi nhận (không gồm số dư đầu kỳ, doanh thu bán lẻ POS/online và hoá đơn phải thu nội bộ sinh từ ghi nợ POS, kể cả hoá đơn điều chỉnh khi huỷ/trả); thuế phải nộp thực tế theo hình thức kê khai của cửa hàng.",
   });
