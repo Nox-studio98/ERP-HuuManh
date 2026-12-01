@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
+import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -104,13 +105,13 @@ export function Docs({ onOpen, onCreate, onCopied }: { onOpen: (id: number) => v
   );
   else body = (
     <Table<any> data={rows} idKey="id" hasHover density="balanced" plugins={{ selection }} columns={[
-      { key: "code", header: "Mã phiếu", width: pixel(130), renderCell: (d) => <Button size="sm" variant="ghost" label={d.code} onClick={() => onOpen(d.id)} /> },
-      { key: "kind", header: "Loại", width: pixel(130), renderCell: (d) => DOC_TYPES[d.type] ?? d.type },
+      { key: "code", header: "Mã phiếu", width: pixel(190), renderCell: (d) => <Button size="sm" variant="ghost" label={d.code} onClick={() => onOpen(d.id)} /> },
+      { key: "kind", header: "Loại", width: pixel(120), renderCell: (d) => DOC_TYPES[d.type] ?? d.type },
       { key: "st", header: "Trạng thái", width: pixel(140), renderCell: (d) => transferDot(d) },
-      { key: "date", header: "Ngày", width: pixel(140), renderCell: (d) => fmtDateTime(d.createdAt) },
+      { key: "date", header: "Ngày", width: pixel(170), renderCell: (d) => fmtDateTime(d.createdAt) },
       { key: "note", header: "Ghi chú", width: proportional(2, { minWidth: 200 }), renderCell: (d) => <Text type="supporting">{note(d)}{d.mergedInto ? " · đã gộp" : ""}</Text> },
       { key: "val", header: "Giá trị", align: "end", width: pixel(130), renderCell: (d) => <Num tone={d.totalAmount < 0 ? "red" : undefined}>{vnd(d.totalAmount)}</Num> },
-      ...(can("inventory.write") ? [{ key: "act", header: "", width: pixel(130), renderCell: (d: any) => (d.type === "receipt" ? null : <Button size="sm" variant="ghost" icon={<Icon icon={Copy} />} label="Sao chép" onClick={() => copy(d)} />) }] : []),
+      ...(can("inventory.write") ? [{ key: "act", header: "", width: pixel(150), renderCell: (d: any) => (d.type === "receipt" ? null : <Button size="sm" variant="ghost" icon={<Icon icon={Copy} />} label="Sao chép" onClick={() => copy(d)} />) }] : []),
     ]} />
   );
 
@@ -122,9 +123,13 @@ export function Docs({ onOpen, onCreate, onCopied }: { onOpen: (id: number) => v
         <Selector label="Trạng thái" isLabelHidden placeholder="Mọi trạng thái" hasClear value={status} onChange={(v: string | null) => setStatus(v)} options={Object.entries(DOC_STATUS).map(([value, label]) => ({ value, label }))} width={narrow ? "100%" : 180} />
         {!narrow ? <Button label="Xuất CSV" icon={<Icon icon={Download} />} onClick={csv} isDisabled={!rows.length} /> : null}
       </HStack>
-      <SegmentedControl label="Loại phiếu" value={type} onChange={setType} layout={narrow ? "fill" : "hug"}>
-        {(narrow ? KINDS.slice(0, 4) : KINDS).map(([v, l]) => <SegmentedControlItem key={v} value={v} label={l} />)}
-      </SegmentedControl>
+      {narrow ? (
+        <HStack gap={2} wrap="wrap">{KINDS.map(([v, l]) => <ToggleButton key={v} size="sm" label={l} isPressed={type === v} onPressedChange={() => setType(v)} />)}</HStack>
+      ) : (
+        <SegmentedControl label="Loại phiếu" value={type} onChange={setType}>
+          {KINDS.map(([v, l]) => <SegmentedControlItem key={v} value={v} label={l} />)}
+        </SegmentedControl>
+      )}
       <StatRow>
         <Stat label="Chứng từ đang hiện" value={String(rows.length)} hint={list.hasMore ? "còn nữa, bấm Tải thêm" : undefined} />
         <Stat label="Chờ duyệt" value={String(pending)} tone={pending ? "warning" : "neutral"} onClick={() => setStatus(status === "pending_approval" ? null : "pending_approval")} isActive={status === "pending_approval"} />

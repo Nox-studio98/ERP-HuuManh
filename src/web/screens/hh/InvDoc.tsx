@@ -79,7 +79,7 @@ function ReceiveDialog({ doc, onClose, onDone }: { doc: any; onClose: () => void
       footer={<><Button label="Để sau" onClick={onClose} /><Button variant="primary" label="Xác nhận đã nhận" icon={<Icon icon={CheckCircle2} />} isLoading={busy} isDisabled={short && reason.trim().length < 2} onClick={submit} /></>}>
       {narrow ? (
         <List hasDividers>{lines.map((l) => (
-          <ListItem key={l.id} itemKey={String(l.id)} label={pname(l)} description={`${l.lotCode ?? ""} · chuyển ${qtyText(l.qtyShown ?? l.qtyMilli, l.unit)}`} endContent={input(l)} />
+          <ListItem key={l.id} itemKey={String(l.id)} label={pname(l)} description={<Text type="supporting" size="sm">{`${l.lotCode ?? ""} · chuyển ${qtyText(l.qtyShown ?? l.qtyMilli, l.unit)}`}</Text>} endContent={input(l)} />
         ))}</List>
       ) : (
         <Table<any> data={lines} idKey="id" density="balanced" columns={[
@@ -265,7 +265,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
     if (type === "count") {
       const x = diffOf(l);
       return (
-        <ListItem key={l.id} itemKey={String(l.id)} label={pname(l)} description={`${l.lotCode ?? ""} · hệ thống ${l.docQtyShown != null ? qtyText(l.docQtyShown, l.unit) : "—"}`}
+        <ListItem key={l.id} itemKey={String(l.id)} label={pname(l)} description={<Text type="supporting" size="sm">{`${l.lotCode ?? ""} · hệ thống ${l.docQtyShown != null ? qtyText(l.docQtyShown, l.unit) : "—"}`}</Text>}
           endContent={<VStack gap={0.5} hAlign="end">
             {editable ? <HStack gap={1} vAlign="center">
               <IconButton label={`Giảm ${pname(l)}`} icon={<Icon icon={Minus} />} size="sm" onClick={() => setCount(l, Math.max(0, +(((l.qtyShown ?? l.qtyMilli) / 1000) - step(l)).toFixed(3)))} />
@@ -299,7 +299,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
       {type === "count" && d.lockLots && d.status !== "posted" && d.status !== "cancelled" ? <Banner status="info" title="Đang khoá lô tại vị trí này" description="Không bán / xuất hao hụt cho tới khi ghi sổ hoặc huỷ phiếu kiểm kê." container="section" collapsible={false} /> : null}
       {changed.length ? <Banner status="warning" title={`${changed.length} lô đã thay đổi tồn sau khi chụp số liệu`} description={`${pname(changed[0])}${changed.length > 1 ? " và các lô khác" : ""}: chênh lệch tính trên số hệ thống lúc chụp, kiểm tra lại trước khi ghi sổ.`} container="section" collapsible={false} /> : null}
       {type === "transfer" ? (<>
-        <Stepper activeStep={doneStep} label="Tiến trình chuyển kho" density={narrow ? "compact" : "balanced"}><Step step={0} label="Nháp" /><Step step={1} label="Đang chuyển" /><Step step={2} label="Đã nhận" /></Stepper>
+        <Stepper activeStep={doneStep} label="Tiến trình chuyển kho" density={narrow ? "compact" : "balanced"}><Step step={0} label="Nháp" /><Step step={1} label="Chuyển" /><Step step={2} label="Đã nhận" /></Stepper>
         <Grid columns={{ minWidth: 220 }} gap={3}>
           <Selector label="Kho đi" isDisabled value={String(d.locationId)} onChange={() => {}} options={[{ value: String(d.locationId), label: locs[d.locationId] ?? "Kho đi" }]} />
           <Selector label="Kho nhận" isDisabled value={String(d.toLocationId)} onChange={() => {}} options={[{ value: String(d.toLocationId), label: locs[d.toLocationId] ?? "Kho nhận" }]} />
@@ -312,9 +312,9 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
       {type === "waste" && editable && maxWaste >= WASTE_WARN_BP ? <Banner status="warning" title={`Hao hụt lũy kế của lô lên tới ${pctBp(maxWaste)} lượng nhập, có thể cần duyệt`} description="Vượt ngưỡng hao hụt, phiếu sẽ chuyển quản lý duyệt trước khi trừ kho." container="section" collapsible={false} /> : null}
       {editable && writer ? (
         <HStack gap={2} wrap="wrap">
-          {!adding ? <Button variant={type === "count" ? undefined : "primary"} icon={<Icon icon={Plus} />} label={type === "count" ? "Thêm dòng (quét / tìm)" : "Thêm dòng"} onClick={() => setAdding(true)} /> : null}
-          {type === "count" ? <Button label="Thêm hàng theo nhóm" icon={<Icon icon={Layers} />} onClick={() => setBulk(true)} /> : null}
-          {type === "count" ? <Button label="Nhập kết quả từ Excel / CSV" icon={<Icon icon={FileSpreadsheet} />} onClick={() => setImporting(true)} data-testid="count-import-open" /> : null}
+          {!adding ? <Button size={narrow ? "sm" : "md"} variant={type === "count" ? undefined : "primary"} icon={<Icon icon={Plus} />} label={type === "count" ? "Thêm dòng (quét / tìm)" : "Thêm dòng"} onClick={() => setAdding(true)} /> : null}
+          {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Thêm hàng theo nhóm" icon={<Icon icon={Layers} />} onClick={() => setBulk(true)} /> : null}
+          {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Nhập kết quả từ Excel / CSV" icon={<Icon icon={FileSpreadsheet} />} onClick={() => setImporting(true)} data-testid="count-import-open" /> : null}
         </HStack>
       ) : null}
       {adding && editable ? <LineAdder type={type} docId={d.id} docLocationId={d.locationId} onDone={reload} onCancel={() => setAdding(false)} /> : null}
@@ -339,7 +339,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
   const footer = !id ? (<><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Tạo phiếu nháp" isLoading={create.busy} isDisabled={!create.canSubmit} onClick={create.submit} /></>) : d ? (<>
     {live && writer ? <Button variant="ghost" label="Huỷ phiếu" isLoading={busy} onClick={() => act("cancel")} /> : null}
     {type !== "receipt" && writer && !d.mergedInto ? <Button icon={<Icon icon={Copy} />} label="Sao chép phiếu" onClick={copy} /> : null}
-    {editable && writer ? <Button variant="primary" icon={<Icon icon={type === "transfer" ? Truck : Send} />} label="Ghi sổ" isLoading={busy} isDisabled={!lines.length} onClick={() => act("post")} /> : <Button label="Đóng" onClick={onClose} />}
+    {editable && writer ? <Button variant="primary" width={narrow ? "100%" : undefined} icon={<Icon icon={type === "transfer" ? Truck : Send} />} label="Ghi sổ" isLoading={busy} isDisabled={!lines.length} onClick={() => act("post")} /> : <Button label="Đóng" onClick={onClose} />}
   </>) : <Button label="Đóng" onClick={onClose} />;
 
   return (

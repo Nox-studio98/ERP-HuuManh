@@ -65,7 +65,7 @@ export default function CountImportSheet({ docId, docCode, onClose, onDone }: { 
 
   return (
     <Modal onClose={onClose} width={960} title={`Nhập kết quả kiểm kho · ${docCode}`} subtitle="Tải mẫu, điền cột Số đếm rồi tải lên. Bước xem trước chưa ghi gì."
-      footer={pv ? <><Button label="Chọn file khác" onClick={reset} /><Button variant="primary" label={willWrite ? `Xác nhận ghi ${willWrite} dòng` : "Chưa có dòng để ghi"} isLoading={busy} isDisabled={!willWrite} onClick={commit} data-testid="ci-commit" /></> : <Button label="Đóng" onClick={onClose} />}>
+      footer={pv ? <><Button label="Làm lại" onClick={reset} /><Button variant="primary" label={willWrite ? `Xác nhận ghi ${willWrite} dòng` : "Chưa có dòng để ghi"} isLoading={busy} isDisabled={!willWrite} onClick={commit} data-testid="ci-commit" /></> : <Button label="Đóng" onClick={onClose} />}>
       <Text type="supporting">Tải mẫu (danh sách lô đang tồn tại vị trí này), điền cột Số đếm rồi tải lên. Xác nhận chỉ ghi các dòng đếm vào phiếu; ghi sổ và duyệt chênh lệch làm trên phiếu như bình thường.</Text>
       <HStack gap={2} wrap="wrap" vAlign="center">
         <Button label="Tải mẫu Excel (.xlsx)" icon={<Icon icon={Download} />} href={downloadHref(`${base}/template.xlsx`)} data-testid="ci-template" />

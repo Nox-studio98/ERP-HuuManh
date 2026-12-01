@@ -49,9 +49,9 @@ function AlertTable({ rows, kind, bu }: { rows: any[]; kind: Sec; bu: (x: any) =
       { key: "m", header: "Tối thiểu", align: "end", width: pixel(120), renderCell: (x) => qtyText(x.minStockMilli, bu(x)) },
     ]
     : [
-      { key: "n", header: "Hàng", width: proportional(3, { minWidth: 180 }), renderCell: (x) => pname(x) },
-      { key: "l", header: "Lô", width: pixel(130), renderCell: (x) => x.lotCode },
-      { key: "e", header: kind === "quar" ? "Lý do" : "HSD", width: pixel(150), renderCell: (x) => (kind === "quar" ? <Dot variant="error" label={x.quarantineReason ?? "Cách ly"} /> : <Dot variant={kind === "exp" ? "error" : "warning"} label={fmtDate(x.expiresAt)} />) },
+      { key: "n", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (x) => pname(x) },
+      { key: "l", header: "Lô", width: pixel(125), renderCell: (x) => x.lotCode },
+      { key: "e", header: kind === "quar" ? "Lý do" : "HSD", width: pixel(130), renderCell: (x) => (kind === "quar" ? <Dot variant="error" label={x.quarantineReason ?? "Cách ly"} /> : <Dot variant={kind === "exp" ? "error" : "warning"} label={fmtDate(x.expiresAt)} />) },
       { key: "q", header: "Còn", align: "end", width: pixel(110), renderCell: (x) => qtyText(remain(x), bu(x)) },
     ];
   return <Table<any> data={rows} idKey={kind === "low" ? "productId" : "id"} columns={cols} density="compact" hasHover />;
@@ -92,7 +92,7 @@ export function Alerts({ onGoDocs, onWaste }: { onGoDocs: () => void; onWaste: (
         <EmptyState title="Kho đang ổn: không có cảnh báo" description="Tồn thấp, lô sắp hết hạn, hết hạn hoặc cách ly sẽ hiện ở đây." icon={<Icon icon={CheckCircle2} size="lg" />}
           actions={<Button label="Xem chứng từ kho" onClick={onGoDocs} />} />
       ) : (
-        <Grid columns={{ minWidth: 420 }} gap={5}>
+        <Grid columns={{ minWidth: 540 }} gap={5}>
           {blocks.filter(([k]) => !sec || sec === k).map(([k, title, rows]) => (
             <VStack key={k} gap={2}>
               <Heading level={4}>{`${title} (${rows.length})`}</Heading>
@@ -160,7 +160,7 @@ export function Trace({ initial = "" }: { initial?: string }) {
   const bu = d ? pmap?.get(d.lot?.productId)?.baseUnit : undefined;
   const moves: any[] = d?.moves ?? [], orders: any[] = d?.orders ?? [];
   return (
-    <Grid columns={{ minWidth: 340 }} gap={5}>
+    <Grid columns={{ minWidth: 380, max: 2 }} gap={5}>
       <VStack gap={3}>
         <Heading level={4}>Truy vết lô hàng</Heading>
         <ScanField label="Mã lô hoặc mã vạch" placeholder="vd: HML00000012" onCode={setCode} />

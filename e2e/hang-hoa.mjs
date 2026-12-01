@@ -237,7 +237,7 @@ try {
 
   step("Kho: Lô – HSD, Hao hụt, gộp phiếu kiểm kê, ảnh chứng từ huỷ");
   await go("/inventory");
-  await page.getByRole("tab", { name: "Lô – HSD" }).click();
+  await tab("expiry").click();
   await page.getByText("Còn ≤ 2 ngày").waitFor();
   await page.getByText(/HML\d+/).first().waitFor();
   await shot("m14-lo-hsd-1440");
@@ -247,11 +247,12 @@ try {
   await must("POST", `/stock-docs/${d1.id}/lines`, { lotId: lot.id, countedQty: 39, unit: "kg" });
   await must("POST", `/stock-docs/${d2.id}/lines`, { lotId: lot.id, countedQty: 38.5, unit: "kg" });
   await go("/inventory");
-  await page.getByRole("button", { name: "Gộp kiểm kê" }).click();
-  await page.getByRole("checkbox").first().waitFor();
+  await tab("docs").click();
+  await page.getByRole("row", { name: new RegExp(d1.code) }).getByRole("checkbox").check();
+  await page.getByRole("row", { name: new RegExp(d2.code) }).getByRole("checkbox").check();
+  await page.getByRole("button", { name: /Gộp 2 phiếu/ }).waitFor();
   await shot("m15-gop-kiem-ke-1440");
-  for (const c of await page.getByRole("checkbox").all()) await c.check().catch(() => {});
-  await page.getByRole("button", { name: /Gộp \d+ phiếu/ }).click();
+  await page.getByRole("button", { name: /Gộp 2 phiếu/ }).click();
   await page.getByText(/Đã tạo phiếu KK/).waitFor();
   await page.getByText(/được đếm ở nhiều phiếu/).waitFor();
   ok("gộp phiếu: lô đếm ở nhiều phiếu không cộng dồn, có cảnh báo");
@@ -271,7 +272,7 @@ try {
   await page.locator('img[alt="Ảnh chứng từ"]').first().waitFor();
   ok("ảnh chứng từ đã đính kèm");
   await go("/inventory");
-  await page.getByRole("tab", { name: "Hao hụt" }).click();
+  await tab("waste").click();
   await page.getByText(/Chưa có hao hụt trong kỳ|Tổng hao hụt/).first().waitFor();
   await shot("m18-bao-cao-hao-hut-1440");
 

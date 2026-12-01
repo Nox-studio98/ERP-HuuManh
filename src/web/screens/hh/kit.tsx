@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -47,8 +48,9 @@ export function dayBadge(days: number | null | undefined) {
 export function Stat({ label, value, hint, tone = "neutral", isActive, onClick, w = 168 }: {
   w?: number; label: string; value: string; hint?: string; tone?: "neutral" | "error" | "warning" | "success"; isActive?: boolean; onClick?: () => void;
 }) {
+  const narrow = useNarrow();
   return (
-    <ClickableCard label={`${label}: ${value}`} onClick={onClick} padding={3} variant={isActive ? "green" : "default"} width={w}>
+    <ClickableCard label={`${label}: ${value}`} onClick={onClick} padding={3} variant={isActive ? "green" : "default"} width={narrow ? "100%" : w}>
       <VStack gap={0.5}>
         <HStack gap={1.5} vAlign="center">{tone !== "neutral" ? <StatusDot variant={tone} label={label} /> : null}<Text type="supporting">{label}</Text></HStack>
         <Heading level={3}>{value}</Heading>
@@ -57,7 +59,11 @@ export function Stat({ label, value, hint, tone = "neutral", isActive, onClick, 
     </ClickableCard>
   );
 }
-export const StatRow = ({ children }: { children: ReactNode }) => <HStack gap={3} wrap="wrap">{children}</HStack>;
+/** Hàng thẻ số liệu: máy tính xếp ngang, điện thoại chia 2 cột. */
+export function StatRow({ children }: { children: ReactNode }) {
+  const narrow = useNarrow();
+  return narrow ? <Grid columns={2} gap={2}>{children}</Grid> : <HStack gap={3} wrap="wrap">{children}</HStack>;
+}
 
 const st = stylex.create({
   body: { flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: "auto" },

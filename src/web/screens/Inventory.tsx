@@ -63,7 +63,7 @@ export default function Inventory() {
           <VStack gap={4} padding={4}>
             {tab === "alerts" ? <Alerts key={rev} onGoDocs={() => setTab("docs")} onWaste={() => open("waste")} /> : null}
             {tab === "docs" ? <Docs key={rev} onOpen={(id) => setEditor({ id })} onCreate={() => open("receipt")} onCopied={(id) => setEditor({ id })} /> : null}
-            {tab === "expiry" ? <ExpiryTab key={rev} onWaste={() => open("waste")} /> : null}
+            {tab === "expiry" ? <ExpiryTab key={rev} onOpenDoc={(id) => setEditor({ id })} /> : null}
             {tab === "waste" ? <WasteReport key={rev} /> : null}
             {tab === "trace" ? <Trace initial={sp.get("trace") ?? ""} /> : null}
           </VStack>

@@ -1,7 +1,7 @@
 // Ô nhập mã vạch / mã lô + quét bằng camera (BarcodeDetector), dựng bằng Astryx.
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -59,8 +59,8 @@ export function ScanField({ label = "Mã vạch / mã lô", placeholder, onCode,
   return (
     <VStack gap={2}>
       <HStack gap={2} vAlign="end">
-        <TextInput label={label} placeholder={placeholder} value={manual} onChange={setManual} hasAutoFocus={autoFocus} autoComplete="off"
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} width="100%" />
+        <StackItem size="fill"><TextInput label={label} placeholder={placeholder} value={manual} onChange={setManual} hasAutoFocus={autoFocus} autoComplete="off"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} width="100%" /></StackItem>
         <Button label="Tra" onClick={submit} isDisabled={!manual.trim()} />
         {supported ? <Button label={cam ? "Tắt camera" : "Quét"} icon={<Icon icon={ScanLine} />} onClick={() => setCam((c) => !c)} /> : null}
       </HStack>

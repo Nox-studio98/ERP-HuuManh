@@ -1,6 +1,6 @@
 // Kho: thêm một dòng vào phiếu nháp (tìm / quét hàng → chọn lô nếu cần → số lượng). Dùng cho nhập, kiểm kê, chuyển kho, huỷ, xuất nội bộ.
 import { useEffect, useState } from "react";
-import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
@@ -80,8 +80,8 @@ export function LineAdder({ type, docId, docLocationId, onDone, onCancel }: { ty
         <HStack hAlign="between" vAlign="center"><Heading level={4}>{TITLE[type] ?? "Thêm dòng"}</Heading><Button size="sm" variant="ghost" label="Xong" onClick={onCancel} /></HStack>
         {!prod ? (<>
           <HStack gap={2} vAlign="end">
-            <TextInput label="Tìm hàng" isLabelHidden placeholder="Tìm hàng hoặc quét mã vạch" startIcon={Search} hasClear value={q} onChange={setQ} hasAutoFocus width="100%" />
-            <Button label="Quét mã" icon={<Icon icon={ScanLine} />} onClick={() => setScan((s) => !s)} />
+            <StackItem size="fill"><TextInput label="Tìm hàng" isLabelHidden placeholder="Tìm hàng hoặc quét mã vạch" startIcon={Search} hasClear value={q} onChange={setQ} hasAutoFocus width="100%" /></StackItem>
+            <Button label="Quét mã" isIconOnly icon={<Icon icon={ScanLine} />} onClick={() => setScan((s) => !s)} />
           </HStack>
           {scan ? <ScanField onCode={onCode} autoFocus /> : null}
           {found && found.length ? <List hasDividers>{found.map((p) => <ListItem key={p.id} itemKey={String(p.id)} label={p.name} description={p.sku} onClick={() => pickProduct(p)} />)}</List> : found ? <Text type="supporting">Không tìm thấy hàng nào.</Text> : null}
