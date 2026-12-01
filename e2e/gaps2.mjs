@@ -127,7 +127,7 @@ try {
   await shot("gaps2-pricelist-form.png");
   await btn(d3, "Tạo").click();
   await toastOk(/Đã tạo bảng giá/);
-  await btn(page, `Sỉ E2E ${RUN}`).click();
+  await page.getByRole("button", { name: new RegExp(`^Sỉ E2E ${RUN}`) }).first().click(); // điện thoại: dòng danh sách có thêm mô tả → khớp đầu tên
   const d4 = dlg();
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).fill("55");
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).blur();

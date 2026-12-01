@@ -60,7 +60,7 @@ export function LineAdder({ type, docId, docLocationId, onDone, onCancel }: { ty
   const u = unit || prod?.baseUnit || "kg";
   const unitOpts = prod ? [prod.baseUnit, ...(prod.units ?? []).map((x) => x.unit).filter((x) => x !== prod.baseUnit)] : [];
   const n = qty ?? 0;
-  const reset = () => { setProd(null); setLot(null); setQty(undefined); setDocQty(undefined); setExp(undefined); };
+  const reset = () => { setProd(null); setLot(null); setQty(undefined); setDocQty(undefined); setCost(0); setExp(undefined); };
   const submit = async () => {
     setBusy(true);
     try {

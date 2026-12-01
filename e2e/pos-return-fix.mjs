@@ -158,7 +158,9 @@ try {
   await toastOk(m.page, /Đã trả hàng/);
   const ord2 = await sell(2);
   await go(m.page, `/orders?open=${ord2.id}`);
-  await m.page.getByTestId("order-correct-btn").click();
+  // điện thoại: chi tiết hoá đơn là màn riêng (MobileOrderView), "Điều chỉnh" nằm trong menu ⋯
+  await m.page.getByTestId("m-order-menu").getByRole("button").click();
+  await m.page.getByRole("menuitem", { name: "Điều chỉnh" }).click();
   const mf = m.page.getByTestId("order-correction");
   await mf.waitFor();
   await mf.getByLabel(/^Số lượng/).first().fill("1");

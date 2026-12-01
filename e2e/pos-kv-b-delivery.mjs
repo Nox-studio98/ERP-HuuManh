@@ -80,7 +80,7 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand").waitFor();
+  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor(); // điện thoại: giỏ là màn riêng (MobileCart)
 };
 const tabBadge = async (page, i) => {
   const n = page.getByTestId(`pos-tab-${i}`).locator(".pos-tab-n");

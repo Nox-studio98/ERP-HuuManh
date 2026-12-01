@@ -47,6 +47,12 @@ function watch(page, who) {
 const browser = await chromium.launch();
 const mobile = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
 const desktop = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
+/** Điện thoại mặc định đếm tiền theo mệnh giá: tắt công tắc để nhập thẳng tổng tiền. */
+async function noDenom(page) {
+  const sw = page.getByLabel("Đếm theo mệnh giá");
+  await sw.waitFor();
+  if (await sw.isChecked()) await sw.uncheck();
+}
 async function newPage(opts, who) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage();
@@ -135,8 +141,10 @@ try {
     const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }); await f.fill(String(v).replace(".", ",")); await f.blur(); };
     const addLine = async (search, pick, qty, unitLabel, cost, docQty) => {
       const open = dlg.getByRole("button", { name: "Thêm dòng (quét / tìm)" });
+      const find = dlg.getByRole("textbox", { name: "Tìm hàng" });
+      await open.or(find).first().waitFor(); // phiếu nháp vừa tạo: chờ hiện nút mở form hoặc ô tìm
       if (await open.isVisible().catch(() => false)) await open.click();
-      await dlg.getByRole("textbox", { name: "Tìm hàng" }).fill(search);
+      await find.fill(search);
       await dlg.getByRole("button", { name: pick }).first().click();
       await num("Số lượng thực nhận", qty);
       if (docQty != null) await num("Số lượng theo chứng từ NCC", docQty);
@@ -164,7 +172,7 @@ try {
   const lots10 = (await apiGet(w.ctx, "/stock/lots?productId=10")).items;
   assert(lots10.at(-1).qtyOnHandMilli >= 12000, "API: lô Dưa lưới có ≥ 12 trái");
   await w.page.locator('[data-tab-value="docs"]').click();
-  await w.page.getByText("Đã ghi sổ").first().waitFor();
+  await w.page.getByText("Đã ghi sổ").locator("visible=true").first().waitFor(); // bỏ qua <option> ẩn của bộ lọc trạng thái
   ok("danh sách chứng từ có phiếu nhập đã ghi sổ");
 
   // ============ 4. Giá ============
@@ -197,6 +205,7 @@ try {
   await firstLogin(c.page, cashierName, cashierTmp);
   await go(c.page, "/pos");
   await c.page.getByRole("heading", { name: "Mở ca bán hàng" }).waitFor();
+  await noDenom(c.page); // điện thoại mặc định "Đếm theo mệnh giá" (N8): tắt để nhập tổng tiền
   await c.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
   await c.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await toastOk(c.page, /Đã mở ca/);
@@ -212,8 +221,9 @@ try {
   await c.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   const taoAmt = Math.round(tao.price * 1.25), duaAmt = dua.price * 2, total = taoAmt + duaAmt;
   await c.page.getByRole("button", { name: /^Xem giỏ \(2\)/ }).click();
-  await c.page.getByText("Giỏ hàng (2)").waitFor();
-  assert((await c.page.locator(".grand").innerText()).replace(/\D/g, "") === String(total), `tổng giỏ = ${vnd(total)} (Táo 1,25kg ${vnd(taoAmt)} + Dưa 2 trái ${vnd(duaAmt)})`);
+  await c.page.getByTestId("m-cart-lines").waitFor(); // giỏ điện thoại là màn riêng (ban-le/MobileCart): 2 dòng
+  await c.page.waitForFunction(() => document.querySelectorAll('[data-testid="m-cart-lines"] [aria-label^="Sửa "]').length === 2);
+  assert((await c.page.locator(".grand, [data-testid=m-cart-total]").first().innerText()).replace(/\D/g, "") === String(total), `tổng giỏ = ${vnd(total)} (Táo 1,25kg ${vnd(taoAmt)} + Dưa 2 trái ${vnd(duaAmt)})`);
   await shot(c.page, "pos-gio-m.png");
   await c.page.getByRole("button", { name: /^Thanh toán/ }).click();
   const sheet = c.page.getByRole("dialog", { name: "Thanh toán" });
@@ -240,24 +250,26 @@ try {
   // ============ 6. Xem đơn, trả một phần ============
   step("Xem đơn, trả 0,5 kg Táo (hoàn tiền mặt, nhập lại kho)");
   await go(c.page, "/orders");
-  await c.page.locator("button.dt-card", { hasText: orderCode }).click();
-  const od = c.page.getByRole("dialog");
-  await od.locator(".dt-card").getByText("1,25 kg").first().waitFor();
+  // điện thoại: danh sách hoá đơn + màn chi tiết riêng (ban-le/MobileOrders, MobileOrderView); trả hàng mở từ menu ⋯
+  await c.page.getByTestId("m-orders-list").getByText(orderCode).first().click();
+  await c.page.getByTestId("m-order-lines").getByText(/1,25 kg/).first().waitFor();
   ok("chi tiết đơn hiển thị 1,25 kg");
-  await od.getByRole("button", { name: "Trả hàng" }).click();
-  await od.getByLabel("Trả (kg)").fill("0,5");
-  await od.getByLabel("Lý do trả hàng").fill("Khách đổi ý");
-  await od.getByRole("button", { name: "Xác nhận trả hàng" }).click();
+  const openReturn = async () => { await c.page.getByTestId("m-order-menu").getByRole("button").click(); await c.page.getByRole("menuitem", { name: "Trả hàng" }).click(); };
+  await openReturn();
+  await c.page.getByLabel("Trả (kg)").fill("0,5");
+  await c.page.getByLabel("Lý do trả hàng").fill("Khách đổi ý");
+  await c.page.getByRole("button", { name: "Xác nhận trả hàng" }).click();
   await toastOk(c.page, /Đã tạo phiếu trả hàng/);
   const ords = (await apiGet(c.ctx, "/orders?limit=20")).items;
   const ret = ords.find((x) => x.kind === "return");
   assert(ret && ret.total === Math.round(tao.price * 0.5), `phiếu trả ${ret?.code} = ${vnd(Math.round(tao.price * 0.5))} (0,5 kg × giá)`);
   // trả vượt phải bị chặn (409 có chủ đích)
   allow(409, /\/orders\/\d+\/return$/, "trả vượt số đã mua");
-  await c.page.getByRole("dialog").getByRole("button", { name: "Trả hàng" }).click();
-  await c.page.getByRole("dialog").getByLabel("Trả (kg)").fill("1");
-  await c.page.getByRole("dialog").getByLabel("Lý do trả hàng").fill("thử vượt");
-  await c.page.getByRole("dialog").getByRole("button", { name: "Xác nhận trả hàng" }).click();
+  await c.page.getByTestId("m-order-menu").getByRole("button").waitFor();
+  await openReturn();
+  await c.page.getByLabel("Trả (kg)").fill("1");
+  await c.page.getByLabel("Lý do trả hàng").fill("thử vượt");
+  await c.page.getByRole("button", { name: "Xác nhận trả hàng" }).click();
   await toastOk(c.page, /vượt số đã mua/);
   ok("trả vượt (0,5 + 1 > 1,25) bị backend từ chối, UI báo lỗi tiếng Việt");
   await c.page.keyboard.press("Escape");
@@ -267,13 +279,15 @@ try {
   const expectedCash = 500000 + 300000 - Math.round(tao.price * 0.5);
   const counted = expectedCash - 500;
   await go(c.page, "/shift-close");
+  await noDenom(c.page);
   await c.page.getByLabel(/Tiền mặt kiểm đếm/).fill(String(counted));
-  allow(422, /\/shifts\/\d+\/close$/, "chênh lệch cần lý do");
-  await c.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
-  await c.page.getByText(/Chênh lệch thiếu/).waitFor();
-  assert(parseVnd(await c.page.locator(".kpi", { hasText: "Dự kiến trong két" }).locator(".v").innerText()) === expectedCash, `UI lấy tiền dự kiến từ lỗi backend = ${vnd(expectedCash)}`);
+  // điện thoại (MobileShiftClose): số dự kiến lấy sẵn từ /shifts/:id/summary → chênh lệch hiện ngay, nút chốt khoá tới khi nhập lý do (không còn vòng 422 diff_reason_required)
+  await c.page.getByTestId("m-shift-diff").waitFor();
+  assert(parseVnd(await c.page.getByTestId("m-shift-diff").innerText()) === -500, "UI hiện chênh lệch -500 ngay khi đếm");
+  assert((await c.page.getByTestId("m-shift-close").innerText()).includes(vnd(expectedCash)), `UI hiện két dự kiến = ${vnd(expectedCash)}`);
+  assert(await c.page.getByRole("button", { name: /^Chốt ca/ }).isDisabled(), "chênh lệch chưa có lý do → khoá nút Chốt ca");
   await c.page.getByLabel(/Lý do chênh lệch/).fill("Thiếu tiền lẻ");
-  await c.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
+  await c.page.getByRole("button", { name: /^Chốt ca/ }).click();
   await c.page.getByText("Tổng kết cuối ca", { exact: true }).waitFor();
   const sum = await c.page.locator("#main").innerText();
   assert(sum.includes(vnd(expectedCash)) && /Chênh lệch/.test(sum), "tổng kết hiển thị dự kiến + chênh lệch");
@@ -353,7 +367,7 @@ try {
   await d.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await d.page.getByLabel("Giảm giá dòng Dưa lưới Đài Loan").fill(String(Math.round(dua.price * 0.6)));
   const total2 = Math.round(tao.price * 2) + dua.price - Math.round(dua.price * 0.6);
-  await d.page.getByText("Giỏ hàng (2)").waitFor();
+  await d.page.waitForFunction(() => document.querySelectorAll(".pos-cart .cartline").length === 2);
   await d.page.waitForTimeout(150);
   await shot(d.page, "pos-d.png");
   await d.page.getByRole("button", { name: /^Thanh toán/ }).click();
