@@ -9,7 +9,7 @@ import { ROLES } from "./format";
 import { PushToggle } from "./components/PushToggle";
 import { ChangePasswordSheet, CommandPalette, NotificationBell, SearchButtons, ShiftIndicator, UserMenu, useCommandK, type CmdScreen } from "./components/shell";
 import Login, { ChangePassword } from "./screens/Login";
-import { Apple, BadgePercent, FileInput, PackagePlus, Receipt, Undo2, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet } from "lucide-react";
+import { Apple, BadgePercent, FileInput, Inbox, SlidersHorizontal, PackagePlus, Receipt, Undo2, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet } from "lucide-react";
 import { Badge as AxBadge } from "@astryxdesign/core/Badge";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
@@ -43,6 +43,8 @@ const NhapHang = lazy(() => import("./screens/giao-dich/NhapHang"));
 const TraHangNhap = lazy(() => import("./screens/giao-dich/TraHangNhap"));
 const HoaDonDauVao = lazy(() => import("./screens/giao-dich/HoaDonDauVao"));
 const MuaDichVu = lazy(() => import("./screens/giao-dich/MuaDichVu"));
+const CaiDatMuaHang = lazy(() => import("./screens/giao-dich/CaiDatMuaHang"));
+const TuNcc = lazy(() => import("./screens/giao-dich/TuNcc"));
 const Integrations = lazy(() => import("./screens/b2b/Integrations"));
 const Exports = lazy(() => import("./screens/b2b/Exports"));
 const OnlineOrders = lazy(() => import("./screens/online/OnlineOrders"));
@@ -60,8 +62,8 @@ const HrPayroll = lazy(() => import("./screens/hr/Payroll"));
 const HrQrDisplay = lazy(() => import("./screens/hr/QrDisplay"));
 const HrStores = lazy(() => import("./screens/hr/Stores"));
 const Competitors = lazy(() => import("./screens/d4/Competitors"));
-const Purchasing = lazy(() => import("./screens/d4/Purchasing"));
-const PurchaseOrders = lazy(() => import("./screens/d4/PurchaseOrders"));
+const Purchasing = lazy(() => import("./screens/giao-dich/GoiYDatHang"));
+const PurchaseOrders = lazy(() => import("./screens/giao-dich/DatHangNhap"));
 const Promotions = lazy(() => import("./screens/d4/Promotions"));
 const FinReports = lazy(() => import("./screens/d4/FinReports"));
 const SalesReports = lazy(() => import("./screens/SalesReports"));
@@ -84,6 +86,8 @@ const NAV: Nav[] = [
   { path: "/tra-hang-nhap", label: "Trả hàng nhập", group: G.buy, perms: ["inventory.view"], icon: <Undo2 size={20} />, el: <TraHangNhap /> },
   { path: "/purchase-invoices", label: "Hoá đơn đầu vào", group: G.buy, perms: ["reports.view"], icon: <FileInput size={20} />, el: <HoaDonDauVao /> },
   { path: "/service-purchases", label: "Mua dịch vụ", group: G.buy, perms: ["debt.view"], icon: <Receipt size={20} />, el: <MuaDichVu /> },
+  { path: "/ncc-inbox", label: "Từ nhà cung cấp", group: G.buy, perms: ["purchasing.view"], icon: <Inbox size={20} />, el: <TuNcc /> },
+  { path: "/purchase-settings", label: "Cài đặt mua hàng", group: G.buy, perms: ["purchasing.approve", "settings.view"], icon: <SlidersHorizontal size={20} />, el: <CaiDatMuaHang /> },
   { path: "/suppliers", label: "Nhà cung cấp", group: G.buy, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
   { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Customers /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },

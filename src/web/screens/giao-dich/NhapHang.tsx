@@ -111,7 +111,13 @@ export default function NhapHang() {
   const [stat, setStat] = useState<Record<string, boolean>>({ draft: true, pending_approval: true, posted: true, cancelled: false });
   const [hasDebt, setHasDebt] = useState(false);
   const [prov, setProv] = useState(false);
-  const [editor, setEditor] = useState<{ id: number | null; copyOf?: number } | null>(null);
+  type EdTab = { key: number; id: number | null; label: string };
+  const [eds, setEds] = useState<{ tabs: EdTab[]; active: number } | null>(null);
+  const saveRef = useRef<null | (() => Promise<boolean>)>(null);
+  const nk = useRef(1);
+  const setEditor = (e: { id: number | null } | null) => setEds(e ? { tabs: [{ key: nk.current, id: e.id, label: e.id ? `Phiếu #${e.id}` : "Phiếu mới" }], active: nk.current++ } : null);
+  const switchTab = async (key: number) => { if (saveRef.current && !(await saveRef.current())) return; setEds((x) => (x ? { ...x, active: key } : x)); };
+  const addTab = async () => { if (saveRef.current && !(await saveRef.current())) return; setEds((x) => (x ? { tabs: [...x.tabs, { key: nk.current, id: null, label: "Phiếu mới" }], active: nk.current++ } : x)); };
   const [tab, setTab] = useState("ct");
   const suppliers = useMemo(() => ({ list: [] as Row[] }), []);
   const [sups, setSups] = useState<Row[]>(suppliers.list);
@@ -133,7 +139,7 @@ export default function NhapHang() {
   useEffect(() => { if (tab === "tra") navigate("/tra-hang-nhap"); }, [tab]);
   const open = async (id: number) => {
     if (id < 0) return setEditor({ id: -id });
-    try { const c = await post(`/purchase-receipts/${id}/copy`); toast("Đã tạo phiếu nháp từ bản sao", "ok"); setEditor({ id: c.id, copyOf: id }); list.reload(); } catch { /* toast */ }
+    try { const c = await post(`/purchase-receipts/${id}/copy`); toast("Đã tạo phiếu nháp từ bản sao", "ok"); setEditor({ id: c.id }); list.reload(); } catch { /* toast */ }
   };
   const cols: Col<Row>[] = [
     { key: "code", header: "Mã phiếu", width: 160, render: (r) => <Text weight="semibold">{r.code}</Text> },
@@ -185,7 +191,9 @@ export default function NhapHang() {
         card={(r) => ({ title: r.supplierName ?? "Phiếu nhập", desc: `${r.code}${r.outstanding != null ? ` · còn nợ ${vnd(r.outstanding)}` : ""}`, end: <StatusBadge s={r.status} /> })}
         fabLabel="+ Phiếu nhập" onFab={() => setEditor({ id: null })}
         empty={{ title: "Chưa có phiếu nhập", description: "Tạo phiếu nhập đầu tiên hoặc nhận hàng theo đơn đặt hàng nhập.", action: can("inventory.write") ? "+ Phiếu nhập" : undefined }} />
-      {editor ? <PhieuEditor id={editor.id} onClose={(changed) => { setEditor(null); if (changed) list.reload(); }} /> : null}
+      {eds ? <PhieuEditor key={eds.active} id={eds.tabs.find((t) => t.key === eds.active)!.id} tabs={eds.tabs} active={eds.active} onSelectTab={(k) => void switchTab(k)} onNewTab={() => void addTab()} registerSave={(f) => { saveRef.current = f; }}
+        onMeta={(id, label) => setEds((x) => (x ? { ...x, tabs: x.tabs.map((t) => (t.key === x.active ? { ...t, id, label } : t)) } : x))}
+        onClose={(changed) => { if (changed && eds.tabs.length > 1) { setEds((x) => (x ? { tabs: x.tabs.filter((t) => t.key !== x.active), active: x.tabs.find((t) => t.key !== x.active)!.key } : x)); list.reload(); } else { setEds(null); if (changed) list.reload(); } }} /> : null}
     </>
   );
 }
@@ -195,7 +203,7 @@ type Line = { key: number; productId: number; name: string; unit: string; qty: n
 type CostRow = { key: number; typeId: number; amount: number; fundId: number | null };
 let seq = 1;
 
-function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: boolean) => void }) {
+function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, onMeta, onClose }: { id: number | null; tabs: { key: number; id: number | null; label: string }[]; active: number; onSelectTab: (k: number) => void; onNewTab: () => void; registerSave: (f: () => Promise<boolean>) => void; onMeta: (id: number | null, label: string) => void; onClose: (changed: boolean) => void }) {
   const compact = useCompact();
   const can = useCan();
   const [docId, setDocId] = useState<number | null>(id);
@@ -261,7 +269,8 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
     setLines((ls) => [...ls, { key: seq++, productId: p.id, name: p.name, unit: p.baseUnit, qty: 1, docQty: 1, unitCost: cost, discount: 0, vatRateBp: null }]);
   };
 
-  const save = async (doPost: boolean) => {
+  const save = async (doPost: boolean, quiet = false): Promise<boolean> => {
+    if (quiet && !docId && !lines.length) return true; // tab trống: không cần lưu
     setBusy(true); setErr(null); setDupInfo(null);
     try {
       let did = docId;
@@ -281,17 +290,33 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
         costs: costs.filter((c) => c.amount > 0).map((c) => ({ typeId: c.typeId, amount: c.amount, ...(c.fundId ? { fundId: c.fundId } : {}) })),
       });
       setPreview(res.preview);
+      onMeta(did, `${sups.find((x) => String(x.id) === supplierId)?.name?.split(" ").slice(-2).join(" ") ?? "Phiếu"} · ${lines.length} dòng`);
       if (doPost) {
         const r = await post(`/stock-docs/${did}/post`);
         const w = r.purchaseWarnings ?? [];
         toast(w.length ? `Đã ghi sổ ${r.code}. Có ${w.length} cảnh báo giá — xem lại giá nhập.` : `Đã ghi sổ phiếu ${r.code}`, "ok");
         onClose(true);
-      } else toast("Đã lưu nháp", "ok");
+      } else if (!quiet) toast("Đã lưu nháp", "ok");
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.code === "duplicate_supplier_ref") setDupInfo(e.message);
       else if (e instanceof ApiError) setErr(e.message);
+      return false;
     } finally { setBusy(false); }
   };
+  const saveRefLatest = useRef(save); saveRefLatest.current = save;
+  useEffect(() => { registerSave(() => saveRefLatest.current(false, true)); }, []); // eslint-disable-line
+  // Phím tắt: F3 tìm hàng, F4 chọn NCC, F8 ô trả NCC, Ctrl+Enter ghi sổ
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "F3") { e.preventDefault(); (document.querySelector(".gd-find input") as HTMLInputElement | null)?.focus(); }
+      else if (e.key === "F4") { e.preventDefault(); (document.querySelector(".gd-supplier button") as HTMLElement | null)?.click(); }
+      else if (e.key === "F8") { e.preventDefault(); (document.querySelector(".gd-pay input") as HTMLInputElement | null)?.focus(); }
+      else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void saveRefLatest.current(true); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   const supOpts = sups.map((s) => ({ value: String(s.id), label: s.name, description: s.phone ?? undefined }));
   const warnFor = (lineId: number | undefined) => (preview?.warnings ?? []).filter((w: Row) => w.productId === lineId);
@@ -313,7 +338,7 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
 
   const lineArea = (
     <VStack gap={3}>
-      <TextInput label="Tìm hàng" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear />
+      <TextInput label="Tìm hàng" isLabelHidden containerClassName="gd-find" startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear />
       {sug.length ? <VStack gap={1}>{sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => void addProduct(p)} />)}</VStack> : null}
       {compact ? <VStack gap={3}>{lines.map((l) => (
         <Card key={l.key} padding={3} variant="muted"><VStack gap={2}>
@@ -332,7 +357,7 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
   const summary = (
     <VStack gap={3} padding={compact ? 0 : 1}>
       <Heading level={3}>Thông tin phiếu</Heading>
-      <Pick label="Nhà cung cấp" hasSearch placeholder="Chọn nhà cung cấp" options={supOpts} value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} />
+      <Pick label="Nhà cung cấp (F4)" containerClassName="gd-supplier" hasSearch placeholder="Chọn nhà cung cấp" options={supOpts} value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} />
       {overview?.debt ? <Banner status={overview.debt.overdueAmount > 0 ? "warning" : "info"} title={`Nợ hiện tại ${vnd(overview.debt.balance)}`} description={overview.debt.overdueAmount > 0 ? `Quá hạn ${vnd(overview.debt.overdueAmount)}.` : overview.debt.credit > 0 ? `Dư có NCC ${vnd(overview.debt.credit)} sẽ tự cấn vào hoá đơn này.` : undefined} /> : null}
       <TextInput label="Số hoá đơn NCC" value={supplierRef} onChange={setSupplierRef} description="Để trống = hoá đơn tạm tính" />
       <DateInput label="Ngày hoá đơn NCC" value={invoiceDate as any} onChange={setInvoiceDate} hasClear description="Hạn trả tính từ ngày này" />
@@ -363,7 +388,7 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
       <KV k="Cần trả NCC" v={vnd(canTra)} bold />
       {funds.length && supplierId ? (
         <VStack gap={2}>
-          <NumberInput label="Trả NCC lần này" size="sm" isIntegerOnly value={payAmt} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayAmt} units="₫" />
+          <NumberInput label="Trả NCC lần này (F8)" containerClassName="gd-pay" size="sm" isIntegerOnly value={payAmt} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayAmt} units="₫" />
           {payAmt > 0 ? <HStack gap={2}>
             <Pick label="Hình thức" size="sm" value={payMethod} onChange={(v) => setPayMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, ...(can("debt.write") ? [{ value: "transfer", label: "Chuyển khoản" }] : [])]} />
             <Pick label="Quỹ" size="sm" value={payFund || null} onChange={(v) => setPayFund(v ?? "")} options={fundOpts} />
@@ -378,7 +403,10 @@ function PhieuEditor({ id, onClose }: { id: number | null; onClose: (changed: bo
 
   return (
     <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} variant="fullscreen" purpose="form">
-      <DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle="Bảng dòng sửa tại chỗ, cột tóm tắt bên phải" onOpenChange={(o) => { if (!o) onClose(false); }} />
+      <DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle="F3 tìm hàng · F4 chọn NCC · F8 trả NCC · Ctrl+Enter ghi sổ" onOpenChange={(o) => { if (!o) onClose(false); }} />
+      <HStack gap={2} padding={2} vAlign="center"><StackItem size="fill"><TabList value={String(active)} onChange={(v) => { if (v === "new") onNewTab(); else onSelectTab(Number(v)); }} size="sm">
+        {tabs.map((t) => <Tab key={t.key} value={String(t.key)} label={t.key === active && docId ? `${t.label}` : t.label} />)}<Tab value="new" label="+" />
+      </TabList></StackItem></HStack>
       {loading ? <VStack padding={4}><Note>Đang tải phiếu…</Note></VStack> : (
         <Layout height="fill" padding={0}
           content={<LayoutContent padding={3} label="Dòng hàng">

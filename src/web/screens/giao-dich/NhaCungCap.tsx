@@ -14,12 +14,13 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { Phone, Plus, Wallet, Pencil } from "lucide-react";
+import { Phone, Plus, Wallet, Pencil, QrCode } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { PaymentSheet } from "../b2b/Debts";
+import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, vnd } from "./kit";
 
@@ -32,6 +33,8 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
   const [data, setData] = useState<any>(null);
   const [pay, setPay] = useState(false);
   const [fin, setFin] = useState<any>(null);
+  const [qr, setQr] = useState(false);
+  const [early, setEarly] = useState<any>(null);
   const canDebt = can("debt.view");
   useEffect(() => { get(`/suppliers/${s.id}/overview`).then(setOv).catch(() => {}); }, [s.id]);
   useEffect(() => {
@@ -39,6 +42,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
     const path = t === "products" ? `/suppliers/${s.id}/products` : t === "history" ? `/suppliers/${s.id}/history` : t === "debt" ? `/suppliers/${s.id}/bills` : t === "quality" ? `/suppliers/${s.id}/quality` : null;
     if (path) get(path, t === "debt" ? { limit: 100 } : undefined).then(setData).catch(() => setData({ error: true }));
   }, [t, s.id]);
+  useEffect(() => { if (t === "debt" && canDebt) get(`/suppliers/${s.id}/early-pay-offer`, undefined, { silent: true }).then(setEarly).catch(() => {}); }, [t, s.id]); // eslint-disable-line
   const qcan = can("purchasing.approve");
   return (
     <VStack gap={3} padding={3}>
@@ -86,8 +90,11 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap">
             {can("debt.write") ? <Button label="Trả tiền" icon={<Icon icon={Wallet} />} variant="primary" size="sm" onClick={() => setPay(true)} /> : null}
+            <Button label="Mã VietQR trả NCC" icon={<Icon icon={QrCode} />} variant="secondary" size="sm" onClick={() => setQr(true)} />
             {ov?.debt ? <Note>Còn nợ {vnd(ov.debt.outstanding)}{ov.debt.overdueAmount ? ` · quá hạn ${vnd(ov.debt.overdueAmount)}` : ""}</Note> : null}
           </HStack>
+          {early?.enabled && early.items.length ? <Banner status="info" title={`Chiết khấu thanh toán sớm ${vnd(early.totalDiscount)}`} description={`Trả đủ trong ${early.earlyPayDays} ngày kể từ ngày hoá đơn được giảm ${(early.discountBp / 100).toLocaleString("vi-VN")}%: ${early.items.map((x: Row) => `${x.code} (hạn ${dmy(x.deadline)})`).join(", ")}.`}
+            endContent={can("debt.write") ? <Button label="Ghi chiết khấu" size="sm" variant="secondary" onClick={async () => { try { for (const x of early.items) await post("/debts/adjustments", { type: "discount", partnerType: "supplier", partnerId: s.id, amount: x.discount, reason: "Chiết khấu thanh toán sớm", billId: x.billId }); toast("Đã ghi chiết khấu thanh toán", "ok"); reload(); setT("info"); } catch { /* toast */ } }} /> : undefined} /> : null}
           <Table<Row> data={items<Row>(data)} idKey="id" density="compact" dividers="rows" emptyState={<Text color="secondary">Chưa có hoá đơn mua.</Text>} columns={[
             { key: "c", header: "Mã", renderCell: (r) => <VStack gap={0}><Text weight="semibold">{r.code}</Text>{r.isProvisional && r.status === "open" ? <HStack gap={1}><Badge variant="warning" label="Tạm tính" />{can("debt.write") ? <Button label="Chốt hoá đơn" size="sm" variant="ghost" onClick={() => setFin(r)} /> : null}</HStack> : null}</VStack> },
             { key: "r", header: "Số HĐ NCC", renderCell: (r) => <Text>{r.supplierRef || "—"}</Text> },
@@ -109,6 +116,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
       )}
       <HStack gap={2} wrap="wrap">{can("inventory.write") ? <Button label="Sửa thông tin" icon={<Icon icon={Pencil} />} variant="secondary" size="sm" onClick={onEdit} /> : null}</HStack>
       {pay ? <PaymentSheet partnerType="supplier" partnerId={s.id} partnerName={s.name} direction="out" onClose={() => setPay(false)} onDone={() => { setPay(false); reload(); setT("info"); }} /> : null}
+      {qr ? <VietQrDialog s={s} outstanding={ov?.debt?.outstanding ?? 0} onClose={() => setQr(false)} /> : null}
       {fin ? <FinalizeSheet bill={fin} onClose={() => setFin(null)} onDone={() => { setFin(null); reload(); }} /> : null}
     </VStack>
   );
@@ -213,6 +221,30 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
         <TextArea label="Ghi chú" value={f.note} onChange={(v) => set("note", v)} rows={2} />
         {s ? <Switch label="Đang giao dịch" value={f.active} onChange={(v) => set("active", v)} size="sm" /> : null}
         <HStack gap={2} justify="end"><StackItem><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /></StackItem><Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></HStack>
+      </VStack>
+    </Dialog>
+  );
+}
+
+function VietQrDialog({ s, outstanding, onClose }: { s: Row; outstanding: number; onClose: () => void }) {
+  const [amount, setAmount] = useState(Math.max(outstanding, 0));
+  const [content, setContent] = useState(`TT ${s.code}`.slice(0, 25));
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    setErr(null);
+    const t = setTimeout(() => { get(`/suppliers/${s.id}/vietqr`, { amount, content }, { silent: true }).then(setData).catch((e) => { setData(null); setErr(e instanceof ApiError ? e.message : "Không tạo được mã QR"); }); }, 300);
+    return () => clearTimeout(t);
+  }, [amount, content, s.id]);
+  return (
+    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={420} purpose="info">
+      <DialogHeader title={`VietQR trả ${s.name}`} subtitle="Quét bằng ứng dụng ngân hàng để chuyển khoản" onOpenChange={(o) => { if (!o) onClose(); }} />
+      <VStack gap={3} padding={4} hAlign="center">
+        {err ? <Banner status="warning" title={err} description="Cập nhật ngân hàng của NCC ở Sửa thông tin." /> : data ? <QrImage value={data.payload} size={240} label={`Mã VietQR trả ${s.name}`} /> : <Note>Đang tạo mã…</Note>}
+        {data ? <Text size="sm" color="secondary">{data.accountHolder ?? ""} · {data.accountNo}</Text> : null}
+        <NumberInput label="Số tiền" isIntegerOnly min={0} value={amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setAmount} units="₫" />
+        <TextInput label="Nội dung chuyển khoản" value={content} onChange={(v) => setContent(v.slice(0, 25))} />
+        <Button label="Đóng" variant="secondary" onClick={onClose} />
       </VStack>
     </Dialog>
   );

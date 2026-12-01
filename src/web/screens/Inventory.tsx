@@ -9,7 +9,7 @@ import { useCan } from "../store";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, rangeOf, usePagedList, type DateRange } from "../components/list";
 import { navigate } from "../router";
 import type { Product } from "./Pos";
-import ReceivePoSheet from "./d4/ReceivePo";
+import ReceivePoSheet from "./giao-dich/NhanHangPo";
 import CountImportSheet from "./CountImport";
 
 const REASONS = [["dap", "Dập"], ["heo", "Héo"], ["het_han", "Hết hạn"], ["hao_can", "Hao cân"], ["khac", "Khác"]];
