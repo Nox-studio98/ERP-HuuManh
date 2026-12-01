@@ -12,7 +12,7 @@
 ## Hàng đợi
 1. ~~#43 website~~ xong (fdde899).
 2. ~~#45 sửa E2E gaps2/ux2b-shots; #41 sửa thẻ "Còn bán ≤ 3 ngày", mã hàng xuống dòng, `<div style>`~~ xong (e20e661, d7ad5fc).
-3. ~~#41 Kho Astryx (M15–M18)~~ xong (b780fef). Còn: ngưỡng ảnh/hao hụt đọc từ settings thay vì ghi cứng ở giao diện; M14 hàng loạt "Cách ly" + "Tạo khuyến mãi xả"; chờ chủ chọn sửa màu chữ nút chính (theme).
+3. ~~#41 Kho Astryx (M15–M18)~~ xong (b780fef). Còn: ngưỡng ảnh/hao hụt đọc từ settings thay vì ghi cứng ở giao diện; M14 hàng loạt "Cách ly" + "Tạo khuyến mãi xả"; sửa màu chữ nút chính trong theme rauhuyhung NGAY TRONG #41 (chủ chọn a).
 4. ~~#44 hộp thoại 390px toàn màn hình~~ xong (a1464e4).
 5. ~~#40 P2/P4/P5/P6 + Ví điện tử~~ xong (ce93be8).
 6. Phụ thuộc chéo — #43 KL xong (2f0c0a3, nhánh chứa #42); #40, #45 đang làm (gộp nhánh #41 vào). (ghép thử): tem cân EAN-13 + Dịch vụ không lô ở POS (#40) và đơn sỉ (#45) sau #41; mã KL-nnnn website (#43) sau #42.
