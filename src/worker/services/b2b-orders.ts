@@ -7,7 +7,7 @@ import { lineAmount } from "../lib/money";
 import { getSettingInt } from "./settings";
 import { vnDate } from "../lib/time";
 import { can } from "../lib/rbac";
-import { checkCredit, customerDebtStatus, openB2bExposure } from "./debt";
+import { INVOICE_OUTSTANDING_SQL, checkCredit, customerDebtStatus, openB2bExposure } from "./debt";
 import { assertStmt } from "./guard";
 import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
@@ -457,7 +457,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   ).results;
   const deliveries = (await db.prepare(`SELECT id, code, status, shipper, receiver_name, delivered_at, created_at FROM deliveries WHERE order_id = ? ORDER BY id`).bind(id).all<any>()).results;
   const invoices = (
-    await db.prepare(`SELECT id, code, kind, issue_date, due_date, total, einvoice_status, einvoice_no FROM invoices WHERE order_id = ? ORDER BY id`).bind(id).all<any>()
+    await db.prepare(`SELECT i.id, i.code, i.kind, i.issue_date, i.due_date, i.total, i.einvoice_status, i.einvoice_no, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.order_id = ? ORDER BY i.id`).bind(id).all<any>()
   ).results;
   const credit = await customerDebtStatus(db, o.customer_id);
   const shorts = await shortageView(db, id);
@@ -480,7 +480,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     awaitingStock: awaiting.length > 0,
     shortMilli: awaiting.reduce((s, x) => s + x.qtyMilli, 0),
     deliveries: deliveries.map((d) => ({ id: d.id, code: d.code, status: d.status, shipper: d.shipper, receiverName: d.receiver_name, deliveredAt: d.delivered_at, createdAt: d.created_at })),
-    invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no })),
+    invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, outstanding: i.kind === "sale" ? i.os : undefined, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no })),
     credit,
   };
 }
