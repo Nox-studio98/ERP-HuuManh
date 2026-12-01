@@ -401,25 +401,26 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     </VStack>
   );
 
+  const closeBtn = <Button label="Đóng" variant="secondary" width={compact ? "100%" : undefined} onClick={() => onClose(false)} />;
+  const draftBtn = <Button label="Lưu nháp" icon={compact ? undefined : <Icon icon={Save} />} variant="secondary" width={compact ? "100%" : undefined} isLoading={busy} isDisabled={!lines.length} onClick={() => void save(false)} />;
+  const postBtn = <Button label="Ghi sổ" icon={compact ? undefined : <Icon icon={Check} />} variant="primary" width={compact ? "100%" : undefined} isLoading={busy} isDisabled={!lines.length || lines.some((l) => l.qty <= 0)} onClick={() => void save(true)} />;
+
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} variant="fullscreen" purpose="form">
-      <DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle="F3 tìm hàng · F4 chọn NCC · F8 trả NCC · Ctrl+Enter ghi sổ" onOpenChange={(o) => { if (!o) onClose(false); }} />
+    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} variant="fullscreen" purpose="form" padding={0}>
+      <VStack padding={3}><DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle={compact ? undefined : "F3 tìm hàng · F4 chọn NCC · F8 trả NCC · Ctrl+Enter ghi sổ"} onOpenChange={(o) => { if (!o) onClose(false); }} /></VStack>
       <HStack gap={2} padding={2} vAlign="center"><StackItem size="fill"><TabList value={String(active)} onChange={(v) => { if (v === "new") onNewTab(); else onSelectTab(Number(v)); }} size="sm">
         {tabs.map((t) => <Tab key={t.key} value={String(t.key)} label={t.key === active && docId ? `${t.label}` : t.label} />)}<Tab value="new" label="+" />
       </TabList></StackItem></HStack>
       {loading ? <VStack padding={4}><Note>Đang tải phiếu…</Note></VStack> : (
-        <Layout height="fill" padding={0}
+        <StackItem size="fill"><Layout height="fill" padding={0}
           content={<LayoutContent padding={3} label="Dòng hàng">
             {err ? <Banner status="error" title="Chưa lưu được phiếu" description={err} /> : null}
             {compact ? <VStack gap={4}>{lineArea}{summary}</VStack> : lineArea}
           </LayoutContent>}
-          footer={<LayoutFooter hasDivider label="Thao tác phiếu"><HStack gap={2} padding={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill"><Text weight="semibold" hasTabularNumbers>Cần trả NCC: {vnd(canTra)}</Text></StackItem>
-            <Button label="Đóng" variant="secondary" onClick={() => onClose(false)} />
-            <Button label="Lưu nháp" icon={<Icon icon={Save} />} variant="secondary" isLoading={busy} isDisabled={!lines.length} onClick={() => void save(false)} />
-            <Button label="Ghi sổ" icon={<Icon icon={Check} />} variant="primary" isLoading={busy} isDisabled={!lines.length || lines.some((l) => l.qty <= 0)} onClick={() => void save(true)} />
-          </HStack></LayoutFooter>}
-          end={compact ? undefined : <LayoutPanel hasDivider width={320} label="Tóm tắt phiếu">{summary}</LayoutPanel>} />
+          footer={<LayoutFooter hasDivider label="Thao tác phiếu">{compact
+            ? <VStack gap={2} padding={3}><Text weight="semibold" hasTabularNumbers>Cần trả NCC: {vnd(canTra)}</Text><HStack gap={2}><StackItem size="fill">{closeBtn}</StackItem><StackItem size="fill">{draftBtn}</StackItem><StackItem size="fill">{postBtn}</StackItem></HStack></VStack>
+            : <HStack gap={2} padding={3} vAlign="center"><StackItem size="fill"><Text weight="semibold" hasTabularNumbers>Cần trả NCC: {vnd(canTra)}</Text></StackItem>{closeBtn}{draftBtn}{postBtn}</HStack>}</LayoutFooter>}
+          end={compact ? undefined : <LayoutPanel hasDivider width={320} label="Tóm tắt phiếu">{summary}</LayoutPanel>} /></StackItem>
       )}
     </Dialog>
   );
