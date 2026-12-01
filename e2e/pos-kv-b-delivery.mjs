@@ -88,7 +88,7 @@ const tabBadge = async (page, i) => {
 };
 const tabCount = (page) => page.locator('[data-testid^="pos-tab-"]:not([data-testid="pos-tab-add"])').count();
 const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
-const pick = async (page, scope, label, opt) => { await scope.getByRole("combobox", { name: label }).click(); await (opt ? page.getByRole("option", { name: opt }) : page.getByRole("option")).first().click(); }; // Selector của Astryx: combobox + option
+const pick = async (page, scope, label, opt) => { await scope.getByRole("combobox", { name: label }).click(); const lb = page.getByRole("listbox", { name: label }); await (opt ? lb.getByRole("option", { name: opt }) : lb.getByRole("option")).first().click(); }; // Selector của Astryx: combobox + option
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
@@ -149,7 +149,7 @@ async function deliveryFlow(page, tag, { mode, name, phoneNo, addr, shotName }) 
   }
   const cod = total - prepay;
   assert(digits(await sheet.getByTestId("delivery-cod").innerText()) === cod, `[${tag}] thu hộ COD hiển thị ${cod}`);
-  await sheet.getByLabel("Nhân viên giao").waitFor();
+  await sheet.getByRole("combobox", { name: "Nhân viên giao" }).waitFor();
   await sheet.evaluate((el) => { const b = el.closest(".body"); if (b) b.scrollTop = 0; });
   if (shotName) await shot(page, shotName);
   await submit.click();
