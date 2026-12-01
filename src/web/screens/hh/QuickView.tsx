@@ -95,7 +95,6 @@ function LotsTab({ p, canView, onWaste, onTrace }: { p: Product; canView: boolea
         { key: "lotCode", header: "Lô", width: proportional(2, { minWidth: 130 }), renderCell: (l) => <VStack gap={0}><Text>{l.lotCode}</Text><Text type="supporting">{`Nhập ${fmtDate(l.receivedAt)}`}</Text></VStack> },
         { key: "days", header: "HSD", width: pixel(112), renderCell: (l) => (l.status === "quarantine" ? <Dot variant="error" label="Cách ly" /> : dayBadge(l.days)) },
         { key: "qty", header: "Còn", align: "end", width: pixel(90), renderCell: (l) => nf(l.qtyOnHandMilli / 1000) },
-        { key: "hint", header: "Gợi ý", width: proportional(2, { minWidth: 120 }), renderCell: (l) => <Text type="supporting">{lotSuggest(l.days, l.status)}</Text> },
         { key: "act", header: "", width: pixel(60), renderCell: (l) => (
           <DropdownMenu hasChevron={false} button={{ label: "Thao tác lô", isIconOnly: true, icon: <Icon icon={MoreHorizontal} />, variant: "ghost", size: "sm" }}
             items={[{ label: "Xuất huỷ", icon: <Icon icon={Trash2} />, variant: "destructive", onClick: () => onWaste?.(l) }, { label: "Truy vết lô " + l.lotCode, icon: <Icon icon={LineChart} />, onClick: () => onTrace?.(l.lotCode) }]} />
