@@ -6,6 +6,7 @@ import { Layout, LayoutHeader, LayoutPanel, LayoutContent } from "@astryxdesign/
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Button } from "@astryxdesign/core/Button";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -139,7 +140,7 @@ export default function ProductsAx() {
           {p.active !== false && p.kind !== "service" && (p.availableMilli ?? 0) <= 0 ? <Dot variant="error" label="Hết hàng" /> : null}
         </HStack>
       </VStack>) },
-    ...(showCol("sku") ? [{ key: "sku", header: "Mã hàng", sortable: true, width: pixel(110) } as TableColumn<Product>] : []),
+    ...(showCol("sku") ? [{ key: "sku", header: "Mã hàng", sortable: true, width: pixel(150), renderCell: (p: Product) => <Tooltip content={p.sku} hasHoverIndication={false}><Text maxLines={1}>{p.sku}</Text></Tooltip> } as TableColumn<Product>] : []),
     ...(showCol("group") ? [{ key: "group", header: "Nhóm hàng", sortable: true, width: pixel(170), renderCell: (p: Product) => gname(p.groupId) || "—" } as TableColumn<Product>] : []),
     ...(showCol("stock") ? [{ key: "stock", header: "Tồn kho", sortable: true, align: "end", width: pixel(120), renderCell: (p: Product) => (p.kind === "service" ? <Text type="supporting">—</Text> : <Num tone={(p.availableMilli ?? 0) <= 0 ? "red" : lowOf(p) ? "orange" : undefined}>{qty(p.availableMilli, p.baseUnit)}</Num>) } as TableColumn<Product>] : []),
     ...(showCol("days") ? [{ key: "days", header: "Còn bán được", sortable: true, align: "end", width: pixel(128), renderCell: (p: Product) => (p.kind === "service" ? "—" : dayBadge(p.sellableDays)) } as TableColumn<Product>] : []),

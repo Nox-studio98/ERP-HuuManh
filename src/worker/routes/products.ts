@@ -138,7 +138,12 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   else if (stock === "out") where.push(`p.kind = 'goods' AND ${stockExpr} <= 0`);
   else if (stock === "low") where.push(`p.kind = 'goods' AND p.min_stock_milli > 0 AND ${stockExpr} < p.min_stock_milli`);
   const coverMax = Number(q("coverMax"));
-  if (Number.isFinite(coverMax) && q("coverMax") !== undefined) where.push(`p.kind = 'goods' AND ${soldExpr} > 0 AND ${stockExpr} * ${window} <= ${P(coverMax)} * ${soldExpr}`);
+  if (Number.isFinite(coverMax) && q("coverMax") !== undefined) {
+    // Cùng định nghĩa với coverFor().sellableDays = min(ngày bán hết theo tốc độ bán, ngày tới lô hết hạn gần nhất):
+    // (a) daysCover làm tròn 0,1 ≤ N  ⇔  tồn × cửa sổ × 20 < (N×20 + 1) × đã bán; (b) có lô còn hàng hết hạn trong N ngày tới.
+    const limitIso = new Date(Date.parse(nowIso) + coverMax * 86400_000).toISOString();
+    where.push(`p.kind = 'goods' AND ((${soldExpr} > 0 AND ${stockExpr} * ${window} * 20 < (${P(coverMax)} * 20 + 1) * ${soldExpr}) OR EXISTS (SELECT 1 FROM lots l WHERE l.product_id = p.id AND l.status = 'active' AND l.qty_on_hand_milli > 0 AND l.expires_at > ${P(nowIso)} AND l.expires_at <= ${P(limitIso)}))`);
+  }
   const expiry = q("expiry");
   if (expiry === "soon") {
     const days = Math.min(Math.max(Number(q("expiryDays")) || 3, 1), 365);

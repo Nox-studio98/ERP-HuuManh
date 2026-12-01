@@ -4,6 +4,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
@@ -270,7 +271,7 @@ export function AnalysisDialog({ p, onClose }: { p: Product; onClose: () => void
         <VStack gap={1}>
           <Heading level={4}>Số lượng bán theo ngày</Heading>
           {(d.daily as any[]).map((x) => (
-            <HStack key={x.day} gap={2} vAlign="center"><Text size="sm" type="supporting">{fmtDate(x.day)}</Text><div style={{ height: 10, borderRadius: 4, background: "var(--hm-accent, #2e7d32)", width: `${Math.max(2, (x.qtyMilli / max) * 60)}%` }} /><Text size="sm">{nf(x.qtyMilli / 1000)}</Text></HStack>
+            <ProgressBar key={x.day} label={fmtDate(x.day)} value={x.qtyMilli} max={max} hasValueLabel formatValueLabel={() => nf(x.qtyMilli / 1000)} />
           ))}
         </VStack>
         <Grid columns={{ minWidth: 300 }} gap={4}>

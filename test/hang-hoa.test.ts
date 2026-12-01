@@ -198,7 +198,10 @@ describe("danh sách hàng: bộ lọc + còn bán được (N8)", () => {
     expect(await f("locationId=1")).toBe(1);
     expect(await f("locationId=2")).toBe(0);
     expect(await f("coverMax=20")).toBe(1);
-    expect(await f("coverMax=5")).toBe(0);
+    // "Còn bán ≤ N ngày" dùng cùng định nghĩa sellableDays (có cả HSD lô): lô hết hạn sau 3 ngày → vào ≤ 3, không vào ≤ 2
+    expect(await f("coverMax=5")).toBe(1);
+    expect(await f("coverMax=3")).toBe(1);
+    expect(await f("coverMax=2")).toBe(0);
     expect(await f("coverDays=7&coverMax=20")).toBe(1);
     const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
     expect(await f(`createdFrom=${today}&createdTo=${today}`)).toBe(1);
@@ -208,6 +211,8 @@ describe("danh sách hàng: bộ lọc + còn bán được (N8)", () => {
     const sum = await api("manager", "GET", `${V}/products/summary`);
     expect(sum.body.active).toBeGreaterThan(0);
     expect(sum.body.expiringSoon).toBeGreaterThan(0);
+    expect(sum.body.coverLe3).toBeGreaterThan(0); // thẻ "Còn bán ≤ 3 ngày" khớp chấm đỏ ở dòng hàng
+    expect(sum.body.coverLe7).toBeGreaterThanOrEqual(sum.body.coverLe3);
     // giá vốn chỉ cho người có quyền
     expect(it.avgCost).toBeDefined();
     expect((await api("cashier", "GET", `${V}/products?origin=${encodeURIComponent(origin)}`)).body.items[0].avgCost).toBeUndefined();

@@ -4,6 +4,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -96,7 +97,7 @@ export function WasteReport() {
               ...(d.totalValue != null ? [{ key: "value", header: "Giá trị", align: "end", width: pixel(110), renderCell: (r: any) => vnd(r.value) }] as TableColumn<any>[] : []),
             ]} /></VStack>
           <VStack gap={1}><Heading level={4}>Theo ngày</Heading>
-            {(d.byDay as any[]).map((x) => <HStack key={x.day} gap={2} vAlign="center"><Text size="sm" type="supporting">{fmtDate(x.day)}</Text><div style={{ height: 10, borderRadius: 4, background: "var(--hm-warn, #e08a00)", width: `${Math.max(2, (x.qtyMilli / max) * 60)}%` }} /><Text size="sm">{nf(x.qtyMilli / 1000)}</Text></HStack>)}
+            {(d.byDay as any[]).map((x) => <ProgressBar key={x.day} label={fmtDate(x.day)} value={x.qtyMilli} max={max} variant="warning" hasValueLabel formatValueLabel={() => nf(x.qtyMilli / 1000)} />)}
           </VStack>
         </Grid>
         <VStack gap={1}><Heading level={4}>Hàng hao hụt nhiều nhất</Heading>
