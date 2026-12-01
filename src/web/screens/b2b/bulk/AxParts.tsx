@@ -5,12 +5,14 @@ import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Card } from "@astryxdesign/core/Card";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Grid } from "@astryxdesign/core/Grid";
 import { get, items } from "../../../api";
 import { q3 } from "../kit";
 import { useDebounced } from "../../../components/ui";
-import { unitLabel } from "../../../format";
-import { FormDialog, HStack, VStack } from "../../donsi/kit";
-import type { ProductLite } from "../kit";
+import { money, unitLabel } from "../../../format";
+import { FormDialog, HStack, Kpi, VStack } from "../../donsi/kit";
+import { CREDIT_REASON, type ProductLite } from "../kit";
 
 /** Hộp thoại chọn hàng hoá (tìm theo tên/mã). `open` false thì không dựng. */
 export function ProductPickDialog({ open, onClose, onPick, title = "Chọn hàng hoá" }: { open: boolean; onClose: () => void; onPick: (p: ProductLite) => void; title?: string }) {
@@ -66,6 +68,25 @@ export function UnitFixAx({ text, unitText, baseUnit, canUnit, onAdd }: { text: 
           <Button size="sm" label="Thêm đơn vị" isDisabled={!(Number(v) > 0)} onClick={() => onAdd(Number(v))} />
         </HStack>
       ) : <Text type="supporting" size="xsm">Nhờ quản lý thêm đơn vị, hoặc bỏ dòng / chọn sản phẩm khác.</Text>}
+    </VStack>
+  );
+}
+
+/** Đơn bị chặn công nợ (gửi chủ duyệt) — bản Astryx của CreditBlocked. */
+export function CreditBlockedAx({ details, orderLink }: { details: any; orderLink?: ReactNode }) {
+  const st = details?.status ?? {};
+  return (
+    <VStack gap={3} data-testid="credit-blocked">
+      <Banner status="error" title="Đơn bị chặn công nợ" description={(details?.reasons ?? []).map((r: string) => CREDIT_REASON[r] ?? r).join("; ")} />
+      <Grid columns={{ minWidth: 150, repeat: "fit" }} gap={2}>
+        {details?.orderAmount != null && <Kpi nhan="Giá trị đơn này" gia={money(details.orderAmount)} />}
+        <Kpi nhan="Công nợ hiện tại" gia={money(st.balance)} />
+        <Kpi nhan="Quá hạn" gia={money(st.overdueAmount)} />
+        <Kpi nhan="Hạn mức" gia={money(st.creditLimit)} />
+        <Kpi nhan="Còn được nợ" gia={money(st.available)} />
+      </Grid>
+      <Banner status="info" title={`Đã gửi chủ duyệt${details?.approvalId ? ` — yêu cầu #${details.approvalId}` : ""}`} description="Sau khi chủ duyệt, bấm “Giữ hàng lại” trên đơn để giữ tồn." />
+      {orderLink}
     </VStack>
   );
 }

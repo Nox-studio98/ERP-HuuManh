@@ -56,7 +56,7 @@ export function QuickProduct({ initialName, initialUnit, customerId, onCreated, 
           <Selector label="Nhóm hàng" value={groupId} onChange={setGroupId} options={[{ value: "", label: "— Chưa chọn —" }, ...(ctx.data?.productGroups ?? []).map((g: any) => ({ value: String(g.id), label: g.name }))]} />
           <Selector label="Đơn vị bán" value={unit} onChange={setUnit} options={QUICK_UNITS.map(([v, l]) => ({ value: v, label: l }))} />
         </Grid>
-        <NumberInput label={`Giá sỉ (VND / ${unitText})`} value={price} onChange={(v: number | null) => setPrice(v ?? 0)} units="₫" min={0} step={1000} formatValue={(v: number) => v.toLocaleString("vi-VN")}
+        <NumberInput label={`Giá sỉ (VND / ${unitText})`} value={price} onChange={(v: number | null) => setPrice(v ?? 0)} units="₫" min={0} step={1000}
           description={priceList ? `Ghi vào bảng giá “${priceList.name}”` : ctx.loading ? "Đang tải…" : "Chưa có bảng giá sỉ để ghi giá"} />
         <HStack gap={2} wrap="wrap">
           <Button label={cta} size="sm" variant="primary" isLoading={busy} isDisabled={!ok} onClick={submit} />

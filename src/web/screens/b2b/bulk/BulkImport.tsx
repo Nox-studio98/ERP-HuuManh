@@ -199,7 +199,7 @@ export default function BulkImport() {
               <Button size="sm" variant="ghost" onClick={() => setAllBatches(!allBatches)}>{allBatches ? `Chỉ ${customer.name}` : "Xem mọi khách"}</Button>
             </div>
           )}
-          <BatchesTab key={`${openId ?? ""}:${customer?.id ?? 0}:${allBatches}`} customerId={allBatches ? undefined : customer?.id} openId={openId ?? undefined} />
+          <BatchesTab key={`${openId ?? ""}:${customer?.id ?? 0}:${allBatches}`} customerId={allBatches ? undefined : customer?.id} openId={openId ?? undefined} onDetailClosed={() => setOpenId(null)} />
         </div>
       )}
     </VStack>

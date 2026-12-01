@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, items, post } from "../../../api";
-import { Badge, Banner, Button, DecInput, EmptyState, Select, Spinner, TextArea } from "../../../components/ui";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Token } from "@astryxdesign/core/Token";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { toast } from "../../../components/toast";
 import { money, unitLabel, uuid } from "../../../format";
 import { navigate } from "../../../router";
 import { useCan } from "../../../store";
-import { CreditBlocked, ProductPicker, type ProductLite } from "../kit";
+import { type ProductLite } from "../kit";
+import { Gate, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { QuickProduct, storedUnit, type NewProduct } from "./QuickProduct";
+import { CreditBlockedAx, ProductPickDialog, UnitFixAx } from "./AxParts";
 import type { SourceProps } from "./BulkImport";
-import "./bulk.css";
 
 /** Dòng do server trả (POST /bulk-import/parse-chat) + trạng thái thao tác trên màn. */
 interface Row {
@@ -49,6 +63,7 @@ const SAMPLE = "Bún : 1,5kg\nĐậu : 6 bìa\nTrứng gà : 40 quả\nHành ta 
 
 export default function ChatMode({ customerId, customer, deliveryDate, addressId, setBar, setStep }: SourceProps) {
   const can = useCan();
+  const nho = useNarrow();
   const canCreate = can("products.write") && can("prices.write");
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
@@ -155,136 +170,125 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
   }, [read, rows, res, busy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const rowCols = [
+    { key: "raw", header: "Dòng gốc → Sản phẩm", width: proportional(4, { minWidth: 260 }), renderCell: (r: Row) => (
+      <LineRow r={r} canCreate={canCreate} canUnit={can("products.write")} customerId={customerId}
+        quickOpen={quickFor === r.key} onQuick={(o) => setQuickFor(o ? r.key : null)} onPickOpen={() => setPickFor(r.key)}
+        onChoose={(pid) => choose(r, pid)} onSkip={(s) => patch(r.key, { skip: s })} onRefix={(n, q, u) => refix(r, n, q, u)} onAddUnit={(f) => addUnit(r, f)}
+        onCreated={async (p: NewProduct) => { setQuickFor(null); await choose(r, p.id); }} />) },
+    { key: "qty", header: "Số lượng", width: pixel(130), renderCell: (r: Row) => <Text>{r.status !== "unparsed" ? qtyTextOf(r) : ""}</Text> },
+    { key: "price", header: "Đơn giá", align: "end", width: pixel(110), renderCell: (r: Row) => <Text hasTabularNumbers justify="end" display="block">{r.unitPrice != null && !r.skip ? money(r.unitPrice) : "—"}</Text> },
+    { key: "total", header: "Thành tiền", align: "end", width: pixel(120), renderCell: (r: Row) => <Text hasTabularNumbers weight="semibold" justify="end" display="block">{r.lineTotal != null && !r.skip ? money(r.lineTotal) : "—"}</Text> },
+  ];
+
   return (
-    <div className="bk-split" data-testid="bulk-chat">
-      <div className="card flat bk-left" style={{ padding: 0 }}>
-        <div className="bk-head"><h3>Tin nhắn đã dán</h3><Button size="sm" variant="ghost" loading={reading} onClick={() => doRead()}>{read ? "Đọc lại" : "Đọc tin nhắn"}</Button></div>
-        <div className="stack" style={{ padding: "var(--s-4)", gap: "var(--s-3)" }}>
-          <textarea className="bk-bubble" aria-label="Tin nhắn của khách" rows={Math.min(16, Math.max(9, text.split("\n").length + 1))} placeholder={"Dán tin nhắn Zalo của khách vào đây, mỗi dòng một mặt hàng:\n" + SAMPLE.split("\n").slice(0, 3).join("\n") + "\n…"}
-            value={text} onChange={(e) => setText(e.target.value)}
-            onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t) { e.preventDefault(); setText(t); void doRead(t); } }} />
-          <div className="hint">Đọc bằng quy tắc, không gửi ra ngoài. Tên gọi đã chọn được nhớ cho khách này — lần sau tự khớp.</div>
-        </div>
-      </div>
+    <Grid columns={nho ? 1 : { minWidth: 320, repeat: "fit" }} gap={4} data-testid="bulk-chat">
+      <Card padding={3}>
+        <VStack gap={3}>
+          <HStack justify="between" align="center" gap={2}><Heading level={5}>Tin nhắn đã dán</Heading><Button label={read ? "Đọc lại" : "Đọc tin nhắn"} size="sm" variant={read ? "ghost" : "primary"} isLoading={reading} onClick={() => doRead()} /></HStack>
+          <TextArea label="Tin nhắn của khách" rows={Math.min(16, Math.max(9, text.split("\n").length + 1))} value={text} onChange={setText}
+            placeholder={"Dán tin nhắn Zalo của khách vào đây, mỗi dòng một mặt hàng:\n" + SAMPLE.split("\n").slice(0, 3).join("\n") + "\n…"}
+            onPaste={(e: any) => { const t = e.clipboardData?.getData("text"); if (t) { e.preventDefault(); setText(t); void doRead(t); } }} />
+          <Text type="supporting" size="xsm">Đọc bằng quy tắc, không gửi ra ngoài. Tên gọi đã chọn được nhớ cho khách này — lần sau tự khớp.</Text>
+        </VStack>
+      </Card>
 
-      <div className="stack" style={{ minWidth: 0 }}>
-        {res?.kind === "blocked" && <CreditBlocked details={res.details} orderLink={res.orderId ? <Button onClick={() => navigate(`/b2b-orders/${res.orderId}`)}>Mở đơn đã tạo</Button> : undefined} />}
+      <VStack gap={3}>
+        {res?.kind === "blocked" && <CreditBlockedAx details={res.details} orderLink={res.orderId ? <Button label="Mở đơn đã tạo" onClick={() => navigate(`/b2b-orders/${res.orderId}`)} /> : undefined} />}
         {res?.kind === "stock" && (
-          <div className="stack"><Banner>Đơn đã tạo nhưng <b>không đủ tồn khả dụng</b> để giữ hàng. Nhập thêm hàng rồi bấm "Giữ hàng lại" trên đơn.</Banner>{res.orderId && <Button onClick={() => navigate(`/b2b-orders/${res.orderId}`)}>Mở đơn</Button>}</div>
+          <Banner status="warning" title="Đơn đã tạo nhưng không đủ tồn khả dụng để giữ hàng" description="Nhập thêm hàng rồi bấm “Giữ hàng lại” trên đơn." endContent={res.orderId ? <Button label="Mở đơn" size="sm" onClick={() => navigate(`/b2b-orders/${res.orderId}`)} /> : undefined} />
         )}
-        {reading && !rows.length ? <Spinner /> : !read || !rows.length ? (
-          <div className="card flat"><EmptyState title="Chưa có dòng hàng" hint={read ? "Không đọc được dòng nào — kiểm tra lại tin nhắn." : "Dán tin nhắn bên cạnh, hệ thống đọc ngay."} /></div>
-        ) : (
-          <div className="card flat" style={{ padding: 0, overflow: "hidden" }}>
-            <div className="bk-head">
-              <h3 data-testid="bk-summary">{active.length} dòng · {stat.ok} khớp{stat.choose ? ` · ${stat.choose} cần chọn` : ""}{stat.missing ? ` · ${stat.missing} chưa có SP` : ""}{stat.bad ? ` · ${stat.bad} cần sửa` : ""}</h3>
-              <label className="row" style={{ gap: 8, minHeight: 36 }}><input type="checkbox" style={{ width: 20, height: 20 }} checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span className="small">Nhớ cho khách này</span></label>
-            </div>
-            <div className="bk-table" role="table" aria-label="Các dòng hàng đã đọc">
-              <div className="bk-row bk-th" role="row"><span>Dòng gốc → Sản phẩm</span><span>Số lượng</span><span className="bk-num">Đơn giá</span><span className="bk-num">Thành tiền</span></div>
-              {ordered.map((r) => (
-                <LineRow key={r.key} r={r} canCreate={canCreate} canUnit={can("products.write")} customerId={customerId}
-                  quickOpen={quickFor === r.key} onQuick={(o) => setQuickFor(o ? r.key : null)} onPickOpen={() => setPickFor(r.key)}
-                  onChoose={(pid) => choose(r, pid)} onSkip={(s) => patch(r.key, { skip: s })} onRefix={(n, q, u) => refix(r, n, q, u)} onAddUnit={(f) => addUnit(r, f)}
-                  onCreated={async (p: NewProduct) => { setQuickFor(null); await choose(r, p.id); }} />
-              ))}
-            </div>
-          </div>
-        )}
-        {read && rows.length > 0 && (
-          <TextArea label="Ghi chú đơn" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} placeholder="Câu chào / dặn của khách (đưa vào ghi chú đơn)" />
-        )}
-      </div>
+        <Gate loading={reading && !rows.length} empty={!read || !rows.length} emptyTitle="Chưa có dòng hàng" emptyHint={read ? "Không đọc được dòng nào — kiểm tra lại tin nhắn." : "Dán tin nhắn bên cạnh, hệ thống đọc ngay."}>
+          <Card padding={0}>
+            <VStack gap={2}>
+              <HStack justify="between" align="center" gap={2} wrap="wrap" padding={3}>
+                <Heading level={6} data-testid="bk-summary">{active.length} dòng · {stat.ok} khớp{stat.choose ? ` · ${stat.choose} cần chọn` : ""}{stat.missing ? ` · ${stat.missing} chưa có SP` : ""}{stat.bad ? ` · ${stat.bad} cần sửa` : ""}</Heading>
+                <CheckboxInput label="Nhớ cho khách này" value={remember} onChange={(v: boolean) => setRemember(v)} />
+              </HStack>
+              {nho ? (
+                <VStack gap={2} padding={3} role="table" aria-label="Các dòng hàng đã đọc">
+                  {ordered.map((r) => <Card key={r.key} padding={3} variant="muted" data-testid="bk-row" data-status={r.skip ? "skip" : r.issue ? "issue" : r.status}><VStack gap={2}>{(rowCols[0] as any).renderCell(r)}<HStack justify="between"><Text type="supporting" size="sm">{r.status !== "unparsed" ? qtyTextOf(r) : ""}</Text><Text weight="semibold" hasTabularNumbers>{r.lineTotal != null && !r.skip ? money(r.lineTotal) : "—"}</Text></HStack></VStack></Card>)}
+                </VStack>
+              ) : <Table data={ordered as any[]} columns={rowCols as any} idKey="key" density="compact" verticalAlign="top" />}
+            </VStack>
+          </Card>
+        </Gate>
+        {read && rows.length > 0 && <TextArea label="Ghi chú đơn" rows={2} value={orderNote} onChange={setOrderNote} placeholder="Câu chào / dặn của khách (đưa vào ghi chú đơn)" />}
+      </VStack>
 
-      <ProductPicker open={!!pickFor} onClose={() => setPickFor(null)} onPick={(p: ProductLite) => { const r = rows.find((x) => x.key === pickFor); setPickFor(null); if (r) void choose(r, p.id); }} />
-    </div>
+      <ProductPickDialog open={!!pickFor} onClose={() => setPickFor(null)} onPick={(p: ProductLite) => { const r = rows.find((x) => x.key === pickFor); setPickFor(null); if (r) void choose(r, p.id); }} />
+    </Grid>
   );
 }
+
+const qtyTextOf = (r: Row) =>
+  r.issue === "unit" || r.status === "unparsed" || r.status === "missing" || r.status === "choose"
+    ? r.qtyInput != null ? `${nf.format(r.qtyInput)}${r.unitInputText ? " " + r.unitInputText : ""}` : "—"
+    : `${nf.format(r.qty ?? 0)} ${unitLabel(r.unit ?? "")}`;
 
 function LineRow({ r, canCreate, canUnit, customerId, quickOpen, onQuick, onPickOpen, onChoose, onSkip, onRefix, onAddUnit, onCreated }: {
   r: Row; canCreate: boolean; canUnit: boolean; customerId: number; quickOpen: boolean; onQuick: (o: boolean) => void; onPickOpen: () => void;
   onChoose: (pid: number) => void; onSkip: (s: boolean) => void; onRefix: (n: string, q: number, u: string) => void; onAddUnit: (f: number) => void; onCreated: (p: NewProduct) => void | Promise<void>;
 }) {
-  const cls = r.skip ? "skip" : r.status === "choose" || r.status === "unparsed" || r.issue ? "need" : r.status === "missing" ? "miss" : "";
-  const qtyText = r.issue === "unit" || r.status === "unparsed" || r.status === "missing" || r.status === "choose"
-    ? r.qtyInput != null ? `${nf.format(r.qtyInput)}${r.unitInputText ? " " + r.unitInputText : ""}` : "—"
-    : `${nf.format(r.qty ?? 0)} ${unitLabel(r.unit ?? "")}`;
   const sub = r.via === "customer_alias" ? "tên riêng của khách" : r.reason && r.reason !== "Trùng tên sản phẩm" ? r.reason : "";
+  const link = (label: string, onClick: () => void) => <Button label={label} variant="ghost" size="sm" onClick={onClick} />;
+  const quick = quickOpen && <QuickProduct initialName={r.name} initialUnit={r.unitInput ? storedUnit(r.unitInput) : undefined} customerId={customerId} onCreated={onCreated} onCancel={() => onQuick(false)} />;
   return (
-    <div className={"bk-row " + cls + (quickOpen ? " top" : "")} role="row" data-status={r.skip ? "skip" : r.issue ? "issue" : r.status}>
-      <div role="cell">
-        <div className="bk-raw">{r.raw}</div>
-        {r.skip ? (
-          <div className="bk-act"><span className="bk-sub">Đã bỏ dòng</span><button className="bk-link" onClick={() => onSkip(false)}>Khôi phục</button></div>
-        ) : r.status === "unparsed" ? (
-          <FixLine r={r} onApply={onRefix} onSkip={() => onSkip(true)} />
-        ) : r.status === "choose" ? (
-          <>
-            <div className="bk-prod">Chọn loại “{r.name}”</div>
-            <div className="bk-chips">
-              {r.candidates.map((c) => <button key={c.productId} className="bk-chip" onClick={() => onChoose(c.productId)}>{c.name}</button>)}
-              <button className="bk-chip dash" onClick={onPickOpen}>Tìm khác…</button>
-            </div>
-            <div className="bk-act">{canCreate && <button className="bk-link" onClick={() => onQuick(!quickOpen)}>+ Tạo SP “{r.name}”</button>}<button className="bk-link muted" onClick={() => onSkip(true)}>Bỏ dòng</button></div>
-            {quickOpen && <QuickProduct initialName={r.name} initialUnit={r.unitInput ? storedUnit(r.unitInput) : undefined} customerId={customerId} onCreated={onCreated} onCancel={() => onQuick(false)} />}
-          </>
-        ) : r.status === "missing" ? (
-          <>
-            <div className="bk-prod"><Badge tone="danger">Chưa có SP</Badge> “{r.name}”</div>
-            <div className="bk-act">
-              {canCreate ? <button className="bk-link" onClick={() => onQuick(!quickOpen)}>Tạo nhanh “{r.name}”</button> : <span className="bk-sub">Nhờ quản lý tạo sản phẩm</span>}
-              <button className="bk-link" onClick={onPickOpen}>Chọn SP có sẵn</button>
-              <button className="bk-link muted" onClick={() => onSkip(true)}>Bỏ dòng</button>
-            </div>
-            {quickOpen && <QuickProduct initialName={r.name} initialUnit={r.unitInput ? storedUnit(r.unitInput) : undefined} customerId={customerId} onCreated={onCreated} onCancel={() => onQuick(false)} />}
-          </>
-        ) : (
-          <>
-            <div className="bk-prod">{r.productName}{r.status === "guess" && <> <span className="bk-tag" title={r.reason}>đoán</span></>}{sub && r.status !== "guess" ? <span className="bk-sub"> · {sub}</span> : null}</div>
-            {r.status === "guess" && sub && <div className="bk-sub">{sub}</div>}
-            {r.note && <div className="bk-sub">Ghi chú: {r.note}</div>}
-            {r.issue === "unit" && <UnitFix text={r.issueText ?? ""} unitText={r.unitInputText ?? ""} baseUnit={r.baseUnit ?? ""} canUnit={canUnit} onAdd={onAddUnit} />}
-            {r.issue === "no_price" && <div className="bk-sub" style={{ color: "var(--warn)" }}>{r.issueText} — đặt giá ở màn Bảng giá rồi đọc lại, hoặc bỏ dòng.</div>}
-            <div className="bk-act"><button className="bk-link muted" onClick={onPickOpen}>Đổi</button><button className="bk-link muted" onClick={() => onSkip(true)}>Bỏ dòng</button></div>
-          </>
-        )}
-      </div>
-      <div role="cell">{r.status !== "unparsed" && <span className="bk-qty">{qtyText}</span>}</div>
-      <div role="cell" className="bk-num">{r.unitPrice != null && !r.skip ? money(r.unitPrice) : "—"}</div>
-      <div role="cell" className="bk-num"><b>{r.lineTotal != null && !r.skip ? money(r.lineTotal) : "—"}</b></div>
-    </div>
+    <VStack gap={1} data-testid="bk-line" data-status={r.skip ? "skip" : r.issue ? "issue" : r.status}>
+      <Text type="supporting" size="xsm">{r.raw}</Text>
+      {r.skip ? (
+        <HStack gap={2} align="center"><Text type="supporting" size="sm">Đã bỏ dòng</Text>{link("Khôi phục", () => onSkip(false))}</HStack>
+      ) : r.status === "unparsed" ? (
+        <FixLine r={r} onApply={onRefix} onSkip={() => onSkip(true)} />
+      ) : r.status === "choose" ? (
+        <>
+          <Text weight="semibold">Chọn loại “{r.name}”</Text>
+          <HStack gap={1} wrap="wrap">
+            {r.candidates.map((c) => <Button key={c.productId} size="sm" label={c.name} onClick={() => onChoose(c.productId)} />)}
+            <Button size="sm" variant="ghost" label="Tìm khác…" onClick={onPickOpen} />
+          </HStack>
+          <HStack gap={1} wrap="wrap">{canCreate && link(`+ Tạo SP “${r.name}”`, () => onQuick(!quickOpen))}{link("Bỏ dòng", () => onSkip(true))}</HStack>
+          {quick}
+        </>
+      ) : r.status === "missing" ? (
+        <>
+          <HStack gap={1} align="center" wrap="wrap"><Badge variant="error" label="Chưa có SP" /><Text weight="semibold">“{r.name}”</Text></HStack>
+          <HStack gap={1} wrap="wrap" align="center">
+            {canCreate ? link(`Tạo nhanh “${r.name}”`, () => onQuick(!quickOpen)) : <Text type="supporting" size="sm">Nhờ quản lý tạo sản phẩm</Text>}
+            {link("Chọn SP có sẵn", onPickOpen)}{link("Bỏ dòng", () => onSkip(true))}
+          </HStack>
+          {quick}
+        </>
+      ) : (
+        <>
+          <HStack gap={1} align="center" wrap="wrap"><Text weight="semibold">{r.productName}</Text>{r.status === "guess" && <Badge variant="warning" label="đoán" />}{sub && r.status !== "guess" ? <Text type="supporting" size="xsm">· {sub}</Text> : null}</HStack>
+          {r.status === "guess" && sub && <Text type="supporting" size="xsm">{sub}</Text>}
+          {r.note && <Text type="supporting" size="xsm">Ghi chú: {r.note}</Text>}
+          {r.issue === "unit" && <UnitFixAx text={r.issueText ?? ""} unitText={r.unitInputText ?? ""} baseUnit={r.baseUnit ?? ""} canUnit={canUnit} onAdd={onAddUnit} />}
+          {r.issue === "no_price" && <Text size="xsm" weight="semibold">{r.issueText} — đặt giá ở màn Bảng giá rồi đọc lại, hoặc bỏ dòng.</Text>}
+          <HStack gap={1}>{link("Đổi", onPickOpen)}{link("Bỏ dòng", () => onSkip(true))}</HStack>
+        </>
+      )}
+    </VStack>
   );
 }
 
+const FIX_UNITS: [string, string][] = [["kg", "kg"], ["lạng", "lạng"], ["g", "g"], ["quả", "quả"], ["bìa", "bìa"], ["mớ", "mớ"], ["bó", "bó"], ["hộp", "hộp"], ["thùng", "thùng"], ["khay", "khay"], ["túi", "túi"], ["chục", "chục"], ["", "(đơn vị chính)"]];
 function FixLine({ r, onApply, onSkip }: { r: Row; onApply: (n: string, q: number, u: string) => void; onSkip: () => void }) {
   const [name, setName] = useState(r.name);
-  const [qty, setQty] = useState<number | "">("");
+  const [qty, setQty] = useState<number | null>(null);
   const [unit, setUnit] = useState("kg");
   return (
-    <div className="bk-mini" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-      <h4>Chưa đọc được dòng này — sửa tay</h4>
-      <div style={{ gridColumn: "1 / -1" }}><label className="field"><span className="lbl">Tên hàng</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label></div>
-      <DecInput label="Số lượng" value={qty} onChange={setQty} />
-      <Select label="Đơn vị" value={unit} onChange={(e) => setUnit(e.target.value)}>
-        {[["kg", "kg"], ["lạng", "lạng"], ["g", "g"], ["quả", "quả"], ["bìa", "bìa"], ["mớ", "mớ"], ["bó", "bó"], ["hộp", "hộp"], ["thùng", "thùng"], ["khay", "khay"], ["túi", "túi"], ["chục", "chục"], ["", "(đơn vị chính)"]].map(([v, l]) => <option key={l} value={v}>{l}</option>)}
-      </Select>
-      <div className="row" style={{ alignItems: "flex-end", gap: 8 }}><Button size="sm" disabled={!name.trim() || !(Number(qty) > 0)} onClick={() => onApply(name.trim(), Number(qty), unit)}>Áp dụng</Button><Button size="sm" variant="ghost" onClick={onSkip}>Bỏ dòng</Button></div>
-    </div>
-  );
-}
-
-/** Gợi ý thêm đơn vị quy đổi cho sản phẩm (1 mớ = ? kg) — dùng chung cho chế độ tin nhắn và bảng Excel. */
-export function UnitFix({ text, unitText, baseUnit, canUnit, onAdd }: { text: string; unitText: string; baseUnit: string; canUnit: boolean; onAdd: (f: number) => void }) {
-  const [v, setV] = useState<number | "">("");
-  return (
-    <div className="bk-sub" style={{ color: "var(--warn)" }}>
-      {text}
-      {canUnit ? (
-        <div className="row wrap" style={{ gap: 8, marginTop: 6, alignItems: "flex-end" }}>
-          <div style={{ width: 150 }}><DecInput label={`1 ${unitText} = ? ${unitLabel(baseUnit)}`} value={v} onChange={setV} /></div>
-          <Button size="sm" disabled={!(Number(v) > 0)} onClick={() => onAdd(Number(v))}>Thêm đơn vị</Button>
-        </div>
-      ) : <span> — nhờ quản lý thêm đơn vị, hoặc bỏ dòng / chọn sản phẩm khác.</span>}
-    </div>
+    <Card padding={3} variant="muted">
+      <VStack gap={2}>
+        <Text weight="semibold">Chưa đọc được dòng này — sửa tay</Text>
+        <TextInput label="Tên hàng" value={name} onChange={setName} />
+        <HStack gap={2} wrap="wrap" align="end">
+          <NumberInput label="Số lượng" value={qty ?? undefined} onChange={(v: number | null) => setQty(v)} min={0} step={0.5} width={140} />
+          <Selector label="Đơn vị" value={unit} onChange={setUnit} width={170} options={FIX_UNITS.map(([value, label]) => ({ value, label }))} />
+        </HStack>
+        <HStack gap={2}><Button size="sm" variant="primary" label="Áp dụng" isDisabled={!name.trim() || !(Number(qty) > 0)} onClick={() => onApply(name.trim(), Number(qty), unit)} /><Button size="sm" variant="ghost" label="Bỏ dòng" onClick={onSkip} /></HStack>
+      </VStack>
+    </Card>
   );
 }

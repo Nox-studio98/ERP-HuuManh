@@ -26,10 +26,12 @@ export interface BatchesTabProps {
   customerId?: number;
   /** mã lô mở sẵn */
   openId?: string;
+  /** đóng hộp chi tiết lô: khung bỏ mã lô đang mở (để đổi bộ lọc không mở lại) */
+  onDetailClosed?: () => void;
 }
 
 /** Thẻ "Lô đã nhập": danh sách lô nhiều chi nhánh, chi tiết lô, huỷ cả lô. */
-export default function BatchesTab({ customerId, openId }: BatchesTabProps) {
+export default function BatchesTab({ customerId, openId, onDetailClosed }: BatchesTabProps) {
   const can = useCan();
   const nho = useNarrow();
   const [status, setStatus] = useState("");
@@ -77,7 +79,7 @@ export default function BatchesTab({ customerId, openId }: BatchesTabProps) {
           {list.hasMore && <Button label="Tải thêm" size="sm" isLoading={list.loadingMore} onClick={list.loadMore} />}
         </HStack>
       </Gate>
-      {sel != null && <BatchDetail id={sel} canWrite={can("b2b.write")} onClose={() => setSel(null)} onChanged={list.reload} />}
+      {sel != null && <BatchDetail id={sel} canWrite={can("b2b.write")} onClose={() => { setSel(null); onDetailClosed?.(); }} onChanged={list.reload} />}
     </VStack>
   );
 }
