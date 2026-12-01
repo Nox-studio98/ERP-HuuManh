@@ -22,6 +22,7 @@ import {
   assertDeliveryWindow, assertDiscountAllowed, spreadOrderDiscount,
   cancelOrderStmts, confirmOrderFlow, createB2bOrder, serviceIdSet, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
+import { mergeOrders } from "../services/b2b-merge";
 import { orderSearchSql } from "./b2b-extra";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
@@ -101,7 +102,7 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
   const rows = (
     await c.env.DB
       .prepare(
-        `SELECT o.id, o.code, o.customer_id, cu.name AS customer_name, cu.code AS customer_code, o.status, o.delivery_date, o.delivery_window, o.total, a.label AS address_label, a.code AS address_code, o.address_id, o.created_at,
+        `SELECT o.id, o.code, o.customer_id, cu.name AS customer_name, cu.code AS customer_code, o.status, o.merged_into_order_id, o.delivery_date, o.delivery_window, o.total, a.label AS address_label, a.code AS address_code, o.address_id, o.created_at,
                 (SELECT MAX(i.id) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale') AS invoice_id,
                 (SELECT SUM(${INVOICE_OUTSTANDING_SQL}) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS outstanding,
                 (SELECT MIN(i.due_date) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0) AS due_date,
@@ -116,7 +117,7 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
   const shorts = await openShortLinesFor(c.env.DB, page.map((r) => r.id));
   return c.json({
     items: page.map((r) => ({
-      id: r.id, code: r.code, customerId: r.customer_id, customerName: r.customer_name, customerCode: r.customer_code, status: r.status, deliveryDate: r.delivery_date, deliveryWindow: r.delivery_window,
+      id: r.id, code: r.code, customerId: r.customer_id, customerName: r.customer_name, customerCode: r.customer_code, status: r.status, mergedIntoId: r.merged_into_order_id ?? null, deliveryDate: r.delivery_date, deliveryWindow: r.delivery_window,
       total: r.total, addressId: r.address_id, addressLabel: r.address_label, addressCode: r.address_code, createdAt: r.created_at, invoiceId: r.invoice_id,
       // đã thu / còn nợ trên hoá đơn của đơn (null = chưa có hoá đơn)
       outstanding: r.invoice_id ? Math.max(0, r.outstanding ?? 0) : null, paid: r.invoice_id ? Math.max(0, r.total - Math.max(0, r.outstanding ?? 0)) : null,
@@ -232,6 +233,12 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
     await linkCoveredShortages(db, c.get("user").id, b.lines.map((l) => l.productId));
   }
   return c.json(await loadOrderDetail(db, oid));
+});
+
+b2bRoutes.post("/b2b/orders/merge", requirePerm("b2b.write"), async (c) => {
+  const b = await parse(c, z.object({ orderIds: z.array(z.number().int().positive()).min(2).max(20), note: z.string().trim().max(200).optional() }));
+  const res = await mergeOrders(c, b.orderIds, b.note);
+  return c.json(await loadOrderDetail(c.env.DB, res.orderId), 201);
 });
 
 b2bRoutes.post("/b2b/orders/:id/cancel", requirePerm("b2b.write"), async (c) => {

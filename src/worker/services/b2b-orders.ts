@@ -471,6 +471,8 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     deliveryWindow: o.delivery_window ?? null, receiverName: o.receiver_name ?? null, receiverPhone: o.receiver_phone ?? null,
     discount: o.discount ?? 0, discountReason: o.discount_reason ?? null, isDraft: o.status === "draft",
     createdAt: o.created_at, completedAt: o.completed_at,
+    mergedInto: o.merged_into_order_id ? await db.prepare(`SELECT id, code FROM orders WHERE id = ?`).bind(o.merged_into_order_id).first<{ id: number; code: string }>() : null,
+    mergedFrom: (await db.prepare(`SELECT id, code FROM orders WHERE merged_into_order_id = ? ORDER BY id`).bind(id).all<{ id: number; code: string }>()).results,
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,
