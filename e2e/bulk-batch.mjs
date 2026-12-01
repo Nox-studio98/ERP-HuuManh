@@ -106,11 +106,12 @@ try {
   step("Màn thật /b2b-orders/bulk (1440): chọn khách → nguồn Dán từ Excel → dán bảng → đọc");
   await go(d.page, "/b2b-orders");
   await d.page.getByRole("button", { name: "Nhập hàng loạt" }).click();
-  await d.page.waitForURL(/\/b2b-orders\/bulk$/);
+  await d.page.getByRole("menuitem", { name: "Từ file Excel / bảng dán" }).click();
+  await d.page.waitForURL(/\/b2b-orders\/bulk(\?|$)/);
   await pickCustomer(d.page);
-  await d.page.getByRole("tab", { name: "Ảnh bảng" }).click();
+  await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
   assert(await d.page.getByText("Kéo ảnh bảng vào đây").isVisible(), "nguồn \"Ảnh bảng\" hiện vùng tải ảnh");
-  await d.page.getByRole("tab", { name: "Dán từ Excel" }).click();
+  await d.page.getByRole("button", { name: "Dán từ Excel" }).click();
   await d.page.getByLabel("Bảng dán từ Excel").fill(TSV);
   await shot(d.page, "01-desktop-dan-bang.png");
   assert((await bar(d.page).count()) === 0, "chưa đọc bảng → chưa có thanh dưới");
@@ -189,7 +190,7 @@ try {
   step("\"Xem lô\" → sang thẻ Lô đã nhập và mở đúng lô → huỷ cả lô");
   await d.page.getByRole("button", { name: /^Xem lô/ }).click();
   await d.page.waitForURL(new RegExp(`tab=batches&open=${batches[0].id}`));
-  await d.page.getByRole("tab", { name: "Lô đã nhập", selected: true }).waitFor();
+  await d.page.getByRole("button", { name: "Lô đã nhập" }).waitFor();
   await d.page.getByText(`Lô ${batches[0].id}`).first().waitFor();
   assert(!(await bar(d.page).count()), "sang thẻ khác → không còn thanh dưới của nhập đơn");
   await shot(d.page, "06-desktop-lo-da-nhap.png");
@@ -204,14 +205,14 @@ try {
   await shot(d.page, "07-desktop-lo-da-huy.png");
 
   step("Thẻ Mẫu bảng khách: xem ghép cột đã nhớ");
-  await d.page.getByRole("tab", { name: "Mẫu bảng khách" }).click();
+  await d.page.getByRole("button", { name: "Mẫu bảng khách" }).click();
   await d.page.getByText("Tên cột khách ghi").waitFor();
   await d.page.getByText("Ng. Khang").first().waitFor();
   await shot(d.page, "08-desktop-mau-bang.png");
 
   step("Lần 2 cùng khách: dán lại → mọi hàng tự khớp (tên riêng của khách), cột Ng. Khang tự ghép");
-  await d.page.getByRole("tab", { name: "Nhập đơn" }).click();
-  await d.page.getByRole("tab", { name: "Dán từ Excel" }).click();
+  await d.page.getByRole("button", { name: "Nhập đơn" }).click();
+  await d.page.getByRole("button", { name: "Dán từ Excel" }).click();
   await d.page.getByLabel("Bảng dán từ Excel").fill(TSV);
   await d.page.getByRole("button", { name: "Đọc bảng" }).click();
   await d.page.locator(".bs-desk table.bs-g").waitFor();
@@ -227,7 +228,7 @@ try {
   await login(m.page, OWNER.u, OWNER.p);
   await go(m.page, "/b2b-orders/bulk");
   await pickCustomer(m.page);
-  await m.page.getByRole("tab", { name: "Dán từ Excel" }).click();
+  await m.page.getByRole("button", { name: "Dán từ Excel" }).click();
   await m.page.getByLabel("Bảng dán từ Excel").fill(TSV.replace("Ng. Khang", "Ng. Khang 2").replace("Táo\t", "Cam Xoàn\t"));
   await shot(m.page, "10-mobile-dan-bang.png");
   await m.page.getByRole("button", { name: "Đọc bảng" }).click();
@@ -240,11 +241,11 @@ try {
   const sw = await m.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
   assert(sw.sw <= sw.iw + 1, `không tràn ngang (${sw.sw} ≤ ${sw.iw})`);
   const bb = await bar(m.page).boundingBox();
-  assert(!!bb && bb.y + bb.height <= 844, "thanh dưới dính đáy nằm trong khung nhìn");
-  await m.page.getByRole("tab", { name: "Lô đã nhập" }).click();
+  assert(!!bb && bb.y + bb.height <= 844, `thanh dưới dính đáy nằm trong khung nhìn (đáy thanh = ${bb && Math.round(bb.y + bb.height)}, cao ${bb && Math.round(bb.height)})`);
+  await m.page.getByRole("button", { name: "Lô đã nhập" }).click();
   await m.page.locator(".dt-cards").getByText(batches[0].id).first().waitFor();
   await shot(m.page, "13-mobile-lo-da-nhap.png");
-  await m.page.getByRole("tab", { name: "Mẫu bảng khách" }).click();
+  await m.page.getByRole("button", { name: "Mẫu bảng khách" }).click();
   await m.page.getByText("Tên cột khách ghi").first().waitFor().catch(() => {});
   await shot(m.page, "14-mobile-mau-bang.png");
 } catch (e) {

@@ -976,3 +976,10 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 
 /* Hộp thoại toàn màn hình (Astryx) trên điện thoại: dùng đúng chiều cao nhìn thấy + vùng an toàn để nút chân hộp thoại không bị cắt */
 dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }
+
+/* Bán sỉ (điện thoại): chân trang của màn tạo đơn/chi tiết dính đáy màn hình để nút chính luôn thấy */
+@media (max-width: 900px) {
+  .astryx-layout-footer:has([data-ds-foot]) { position: sticky; bottom: 0; z-index: 5; background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
+}
+/* Nhập hàng loạt: thanh tóm tắt nằm trong chân trang của khung (dính đáy), bỏ viền/bóng riêng của thanh cũ */
+.astryx-layout-footer .bk-bar { position: static; border: 0; box-shadow: none; padding: 0; background: transparent; }

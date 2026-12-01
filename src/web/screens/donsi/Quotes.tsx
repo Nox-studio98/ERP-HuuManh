@@ -1,0 +1,323 @@
+// Báo giá sỉ (Astryx): danh sách có lọc, tạo báo giá, chi tiết, gửi tin, gia hạn, huỷ, chuyển thành đơn (so giá báo với giá hiện tại).
+import { useMemo, useState } from "react";
+import { pixel, proportional } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Plus, FileDown, Send, Copy } from "lucide-react";
+import { ApiError, get, items, post } from "../../api";
+import { downloadHref, fmtDay, todayVN, unitLabel } from "../../format";
+import { navigate } from "../../router";
+import { useCan } from "../../store";
+import { toast } from "../../components/toast";
+import { usePagedList } from "../../components/list";
+import { useAsync } from "../../components/ui";
+import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
+import { quoteMessage, type ShopInfo } from "../../lib/message-templates";
+import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
+import { gridPayload, gridPrice, gridTotals, lineFor, vatLabel, type GridLine } from "../b2b/OrderLines";
+import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
+import { LinesEditor } from "./Lines";
+
+const TT: Record<string, "neutral" | "info" | "success" | "warning" | "error"> = { draft: "neutral", pending_approval: "warning", sent: "info", accepted: "success", expired: "warning", cancelled: "neutral" };
+export const QuoteBadge = ({ s }: { s: string }) => <Badge variant={TT[s] ?? "neutral"} label={QUOTE_STATUS[s] ?? s} />;
+const PERIODS: Record<string, () => { from?: string; to?: string }> = {
+  month: () => ({ from: todayVN().slice(0, 8) + "01", to: todayVN() }), week: () => ({ from: todayVN(-6), to: todayVN() }), today: () => ({ from: todayVN(), to: todayVN() }), all: () => ({}),
+};
+const quoteVat = (lines: any[]) => {
+  const m = new Map<number, number>();
+  for (const l of lines) if (l.vatRateBp > 0) m.set(l.vatRateBp, (m.get(l.vatRateBp) ?? 0) + l.vatAmount);
+  return [...m].sort((a, b) => a[0] - b[0]);
+};
+
+export default function Quotes() {
+  const can = useCan();
+  const pre = qparam("new");
+  const [period, setPeriod] = useState("month");
+  const [status, setStatus] = useState("");
+  const [cust, setCust] = useState(qparam("customerId") ?? "");
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
+  const [creating, setCreating] = useState<boolean>(!!pre);
+  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const range = PERIODS[period]();
+  const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, period]);
+  const sum = list.extra?.summary;
+  const by = (k: string) => sum?.byStatus?.[k] ?? { count: 0, total: 0 };
+  const dirty = !!(status || cust || q);
+  const reset = () => { setStatus(""); setCust(""); setQ(""); };
+
+  const loc = (
+    <VStack gap={5}>
+      <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "today", label: "Hôm nay" }, { value: "all", label: "Tất cả" }]} /></Nhom>
+      <Nhom tieuDe="Trạng thái"><Selector label="Trạng thái" isLabelHidden value={status} onChange={setStatus} options={[{ value: "", label: "Mọi trạng thái" }, ...Object.entries(QUOTE_STATUS).map(([v, label]) => ({ value: v, label }))]} /></Nhom>
+      <Nhom tieuDe="Khách hàng"><Selector label="Khách hàng" isLabelHidden hasSearch value={cust} onChange={setCust} placeholder="Tất cả khách" options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]} /></Nhom>
+      {dirty ? <Button label="Xoá lọc" variant="ghost" size="sm" onClick={reset} /> : null}
+    </VStack>
+  );
+  const cols = [
+    { key: "code", header: "Mã", width: pixel(190), renderCell: (r: any) => <Button label={r.code} variant="ghost" size="sm" onClick={() => setSel(r.id)} /> },
+    { key: "customerName", header: "Khách hàng", width: proportional(2, { minWidth: 150 }), renderCell: (r: any) => <Text maxLines={1}>{r.customerName}</Text> },
+    { key: "status", header: "Trạng thái", width: pixel(120), renderCell: (r: any) => <QuoteBadge s={r.status} /> },
+    { key: "createdAt", header: "Ngày tạo", width: pixel(96), renderCell: (r: any) => <Text>{fmtDay(r.createdAt)}</Text> },
+    { key: "validUntil", header: "Hiệu lực đến", width: pixel(110), renderCell: (r: any) => <Text>{fmtDay(r.validUntil)}</Text> },
+    { key: "total", header: "Tổng có thuế", align: "end", width: pixel(120), renderCell: (r: any) => <Tien v={vnd(r.total ?? r.subtotal)} bold /> },
+  ];
+  return (
+    <>
+      <Trang title="Báo giá" hint={sum ? `${sum.count} báo giá` : "Báo giá gửi khách sỉ, sau đó chuyển thành đơn giữ hàng."} loc={loc}
+        actions={can("b2b.write") ? <Button label="Tạo báo giá" variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)} /> : undefined}>
+        <VStack gap={4}>
+          <KpiRow min={140}>
+            <Kpi nhan="Số báo giá" gia={sum ? String(sum.count) : "—"} ghi={sum ? `${by("draft").count} nháp` : undefined} />
+            <Kpi nhan="Tổng giá trị" gia={sum ? vnd(sum.total) : "—"} />
+            <Kpi nhan="Đang chờ khách" gia={sum ? String(by("sent").count) : "—"} ghi={sum ? vnd(by("sent").total) : undefined} />
+            <Kpi nhan="Đã chốt đơn" gia={sum ? String(by("accepted").count) : "—"} ghi={sum ? vnd(by("accepted").total) : undefined} />
+          </KpiRow>
+          <TextInput label="Tìm báo giá" isLabelHidden startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Mã báo giá, tên khách…" />
+          <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!list.rows.length}
+            emptyTitle={dirty ? "Không có báo giá nào khớp bộ lọc" : "Chưa có báo giá trong khoảng này"} emptyHint="Báo giá gửi khách sỉ, sau đó chuyển thành đơn giữ hàng."
+            emptyAction={<HStack gap={2}>{dirty ? <Button label="Xoá lọc" onClick={reset} /> : null}{can("b2b.write") ? <Button label="Tạo báo giá" variant="primary" onClick={() => setCreating(true)} /> : null}</HStack>}>
+            <BangDT data={list.rows} columns={cols} idKey="id" hasHover onRowClick={(r) => setSel(r.id)} />
+            {list.hasMore ? <HStack justify="center"><Button label="Xem thêm" onClick={list.loadMore} isLoading={list.loadingMore} /></HStack> : null}
+          </Gate>
+        </VStack>
+      </Trang>
+      {creating && <QuoteForm presetCustomerId={pre ? Number(pre) : undefined} onClose={() => { setCreating(false); if (pre) history.replaceState({}, "", "/quotes"); }}
+        onSaved={(x) => { setCreating(false); if (pre) history.replaceState({}, "", "/quotes"); list.reload(); setSel(x.id); }} />}
+      {sel != null && <QuoteDetail id={sel} onClose={() => setSel(null)} onChanged={list.reload} />}
+    </>
+  );
+}
+
+function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: number; onClose: () => void; onSaved: (q: any) => void }) {
+  const can = useCan();
+  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const [cid, setCid] = useState(presetCustomerId ? String(presetCustomerId) : "");
+  const [lines, setLines] = useState<GridLine[]>([]);
+  const [days, setDays] = useState(7), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
+  const cust: any = (custs.data ?? []).find((c: any) => String(c.id) === cid) ?? null;
+  const tong = useMemo(() => gridTotals(lines), [lines]);
+  const thieu = lines.filter((l) => !(l.qty > 0)).length;
+  const submit = async () => {
+    if (!cust) return;
+    setBusy(true);
+    try {
+      const q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: gridPayload(lines, can("b2b.approve")) });
+      toast(q.status === "pending_approval" ? "Báo giá giảm sâu / dưới giá vốn — đã gửi chủ duyệt" : `Đã tạo báo giá ${q.code}`, q.status === "pending_approval" ? "info" : "ok");
+      onSaved(q);
+    } catch { /* đã báo lỗi */ } finally { setBusy(false); }
+  };
+  const footer = (
+    <HStack justify="between" align="center" gap={3} wrap="wrap">
+      <VStack gap={0}>
+        {thieu ? <Text size="sm" data-testid="missing-count">Còn {thieu} dòng chưa có số lượng</Text> : <Text type="supporting" size="xsm">{lines.length} hàng</Text>}
+        <Text weight="semibold">Tổng có thuế {vnd(tong.total)}</Text>
+      </VStack>
+      <HStack gap={2}><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Lưu báo giá" variant="primary" isLoading={busy} isDisabled={busy || !cust || !lines.length || lines.some((l) => !(l.qty > 0) || gridPrice(l) <= 0)} onClick={submit} /></HStack>
+    </HStack>
+  );
+  return (
+    <FormDialog title="Tạo báo giá" subtitle={cust?.name} onClose={onClose} footer={footer} width={860} tall>
+      <VStack gap={3}>
+        <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
+          <Selector label="Khách hàng" hasSearch value={cid} onChange={(v) => { setCid(v); setLines([]); }} placeholder="Chọn khách" options={(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} />
+          <NumberInput label="Hiệu lực (ngày)" value={days} min={1} max={365} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(365, Math.round(v || 1))))} />
+        </Grid>
+        {cust ? (
+          <>
+            <LinesEditor lines={lines} setLines={(f) => setLines(f)} customer={cust} />
+            <TextArea label="Ghi chú" value={note} onChange={setNote} rows={2} />
+            <Text type="supporting" size="xsm">Giảm giá sâu so với bảng giá hoặc bán dưới giá vốn sẽ cần chủ duyệt trước khi gửi khách.</Text>
+          </>
+        ) : <Text type="supporting" size="sm">Chọn khách để thêm hàng và lấy giá bảng đúng nhóm khách.</Text>}
+      </VStack>
+    </FormDialog>
+  );
+}
+
+function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
+  const can = useCan();
+  const nho = useNarrow();
+  const qd = useAsync(() => get(`/quotes/${id}`), [id]);
+  const [mode, setMode] = useState<"" | "cancel" | "extend" | "convert" | "msg">("");
+  const [busy, setBusy] = useState(false);
+  const q: any = qd.data;
+  const reload = () => { qd.reload(); onChanged(); };
+  const send = async () => {
+    setBusy(true);
+    try { const r: any = await post(`/quotes/${id}/send`); toast(r.pdf === false ? "Đã gửi — PDF chưa tạo được, thử mở lại sau" : "Đã gửi báo giá", "ok"); reload(); } catch { /* đã báo */ } finally { setBusy(false); }
+  };
+  const showCost = q?.lines?.some((l: any) => l.marginBp != null);
+  const cols = q ? [
+    { key: "n", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: any) => <Text weight="semibold">{l.productName}</Text> },
+    { key: "q", header: "SL", align: "end", width: pixel(100), renderCell: (l: any) => (l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : <Text type="supporting">chưa có</Text>) },
+    ...(q.lines.every((l: any) => l.unitPrice >= l.listPrice) ? [] : [{ key: "lp", header: "Giá bảng", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.listPrice)} /> }]),
+    { key: "up", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} bold /> },
+    ...(q.vatByLine ? [{ key: "v", header: "Thuế", width: pixel(70), renderCell: (l: any) => <Text>{vatLabel(l.vatRateBp)}</Text> }] : []),
+    ...(showCost ? [{ key: "m", header: "Biên", align: "end", width: pixel(110), renderCell: (l: any) => (l.marginBp == null ? <Text>—</Text> : <Badge variant={l.marginBp < 0 ? "error" : l.marginBp < 1000 ? "warning" : "success"} label={`${l.marginBp < 0 ? "Dưới vốn " : ""}${(l.marginBp / 100).toFixed(1)}%`} />) }] : []),
+  ] : [];
+  const footer = q ? (
+    <HStack gap={2} wrap="wrap" justify={nho ? "start" : "end"}>
+      <Button label="Mở PDF báo giá" icon={<FileDown size={16} />} href={downloadHref(`/quotes/${q.id}/pdf`)} target="_blank" rel="noreferrer" />
+      {q.status !== "cancelled" && <Button label="Gửi tin nhắn" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("msg")} />}
+      {q.status === "draft" && can("b2b.write") && <Button label="Gửi khách" variant="primary" isLoading={busy} onClick={send} />}
+      {["draft", "sent"].includes(q.status) && can("b2b.write") && <Button label="Chuyển thành đơn" onClick={() => setMode("convert")} />}
+      {["draft", "sent", "expired"].includes(q.status) && can("b2b.approve") && <Button label="Gia hạn" variant="ghost" onClick={() => setMode("extend")} />}
+      {["draft", "pending_approval", "sent"].includes(q.status) && can("b2b.write") && <Button label="Huỷ báo giá" variant="ghost" onClick={() => setMode("cancel")} />}
+    </HStack>
+  ) : <Button label="Đóng" onClick={onClose} />;
+  return (
+    <>
+      <FormDialog title={q ? `Báo giá ${q.code}` : "Báo giá"} subtitle={q ? `${q.customerName} · hiệu lực ${fmtDay(q.validFrom)} đến ${fmtDay(q.validUntil)}` : undefined} onClose={onClose} footer={footer} width={820} tall>
+        <Gate loading={qd.loading && !q} error={!!qd.err && !q} onRetry={qd.reload}>
+          {q && (
+            <VStack gap={3}>
+              <HStack gap={2} align="center"><QuoteBadge s={q.status} /></HStack>
+              {q.status === "pending_approval" && <Banner status="warning" title="Báo giá đang chờ chủ duyệt" description={`Yêu cầu${q.approvalId ? " #" + q.approvalId : ""}: chưa gửi khách được.`} />}
+              {q.status === "expired" && <Banner status="warning" title="Báo giá đã hết hạn" description={can("b2b.approve") ? "Gia hạn để tiếp tục dùng." : "Nhờ chủ hoặc quản lý gia hạn."} />}
+              {q.extendedReason && <Text type="supporting" size="sm">Đã gia hạn: {q.extendedReason}</Text>}
+              <BangDT data={q.lines} columns={cols} idKey="id" />
+              {q.vatByLine ? (
+                <VStack gap={0.5} align="end" data-testid="quote-totals">
+                  <Text size="sm">Tổng tiền hàng: {vnd(q.subtotal)}</Text>
+                  {quoteVat(q.lines).map(([bp, v]) => <Text key={bp} size="sm">Thuế GTGT {bp / 100}%: {vnd(v)}</Text>)}
+                  <Text weight="semibold">Tổng thanh toán: {vnd(q.total)}</Text>
+                </VStack>
+              ) : <HStack justify="end"><Text weight="semibold">Tạm tính: {vnd(q.subtotal)}</Text></HStack>}
+              {q.note && <Text type="supporting" size="sm">Ghi chú: {q.note}</Text>}
+              {q.status === "sent" && <Text type="supporting" size="xsm">Link PDF gửi khách: {downloadHref(`/quotes/${q.id}/pdf`)}</Text>}
+            </VStack>
+          )}
+        </Gate>
+      </FormDialog>
+      {mode === "msg" && q && <QuoteMsg q={q} onClose={() => setMode("")} />}
+      {mode === "cancel" && <ReasonBox title="Huỷ báo giá" confirm="Huỷ báo giá" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/quotes/${id}/cancel`, { reason }); toast("Đã huỷ báo giá", "ok"); setMode(""); reload(); }} />}
+      {mode === "extend" && <ExtendBox id={id} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} />}
+      {mode === "convert" && q && <ConvertDialog q={q} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} onExtend={() => setMode("extend")} />}
+    </>
+  );
+}
+
+function QuoteMsg({ q, onClose }: { q: any; onClose: () => void }) {
+  const shop = useAsync(() => get("/shop-info", undefined, { silent: true }).catch(() => null), []);
+  const [txt, setTxt] = useState("");
+  const [ready, setReady] = useState(false);
+  if (!shop.loading && !ready) { setReady(true); setTxt(quoteMessage(q, (shop.data ?? null) as ShopInfo | null)); }
+  return (
+    <FormDialog title={`Gửi báo giá ${q.code}`} onClose={onClose} width={620}
+      footer={<HStack gap={2} justify="end" wrap="wrap">
+        <Button label="Xong" variant="ghost" onClick={onClose} />
+        <Button label="Sao chép" icon={<Copy size={16} />} onClick={async () => toast((await copyToClipboard(txt)) ? "Đã sao chép tin nhắn" : "Không sao chép được", "ok")} />
+        <Button label="Chia sẻ qua Zalo" data-testid="msg-send" variant="primary" icon={<Send size={16} />} isDisabled={!txt.trim()} onClick={() => shareOrCopy(`Báo giá ${q.code}`, txt)} />
+      </HStack>}>
+      <TextArea label="Nội dung tin nhắn (sửa được trước khi gửi)" data-testid="msg-text" value={txt} onChange={setTxt} rows={12} />
+    </FormDialog>
+  );
+}
+
+function ReasonBox({ title, confirm, children, onClose, onSubmit }: { title: string; confirm: string; children?: React.ReactNode; onClose: () => void; onSubmit: (r: string) => Promise<void> }) {
+  const [r, setR] = useState(""); const [busy, setBusy] = useState(false);
+  return (
+    <FormDialog title={title} onClose={onClose} width={460}
+      footer={<HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label={confirm} variant="primary" isLoading={busy} isDisabled={busy || r.trim().length < 3} onClick={async () => { setBusy(true); try { await onSubmit(r.trim()); } catch { /* đã báo */ } finally { setBusy(false); } }} /></HStack>}>
+      <VStack gap={3}>{children}<TextInput label="Lý do" value={r} onChange={setR} /></VStack>
+    </FormDialog>
+  );
+}
+
+function ExtendBox({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: () => void }) {
+  const [days, setDays] = useState(7);
+  return (
+    <ReasonBox title="Gia hạn báo giá" confirm="Gia hạn" onClose={onClose} onSubmit={async (reason) => { await post(`/quotes/${id}/extend`, { days, reason }); toast("Đã gia hạn", "ok"); onDone(); }}>
+      <NumberInput label="Gia hạn thêm (ngày, tối đa 90)" value={days} min={1} max={90} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(90, Math.round(v || 1))))} />
+    </ReasonBox>
+  );
+}
+
+/** Chuyển thành đơn: chọn chi nhánh + ngày, điền SL còn thiếu, so giá báo với giá bảng hiện tại (đơn giữ giá báo). */
+function ConvertDialog({ q, onClose, onDone, onExtend }: { q: any; onClose: () => void; onDone: () => void; onExtend: () => void }) {
+  const can = useCan();
+  const cu = useAsync(() => get(`/customers/${q.customerId}`), [q.customerId]);
+  const cur = useAsync(async () => {
+    const c: any = await get(`/customers/${q.customerId}`, undefined, { silent: true }).catch(() => null);
+    const m: Record<number, number | null> = {};
+    for (const l of q.lines) { try { const g = await lineFor({ id: l.productId, name: l.productName, baseUnit: l.unit }, { groupId: c?.customerGroupId, customerId: q.customerId }); m[l.productId] = g.listPrice; } catch { m[l.productId] = null; } }
+    return m;
+  }, [q.id]);
+  const [addr, setAddr] = useState(""), [date, setDate] = useState(todayVN(1)), [note, setNote] = useState("");
+  const [qtys, setQtys] = useState<Record<number, number>>({});
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<{ kind: "ok" | "blocked" | "expired" | "stock"; data?: any } | null>(null);
+  const addrs = ((cu.data as any)?.addresses ?? []).filter((a: any) => a.active);
+  const addrId = addr || String(addrs.find((a: any) => a.isDefault)?.id ?? addrs[0]?.id ?? "");
+  const missing = q.lines.filter((l: any) => l.qty == null && !(qtys[l.productId] > 0));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await post(`/quotes/${q.id}/convert`, { addressId: Number(addrId), deliveryDate: date, note: note || undefined, clientUuid: `quote-${q.id}-${Date.now()}`, ...(Object.keys(qtys).length ? { lines: Object.entries(qtys).filter(([, v]) => v > 0).map(([k, v]) => ({ productId: Number(k), qty: v })) } : {}) }, { silent: true });
+      setRes({ kind: "ok", data: r });
+    } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.code === "credit_blocked") setRes({ kind: "blocked", data: e.details });
+        else if (e.code === "quote_expired") setRes({ kind: "expired", data: e.details });
+        else if (e.code === "insufficient_stock") setRes({ kind: "stock", data: e.details });
+        else toast(e.message, "error");
+      }
+    } finally { setBusy(false); }
+  };
+  const warn = res?.data?.warnings ?? [];
+  const pname = (pid: number) => q.lines.find((l: any) => l.productId === pid)?.productName ?? `#${pid}`;
+  const cols = [
+    { key: "n", header: "Hàng", width: proportional(2, { minWidth: 140 }), renderCell: (l: any) => <Text>{l.productName}</Text> },
+    { key: "gb", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} /> },
+    { key: "gh", header: "Giá hiện tại", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={cur.data?.[l.productId] != null ? vnd(cur.data[l.productId]) : "—"} /> },
+    { key: "c", header: "Chênh", width: pixel(110), renderCell: (l: any) => { const h = cur.data?.[l.productId]; return h == null ? <Text>—</Text> : h === l.unitPrice ? <Badge variant="neutral" label="Như cũ" /> : <Badge variant={h > l.unitPrice ? "warning" : "success"} label={`${h > l.unitPrice ? "+" : ""}${vnd(h - l.unitPrice)}`} />; } },
+    { key: "sl", header: "Số lượng", align: "end", width: pixel(150), renderCell: (l: any) => l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : (
+      <NumberInput label={`Số lượng ${l.productName}`} isLabelHidden size="sm" value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} />) },
+  ];
+  const footer = !res
+    ? <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label="Tạo đơn & giữ hàng" variant="primary" isLoading={busy} isDisabled={busy || !addrId || !date || missing.length > 0} onClick={submit} /></HStack>
+    : <HStack gap={2} justify="end"><Button label="Đóng" onClick={res.kind === "ok" ? onDone : onClose} /></HStack>;
+  return (
+    <FormDialog title={`Chuyển ${q.code} thành đơn`} onClose={onClose} footer={footer} width={760} tall>
+      {cu.loading ? <Text type="supporting">Đang tải…</Text> : res?.kind === "ok" ? (
+        <VStack gap={3}>
+          <Banner status="success" title={`Đã tạo đơn ${res.data.code}`} description={`Trạng thái: ${res.data.status === "confirmed" ? "đã giữ hàng" : res.data.status}.`} />
+          {warn.length > 0 && <Banner status="warning" title="Biên lợi nhuận âm theo giá vốn hiện tại" description={`${warn.map((w: any) => `${pname(w.productId)} (${(w.marginBp / 100).toFixed(1)}%)`).join("; ")}. Giá báo vẫn được giữ.`} />}
+          <HStack><Button label={`Mở đơn ${res.data.code}`} variant="primary" onClick={() => navigate(`/b2b-orders/${res.data.id}`)} /></HStack>
+        </VStack>
+      ) : res?.kind === "blocked" ? (
+        <VStack gap={3}>
+          <Banner status="error" title="Vượt hạn mức hoặc có nợ quá hạn" description="Đơn đã tạo nhưng chưa giữ hàng, đã gửi chủ duyệt. Sau khi duyệt, mở đơn và bấm “Giữ hàng lại”." />
+          <HStack gap={2}>{res.data?.orderId ? <Button label="Mở đơn đã tạo" variant="primary" onClick={() => navigate(`/b2b-orders/${res.data.orderId}`)} /> : null}<Button label="Thu bớt nợ bằng QR" onClick={() => navigate(`/debts?customer=${q.customerId}&qr=1`)} /></HStack>
+        </VStack>
+      ) : res?.kind === "expired" ? (
+        <VStack gap={3}><Banner status="error" title="Báo giá đã hết hạn" description={`Hết hạn ${fmtDay(res.data?.validUntil)}. Không chuyển thành đơn được.`} />{can("b2b.approve") ? <HStack><Button label="Gia hạn báo giá" variant="primary" onClick={onExtend} /></HStack> : <Text type="supporting" size="sm">Nhờ chủ hoặc quản lý gia hạn, hoặc tạo báo giá mới.</Text>}</VStack>
+      ) : res?.kind === "stock" ? (
+        <VStack gap={3}><Banner status="warning" title="Đơn đã tạo nhưng không đủ tồn để giữ hàng" description="Mở đơn sỉ, nhập hàng rồi bấm “Giữ hàng lại”." /><HStack><Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} /></HStack></VStack>
+      ) : (
+        <VStack gap={3}>
+          <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
+            <Selector label="Địa chỉ giao" value={addrId} onChange={setAddr} options={addrs.map((a: any) => ({ value: String(a.id), label: `${a.label}${a.address ? " — " + a.address : ""}` }))} />
+            <DateInput label="Ngày giao" value={date as any} onChange={(v: any) => v && setDate(v)} />
+          </Grid>
+          {missing.length > 0 && <Banner status="info" title={`${missing.length} dòng chưa có số lượng`} description="Báo giá chỉ ghi giá. Điền số lượng để tạo đơn." />}
+          <Heading level={6}>So sánh giá báo với giá bảng hiện tại</Heading>
+          <BangDT data={q.lines} columns={cols} idKey="id" />
+          <TextInput label="Ghi chú đơn" value={note} onChange={setNote} />
+          <Card variant="muted" padding={3}><Text size="sm">Đơn giữ giá báo. Hệ thống kiểm hạn mức và nợ quá hạn, rồi giữ tồn theo lô. Nếu vượt hạn mức, đơn được tạo và gửi chủ duyệt.</Text></Card>
+        </VStack>
+      )}
+    </FormDialog>
+  );
+}

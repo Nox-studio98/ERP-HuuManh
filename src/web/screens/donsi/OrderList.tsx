@@ -1,0 +1,238 @@
+import { useMemo, useState } from "react";
+import { Table, pixel, proportional, useTableSelection, useTableSelectionState, useTableSortable, useTableSortableState, useTableRowExpansion, TableSelectionToolbar } from "@astryxdesign/core/Table";
+import type { TableColumn } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
+import { Token } from "@astryxdesign/core/Token";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Selector } from "@astryxdesign/core/Selector";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList } from "lucide-react";
+import { get, items, put } from "../../api";
+import { downloadCsv } from "../../csv";
+import { fmtDay, todayVN } from "../../format";
+import { navigate } from "../../router";
+import { useCan } from "../../store";
+import { toast } from "../../components/toast";
+import { usePagedList } from "../../components/list";
+import { useAsync } from "../../components/ui";
+import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
+import { ZaloSheet } from "./Zalo";
+
+type Row = Record<string, unknown> & { id: number };
+const COT: [string, string][] = [["code", "Mã đơn"], ["customer", "Khách / Chi nhánh"], ["day", "Ngày giao"], ["window", "Khung giờ"], ["status", "Trạng thái"], ["total", "Tổng tiền"], ["paid", "Đã thu"], ["os", "Còn nợ"]];
+const monthStart = () => todayVN().slice(0, 8) + "01";
+const PERIODS: Record<string, () => { from?: string; to?: string }> = {
+  month: () => ({ from: monthStart(), to: todayVN() }), week: () => ({ from: todayVN(-6), to: todayVN() }), today: () => ({ from: todayVN(), to: todayVN() }), all: () => ({}),
+};
+
+function Chi({ id }: { id: number }) {
+  const [t, setT] = useState("tt");
+  const d = useAsync(() => get(`/b2b/orders/${id}`), [id]);
+  const h = useAsync(() => (t === "ls" ? get(`/b2b/orders/${id}/history`) : Promise.resolve(null)), [id, t]);
+  const o: any = d.data;
+  if (!o) return <Text type="supporting">Đang tải…</Text>;
+  return (
+    <VStack gap={3} padding={3}>
+      <TabList value={t} onChange={setT} hasDivider>
+        <Tab value="tt" label="Thông tin" /><Tab value="gh" label="Phiếu giao" /><Tab value="hd" label="Hoá đơn & thu tiền" /><Tab value="ls" label="Lịch sử" />
+      </TabList>
+      {t === "tt" && (
+        <HStack gap={6} wrap="wrap" align="start">
+          <MetadataList columns="single" label={{ position: "start", width: 128 }}>
+            <MetadataListItem label="Khách">{o.customerName}</MetadataListItem>
+            <MetadataListItem label="Chi nhánh giao">{o.addressLabel}{o.address ? ` · ${o.address}` : ""}</MetadataListItem>
+            <MetadataListItem label="Ngày, khung giờ">{fmtDay(o.deliveryDate)}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}</MetadataListItem>
+            <MetadataListItem label="Ghi chú">{o.note || "—"}</MetadataListItem>
+          </MetadataList>
+          <MetadataList columns="single" label={{ position: "start", width: 128 }}>
+            <MetadataListItem label="Tiền hàng">{vnd(o.subtotal)}</MetadataListItem>
+            <MetadataListItem label="Thuế GTGT">{vnd(o.vatAmount)}</MetadataListItem>
+            <MetadataListItem label="Tổng cộng">{vnd(o.total)}</MetadataListItem>
+            <MetadataListItem label="Số dòng hàng">{o.lines.length} dòng</MetadataListItem>
+          </MetadataList>
+        </HStack>
+      )}
+      {t === "gh" && (o.deliveries.length ? <VStack gap={1}>{o.deliveries.map((x: any) => <Text key={x.id}>{x.code} · {x.status}{x.receiverName ? ` · nhận: ${x.receiverName}` : ""}</Text>)}</VStack> : <Text type="supporting">Chưa có phiếu giao.</Text>)}
+      {t === "hd" && (o.invoices.length ? <VStack gap={1}>{o.invoices.map((x: any) => <Text key={x.id}>{x.code} · {vnd(x.total)} · hạn {fmtDay(x.dueDate)}</Text>)}</VStack> : <Text type="supporting">Chưa lập hoá đơn (lập khi giao xong).</Text>)}
+      {t === "ls" && (((h.data as any)?.items ?? []).length ? <VStack gap={1}>{(h.data as any).items.slice(0, 12).map((x: any) => <Text key={x.id} size="sm">{new Date(x.at).toLocaleString("vi-VN")} · {x.userName ?? "Hệ thống"} · {x.action}</Text>)}</VStack> : <Text type="supporting">Chưa có lịch sử.</Text>)}
+      <HStack gap={2} wrap="wrap">
+        <Button label="Mở đơn" variant="primary" size="sm" onClick={() => navigate(`/b2b-orders/${id}`)} />
+        {(o.status === "draft" || o.status === "new" || o.status === "confirmed") && <Button label="Sửa đơn" size="sm" onClick={() => navigate(`/b2b-orders/${id}/sua`)} />}
+        <Button label="Sao chép đơn" size="sm" onClick={() => navigate(`/b2b-orders/moi?copy=${id}`)} />
+      </HStack>
+    </VStack>
+  );
+}
+
+export default function OrderList() {
+  const can = useCan();
+  const nho = useNarrow();
+  const [period, setPeriod] = useState("month");
+  const [cust, setCust] = useState("");
+  const [branch, setBranch] = useState("");
+  const [sts, setSts] = useState<string[]>([]);
+  const [pay, setPay] = useState("");
+  const [win, setWin] = useState("");
+  const [q, setQ] = useState("");
+  const [gom, setGom] = useState("phang");
+  const [cot, setCot] = useState(COT.map((c) => c[0]).filter((k) => k !== "window"));
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [mo, setMo] = useState<Set<string>>(new Set());
+  const [zalo, setZalo] = useState<number | null>(null);
+  const [ngay, setNgay] = useState(false);
+  const [ngayMoi, setNgayMoi] = useState(todayVN(1));
+
+  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
+  const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
+  const range = PERIODS[period]();
+  const list = usePagedList<any>("/b2b/orders", { customerId: cust, addressId: branch, statuses: sts.join(","), payment: pay, deliveryWindow: win, q, from: range.from, to: range.to, limit: 100 }, [cust, branch, sts.join(","), pay, win, q, period]);
+  const sum = list.extra?.summary;
+  const rows: Row[] = useMemo(() => (list.rows as any[]).map((r: any) => ({ ...r, customer: r.customerName, day: r.deliveryDate, window: r.deliveryWindow ?? "", os: r.outstanding ?? 0 })), [list.rows]);
+  const tongNo = rows.reduce((a, r: any) => a + (r.outstanding ?? 0), 0);
+  const quaHan = rows.filter((r: any) => r.overdue).reduce((a, r: any) => a + (r.outstanding ?? 0), 0);
+
+  const { selectionConfig, selectionState } = useTableSelectionState<Row>({ data: rows, idKey: "id", selectedKeys: sel, setSelectedKeys: setSel } as any) as any;
+  const selection = useTableSelection<Row>(selectionConfig);
+  const { sortedData, sortConfig } = useTableSortableState<Row>({ data: rows, defaultSort: [{ sortKey: "id", direction: "descending" }] } as any);
+  const sort = useTableSortable<Row>(sortConfig);
+  const expansion = useTableRowExpansion<Row>({
+    expandedKeys: mo, getRowKey: (r: Row) => String(r.id), getRowLabel: (r: Row) => String(r.code), hasRowClickExpansion: true, panelVariant: "muted",
+    onToggle: (k: string) => setMo((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; }),
+    renderExpanded: (r: Row) => <Chi id={r.id} />,
+  } as any);
+
+  const all: TableColumn<Row>[] = [
+    { key: "code", header: "Mã đơn", sortable: true, width: pixel(140), renderCell: (r) => <Text weight="semibold">{String(r.code)}</Text> },
+    { key: "customer", header: "Khách / Chi nhánh", sortable: true, width: proportional(2, { minWidth: 130 }), renderCell: (r) => <VStack gap={0}><Text maxLines={1}>{String(r.customerName)}</Text><Text type="supporting" size="xsm" maxLines={1}>{String(r.addressLabel ?? "")}</Text></VStack> },
+    { key: "day", header: "Ngày giao", sortable: true, width: pixel(88), renderCell: (r) => <Text>{fmtDay(String(r.day))}</Text> },
+    { key: "window", header: "Khung giờ", width: pixel(110) },
+    { key: "status", header: "Trạng thái", width: pixel(112), renderCell: (r) => <StatusBadge status={String(r.status)} /> },
+    { key: "total", header: "Tổng tiền", align: "end", sortable: true, width: pixel(108), renderCell: (r) => <Tien v={vnd(Number(r.total))} /> },
+    { key: "paid", header: "Đã thu", align: "end", width: pixel(96), renderCell: (r) => <Tien v={r.invoiceId ? vnd(Number(r.paid)) : "—"} /> },
+    { key: "os", header: "Còn nợ", align: "end", sortable: true, width: pixel(128), renderCell: (r) => (
+      <HStack gap={1} justify="end" align="center">{r.overdue ? <Badge variant="error" label="Quá hạn" /> : null}<Tien v={r.invoiceId ? (Number(r.outstanding) ? vnd(Number(r.outstanding)) : "—") : "—"} bold={!!Number(r.outstanding)} /></HStack>) },
+  ];
+  const columns = all.filter((c) => cot.includes(c.key));
+
+  const chon = rows.filter((r) => sel.has(String(r.id)));
+  const doiNgay = async () => {
+    let n = 0;
+    for (const r of chon) { try { await put(`/b2b/orders/${r.id}`, { deliveryDate: ngayMoi }); n++; } catch { /* đơn đã giao/huỷ không đổi được */ } }
+    toast(`Đã đổi ngày giao ${n}/${chon.length} đơn`, n ? "ok" : "error"); setNgay(false); setSel(new Set()); list.reload?.();
+  };
+  const xuat = () => downloadCsv("don-si", ["Mã đơn", "Khách", "Chi nhánh", "Ngày giao", "Khung giờ", "Trạng thái", "Tổng tiền", "Đã thu", "Còn nợ"],
+    (chon.length ? chon : rows).map((r: any) => [r.code, r.customerName, r.addressLabel, r.deliveryDate, r.deliveryWindow ?? "", ORDER_TT[r.status]?.label ?? r.status, r.total, r.paid ?? "", r.outstanding ?? ""]));
+
+  const loc = (
+    <VStack gap={5}>
+      <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "today", label: "Hôm nay" }, { value: "all", label: "Tất cả" }]} /></Nhom>
+      <Nhom tieuDe="Khách mẹ"><Selector label="Khách mẹ" isLabelHidden hasSearch value={cust} onChange={(v) => { setCust(v); setBranch(""); }} placeholder="Tất cả khách" options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]} /></Nhom>
+      {cust && (cd.data as any)?.addresses?.length ? <Nhom tieuDe="Chi nhánh giao"><Selector label="Chi nhánh giao" isLabelHidden value={branch} onChange={setBranch} options={[{ value: "", label: "Mọi chi nhánh" }, ...(cd.data as any).addresses.map((a: any) => ({ value: String(a.id), label: a.label }))]} /></Nhom> : null}
+      <Nhom tieuDe="Trạng thái">
+        <CheckboxList label="Trạng thái" isLabelHidden value={sts} onChange={setSts}>
+          {["draft", "new", "confirmed", "preparing", "shipping", "completed", "delivery_failed", "cancelled"].map((k) => <CheckboxListItem key={k} value={k} label={ORDER_TT[k].label} />)}
+        </CheckboxList>
+      </Nhom>
+      <Nhom tieuDe="Thanh toán">
+        <Selector label="Thanh toán" isLabelHidden value={pay} onChange={setPay} options={[{ value: "", label: "Tất cả" }, { value: "unpaid", label: "Còn nợ" }, { value: "overdue", label: "Quá hạn" }, { value: "paid", label: "Đã thu đủ" }]} />
+      </Nhom>
+      {wins.data?.length ? <Nhom tieuDe="Khung giờ giao"><Selector label="Khung giờ" isLabelHidden value={win} onChange={setWin} options={[{ value: "", label: "Mọi khung giờ" }, ...wins.data.map((w) => ({ value: w, label: w }))]} /></Nhom> : null}
+    </VStack>
+  );
+
+  const actions = (
+    <HStack gap={2} wrap="wrap">
+      {!nho && <DropdownMenu button={{ label: "Chọn cột", icon: <Settings2 size={16} /> }} items={COT.map(([k, t]) => ({ label: t, hasCloseOnSelect: false, endContent: <Text type="supporting">{cot.includes(k) ? "Hiện" : "Ẩn"}</Text>, onClick: () => setCot((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k])) }))} />}
+      {can("b2b.write") && <DropdownMenu button={{ label: "Nhập hàng loạt", icon: <ImageUp size={16} /> }} items={[
+        { label: "Từ ảnh bảng đặt hàng (AI đọc)", icon: <ImageUp size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=image") },
+        { label: "Từ tin nhắn Zalo", icon: <MessageSquareText size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=chat") },
+        { label: "Từ file Excel / bảng dán", icon: <FileSpreadsheet size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=sheet") }]} />}
+      {can("b2b.write") && <Button label="Tạo đơn" variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/b2b-orders/moi")} />}
+    </HStack>
+  );
+
+  const nhomKhach = useMemo(() => {
+    const m = new Map<string, { ten: string; tong: number; no: number; n: number }>();
+    for (const r of rows as any[]) { const g = m.get(r.customerName) ?? { ten: r.customerName, tong: 0, no: 0, n: 0 }; g.tong += r.status === "cancelled" ? 0 : r.total; g.no += r.outstanding ?? 0; g.n++; m.set(r.customerName, g); }
+    return [...m.values()].sort((a, b) => b.no - a.no);
+  }, [rows]);
+
+  return (
+    <Trang title="Đơn bán sỉ" hint="Mỗi chi nhánh một đơn riêng; công nợ và hạn mức tính chung cho công ty mẹ." actions={actions} loc={loc}>
+      <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={() => navigate("/b2b-orders/moi")} /> : undefined}>
+        <VStack gap={3}>
+          <HStack gap={2} wrap="wrap" align="center">
+            <VStack width="100%" maxWidth={720}><TextInput label="Tìm đơn" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Tìm mã đơn, mã/tên hàng, mã/tên khách, mã chi nhánh, số hoá đơn, ghi chú" /></VStack>
+          </HStack>
+          {(cust || branch || sts.length || pay || win) && (
+            <HStack gap={1} wrap="wrap" align="center">
+              <Text type="supporting" size="xsm">Đang lọc:</Text>
+              {cust && <Token label={(custs.data ?? []).find((c: any) => String(c.id) === cust)?.name ?? "Khách"} size="sm" onRemove={() => { setCust(""); setBranch(""); }} />}
+              {branch && <Token label="Một chi nhánh" size="sm" onRemove={() => setBranch("")} />}
+              {sts.length > 0 && <Token label={sts.map((s) => ORDER_TT[s]?.label).join(", ")} size="sm" onRemove={() => setSts([])} />}
+              {pay && <Token label={{ unpaid: "Còn nợ", overdue: "Quá hạn", paid: "Đã thu" }[pay] ?? pay} size="sm" onRemove={() => setPay("")} />}
+              {win && <Token label={win} size="sm" onRemove={() => setWin("")} />}
+            </HStack>
+          )}
+          <KpiRow min={nho ? 150 : 200}>
+            <Kpi nhan="Số đơn" gia={String(sum?.count ?? rows.length)} />
+            <Kpi nhan="Giá trị đơn" gia={vnd(sum?.total ?? 0)} />
+            <Kpi nhan="Còn phải thu từ các đơn này" gia={vnd(tongNo)} ghi="theo hoá đơn đã lập" />
+            <Kpi nhan="Quá hạn" gia={vnd(quaHan)} />
+          </KpiRow>
+          <SegmentedControl label="Cách xem" value={gom} onChange={setGom} size="sm">
+            <SegmentedControlItem value="phang" label="Từng đơn" /><SegmentedControlItem value="khach" label="Gom theo khách mẹ" />
+          </SegmentedControl>
+          {gom === "khach" && <KpiRow min={260}>{nhomKhach.slice(0, 6).map((g) => <Kpi key={g.ten} nhan={g.ten} gia={`Còn nợ ${vnd(g.no)}`} ghi={`${g.n} đơn · ${vnd(g.tong)}`} />)}</KpiRow>}
+          {nho ? (
+            <VStack gap={2}>
+              {rows.map((r: any) => (
+                <Card key={r.id} padding={3} onClick={() => navigate(`/b2b-orders/${r.id}`)}>
+                  <VStack gap={2}>
+                    <HStack justify="between" align="center"><Text weight="semibold">{r.code}</Text><StatusBadge status={r.status} /></HStack>
+                    <Text maxLines={1}>{r.customerName}</Text>
+                    <Text type="supporting" size="xsm">{r.addressLabel} · {fmtDay(r.deliveryDate)}{r.deliveryWindow ? ` · ${r.deliveryWindow}` : ""}</Text>
+                    <HStack justify="between" align="end">
+                      <VStack gap={0}><Text type="supporting" size="xsm">Tổng tiền</Text><Text hasTabularNumbers weight="semibold">{vnd(r.total)}</Text></VStack>
+                      <VStack gap={0} align="end"><Text type="supporting" size="xsm">Còn nợ</Text>{r.overdue ? <Badge variant="error" label={`Quá hạn · ${vnd(r.outstanding)}`} /> : <Text hasTabularNumbers>{r.outstanding ? vnd(r.outstanding) : "—"}</Text>}</VStack>
+                    </HStack>
+                  </VStack>
+                </Card>
+              ))}
+            </VStack>
+          ) : (
+            <VStack gap={2}>
+              <TableSelectionToolbar selection={selectionState} label="Thao tác hàng loạt" renderSelectionLabel={(n: number) => `Đã chọn ${n} đơn`} clearLabel="Bỏ chọn"
+                startContent={<HStack gap={1} wrap="wrap">
+                  <Button label="Soạn hàng" size="sm" icon={<ListChecks size={16} />} onClick={() => navigate("/deliveries")} />
+                  <Button label="Phiếu soạn gộp" size="sm" icon={<ClipboardList size={16} />} onClick={() => navigate(`/deliveries?tab=gop&date=${(chon[0] as any)?.deliveryDate ?? todayVN(1)}`)} />
+                  <Button label="Gửi Zalo" size="sm" icon={<Send size={16} />} onClick={() => chon[0] && setZalo(chon[0].id)} />
+                  <Button label="Đổi ngày giao" size="sm" icon={<CalendarClock size={16} />} onClick={() => setNgay(true)} />
+                  <Button label="Xuất file" size="sm" icon={<Download size={16} />} onClick={xuat} />
+                </HStack>} />
+              <Table<Row> data={sortedData} columns={columns} idKey="id" density="compact" hasHover textOverflow="truncate" plugins={{ selection, sort, expansion } as any} emptyState={<Text>Không có đơn khớp bộ lọc.</Text>} />
+            </VStack>
+          )}
+        </VStack>
+      </Gate>
+      {zalo != null && <ZaloSheet orderId={zalo} onClose={() => setZalo(null)} />}
+      <Dialog isOpen={ngay} onOpenChange={setNgay} width={420}>
+        <VStack gap={3}>
+          <Text weight="semibold">Đổi ngày giao {chon.length} đơn</Text>
+          <DateInput label="Ngày giao mới" value={ngayMoi as any} onChange={(v: any) => v && setNgayMoi(v)} />
+          <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={() => setNgay(false)} /><Button label="Đổi ngày" variant="primary" onClick={doiNgay} /></HStack>
+        </VStack>
+      </Dialog>
+    </Trang>
+  );
+}
