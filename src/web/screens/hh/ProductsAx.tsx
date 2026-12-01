@@ -1,8 +1,7 @@
 // M1 + M7 (+M2). Danh sách hàng hoá kiểu KiotViet: lọc trái, bảng, chọn nhiều + thao tác hàng loạt, xem nhanh bên phải.
+import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import * as stylex from "@stylexjs/stylex";
-import { spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Layout, LayoutHeader, LayoutPanel, LayoutContent } from "@astryxdesign/core/Layout";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -40,13 +39,14 @@ import { QuickBody } from "./QuickView";
 import { ProductForm } from "./ProductForm";
 import { AnalysisDialog, BulkGroupDialog, ExportDialog, GroupsDialog, LabelDialog, MergeDialog, PoPlanDialog, StatusDialog } from "./Dialogs";
 
-const fab = stylex.create({ pos: { position: "fixed", insetInlineEnd: spacingVars["--spacing-4"], insetBlockEnd: spacingVars["--spacing-6"], zIndex: 5 } });
 const ALL_COLS = [["sku", "Mã hàng"], ["group", "Nhóm hàng"], ["stock", "Tồn kho"], ["days", "Còn bán được"], ["cost", "Giá vốn"], ["price", "Giá bán"], ["origin", "Xuất xứ"]] as const;
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bộ nhớ bị chặn */ } };
 
 type Filters = { q: string; groupId: string; stock: string; coverMax: string; expiry: string; origin: string | null; supplierId: string | null; locationId: string | null; active: string; kind: string };
 const F0: Filters = { q: "", groupId: "", stock: "", coverMax: "", expiry: "", origin: null, supplierId: null, locationId: null, active: "1", kind: "" };
+
+const stick = stylex.create({ p: { position: "sticky", insetBlockStart: 56, alignSelf: "flex-start", maxHeight: "calc(100vh - 56px)", overflowY: "auto" } });
 
 export default function ProductsAx() {
   const can = useCan();
@@ -267,11 +267,11 @@ export default function ProductsAx() {
       </HStack>
       {narrow ? (
         <HStack gap={2} wrap="wrap">
-          <ToggleButton label="Đang bán" isPressed={f.active === "1" && !f.stock && !f.coverMax} onPressedChange={() => setF({ ...F0, q: f.q })} />
-          <ToggleButton label="Dưới tối thiểu" isPressed={f.stock === "low"} onPressedChange={() => set("stock", f.stock === "low" ? "" : "low")} />
-          <ToggleButton label="Còn bán ≤ 3 ngày" isPressed={f.coverMax === "3"} onPressedChange={() => set("coverMax", f.coverMax === "3" ? "" : "3")} />
-          <ToggleButton label="Hết hàng" isPressed={f.stock === "out"} onPressedChange={() => set("stock", f.stock === "out" ? "" : "out")} />
-          <ToggleButton label="Ngừng bán" isPressed={f.active === "0"} onPressedChange={() => set("active", f.active === "0" ? "1" : "0")} />
+          <ToggleButton size="sm" label="Đang bán" isPressed={f.active === "1" && !f.stock && !f.coverMax} onPressedChange={() => setF({ ...F0, q: f.q })} />
+          <ToggleButton size="sm" label="Dưới tối thiểu" isPressed={f.stock === "low"} onPressedChange={() => set("stock", f.stock === "low" ? "" : "low")} />
+          <ToggleButton size="sm" label="Còn bán ≤ 3 ngày" isPressed={f.coverMax === "3"} onPressedChange={() => set("coverMax", f.coverMax === "3" ? "" : "3")} />
+          <ToggleButton size="sm" label="Hết hàng" isPressed={f.stock === "out"} onPressedChange={() => set("stock", f.stock === "out" ? "" : "out")} />
+          <ToggleButton size="sm" label="Ngừng bán" isPressed={f.active === "0"} onPressedChange={() => set("active", f.active === "0" ? "1" : "0")} />
         </HStack>
       ) : sum ? (
         <StatRow>
@@ -323,7 +323,7 @@ export default function ProductsAx() {
     onWaste: () => navigate("/inventory?doc=waste"), onTrace: (code: string) => navigate(`/inventory?trace=${encodeURIComponent(code)}`),
     onOpenDoc: (id: number) => navigate(`/inventory?open=${id}`),
   });
-  const quick = open ? <LayoutPanel hasDivider padding={0} width={460} label="Xem nhanh hàng hoá"><QuickBody key={open.id} p={open} groupName={gname(open.groupId)} actions={actions(open)} onClose={() => setOpenId(null)} /></LayoutPanel> : undefined;
+  const quick = open ? <LayoutPanel hasDivider padding={0} width={460} label="Xem nhanh hàng hoá" xstyle={stick.p}><QuickBody key={open.id} p={open} groupName={gname(open.groupId)} actions={actions(open)} onClose={() => setOpenId(null)} /></LayoutPanel> : undefined;
 
   const d = dlg;
   const done = () => { setDlg(null); reload(); };
@@ -340,7 +340,6 @@ export default function ProductsAx() {
           </VStack>
         </LayoutContent>
       </Layout>
-      {narrow && state === "ok" && can("products.write") ? <VStack xstyle={fab.pos}><IconButton label="Thêm hàng hoá" icon={<Icon icon={Plus} size="lg" />} variant="primary" size="lg" elevation="med" onClick={() => setDlg({ kind: "form" })} /></VStack> : null}
       {narrow ? (<>
         <BottomSheet isOpen={sheet} onOpenChange={setSheet} label="Bộ lọc" height="tall" padding={0}>{filters}</BottomSheet>
         <BottomSheet isOpen={!!open} onOpenChange={(o) => !o && setOpenId(null)} label="Xem nhanh hàng hoá" height="tall" padding={0}>{open ? <QuickBody p={open} groupName={gname(open.groupId)} actions={actions(open)} /> : null}</BottomSheet>

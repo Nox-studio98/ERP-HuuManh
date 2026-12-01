@@ -172,12 +172,12 @@ export function QuickBody({ p, groupName, tab: tab0 = "info", actions, onClose }
       {tab === "card" ? <CardTab p={p} onOpenDoc={actions.onOpenDoc} /> : null}
       <Divider />
       <HStack gap={2} wrap="wrap">
-        {can("products.write") ? <Button variant="primary" label="Sửa" icon={<Icon icon={Pencil} />} onClick={actions.onEdit} /> : null}
-        {can("products.write") ? <Button label="Sao chép" icon={<Icon icon={Copy} />} onClick={actions.onCopy} /> : null}
-        {!service ? <Button label="In tem" icon={<Icon icon={Printer} />} onClick={actions.onLabel} /> : null}
-        {can("reports.view") && !service ? <Button label="Phân tích" icon={<Icon icon={LineChart} />} onClick={actions.onAnalysis} /> : null}
+        {can("products.write") ? <Button size="sm" variant="primary" label="Sửa" icon={<Icon icon={Pencil} />} onClick={actions.onEdit} /> : null}
+        {can("products.write") ? <Button size="sm" label="Sao chép" icon={<Icon icon={Copy} />} onClick={actions.onCopy} /> : null}
+        {!service ? <Button size="sm" label="In tem" icon={<Icon icon={Printer} />} onClick={actions.onLabel} /> : null}
+        {can("reports.view") && !service ? <Button size="sm" label="Phân tích" icon={<Icon icon={LineChart} />} onClick={actions.onAnalysis} /> : null}
         {can("products.write") ? (
-          <DropdownMenu hasChevron={false} button={{ label: "Thêm thao tác", isIconOnly: true, icon: <Icon icon={MoreHorizontal} />, variant: "ghost" }}
+          <DropdownMenu hasChevron={false} button={{ label: "Thêm thao tác", isIconOnly: true, icon: <Icon icon={MoreHorizontal} />, variant: "ghost", size: "sm" }}
             items={[
               { label: p.active === false ? "Cho bán lại" : "Ngừng bán", icon: <Icon icon={p.active === false ? RotateCcw : Ban} />, onClick: actions.onToggle },
               ...(!service ? [{ label: "Gộp mã trùng", icon: <Icon icon={Merge} />, onClick: actions.onMerge }] : []),
