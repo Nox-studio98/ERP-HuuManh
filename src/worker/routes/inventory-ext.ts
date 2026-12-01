@@ -6,6 +6,7 @@ import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
 import { nextCode, PREFIX } from "../lib/codes";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
+import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
 import { guarded, parseBody } from "../services/http";
 import { uploadImage } from "../services/online-media";
@@ -19,6 +20,15 @@ import { docShape, loadDoc, loadLines, requireDraft } from "./inventory";
 export const inventoryExtRoutes = new Hono<AppBindings>();
 
 const DAY = 86400_000;
+
+// Ngưỡng huỷ hàng đang áp dụng (cài đặt thật) để giao diện nhắc trước; server vẫn là nơi quyết định khi ghi sổ.
+inventoryExtRoutes.get("/stock/waste-thresholds", requirePerm("inventory.view"), async (c) => {
+  const db = c.env.DB;
+  return c.json({
+    photoRequiredVnd: await getSettingInt(db, "waste.photo_required_vnd", 500_000),
+    wastePctBp: await getSettingInt(db, "approval.waste_pct_bp", 500),
+  });
+});
 
 // ---------------------------------------------------------------- Lô – HSD (M14)
 inventoryExtRoutes.get("/stock/expiry", requirePerm("inventory.view"), async (c) => {
