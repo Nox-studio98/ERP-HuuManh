@@ -166,7 +166,7 @@ try {
   await login(s.page, STAFF.u, created.tmp, STAFF.np);
   await s.page.getByTestId("privacy").waitFor();
   await s.page.getByRole("button", { name: "Mở điều hướng" }).click();
-  const links = await s.page.getByRole("dialog").getByRole("link").allInnerTexts();
+  const links = (await s.page.getByRole("dialog").getByRole("link").allInnerTexts()).filter((t) => !/^Rau Huy Hùng/.test(t)); // bỏ liên kết logo/tên cửa hàng
   assert(links.length === 1 && /Chấm công/.test(links[0]), `menu điện thoại chỉ có "Chấm công" (${links.join(",")})`);
   await s.page.keyboard.press("Escape");
   assert((await s.page.getByTestId("privacy").innerText()).includes("Vị trí chỉ ghi lúc bấm chấm công"), "có ghi chú quyền riêng tư vị trí");
