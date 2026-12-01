@@ -309,7 +309,7 @@ export function ShopFrame({ children }: { children: ReactNode }) {
           <HStack gap={3} vAlign="center" hAlign="between" width="100%" maxWidth={1200} paddingBlock={2} paddingInline={5}>
             <HStack gap={4} vAlign="center">
               <Link href="/" aria-label={`${brand} — trang chủ`} isStandalone>
-                <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={40} height={40} alt="" /><Heading level={2} xstyle={s.nowrap}>{brand}</Heading></HStack>
+                <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={40} height={40} alt="" />{!mobile && <Heading level={2} xstyle={s.nowrap}>{brand}</Heading>}</HStack>
               </Link>
               {!mobile && (
                 <HStack gap={1} role="navigation" aria-label="Điều hướng chính">

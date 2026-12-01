@@ -103,12 +103,12 @@ export function NccOrdersPage() {
         <>
           <ResponsiveTable<NccOrder> testId="ncc-orders" data={rows} idKey="id"
             columns={[
-              { key: "c", header: "Mã đơn", renderCell: (o) => <Link href={`/ncc/don/${o.id}`}>{o.code}</Link> },
+              { key: "c", header: "Mã đơn", width: 190, renderCell: (o) => <Link href={`/ncc/don/${o.id}`}>{o.code}</Link> },
               { key: "s", header: "Ngày gửi", renderCell: (o) => <Text hasTabularNumbers>{fmtDateTime(o.sentAt)}</Text> },
               { key: "e", header: "Giao dự kiến", renderCell: (o) => o.expectedDate ? <HStack gap={2} vAlign="center"><Text hasTabularNumbers>{fmtDate(o.expectedDate)}</Text>{late(o)}</HStack> : <Text color="secondary">Chưa hẹn</Text> },
               { key: "l", header: "Số dòng", align: "end", renderCell: (o) => <Text hasTabularNumbers>{o.lineCount}</Text> },
               { key: "t", header: "Giá trị", align: "end", renderCell: (o) => <Text weight="semibold" hasTabularNumbers>{money(o.total)}</Text> },
-              { key: "st", header: "Trạng thái", renderCell: (o) => <Status st={o.status} /> },
+              { key: "st", header: "Trạng thái", width: 210, renderCell: (o) => <Status st={o.status} /> },
               { key: "a", header: "", align: "end", renderCell: (o) => <Button label={o.awaitingYou ? `Xử lý đơn ${o.code}` : `Xem đơn ${o.code}`} size="sm" variant={o.awaitingYou ? "primary" : "secondary"} href={`/ncc/don/${o.id}`}>{o.awaitingYou ? "Xử lý" : "Xem"}</Button> },
             ]}
             mobileRow={(o) => (
