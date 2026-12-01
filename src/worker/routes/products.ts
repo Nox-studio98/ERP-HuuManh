@@ -247,6 +247,11 @@ productRoutes.get("/products/lookup", requirePerm("inventory.view"), async (c) =
       .run();
 
   if (productId == null) {
+    // tem cân (13 số bắt đầu 2) sai số kiểm → báo riêng để quầy biết là tem lỗi/in sai, không phải mã lạ
+    if (/^2\d{12}$/.test(code) && !decodeWeightBarcode(code)) {
+      await log("unknown", "Tem cân sai số kiểm");
+      throw new AppError(422, "bad_weight_barcode", "Tem cân sai số kiểm — quét lại hoặc in lại tem", { code });
+    }
     await log("unknown", "Mã không tồn tại trong hệ thống");
     throw new AppError(404, "unknown_code", "Mã không tồn tại trong hệ thống", { code });
   }

@@ -10,7 +10,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
-import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateFefo, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { salesSummary } from "../services/salesreport";
@@ -456,10 +456,12 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     }
     const gross = lineAmount(unitPrice, qtyMilli);
     const lineDiscount = Math.min(l.discount ?? 0, gross);
+    // Dịch vụ không cân → không có bì (bỏ qua nếu client gửi nhầm)
+    const tareMilli = l.tareMilli && (await isService(db, l.productId)) ? 0 : l.tareMilli ?? 0;
     items.push({
       productId: l.productId, unit: l.unit, qtyMilli, unitPrice, listPrice: listUnit, priceListId: resolved.priceListId,
       gross, lineDiscount, discount: lineDiscount, lineTotal: gross - lineDiscount, listGross: lineAmount(listUnit, qtyMilli), promoDiscount: 0,
-      note: l.note || null, discountReason: lineDiscount > 0 ? l.discountReason || null : null, tareMilli: l.tareMilli ?? 0,
+      note: l.note || null, discountReason: lineDiscount > 0 ? l.discountReason || null : null, tareMilli,
     });
   }
   const baseSum = items.reduce((s, i) => s + i.gross - i.lineDiscount, 0);
@@ -974,7 +976,9 @@ export async function prepareReturnLines(db: D1Database, origId: number, lines: 
     }
     const isLast = already + qtyMilli === ol.qty_milli;
     const lineTotal = isLast ? ol.line_total - prev!.amt : Math.round((ol.line_total * qtyMilli) / ol.qty_milli);
-    prepared.push({ orig: ol, qtyMilli, lineTotal, cost: allocationCost(alloc), alloc, restock: l.restock, reason: l.reason });
+    // Dịch vụ không có kho: trả/đổi không nhập lại kho (không lô, không stock_moves) và không bị coi là "không nhập lại kho" cần duyệt
+    const restock = (await isService(db, ol.product_id)) ? true : l.restock;
+    prepared.push({ orig: ol, qtyMilli, lineTotal, cost: allocationCost(alloc), alloc, restock, reason: l.reason });
   }
   return {
     prepared,

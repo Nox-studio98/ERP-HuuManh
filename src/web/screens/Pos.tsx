@@ -251,6 +251,7 @@ function Sell({ shift }: { shift: any }) {
       const r = await get("/products/lookup", { code });
       const p = r.product as Product;
       if (r.lot?.status === "expired") toast("Lô này đã hết hạn — không bán", "error");
+      else if (r.weight?.qtyMilli > 0) { add(p, p.baseUnit, r.weight.qtyMilli / 1000); toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString("vi-VN")} ${unitLabel(p.baseUnit)}`, "ok"); } // tem cân: khối lượng tịnh, không trừ bì
       else { add(p, r.unit?.unit ?? undefined); toast(`Đã thêm: ${p.name}`, "ok"); }
     } catch { /* toast từ api */ }
   };
@@ -260,7 +261,7 @@ function Sell({ shift }: { shift: any }) {
     let r: any;
     try { r = await get("/products/lookup", { code, context: "pos" }, { silent: true }); }
     catch (e) {
-      if (e instanceof ApiError && (e.status === 404 || e.code === "unknown_code")) toast(`Không có hàng với mã ${code}`, "error");
+      if (e instanceof ApiError && (e.status === 404 || e.code === "unknown_code")) toast(/^2\d{12}$/.test(code) ? `Tem cân ${code} không khớp hàng cân nào` : `Không có hàng với mã ${code}`, "error");
       else toast(e instanceof ApiError && e.code === "network" ? "Mất mạng — chưa tra được mã" : e instanceof ApiError ? e.message : "Không tra được mã", "error");
       return;
     }
@@ -268,6 +269,13 @@ function Sell({ shift }: { shift: any }) {
     let p = r.product as Product;
     if (!p.active) { toast(`${p.name} đã ngừng bán`, "error"); return; }
     try { const full = items<Product>(await get("/products", { ids: p.id }, { silent: true }))[0]; if (full) p = full; } catch { /* giữ bản rút gọn */ }
+    // Tem cân EAN-13 (2 + mã hàng + gram + số kiểm): thêm đúng hàng với đúng khối lượng trên tem, giá hiện hành tính ở máy chủ.
+    // Khối lượng trên tem đã là KHỐI LƯỢNG TỊNH → dòng không gắn loại bì (tareId trống), không trừ bì lần nữa dù "pos.tare_enabled" đang bật.
+    if (r.weight && typeof r.weight.qtyMilli === "number" && r.weight.qtyMilli > 0) {
+      add(p, p.baseUnit, r.weight.qtyMilli / 1000);
+      toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString("vi-VN")} ${unitLabel(p.baseUnit)}`, "ok");
+      return;
+    }
     const unit: string | undefined = r.unit?.unit ?? undefined;
     const byWeight = !!p.sellByWeight && (unit === undefined || unit === p.baseUnit);
     if (byWeight) { add(p, unit); return; } // mở ô nhập khối lượng
@@ -381,7 +389,7 @@ function Sell({ shift }: { shift: any }) {
       </div>
       <div className="pos-products stack">
         <div className="row pos-searchrow">
-          <div className="grow"><Input label="Tìm sản phẩm" type="search" data-pos-search value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tên hoặc mã…  (F2)" /></div>
+          <div className="grow"><Input label="Tìm sản phẩm" type="search" data-pos-search value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { const v = q.trim(); if (e.key === "Enter" && /^2\d{12}$/.test(v)) { e.preventDefault(); setQ(""); void hw.current(v); } }} placeholder="Tên hoặc mã…  (F2)" /></div>
           <div className="row pos-actions">
             <Button variant="soft" style={{ alignSelf: "flex-end" }} onClick={() => setScan(true)}>Quét mã<span className="kbd-hint"> F4</span></Button>
             {can("products.write") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
@@ -414,7 +422,7 @@ function Sell({ shift }: { shift: any }) {
                 onClick={() => (multi ? setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; }) : add(p))} aria-label={`${multi ? (picked.has(p.id) ? "Bỏ chọn" : "Chọn") : "Thêm"} ${p.name}`}>
                 {pview === "grid" && <ProductThumb p={p} />}
                 <span className="n">{p.name}</span>
-                <span className="small muted">{p.sellByWeight ? "Bán theo cân" : "Bán theo " + unitLabel(p.baseUnit)}{p.availableMilli != null ? ` · tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
+                <span className="small muted">{p.sellByWeight ? "Bán theo cân" : "Bán theo " + unitLabel(p.baseUnit)}{p.kind === "service" ? " · dịch vụ" : p.availableMilli != null ? ` · tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
                 <span className="p">{priceOf(p) ? `${money(priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</span>
               </button>
             ))}
