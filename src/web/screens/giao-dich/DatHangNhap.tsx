@@ -14,7 +14,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Plus, Trash2, Copy, Printer, Wallet, PackageCheck, Send, X } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
@@ -26,7 +26,7 @@ import { loadCatalog, type Prod } from "./catalog";
 import NhanHangPo from "./NhanHangPo";
 import { MessageSheet } from "../../components/MessageSheet";
 import { poMessage } from "../../lib/message-templates";
-import { Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
 export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" | "neutral" | "info"]> = {
@@ -194,13 +194,13 @@ function PoDetail({ r, reload }: { r: Row; reload: () => void }) {
       {po.status === "pending_approval" ? <Banner status="info" title="PO vượt ngưỡng duyệt của quản lý — đang chờ chủ duyệt." /> : null}
       {po.status === "supplier_proposed" ? <Banner status="warning" title={`NCC đề xuất sửa${po.supplierNote ? `: “${po.supplierNote}”` : ""}`} description="Xem cột NCC đề xuất rồi chấp nhận hoặc từ chối." /> : null}
       {po.status === "rejected" ? <Banner status="error" title={`NCC từ chối: ${po.rejectReason}`} /> : null}
-      <MetadataList columns={3} label={{ position: "top" }}>
+      <Meta>
         <MetadataListItem label="Nhà cung cấp">{po.supplierName}{po.supplierPhone ? ` · ${po.supplierPhone}` : ""}</MetadataListItem>
         <MetadataListItem label="Giao dự kiến">{po.expectedDate ? dmy(po.expectedDate) : "chưa có"}{po.proposedExpectedDate ? ` · NCC đề xuất ${dmy(po.proposedExpectedDate)}` : ""}</MetadataListItem>
         <MetadataListItem label="Nguồn">{po.source === "nightly" ? `Chốt đêm ${dmy(po.cutoffDay)}` : "Tạo tay"} · {po.createdByName ?? ""}</MetadataListItem>
         {po.note ? <MetadataListItem label="Ghi chú">{po.note}</MetadataListItem> : null}
         {deposited ? <MetadataListItem label="Đã đặt cọc">{vnd(deposited)}</MetadataListItem> : null}
-      </MetadataList>
+      </Meta>
       <Table<Row> data={po.lines} idKey="id" density="compact" dividers="rows" verticalAlign="middle" columns={[
         { key: "n", header: "Hàng", width: proportional(2, { minWidth: 130 }), renderCell: (l) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{l.productName}</Text>{l.sources?.length ? <Note>phủ {l.sources.map((s: Row) => s.orderCode).join(", ")}</Note> : null}</VStack> },
         { key: "q", header: "Đặt", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{q3(l.qtyMilli)} {l.baseUnit}</Text> },

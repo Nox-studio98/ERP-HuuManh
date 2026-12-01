@@ -16,7 +16,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
-import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { Search, Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck } from "lucide-react";
 import { ApiError, del, get, items, post, put } from "../../api";
@@ -26,7 +26,7 @@ import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
-import { Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 
@@ -61,7 +61,7 @@ function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy
           {bill?.isProvisional ? <Badge variant="warning" label="HĐ tạm tính: chưa có số hoá đơn NCC" /> : null}
           {d.costs.length ? <Note>Chi phí nhập: {d.costs.map((c: Row) => `${c.typeName} ${vnd(c.amount)}`).join(" · ")}</Note> : null}
           {bill ? (
-            <MetadataList columns={3} label={{ position: "top" }}>
+            <Meta>
               {cost ? <MetadataListItem label="Giảm giá">{vnd(bill.discountAmount)}</MetadataListItem> : null}
               {cost ? <MetadataListItem label="Chi phí NCC thu hộ">{vnd(bill.costAmount)}</MetadataListItem> : null}
               {cost ? <MetadataListItem label="VAT nhập">{vnd(bill.vatAmount)}</MetadataListItem> : null}
@@ -70,7 +70,7 @@ function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy
               {bill.outstanding != null ? <MetadataListItem label="Còn nợ"><Text weight="semibold">{vnd(bill.outstanding)}</Text></MetadataListItem> : null}
               <MetadataListItem label="Hạn trả">{dmy(bill.dueDate)}</MetadataListItem>
               <MetadataListItem label="Ngày hoá đơn">{dmy(bill.invoiceDate)}</MetadataListItem>
-            </MetadataList>
+            </Meta>
           ) : <Note>Phiếu chưa có hoá đơn mua (chưa ghi sổ hoặc không có NCC).</Note>}
           {d.payReconStatus === "pending" ? <Banner status="warning" title="Thủ kho đã trả tiền mặt — chờ kế toán đối soát"
             endContent={can("debt.write") ? <Button label="Đã đối soát" size="sm" variant="secondary" icon={<Icon icon={CircleCheck} />} onClick={async () => { await post(`/purchase-receipts/${r.id}/reconcile-payment`); toast("Đã đối soát khoản trả", "ok"); reload(); }} /> : undefined} /> : null}

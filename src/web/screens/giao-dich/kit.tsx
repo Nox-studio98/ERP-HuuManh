@@ -26,6 +26,7 @@ import type { TableColumn } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Search, Columns3, Inbox, Filter } from "lucide-react";
+import { MetadataList } from "@astryxdesign/core/MetadataList";
 import { money } from "../../format";
 
 export const useCompact = () => useMediaQuery("(max-width: 768px)");
@@ -195,4 +196,10 @@ export { money };
 export function Pick({ value, onChange, options, ...rest }: { label: string; value: string | null; onChange: (v: string) => void; options: { value: string; label: string; description?: string }[] } & Record<string, unknown>) {
   const S = Selector as any;
   return <S {...rest} options={options} value={value || null} hasClear onChange={(v: string | null) => onChange(v ?? "")} />;
+}
+
+/** Danh sách thông tin: 3 cột ở máy tính, 1 cột ở điện thoại. */
+export function Meta({ children }: { children: ReactNode }) {
+  const compact = useCompact();
+  return <MetadataList columns={compact ? 1 : 3} label={{ position: "top" }}>{children}</MetadataList>;
 }

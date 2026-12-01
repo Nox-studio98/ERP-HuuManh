@@ -1,6 +1,6 @@
 // M15 Nhận hàng theo PO: chọn PO chờ nhận → bảng dòng (còn phải nhận, thực nhận, HSD, đơn giá) → ghi sổ; hiện đơn đang chờ hàng được giữ; đánh dấu phiếu báo giao đã nhận.
 import { useEffect, useState } from "react";
-import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutFooter, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -25,12 +25,20 @@ const qty = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionD
 
 export default function NhanHangPo({ poId, onClose, onDone }: { poId?: number; onClose: () => void; onDone?: () => void }) {
   const [pick, setPick] = useState<number | null>(poId ?? null);
+  const compact = useCompact();
+  const title = pick ? "Nhận hàng theo PO" : "Chọn PO cần nhận hàng";
+  const body = pick == null ? <PickPo onPick={setPick} /> : <ReceiveForm id={pick} onBack={poId ? undefined : () => setPick(null)} onClose={onClose} onDone={onDone} />;
+  // Điện thoại: hộp thoại toàn màn hình, vùng cuộn + chân dính (nút Ghi sổ luôn thấy)
+  if (compact) return (
+    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} variant="fullscreen" purpose="form" padding={0}>
+      <VStack padding={3}><DialogHeader title={title} onOpenChange={(o) => { if (!o) onClose(); }} /></VStack>
+      <StackItem size="fill">{pick == null ? <VStack padding={3}>{body}</VStack> : body}</StackItem>
+    </Dialog>
+  );
   return (
     <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={760} purpose="form">
-      <DialogHeader title={pick ? "Nhận hàng theo PO" : "Chọn PO cần nhận hàng"} onOpenChange={(o) => { if (!o) onClose(); }} />
-      <VStack padding={4} gap={3}>
-        {pick == null ? <PickPo onPick={setPick} /> : <ReceiveForm id={pick} onBack={poId ? undefined : () => setPick(null)} onClose={onClose} onDone={onDone} />}
-      </VStack>
+      <DialogHeader title={title} onOpenChange={(o) => { if (!o) onClose(); }} />
+      <VStack padding={4} gap={3}>{body}</VStack>
     </Dialog>
   );
 }
@@ -72,7 +80,7 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
   if (res) {
     const r = res.result;
     return (
-      <VStack gap={3}>
+      <VStack gap={3} padding={compact ? 3 : 0}>
         <Banner status="success" title={`Đã nhận hàng theo ${po.code}`} description={`Phiếu nhập ${r.stockDoc?.code}${r.bill ? ` · hoá đơn mua ${r.bill.code}${r.bill.is_provisional ? " (tạm tính, chờ số hoá đơn NCC)" : ""}` : ""}`} />
         {r.filledShortages?.length ? (
           <Card padding={3} variant="muted"><VStack gap={2}><Text weight="semibold">Đã giữ hàng cho đơn đang chờ</Text>
@@ -108,9 +116,9 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
     { key: "h", header: "Hạn dùng", width: pixel(150), renderCell: (l: Row) => <DateInput label="Hạn dùng" isLabelHidden size="sm" value={exp[l.id] as any} onChange={(v) => setExp((x) => ({ ...x, [l.id]: v }))} hasClear /> },
     ...(costVisible ? [{ key: "g", header: "Đơn giá", width: pixel(124), align: "end" as const, renderCell: (l: Row) => <NumberInput label="Đơn giá" isLabelHidden size="sm" isIntegerOnly value={costOf(l) ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> }] : []),
   ];
-  return (
+  const form = (
     <VStack gap={3}>
-      <HStack gap={2} vAlign="center"><StackItem size="fill"><VStack gap={0}><Text weight="semibold">{po.code} · {po.supplierName}</Text><Note>Giao dự kiến {po.expectedDate ? dmy(po.expectedDate) : "chưa có"}</Note></VStack></StackItem>{onBack ? <Button label="Chọn PO khác" variant="ghost" size="sm" onClick={onBack} /> : null}</HStack>
+      <HStack gap={2} vAlign="center" wrap={compact ? "wrap" : "nowrap"}><StackItem size="fill"><VStack gap={0}><Text weight="semibold">{po.code} · {po.supplierName}</Text><Note>Giao dự kiến {po.expectedDate ? dmy(po.expectedDate) : "chưa có"}</Note></VStack></StackItem>{onBack ? <Button label="Chọn PO khác" variant="ghost" size="sm" onClick={onBack} /> : null}</HStack>
       {!can("inventory.write") ? <Banner status="error" title="Cần quyền nhập kho để ghi sổ." /> : null}
       {deliveries.length ? <Banner status="info" title="NCC đã báo giao hàng" description={deliveries.map((d) => `${dmy(d.eta)}${d.vehicle ? ` · xe ${d.vehicle}` : ""}${d.driverPhone ? ` · ${d.driverPhone}` : ""}`).join("; ")} /> : null}
       {compact ? (
@@ -120,10 +128,14 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
             <DateInput label="Hạn dùng (tuỳ chọn)" size="sm" value={exp[l.id] as any} onChange={(v) => setExp((x) => ({ ...x, [l.id]: v }))} hasClear />
           </VStack></Card>))}</VStack>
       ) : <Table<Row> data={lines} idKey="id" columns={lineCols as any} density="compact" dividers="rows" verticalAlign="middle" emptyState={<Note>PO đã nhận đủ.</Note>} />}
-      <HStack gap={2} wrap="wrap"><TextInput label="Số hoá đơn NCC (nếu có)" value={ref} onChange={setRef} description="Chưa có số: hoá đơn mua ghi tạm tính." /><TextInput label="Ghi chú" value={note} onChange={setNote} /></HStack>
+      <VStack gap={2}><TextInput label="Số hoá đơn NCC (nếu có)" value={ref} onChange={setRef} description="Chưa có số: hoá đơn mua ghi tạm tính." /><TextInput label="Ghi chú" value={note} onChange={setNote} /></VStack>
       <Note>Hàng hỏng / trả lại NCC: ghi sổ đúng số hàng tốt, phần hỏng dùng “Trả hàng NCC”. Hàng về tự giữ cho đơn sỉ / online đang chờ, ưu tiên ngày giao sớm.</Note>
-      <HStack gap={2} justify="end" vAlign="center">{costVisible && chosen.length ? <Text weight="semibold" hasTabularNumbers>{vnd(total)}</Text> : null}
-        <Button label="Ghi sổ nhận hàng" variant="primary" isLoading={busy} isDisabled={!chosen.length || over || missingCost || !can("inventory.write")} onClick={() => void submit()} /></HStack>
     </VStack>
   );
+  const actionRow = (
+    <HStack gap={2} justify="end" vAlign="center">{costVisible && chosen.length ? <Text weight="semibold" hasTabularNumbers>{vnd(total)}</Text> : null}
+      <Button label="Ghi sổ nhận hàng" variant="primary" isLoading={busy} isDisabled={!chosen.length || over || missingCost || !can("inventory.write")} onClick={() => void submit()} /></HStack>
+  );
+  if (compact) return <Layout height="fill" padding={0} content={<LayoutContent padding={3} label="Dòng nhận hàng">{form}</LayoutContent>} footer={<LayoutFooter hasDivider label="Ghi sổ nhận hàng"><VStack padding={3}>{actionRow}</VStack></LayoutFooter>} />;
+  return <VStack gap={3}>{form}{actionRow}</VStack>;
 }

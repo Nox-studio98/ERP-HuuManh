@@ -13,14 +13,14 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Plus, X, Check } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
-import { Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -40,7 +40,7 @@ function ReturnDetail({ r, reload }: { r: Row; reload: () => void }) {
         ...(d.total != null ? [{ key: "a", header: "Giá trị", width: pixel(120), align: "end" as const, renderCell: (l: Row) => <Money n={l.amount} /> }] : []),
         { key: "r", header: "Lý do", width: pixel(160), renderCell: (l) => <Text size="sm">{l.reason ?? "—"}</Text> },
       ]} />
-      <MetadataList columns={3} label={{ position: "top" }}>
+      <Meta>
         <MetadataListItem label="Lý do">{reasonLabel(d.reasonCode)} — {d.reason}</MetadataListItem>
         <MetadataListItem label="Xử lý tiền">{MODE[d.settleMode] ?? d.settleMode}</MetadataListItem>
         {d.total != null ? <MetadataListItem label="Giá trị trả"><Text weight="semibold">{vnd(d.total)}</Text></MetadataListItem> : null}
@@ -48,7 +48,7 @@ function ReturnDetail({ r, reload }: { r: Row; reload: () => void }) {
         {d.total != null ? <MetadataListItem label={d.settleMode === "refund" ? "NCC hoàn tiền" : d.settleMode === "exchange" ? "NCC bù hàng" : "Dư có NCC"}>{vnd(d.refundDue)}</MetadataListItem> : null}
         {d.vatRefund ? <MetadataListItem label="VAT hoàn lại">{vnd(d.vatRefund)}</MetadataListItem> : null}
         <MetadataListItem label="Phiếu nhập gốc">{d.receiptCode ?? "Trả nhanh (không theo phiếu)"}</MetadataListItem>
-      </MetadataList>
+      </Meta>
       {d.billCancelled ? <Badge variant="info" label="Trả toàn bộ: hoá đơn mua đã huỷ" /> : null}
       {d.status === "pending_approval" ? <Banner status="warning" title="Chờ quản lý/chủ duyệt" description="Kho và công nợ chỉ thay đổi sau khi phiếu được duyệt." /> : null}
       <HStack gap={2} wrap="wrap">

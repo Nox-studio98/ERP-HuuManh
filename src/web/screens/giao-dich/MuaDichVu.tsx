@@ -13,13 +13,13 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Table } from "@astryxdesign/core/Table";
-import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Copy, Plus, Wallet, X } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
-import { Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 const state = (r: Row) => (r.status === "cancelled" ? "cancelled" : r.outstanding <= 0 ? "paid" : r.dueDate && r.dueDate < new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) ? "overdue" : "owing");
@@ -31,14 +31,14 @@ function SvcDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy: 
   useEffect(() => { get(`/service-purchases/${r.id}`).then(setD).catch(() => {}); }, [r.id]);
   return (
     <VStack gap={3} padding={3}>
-      <MetadataList columns={3} label={{ position: "top" }}>
+      <Meta>
         <MetadataListItem label="Loại chi">{r.categoryName}</MetadataListItem>
         <MetadataListItem label="Đối tượng">{r.supplierName}</MetadataListItem>
         <MetadataListItem label="Số hoá đơn đầu vào">{r.invoiceRef ?? "—"}</MetadataListItem>
         <MetadataListItem label="Ngày phát sinh">{dmy(r.serviceDate)}</MetadataListItem>
         <MetadataListItem label="Hạn thanh toán">{dmy(r.dueDate)}</MetadataListItem>
         <MetadataListItem label="VAT">{vnd(r.vatAmount)}</MetadataListItem>
-      </MetadataList>
+      </Meta>
       <Table<Row> data={d?.payments ?? []} idKey="code" density="compact" emptyState={<Text color="secondary">Chưa có khoản thanh toán.</Text>} columns={[
         { key: "c", header: "Phiếu chi", renderCell: (x) => <Text>{x.code}</Text> }, { key: "n", header: "Ngày", renderCell: (x) => <Text>{dmy(x.paidAt)}</Text> },
         { key: "m", header: "Hình thức", renderCell: (x) => <Text>{x.method === "cash" ? "Tiền mặt" : "Chuyển khoản"}</Text> }, { key: "s", header: "Số tiền", align: "end", renderCell: (x) => <Money n={x.amount} /> },

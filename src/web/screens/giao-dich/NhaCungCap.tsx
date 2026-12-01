@@ -13,7 +13,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Phone, Plus, Wallet, Pencil, QrCode } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
@@ -22,7 +22,7 @@ import { useCan } from "../../store";
 import { PaymentSheet } from "../b2b/Debts";
 import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
-import { Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
 
@@ -54,7 +54,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
       {t === "info" ? (
         <VStack gap={3}>
           {ov ? (
-            <MetadataList columns={3} label={{ position: "top" }}>
+            <Meta>
               <MetadataListItem label="Điện thoại">{ov.phone ?? "—"}</MetadataListItem>
               <MetadataListItem label="Người liên hệ">{ov.contactName ?? "—"}{ov.zalo ? ` · Zalo ${ov.zalo}` : ""}</MetadataListItem>
               <MetadataListItem label="Email">{ov.email ?? "—"}</MetadataListItem>
@@ -66,7 +66,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
               <MetadataListItem label="Tổng mua / số phiếu">{vnd(ov.stats.purchased)} · {ov.stats.receipts} phiếu</MetadataListItem>
               {ov.earlyPayDays ? <MetadataListItem label="Chiết khấu trả sớm">{(ov.earlyPayDiscountBp / 100).toLocaleString("vi-VN")}% nếu trả trong {ov.earlyPayDays} ngày</MetadataListItem> : null}
               {ov.note ? <MetadataListItem label="Ghi chú">{ov.note}</MetadataListItem> : null}
-            </MetadataList>
+            </Meta>
           ) : <Note>Đang tải…</Note>}
           {ov?.debt?.credit > 0 ? <Banner status="info" title={`Dư có NCC ${vnd(ov.debt.credit)}`} description="Sẽ tự cấn vào hoá đơn mua kế tiếp." /> : null}
         </VStack>
@@ -129,12 +129,12 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
         </VStack>
       ) : (
         <VStack gap={2}>
-          <MetadataList columns={3} label={{ position: "top" }}>
+          <Meta>
             <MetadataListItem label={`Giao đúng hẹn (${data.days} ngày)`}>{data.onTime.ratePct == null ? "Chưa đủ dữ liệu" : `${String(data.onTime.ratePct).replace(".", ",")}% (${data.onTime.onTime}/${data.onTime.measured} đơn)`}</MetadataListItem>
             <MetadataListItem label="Tỉ lệ hàng trả">{data.returns.ratePct == null ? "—" : `${String(data.returns.ratePct).replace(".", ",")}% (${data.returns.count} phiếu)`}</MetadataListItem>
             <MetadataListItem label="Hao cân">{data.shrink.lossPct == null ? "—" : `${String(data.shrink.lossPct).replace(".", ",")}%`}</MetadataListItem>
             <MetadataListItem label="Biến động giá">{data.priceVolatilityPct == null ? "—" : `${String(data.priceVolatilityPct).replace(".", ",")}% giữa các lần nhập`}</MetadataListItem>
-          </MetadataList>
+          </Meta>
           <Note>Điểm chất lượng chỉ chủ và quản lý xem, không hiện trên cổng NCC.</Note>
         </VStack>
       )}
