@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { fmtDateTime, parseDec } from "../format";
 
@@ -141,7 +141,8 @@ export type Col<T> = {
 export type SortState = { key: string; dir: "asc" | "desc" } | null;
 const cmp = (a: unknown, b: unknown) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "vi", { numeric: true }));
 
-export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer }: {
+export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer, expandedKey, renderExpanded }: {
+  /** dòng đang mở rộng ngay dưới nó (bảng máy tính) */ expandedKey?: string | number | null; renderExpanded?: (r: T) => ReactNode;
   cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string | number; onRowClick?: (r: T) => void; empty?: string; rowClass?: (r: T) => string;
   /** thay cho EmptyState mặc định (vd. có nút hành động) */ emptyState?: ReactNode;
   defaultSort?: SortState;
@@ -184,10 +185,13 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
           </thead>
           <tbody>
             {view.map((r) => (
-              <tr key={rowKey(r)} className={(onRowClick ? "click " : "") + (selectedKey != null && selectedKey === rowKey(r) ? "sel " : "") + (rowClass?.(r) ?? "")} onClick={() => onRowClick?.(r)} tabIndex={onRowClick ? 0 : undefined}
+              <Fragment key={rowKey(r)}>
+              <tr className={(onRowClick ? "click " : "") + (selectedKey != null && selectedKey === rowKey(r) ? "sel " : "") + (rowClass?.(r) ?? "")} onClick={() => onRowClick?.(r)} tabIndex={onRowClick ? 0 : undefined}
                 onKeyDown={(e) => { if (onRowClick && e.key === "Enter") onRowClick(r); }}>
                 {cols.filter((c) => !c.hideDesktop).map((c) => <td key={c.key} className={cls(c)}>{c.render(r)}</td>)}
               </tr>
+              {renderExpanded && expandedKey != null && expandedKey === rowKey(r) && <tr className="dt-expand"><td colSpan={cols.filter((c) => !c.hideDesktop).length}>{renderExpanded(r)}</td></tr>}
+              </Fragment>
             ))}
           </tbody>
         </table>

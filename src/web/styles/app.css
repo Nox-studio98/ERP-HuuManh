@@ -800,7 +800,8 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 .ptile.photo .p { padding-bottom: var(--s-3); margin-top: 6px; }
 .ptile.photo .small { font-size: .78rem; }
 .pimg { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--surface-2, var(--border)); }
-.pimg.ph { display: flex; align-items: center; justify-content: center; font-size: 2.2rem; font-weight: 700; }
+.pimg.ph { display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: center; font-size: 2.2rem; font-weight: 700; border-bottom: 1px dashed var(--border); }
+.pimg.ph i { font-size: .68rem; font-style: normal; font-weight: 500; opacity: .7; }
 @media (min-width: 1280px) { .pgrid.photos { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
 
 /* ===== Báo cáo cuối ngày / phiếu bàn giao ca: bản in A4 + 80mm ===== */
@@ -973,6 +974,75 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 
 /* Astryx reset.css đặt svg { display: block }: trả lại inline cho các màn cũ (căn giữa biểu tượng trạng thái rỗng, biểu tượng cạnh chữ) */
 .main svg, .topbar svg { display: inline-block; vertical-align: middle; }
+
+/* Danh sách hoá đơn: từ 1280px bộ lọc nằm cột trái (giống KiotViet); dưới đó giữ thanh lọc ngang phía trên. */
+.page-side { display: block; }
+@media (min-width: 1280px) {
+  .page-side { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+  .page-side > .filterbar-side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; position: sticky; top: var(--s-3); }
+  .page-side > .filterbar-side .filter-select, .page-side > .filterbar-side .searchbox { flex: 0 0 auto; max-width: none; width: 100%; }
+  .page-side > .filterbar-side .fb-toggle { display: none; }
+  .page-side > .filterbar-side .fb-adv { display: flex; flex-direction: column; gap: var(--s-3); }
+  .page-side > .filterbar-side .filter-reset { align-self: flex-start; }
+}
+
+/* Chi tiết hoá đơn mở rộng ngay dưới dòng (BL3) */
+.dt-table tr.dt-expand > td { padding: 0; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.detail-inline { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.detail-inline > header { display: flex; align-items: center; justify-content: space-between; }
+.detail-inline > header h2 { margin: 0; font-size: 1.05rem; }
+
+/* P1: chọn nhiều hàng */
+.ptile.picked { outline: 2px solid var(--accent); background: var(--accent-soft, var(--surface-2)); }
+.multi-bar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-3); background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 12px rgba(0,0,0,.06); }
+
+/* Bán lẻ: dòng điều khiển trong giỏ được xuống dòng thay vì tràn khung; chip nhóm hàng một hàng cuộn ngang */
+.cartline .cart-ctl { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-end; }
+.cartline .cart-ctl input[aria-label^="Giảm giá dòng"] { flex: 1 1 90px; min-width: 80px; width: auto !important; }
+.cartline .cart-ctl select, .cartline .cart-ctl input[aria-label^="Ghi chú"] { flex: 1 1 100%; width: 100% !important; }
+.pos-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-self: flex-end; }
+.pos-filter-end { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex: none; }
+@media (max-width: 767px) {
+  .pos-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; padding-bottom: 2px; }
+  .pos-actions .btn { flex: 0 0 auto; white-space: nowrap; min-height: 40px; }
+  .pos-searchrow { flex-direction: column; align-items: stretch; }
+  .pgrid.photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pos-cart section.card > .row.between:first-child { flex-wrap: wrap; row-gap: var(--s-2); }
+  .pos-cart section.card > .row.between:first-child h2 { white-space: nowrap; }
+}
+.pos-paybar.stack { flex-direction: row; align-items: stretch; gap: var(--s-2); }
+.pos-paybar.stack > :first-child { flex: 2 1 0; min-width: 0; }
+.pos-paybar.stack > :nth-child(2) { flex: 1 1 0; min-width: 0; }
+@media (min-width: 768px) {
+  .pos-filter .chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; min-width: 0; padding-bottom: 6px; }
+  .pos-filter .chips.scroll .chip { flex: 0 0 auto; white-space: nowrap; }
+}
+.dlg-foot > :last-child { flex: 1 1 auto; }
+.dlg-foot > button:last-child, .dlg-foot > :last-child button { width: 100%; }
+@media (min-width: 641px) { .dlg-foot > :last-child { flex: 0 0 auto; } .dlg-foot > button:last-child, .dlg-foot > :last-child button { width: auto; } }
+/* Hoá đơn trên điện thoại (P4): hàng xuất file một dòng cuộn ngang, số tổng thành dải cuộn ngang để danh sách lên cao */
+@media (max-width: 767px) {
+  .orders-screen .ph-actions { display: flex !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
+  .orders-screen .ph-actions .btn { flex: 0 0 auto; white-space: nowrap; }
+  .orders-kpis .kpi-row { display: flex; overflow-x: auto; scrollbar-width: none; gap: var(--s-2); }
+  .orders-kpis .kpi-row > * { flex: 0 0 150px; padding: var(--s-2) var(--s-3); }
+}
+@media (max-width: 899px) { .kbd-card { display: none; } }
+/* Dòng giỏ gọn: SL, đơn vị, giảm giá, %, cân, xoá chảy trên cùng một khối cuộn dòng; bì + ghi chú chia đôi hàng cuối */
+.pos-cart .cartline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.pos-cart .cartline > div:first-child { flex: 1 1 calc(100% - 120px); min-width: 0; }
+.pos-cart .cartline > .right.money { flex: 0 0 auto; margin-left: auto; }
+.pos-cart .cartline > .row, .pos-cart .cartline .cart-ctl { display: contents; }
+.pos-cart .cartline .cart-ctl select, .pos-cart .cartline .cart-ctl input[aria-label^="Ghi chú"] { flex: 1 1 45%; width: auto !important; min-width: 0; }
+.pos-cart .cartline .cart-ctl input[aria-label^="Giảm giá dòng"] { flex: 1 1 80px; }
+.dlg-foot > :not(:last-child) { flex: 0 0 auto; }
+
+/* ===== Màn điện thoại nhóm Bán lẻ (P2, P4, P5, P6): tiêu đề dính dưới thanh trên, chân dính đáy ===== */
+.m-screen { margin-bottom: calc(-1 * (var(--tab-h) + var(--s-5) + env(safe-area-inset-bottom))); min-height: calc(100dvh - 130px); }
+.m-head { position: sticky; top: 64px; z-index: 12; background: var(--bg); padding: var(--s-2) 0; }
+.m-foot { position: sticky; bottom: 0; z-index: 12; margin-top: auto; background: var(--surface); border-top: 1px solid var(--border); margin-inline: calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); }
+.m-fab { position: fixed; z-index: 15; right: var(--s-4); bottom: calc(var(--s-5) + env(safe-area-inset-bottom)); }
 
 /* Hộp thoại toàn màn hình (Astryx) trên điện thoại: dùng đúng chiều cao nhìn thấy + vùng an toàn để nút chân hộp thoại không bị cắt */
 dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }

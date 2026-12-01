@@ -5,8 +5,9 @@ import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHea
 import { toast } from "../components/toast";
 import { fmtDateTime, fmtTime, money, todayVN, uuid } from "../format";
 import { useCan } from "../store";
+import { Ledger } from "./ban-le/Ledger";
 
-type Tab = "funds" | "vouchers" | "transfers" | "recon";
+type Tab = "funds" | "vouchers" | "ledger" | "transfers" | "recon";
 const CLEARING = ["cod_clearing", "marketplace_clearing", "card_clearing"];
 export default function Finance() {
   const can = useCan();
@@ -18,17 +19,18 @@ export default function Finance() {
   const funds = useAsync(() => (can("finance.view") ? get("/funds").then((r) => items<any>(r)) : Promise.resolve([] as any[])), []);
   const cats = useAsync(() => (can("finance.view") ? get("/cash-categories").then((r) => items<any>(r)) : Promise.resolve([] as any[])), []);
   const opts = [
-    ...(can("finance.view") ? [{ v: "funds" as const, label: "Quỹ" }, { v: "vouchers" as const, label: "Phiếu thu chi" }, { v: "transfers" as const, label: "Chuyển tiền" }] : []),
+    ...(can("finance.view") ? [{ v: "funds" as const, label: "Quỹ" }, { v: "vouchers" as const, label: "Phiếu thu chi" }, { v: "ledger" as const, label: "Sổ quỹ" }, { v: "transfers" as const, label: "Chuyển tiền" }] : []),
     ...(can("finance.shift_reconcile") ? [{ v: "recon" as const, label: "Đối soát ca" }] : []),
   ];
   const openVouchers = (fid = "") => { setFundId(fid); setTab("vouchers"); };
   return (
     <div className="stack">
-      <PageHeader subtitle={tab === "funds" ? "Số dư các quỹ và phiếu thu chi gần đây" : tab === "vouchers" ? "Sổ phiếu thu / phiếu chi" : tab === "transfers" ? "Chuyển tiền giữa các quỹ (tiền mặt ↔ ngân hàng) — không tính vào lãi lỗ" : "Đối chiếu tiền mặt kiểm đếm với hệ thống theo từng ca"}
+      <PageHeader subtitle={tab === "funds" ? "Số dư các quỹ và phiếu thu chi gần đây" : tab === "vouchers" ? "Sổ phiếu thu / phiếu chi" : tab === "ledger" ? "Sổ quỹ: đầu kỳ, thu, chi, tồn và số dư luỹ kế từng dòng" : tab === "transfers" ? "Chuyển tiền giữa các quỹ (tiền mặt ↔ ngân hàng) — không tính vào lãi lỗ" : "Đối chiếu tiền mặt kiểm đếm với hệ thống theo từng ca"}
         actions={can("finance.write") && tab !== "recon" ? <><Button size="sm" variant="soft" onClick={() => setXfer(true)}>⇄ Chuyển quỹ</Button><Button size="sm" variant="soft" onClick={() => setAdd("in")}>+ Phiếu thu</Button><Button size="sm" onClick={() => setAdd("out")}>+ Phiếu chi</Button></> : undefined} />
       <Segmented fit value={tab} onChange={setTab} options={opts} />
       {tab === "funds" && <Funds funds={funds.data ?? []} loading={funds.loading} reloadKey={tick} onOpen={openVouchers} onAdd={setAdd} onXfer={() => setXfer(true)} />}
       {tab === "vouchers" && <Vouchers key={fundId} funds={funds.data ?? []} cats={cats.data ?? []} fundId={fundId} setFundId={setFundId} reloadKey={tick} onAdd={() => setAdd("out")} />}
+      {tab === "ledger" && <Ledger funds={funds.data ?? []} />}
       {tab === "transfers" && <Transfers funds={funds.data ?? []} reloadKey={tick} onNew={() => setXfer(true)} onChanged={() => { funds.reload(); setTick((x) => x + 1); }} />}
       {tab === "recon" && <Recon />}
       {xfer && <TransferForm funds={funds.data ?? []} onClose={() => setXfer(false)} onSaved={() => { setXfer(false); funds.reload(); setTick((x) => x + 1); setTab("transfers"); }} />}
