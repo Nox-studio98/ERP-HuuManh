@@ -87,7 +87,8 @@ describe("B-12: trả hàng NCC", () => {
     expect((await api("warehouse", "POST", `${V}/approvals/${ap}/decide`, { decision: "approved" })).status).toBe(403);
     expect((await api("manager", "POST", `${V}/approvals/${ap}/decide`, { decision: "approved" })).status).toBe(200);
     expect(await onHand(r.lot.id)).toBe(15_000);
-    expect(await outstanding(r.bill.id)).toBe(150_000);
+    // nhóm Giao dịch (DX-8): dư có NCC 40.000 từ phiếu trả sau thanh toán ở test trước tự cấn vào hoá đơn mới → 200.000 − 40.000 − 50.000
+    expect(await outstanding(r.bill.id)).toBe(110_000);
     expect((await api("manager", "GET", `${V}/purchase-returns/${p.body.id}`)).body.status).toBe("posted");
 
     const p2 = await api("warehouse", "POST", `${V}/purchase-returns`, { receiptDocId: r.docId, reason: "Trả tiếp", lines: [{ lotId: r.lot.id, qty: 2 }] });

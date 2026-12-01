@@ -74,7 +74,7 @@ try {
   const d = await newPage(desktop, "erp");
   await erpLogin(d.page);
   const supName = `NCC Cổng E2E ${RUN}`;
-  const sup = await apiSend(d.ctx, "post", "/suppliers", { name: supName, paymentTermsDays: 7, phone: "0909000222" });
+  const sup = await apiSend(d.ctx, "post", "/suppliers", { name: supName, paymentTermsDays: 7, phone: "0909000222", allowDuplicate: true });
   const prod = (await apiGet(d.ctx, "/products?q=&limit=50")).items.find((p) => p.baseUnit === "kg");
   assert(!!prod, `có sản phẩm tính theo kg: ${prod?.name}`);
   const created = await apiSend(d.ctx, "post", "/purchase-orders", { supplierId: sup.id, note: "Giao trước 6h sáng", lines: [{ productId: prod.id, qty: 20, unitCost: 30000 }] });
@@ -84,8 +84,9 @@ try {
 
   step("ERP: màn Nhà cung cấp → Mời vào cổng → link một lần");
   await d.page.goto(ERP + "/suppliers");
-  await d.page.getByLabel("Tìm nhà cung cấp").fill(supName);
-  await d.page.getByText(supName).first().click();
+  await d.page.getByLabel("Tìm kiếm").fill(supName);
+  await d.page.getByText(supName).locator("visible=true").first().click();
+  await d.page.getByText("Cổng NCC", { exact: true }).locator("visible=true").last().click();
   await d.page.getByTestId("portal-box").waitFor();
   await d.page.getByTestId("portal-invite").click();
   await d.page.getByLabel("Họ tên người được mời").fill("Anh Cường NCC");
@@ -103,8 +104,9 @@ try {
   const m0 = await newPage(mobile, "erp-mobile");
   await erpLogin(m0.page);
   await m0.page.goto(ERP + "/suppliers");
-  await m0.page.getByLabel("Tìm nhà cung cấp").fill(supName);
+  await m0.page.getByLabel("Tìm kiếm").fill(supName);
   await m0.page.getByText(supName).locator("visible=true").first().click();
+  await m0.page.getByText("Cổng NCC", { exact: true }).locator("visible=true").last().click();
   await m0.page.getByTestId("portal-box").waitFor();
   await shot(m0.page, "ncc-erp-tai-khoan-390.png");
   await noOverflow(m0.page, "ERP Nhà cung cấp + cổng");

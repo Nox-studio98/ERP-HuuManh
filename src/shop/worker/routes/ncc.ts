@@ -300,3 +300,179 @@ nccRoutes.get("/payments", async (c) => {
     summary: { count: total.n, amount: total.t },
   });
 });
+
+// ---------------------------------------------------------------- DX-16: bảng giá hằng ngày, báo giao hàng, gửi hoá đơn, xác nhận số dư
+// Mọi ghi đều gắn supplier_id CỦA PHIÊN, audit actor = supplier_account:<id>. Cổng không bao giờ thấy điểm chất lượng NCC (GD8).
+
+const money = z.number().int().min(0).max(10_000_000_000);
+
+/** Mặt hàng NCC này cung cấp (đã liên kết hoặc từng giao) + báo giá của một ngày. */
+nccRoutes.get("/quotes", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const date = dayOrNull(c.req.query("date")) ?? vnDate();
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.sku, p.name, p.base_unit,
+              (SELECT q.price FROM supplier_quotes q WHERE q.supplier_id = ?1 AND q.product_id = p.id AND q.quote_date = ?2) AS price,
+              (SELECT q.note FROM supplier_quotes q WHERE q.supplier_id = ?1 AND q.product_id = p.id AND q.quote_date = ?2) AS note,
+              (SELECT q.price FROM supplier_quotes q WHERE q.supplier_id = ?1 AND q.product_id = p.id AND q.quote_date < ?2 ORDER BY q.quote_date DESC LIMIT 1) AS prev_price
+         FROM products p WHERE p.active = 1 AND p.merged_into IS NULL AND p.id IN (SELECT product_id FROM product_suppliers WHERE supplier_id = ?1 UNION SELECT product_id FROM lots WHERE supplier_id = ?1) ORDER BY p.name`,
+    )
+    .bind(a.supplierId, date)
+    .all<any>();
+  return c.json({ date, items: results.map((r) => ({ productId: r.id, sku: r.sku, name: r.name, unit: r.base_unit, price: r.price ?? null, note: r.note ?? null, prevPrice: r.prev_price ?? null })) });
+});
+
+nccRoutes.put("/quotes", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const b = await parseBody(c, z.object({ date: z.string().regex(DAY).optional(), items: z.array(z.object({ productId: z.number().int().positive(), price: money, note: z.string().trim().max(200).nullish() })).min(1).max(200) }));
+  const today = vnDate();
+  const date = b.date ?? today;
+  if (date < today || date > addDays(today, 2)) throw new AppError(422, "invalid_date", "Chỉ báo giá cho hôm nay đến 2 ngày tới");
+  if (new Set(b.items.map((i) => i.productId)).size !== b.items.length) throw new AppError(422, "validation_error", "Mặt hàng bị lặp");
+  const ok = new Set(
+    (
+      await db
+        .prepare(`SELECT product_id FROM product_suppliers WHERE supplier_id = ?1 UNION SELECT product_id FROM lots WHERE supplier_id = ?1`)
+        .bind(a.supplierId)
+        .all<{ product_id: number }>()
+    ).results.map((r) => r.product_id),
+  );
+  for (const i of b.items) if (!ok.has(i.productId)) throw new AppError(403, "forbidden", "Mặt hàng không thuộc danh mục của nhà cung cấp", { productId: i.productId });
+  await db.batch([
+    ...b.items.map((i) =>
+      db
+        .prepare(
+          `INSERT INTO supplier_quotes(supplier_id, product_id, quote_date, price, note, account_id) VALUES (?,?,?,?,?,?)
+           ON CONFLICT(supplier_id, product_id, quote_date) DO UPDATE SET price = excluded.price, note = excluded.note, account_id = excluded.account_id, created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(a.supplierId, i.productId, date, i.price, i.note ?? null, a.id),
+    ),
+    nccAuditStmt(c, a.id, { action: "ncc.quote_submit", entity: "supplier", entityId: a.supplierId, after: { date, count: b.items.length } }),
+  ]);
+  return c.json({ ok: true, date, count: b.items.length });
+});
+
+/** Báo giao hàng (ASN) trên PO đã xác nhận: dự kiến tới, xe, số điện thoại tài xế, dòng + số lượng. */
+nccRoutes.post("/orders/:id/deliveries", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const id = Number(c.req.param("id"));
+  const po = await ownPo(c, id);
+  if (!["confirmed", "partially_received"].includes(po.status)) throw new AppError(409, "po_not_deliverable", "Chỉ báo giao hàng cho đơn đã xác nhận và chưa nhận đủ");
+  const b = await parseBody(
+    c,
+    z.object({
+      eta: z.string().min(10).max(40),
+      vehicle: z.string().trim().max(40).nullish(),
+      driverPhone: z.string().trim().max(20).nullish(),
+      note: z.string().trim().max(300).nullish(),
+      lines: z.array(z.object({ lineId: z.number().int().positive(), qtyMilli: z.number().int().positive().max(1_000_000_000) })).min(1).max(200),
+    }),
+  );
+  if (Number.isNaN(Date.parse(b.eta))) throw new AppError(422, "invalid_date", "Thời gian dự kiến không hợp lệ");
+  const lines = (await db.prepare(`SELECT id, COALESCE(confirmed_qty_milli, qty_milli) - received_milli AS remaining FROM purchase_order_lines WHERE po_id = ?`).bind(id).all<{ id: number; remaining: number }>()).results;
+  for (const l of b.lines) {
+    const pl = lines.find((x) => x.id === l.lineId);
+    if (!pl) throw new AppError(422, "line_not_in_po", "Dòng không thuộc đơn", { lineId: l.lineId });
+    if (l.qtyMilli > pl.remaining) throw new AppError(422, "over_delivery", "Số báo giao vượt phần còn lại của đơn", { lineId: l.lineId, remainingMilli: pl.remaining });
+  }
+  const code = `GH-${vnDate().replaceAll("-", "")}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  await db.batch([
+    db.prepare(`INSERT INTO po_deliveries(code, po_id, supplier_id, eta, vehicle, driver_phone, note, account_id) VALUES (?,?,?,?,?,?,?,?)`).bind(code, id, a.supplierId, b.eta, b.vehicle ?? null, b.driverPhone ?? null, b.note ?? null, a.id),
+    ...b.lines.map((l) => db.prepare(`INSERT INTO po_delivery_lines(delivery_id, po_line_id, qty_milli) VALUES ((SELECT id FROM po_deliveries WHERE code = ?),?,?)`).bind(code, l.lineId, l.qtyMilli)),
+    nccAuditStmt(c, a.id, { action: "ncc.delivery_announce", entity: "purchase_order", entityId: id, after: { code, eta: b.eta, lines: b.lines.length } }),
+  ]);
+  return c.json({ code, status: "announced" }, 201);
+});
+
+nccRoutes.get("/orders/:id/deliveries", async (c) => {
+  const a = me(c);
+  const id = Number(c.req.param("id"));
+  await ownPo(c, id);
+  const { results } = await c.env.DB.prepare(`SELECT * FROM po_deliveries WHERE po_id = ? AND supplier_id = ? ORDER BY id DESC`).bind(id, a.supplierId).all<any>();
+  return c.json({ items: results.map((d) => ({ code: d.code, eta: d.eta, vehicle: d.vehicle, driverPhone: d.driver_phone, note: d.note, status: d.status, createdAt: d.created_at })), nextCursor: null });
+});
+
+nccRoutes.post("/deliveries/:code/cancel", async (c) => {
+  const a = me(c);
+  const code = c.req.param("code");
+  const d = await c.env.DB.prepare(`SELECT id, status FROM po_deliveries WHERE code = ? AND supplier_id = ?`).bind(code, a.supplierId).first<any>();
+  if (!d) throw notFound("not_found", "Không tìm thấy phiếu báo giao");
+  if (d.status !== "announced") throw new AppError(409, "not_announced", "Phiếu báo giao đã xử lý");
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE po_deliveries SET status = 'cancelled' WHERE id = ? AND supplier_id = ? AND status = 'announced'`).bind(d.id, a.supplierId),
+    nccAuditStmt(c, a.id, { action: "ncc.delivery_cancel", entity: "supplier", entityId: a.supplierId, after: { code } }),
+  ]);
+  return c.json({ code, status: "cancelled" });
+});
+
+/** NCC gửi hoá đơn (số, ngày, tiền) — kế toán nhận vào danh sách hoá đơn đầu vào bên ERP. */
+nccRoutes.post("/invoices", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const b = await parseBody(
+    c,
+    z.object({
+      poId: z.number().int().positive().optional(),
+      series: z.string().trim().max(20).nullish(),
+      invoiceNo: z.string().trim().min(1).max(40),
+      invoiceDate: z.string().regex(DAY),
+      total: money,
+      vatAmount: money.default(0),
+      note: z.string().trim().max(300).nullish(),
+    }),
+  );
+  if (b.poId) await ownPo(c, b.poId);
+  if (b.vatAmount > b.total) throw new AppError(422, "validation_error", "VAT không được lớn hơn tổng tiền");
+  if (b.invoiceDate > vnDate()) throw new AppError(422, "invalid_date", "Ngày hoá đơn không được ở tương lai");
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO supplier_invoice_uploads(supplier_id, account_id, po_id, series, invoice_no, invoice_date, total, vat_amount, note) VALUES (?,?,?,?,?,?,?,?,?)`).bind(a.supplierId, a.id, b.poId ?? null, b.series ?? null, b.invoiceNo, b.invoiceDate, b.total, b.vatAmount, b.note ?? null),
+      nccAuditStmt(c, a.id, { action: "ncc.invoice_upload", entity: "supplier", entityId: a.supplierId, after: { invoiceNo: b.invoiceNo, total: b.total } }),
+    ]);
+  } catch (e) {
+    if (/UNIQUE constraint failed/i.test(String((e as Error)?.message))) throw new AppError(409, "duplicate_invoice", "Số hoá đơn này đã được gửi");
+    throw e;
+  }
+  return c.json({ ok: true }, 201);
+});
+
+nccRoutes.get("/invoices", async (c) => {
+  const a = me(c);
+  const { results } = await c.env.DB
+    .prepare(`SELECT id, series, invoice_no, invoice_date, total, vat_amount, status, po_id, created_at FROM supplier_invoice_uploads WHERE supplier_id = ? ORDER BY id DESC LIMIT 100`)
+    .bind(a.supplierId)
+    .all<any>();
+  return c.json({ items: results.map((r) => ({ id: r.id, series: r.series, invoiceNo: r.invoice_no, invoiceDate: r.invoice_date, total: r.total, vatAmount: r.vat_amount, status: r.status, createdAt: r.created_at })), nextCursor: null });
+});
+
+/** Xác nhận số dư cuối tháng: NCC thấy số dư theo sổ cửa hàng, bấm "Khớp" hoặc "Lệch" (kèm số của NCC). */
+nccRoutes.get("/balance-confirm", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const s = await supplierDebtStatus(db, a.supplierId);
+  const { results } = await db.prepare(`SELECT period, our_balance, result, their_balance, note, created_at FROM supplier_balance_confirms WHERE supplier_id = ? ORDER BY period DESC LIMIT 24`).bind(a.supplierId).all<any>();
+  return c.json({ currentBalance: s.balance, history: results.map((r) => ({ period: r.period, ourBalance: r.our_balance, result: r.result, theirBalance: r.their_balance, note: r.note, createdAt: r.created_at })) });
+});
+
+nccRoutes.post("/balance-confirm", async (c) => {
+  const a = me(c);
+  const db = c.env.DB;
+  const b = await parseBody(c, z.object({ period: z.string().regex(/^\d{4}-\d{2}$/), result: z.enum(["agree", "dispute"]), theirBalance: z.number().int().min(-10_000_000_000).max(10_000_000_000).optional(), note: z.string().trim().max(300).nullish() }));
+  if (b.period > vnDate().slice(0, 7)) throw new AppError(422, "invalid_period", "Chưa tới kỳ này");
+  if (b.result === "dispute" && b.theirBalance == null) throw new AppError(422, "validation_error", "Báo lệch cần nhập số dư theo sổ của NCC");
+  const s = await supplierDebtStatus(db, a.supplierId);
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO supplier_balance_confirms(supplier_id, account_id, period, our_balance, result, their_balance, note) VALUES (?,?,?,?,?,?,?)`).bind(a.supplierId, a.id, b.period, s.balance, b.result, b.theirBalance ?? null, b.note ?? null),
+      nccAuditStmt(c, a.id, { action: "ncc.balance_confirm", entity: "supplier", entityId: a.supplierId, after: { period: b.period, result: b.result, ourBalance: s.balance, theirBalance: b.theirBalance ?? null } }),
+    ]);
+  } catch (e) {
+    if (/UNIQUE constraint failed/i.test(String((e as Error)?.message))) throw new AppError(409, "already_confirmed", "Kỳ này đã được xác nhận");
+    throw e;
+  }
+  return c.json({ period: b.period, result: b.result, ourBalance: s.balance }, 201);
+});
