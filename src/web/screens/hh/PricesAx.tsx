@@ -30,6 +30,7 @@ import { LineChart } from "../../components/charts";
 import { CHANNELS, fmtDateTime, unitLabel } from "../../format";
 import { useCan } from "../../store";
 import { useSearch } from "../../router";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Dot, Modal, Num, SideSheet, nf, pctBp, useNarrow, vnd, type Group, type Product } from "./kit";
 import { groupOptions } from "./ProductForm";
 
@@ -78,6 +79,7 @@ const localInput = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(
 
 /** Đổi giá hàng loạt + công thức. Giá thấp hơn biên tối thiểu bị chặn; người duyệt giá bỏ qua kèm lý do. */
 function Bulk({ lists, canWrite, canCost, canApprove }: { lists: PL[] | null; canWrite: boolean; canCost: boolean; canApprove: boolean }) {
+  const narrow = useNarrow();
   const search = useSearch();
   const ids = new URLSearchParams(search).get("ids");
   const [listId, setListId] = useState<string | null>(null);
@@ -152,16 +154,32 @@ function Bulk({ lists, canWrite, canCost, canApprove }: { lists: PL[] | null; ca
           endContent={canApprove ? <Button size="sm" label="Bỏ qua kèm lý do" isDisabled={note.trim().length < 3} onClick={() => submit(true)} /> : undefined} />
       ) : null}
       {prods === null ? <VStack gap={2}>{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} height={44} index={i} />)}</VStack> : !prods.length ? <EmptyState title="Không có hàng nào" description="Thử đổi bộ lọc hoặc từ khoá." /> : (
+        narrow ? (
+          <VStack gap={0}>
+            {prods.map((p) => (
+              <VStack key={p.id} gap={2} paddingBlock={3}>
+                <HStack gap={2} vAlign="start" hAlign="between">
+                  <VStack gap={0}><Text weight="semibold">{p.name}</Text><Text type="supporting" size="sm">{p.sku}</Text></VStack>
+                  <VStack gap={0} hAlign="end"><Text type="supporting" size="sm">Hiện tại</Text><Text>{cur[p.id] ? `${vnd(cur[p.id])}/${unitLabel(p.baseUnit)}` : "—"}</Text></VStack>
+                </HStack>
+                <NumberInput label={`Giá mới ${p.name}`} isLabelHidden isDisabled={!canWrite} width="100%" value={edits[p.id]} onChange={(v: number | undefined) => setEdits({ ...edits, [p.id]: v })} placeholder={cur[p.id] ? nf(cur[p.id], 0) : "Nhập giá mới"} />
+                {canCost && p.avgCost ? <Text size="xsm" type="supporting">Giá vốn BQ {vnd(p.avgCost)}{edits[p.id] ? <> · <Num tone={bad(p) ? "red" : undefined}>{`${edits[p.id]! <= p.avgCost ? "Chạm giá vốn! " : "Biên "}${pctBp(Math.round(((edits[p.id]! - p.avgCost) / edits[p.id]!) * 10000))}`}</Num></> : null}</Text> : null}
+                <Divider />
+              </VStack>
+            ))}
+          </VStack>
+        ) : (
         <Table<Product> data={prods} idKey="id" density="balanced" columns={[
           { key: "name", header: "Hàng", width: proportional(3, { minWidth: 180 }), renderCell: (p) => <VStack gap={0}><Text weight="semibold">{p.name}</Text><Text type="supporting" size="sm">{p.sku}</Text></VStack> },
           ...(canCost ? [{ key: "avgCost", header: "Giá vốn BQ", align: "end", width: pixel(120), renderCell: (p: Product) => vnd(p.avgCost) } as const] : []),
           { key: "cur", header: "Giá hiện tại", align: "end", width: pixel(140), renderCell: (p) => (cur[p.id] ? `${vnd(cur[p.id])}/${unitLabel(p.baseUnit)}` : "—") },
           { key: "new", header: "Giá mới", align: "end", width: pixel(190), renderCell: (p) => (
             <VStack gap={0.5} hAlign="end">
-              <NumberInput label={`Giá mới ${p.name}`} isLabelHidden size="sm" isDisabled={!canWrite} value={edits[p.id]} onChange={(v: number | undefined) => setEdits({ ...edits, [p.id]: v })} placeholder={cur[p.id] ? nf(cur[p.id], 0) : "Nhập giá"} />
+              <NumberInput label={`Giá mới ${p.name}`} isLabelHidden size="sm" width={148} isDisabled={!canWrite} value={edits[p.id]} onChange={(v: number | undefined) => setEdits({ ...edits, [p.id]: v })} placeholder={cur[p.id] ? nf(cur[p.id], 0) : "Nhập giá"} />
               {edits[p.id] && p.avgCost ? <Text size="xsm"><Num tone={bad(p) ? "red" : undefined}>{`${edits[p.id]! <= p.avgCost ? "Chạm giá vốn! " : "Biên "}${pctBp(Math.round(((edits[p.id]! - p.avgCost) / edits[p.id]!) * 10000))}`}</Num></Text> : null}
             </VStack>) },
         ]} />
+        )
       )}
       {canWrite && changed.length > 0 ? (
         <VStack gap={2}>
@@ -203,7 +221,8 @@ function Compare({ lists, canCost, canWrite }: { lists: PL[] | null; canCost: bo
           <TextInput label="Tìm hàng" startIcon={Search} value={q} onChange={setQ} hasClear />
           <Selector label="Nhóm hàng" hasClear hasSearch value={groupId} onChange={setGroupId} options={groupOptions(groups)} placeholder="Mọi nhóm" />
         </VStack>
-        {canCost ? <SegmentedControl label="Rà soát" value={review || "all"} onChange={(v: string) => setReview(v === "all" ? "" : v)}>
+        {canCost && narrow ? <Selector label="Rà soát" value={review || "all"} onChange={(v: string | null) => setReview(!v || v === "all" ? "" : v)} options={[{ value: "all", label: "Tất cả" }, { value: "below_cost", label: "Giá ≤ giá vốn" }, { value: "below_last_cost", label: "Giá ≤ giá nhập cuối" }]} /> : null}
+        {canCost && !narrow ? <SegmentedControl label="Rà soát" value={review || "all"} onChange={(v: string) => setReview(v === "all" ? "" : v)}>
           <SegmentedControlItem value="all" label="Tất cả" /><SegmentedControlItem value="below_cost" label="Giá ≤ giá vốn" /><SegmentedControlItem value="below_last_cost" label="Giá ≤ giá nhập cuối" />
         </SegmentedControl> : null}
         <Button label="Xuất CSV" icon={<Icon icon={Download} />} isDisabled={!data?.items?.length} onClick={exportCsv} />
@@ -258,6 +277,7 @@ function CellEdit({ p, list, onClose, onDone }: { p: any; list: any; canOverride
 }
 
 function Lists({ lists, reload, canWrite }: { lists: PL[] | null; reload: () => void; canWrite: boolean }) {
+  const narrow = useNarrow();
   const [groups, setGroups] = useState<any[]>([]);
   const [edit, setEdit] = useState<PL | "new" | null>(null);
   useEffect(() => { get("/customer-groups", undefined, { silent: true }).then((r) => setGroups(items<any>(r))).catch(() => {}); }, []);
@@ -268,7 +288,15 @@ function Lists({ lists, reload, canWrite }: { lists: PL[] | null; reload: () => 
         <Text type="supporting">Bảng giá ưu tiên cao hơn được áp dụng trước. Bảng con có công thức tính từ bảng gốc và có thể tự cập nhật.</Text>
         {canWrite ? <Button variant="primary" label="Bảng giá mới" icon={<Icon icon={Plus} />} onClick={() => setEdit("new")} /> : null}
       </HStack>
-      {lists === null ? <Skeleton height={120} index={0} /> : !lists.length ? <EmptyState title="Chưa có bảng giá" description="Tạo bảng giá nền để bắt đầu." /> : (
+      {lists === null ? <Skeleton height={120} index={0} /> : !lists.length ? <EmptyState title="Chưa có bảng giá" description="Tạo bảng giá nền để bắt đầu." /> : narrow ? (
+        <List hasDividers>
+          {lists.map((x) => (
+            <ListItem key={x.id} itemKey={String(x.id)} label={x.name} onClick={canWrite ? () => setEdit(x) : undefined}
+              description={[CH[x.channel] ?? x.channel, KINDS[x.kind] ?? x.kind, x.kind === "group" ? gname(x.customerGroupId) : null, `ưu tiên ${x.priority}`].filter(Boolean).join(" · ")}
+              endContent={<Dot variant={x.active ? "success" : "neutral"} label={x.active ? "Đang dùng" : "Đã tắt"} />} />
+          ))}
+        </List>
+      ) : (
         <Table<PL> data={lists} idKey="id" density="balanced" hasHover columns={[
           { key: "name", header: "Tên", width: proportional(2, { minWidth: 160 }), renderCell: (x) => <Button size="sm" variant="ghost" label={x.name} onClick={() => canWrite && setEdit(x)} /> },
           { key: "channel", header: "Kênh", width: pixel(120), renderCell: (x) => CH[x.channel] ?? x.channel },
