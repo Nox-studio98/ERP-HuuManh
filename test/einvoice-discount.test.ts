@@ -1,5 +1,5 @@
 // HĐĐT gửi chiết khấu sang MISA: dòng có chiết khấu, chiết khấu cả đơn, cả hai, nhiều thuế suất; tổng khớp hoá đơn ERP.
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
 import { addDays } from "../src/worker/services/debt";
 import { vnDate } from "../src/worker/lib/time";
@@ -60,7 +60,26 @@ async function check(id: number) {
   return { p, d, inv };
 }
 
-describe("HĐĐT MISA: chiết khấu", () => {
+const setSend = (on: boolean) => db().prepare(`UPDATE settings SET value = ? WHERE key = 'einvoice.misa_send_discount'`).bind(on ? "1" : "0").run();
+
+describe("HĐĐT MISA: công tắc gửi chiết khấu TẮT (mặc định) = payload như cũ", () => {
+  it("mặc định tắt; hoá đơn có chiết khấu: Amount = số sau chiết khấu, không trường chiết khấu, tổng khớp", async () => {
+    expect((await db().prepare(`SELECT value v FROM settings WHERE key = 'einvoice.misa_send_discount'`).first<any>()).v).toBe("0");
+    const inv = await deliver([{ id: 870, lot: "LOT-D5", discountBp: 1000 }, { id: 871, lot: "LOT-D10" }], { orderDiscount: 7001, discountReason: "Khách quen" });
+    const { p, d } = await check(inv.id);
+    const rows = (await db().prepare(`SELECT amount FROM invoice_lines WHERE invoice_id = ? ORDER BY id`).bind(inv.id).all<any>()).results;
+    expect(d.map((l) => l.Amount)).toEqual(rows.map((r) => r.amount)); // Amount = số sau chiết khấu như trước
+    expect(rows[0].amount).toBeLessThan(90000); // có chiết khấu thật (dòng + đơn)
+    expect(Object.keys(d[0]).sort()).toEqual(["Amount", "ItemName", "LineNumber", "Quantity", "UnitName", "UnitPrice", "VATAmount", "VATRateName"]);
+    for (const l of d) for (const k of ["DiscountRate", "DiscountAmount", "AmountAfterDiscount"]) expect(Object.keys(l)).not.toContain(k);
+    for (const k of ["TotalSaleAmount", "TotalDiscountAmount"]) expect(Object.keys(p)).not.toContain(k);
+    expect(d.reduce((sum, l) => sum + l.Amount, 0)).toBe(p.TotalAmountWithoutVAT);
+  });
+});
+
+describe("HĐĐT MISA: chiết khấu (công tắc BẬT)", () => {
+  beforeAll(() => setSend(true));
+  afterAll(() => setSend(false));
   it("chiết khấu dòng 10% + dòng không chiết khấu: thuế sau chiết khấu, dòng không CK giữ payload cũ", async () => {
     const inv = await deliver([{ id: 870, lot: "LOT-D5", discountBp: 1000 }, { id: 871, lot: "LOT-D10" }]);
     const { p, d } = await check(inv.id);
