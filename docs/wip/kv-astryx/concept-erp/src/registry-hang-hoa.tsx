@@ -1,0 +1,72 @@
+// Màn concept nhóm hang-hoa (Hàng hoá & kho).
+import { Note } from "./pages/hang-hoa/kit";
+import type { Page } from "./registry";
+import ProductList from "./pages/hang-hoa/ProductList";
+import { ProductForm, ServiceForm, GroupDialog, StopDeleteDialog, LabelDialog, ExportDialog } from "./pages/hang-hoa/Overlays";
+import ImportProducts from "./pages/hang-hoa/Import";
+import Analysis from "./pages/hang-hoa/Analysis";
+import { PriceCompare, PriceFormula, PriceListSheet } from "./pages/hang-hoa/Prices";
+import { LotsPage, DocsPage, CountSheet, CountMobile, TransferSheet, WasteSheet, WasteMobile, WasteReport } from "./pages/hang-hoa/Inventory";
+import { MobileDetail, MobileForm, MobileLabel } from "./pages/hang-hoa/Mobile";
+const G = "Hàng hoá & kho";
+export const pages_hangHoa: Record<string, Page> = {
+  "hang-hoa-danh-sach": { title: "M1 · Danh sách hàng hoá", group: G, C: () => <ProductList /> },
+  "hang-hoa-danh-sach-rong": { title: "M1 · Danh sách rỗng", group: G, C: () => <ProductList state="empty" /> },
+  "hang-hoa-danh-sach-tai": { title: "M1 · Đang tải", group: G, C: () => <ProductList state="loading" /> },
+  "hang-hoa-danh-sach-loi": { title: "M1 · Lỗi tải", group: G, C: () => <ProductList state="error" /> },
+  "hang-hoa-danh-sach-quyen": { title: "M1 · Không có quyền", group: G, C: () => <ProductList state="noperm" /> },
+  "hang-hoa-danh-sach-khong-khop": { title: "M1 · Lọc không khớp", group: G, C: () => <ProductList query="sầu riêng đỏ" /> },
+  "hang-hoa-chon-nhieu": { title: "M7 · Chọn nhiều + thao tác hàng loạt", group: G, C: () => <ProductList selected={["p1", "p3", "p8"]} note={<Note kind="MỚI" base="/products" change="thanh thao tác hàng loạt khi tick (đổi nhóm, đặt giá, in tem, đặt NCC, xuất, ngừng, xoá)" />} /> },
+  "hang-hoa-xem-nhanh": { title: "M2 · Xem nhanh: Thông tin", group: G, C: () => <ProductList open="p1" tab="info" note={<Note kind="MỚI" base="/products" change="panel phải xem nhanh một hàng (4 tab)" />} /> },
+  "hang-hoa-xem-nhanh-ton": { title: "M2 · Xem nhanh: Tồn kho", group: G, C: () => <ProductList open="p1" tab="stock" note={<Note kind="MỚI" base="/products" change="tab Tồn kho theo vị trí" />} /> },
+  "hang-hoa-xem-nhanh-lo": { title: "M2 · Xem nhanh: Lô – HSD", group: G, C: () => <ProductList open="p1" tab="lots" note={<Note kind="MỚI" base="/products" change="tab Lô – HSD theo FEFO" />} /> },
+  "hang-hoa-xem-nhanh-the-kho": { title: "M2 · Xem nhanh: Thẻ kho", group: G, C: () => <ProductList open="p1" tab="card" note={<Note kind="MỚI" base="/products" change="tab Thẻ kho có số dư chạy" />} /> },
+  "hang-hoa-xem-nhanh-khong-gia-von": { title: "M2 · Xem nhanh: thiếu quyền giá vốn", group: G, C: () => <ProductList open="p1" noCost note={<Note base="/products" change="ẩn giá vốn khi thiếu prices.view_cost" />} /> },
+  "hang-hoa-sua": { title: "M3 · Sửa hàng hoá", group: G, C: () => <ProductList><ProductForm /></ProductList> },
+  "hang-hoa-them": { title: "M3 · Thêm hàng hoá", group: G, C: () => <ProductList><ProductForm mode="new" /></ProductList> },
+  "hang-hoa-sao-chep": { title: "M3 · Sao chép hàng hoá", group: G, C: () => <ProductList><ProductForm mode="copy" /></ProductList> },
+  "hang-hoa-sua-loi": { title: "M3 · Sửa: lỗi từng ô", group: G, C: () => <ProductList><ProductForm errors /></ProductList> },
+  "hang-hoa-dich-vu": { title: "M4 · Form Dịch vụ (đề xuất, chờ duyệt)", group: G, C: () => <ProductList><ServiceForm /></ProductList> },
+  "hang-hoa-nhom": { title: "M5 · Quản lý nhóm hàng (đề xuất, chờ duyệt)", group: G, C: () => <ProductList><GroupDialog /></ProductList> },
+  "hang-hoa-nhom-rong": { title: "M5 · Nhóm hàng rỗng (đề xuất, chờ duyệt)", group: G, C: () => <ProductList><GroupDialog empty /></ProductList> },
+  "hang-hoa-ngung-ban": { title: "M6 · Ngừng bán", group: G, C: () => <ProductList><StopDeleteDialog /></ProductList> },
+  "hang-hoa-xoa": { title: "M6 · Xoá bị chặn (đề xuất, chờ duyệt)", group: G, C: () => <ProductList><StopDeleteDialog kind="delete" /></ProductList> },
+  "hang-hoa-in-tem": { title: "M8 · In tem mã vạch / tem cân", group: G, C: () => <ProductList selected={["p1", "p2", "p4"]}><LabelDialog /></ProductList> },
+  "hang-hoa-in-tem-thieu-ma": { title: "M8 · In tem: thiếu mã vạch", group: G, C: () => <ProductList><LabelDialog state="nobarcode" /></ProductList> },
+  "hang-hoa-in-tem-khong-may-in": { title: "M8 · In tem: chưa nối máy in", group: G, C: () => <ProductList><LabelDialog state="noprinter" /></ProductList> },
+  "hang-hoa-xuat-excel": { title: "M10 · Xuất Excel", group: G, C: () => <ProductList><ExportDialog /></ProductList> },
+  "hang-hoa-xuat-excel-khoa-gia-von": { title: "M10 · Xuất Excel: khoá giá vốn", group: G, C: () => <ProductList noCost><ExportDialog noCost /></ProductList> },
+  "hang-hoa-nhap-excel": { title: "M9 · Nhập Excel hàng hoá", group: G, C: () => <ImportProducts /> },
+  "hang-hoa-nhap-excel-bat-dau": { title: "M9 · Nhập Excel: chưa chọn file", group: G, C: () => <ImportProducts stage="start" /> },
+  "hang-hoa-nhap-excel-xong": { title: "M9 · Nhập Excel: đã xong", group: G, C: () => <ImportProducts stage="done" /> },
+  "hang-hoa-nhap-excel-qua-dai": { title: "M9 · Nhập Excel: quá 1.000 dòng", group: G, C: () => <ImportProducts stage="toolong" /> },
+  "hang-hoa-nhap-excel-sai-dinh-dang": { title: "M9 · Nhập Excel: sai định dạng", group: G, C: () => <ImportProducts stage="badformat" /> },
+  "hang-hoa-phan-tich": { title: "M11 · Phân tích một hàng", group: G, C: () => <Analysis /> },
+  "hang-hoa-phan-tich-rong": { title: "M11 · Phân tích: chưa có giao dịch", group: G, C: () => <Analysis state="empty" /> },
+  "hang-hoa-phan-tich-khong-gia-von": { title: "M11 · Phân tích: thiếu quyền giá vốn", group: G, C: () => <Analysis noCost /> },
+  "hang-hoa-gia-so-sanh": { title: "M12 · Giá: tab So sánh", group: G, C: () => <PriceCompare /> },
+  "hang-hoa-gia-so-sanh-gioi-han": { title: "M12 · Giá: so sánh vượt 5 bảng", group: G, C: () => <PriceCompare state="limit" /> },
+  "hang-hoa-gia-so-sanh-rong": { title: "M12 · Giá: so sánh rỗng", group: G, C: () => <PriceCompare state="empty" /> },
+  "hang-hoa-gia-doi-gia": { title: "M12 · Giá: Đổi giá có công thức", group: G, C: () => <PriceFormula /> },
+  "hang-hoa-gia-doi-gia-canh-bao": { title: "M12 · Giá: công thức chạm giá vốn", group: G, C: () => <PriceFormula state="warn" /> },
+  "hang-hoa-bang-gia-cong-thuc": { title: "M13 · Bảng giá có công thức (đề xuất, chờ duyệt)", group: G, C: () => <PriceListSheet /> },
+  "hang-hoa-kho-lo-hsd": { title: "M14 · Kho: tab Lô – HSD", group: G, C: () => <LotsPage /> },
+  "hang-hoa-kho-lo-hsd-on": { title: "M14 · Lô – HSD: kho đang ổn", group: G, C: () => <LotsPage state="empty" /> },
+  "hang-hoa-kho-lo-hsd-quyen": { title: "M14 · Lô – HSD: không có quyền", group: G, C: () => <LotsPage state="noperm" /> },
+  "hang-hoa-kho-lo-hsd-khong-gia-von": { title: "M14 · Lô – HSD: ẩn giá vốn", group: G, C: () => <LotsPage noCost /> },
+  "hang-hoa-kho-chung-tu": { title: "M15 · Kho: chứng từ (gộp, sao chép)", group: G, C: () => <DocsPage /> },
+  "hang-hoa-kiem-ke": { title: "M16 · Phiếu kiểm kê", group: G, C: () => <CountSheet /> },
+  "hang-hoa-kiem-ke-khong-gia-von": { title: "M16 · Phiếu kiểm kê: ẩn giá vốn", group: G, C: () => <CountSheet noCost /> },
+  "hang-hoa-kiem-ke-di-dong": { title: "M16 · Kiểm kê trên điện thoại", group: G, C: () => <CountMobile /> },
+  "hang-hoa-chuyen-kho": { title: "M17 · Chuyển kho: phiếu gửi", group: G, C: () => <TransferSheet /> },
+  "hang-hoa-chuyen-kho-nhan": { title: "M17 · Chuyển kho: nhận hàng", group: G, C: () => <TransferSheet receive /> },
+  "hang-hoa-xuat-huy": { title: "M18 · Phiếu xuất huỷ", group: G, C: () => <WasteSheet /> },
+  "hang-hoa-xuat-huy-vuot-5": { title: "M18 · Xuất huỷ: hao hụt vượt 5%", group: G, C: () => <WasteSheet state="over5" /> },
+  "hang-hoa-xuat-huy-di-dong": { title: "M18 · Xuất huỷ trên điện thoại (3 chạm)", group: G, C: () => <WasteMobile /> },
+  "hang-hoa-bao-cao-hao-hut": { title: "M18 · Báo cáo hao hụt", group: G, C: () => <WasteReport /> },
+  "hang-hoa-bao-cao-hao-hut-rong": { title: "M18 · Báo cáo hao hụt: rỗng", group: G, C: () => <WasteReport state="empty" /> },
+  "hang-hoa-di-dong-chi-tiet": { title: "M2 · Điện thoại: chi tiết hàng", group: G, C: () => <MobileDetail /> },
+  "hang-hoa-di-dong-chi-tiet-lo": { title: "M2 · Điện thoại: tab Lô – HSD", group: G, C: () => <MobileDetail tab="lots" /> },
+  "hang-hoa-di-dong-sua": { title: "M3 · Điện thoại: sửa hàng", group: G, C: () => <MobileForm /> },
+  "hang-hoa-di-dong-in-tem": { title: "M8 · Điện thoại: in tem", group: G, C: () => <MobileLabel /> },
+};

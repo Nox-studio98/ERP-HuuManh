@@ -1,0 +1,3 @@
+Nhóm: giao-dich, tiền tố GD-. Phạm vi: Nhập hàng, Đặt hàng nhập, Trả hàng nhập, Chi phí nhập hàng (phân bổ vào giá vốn), Hoá đơn đầu vào, Mua dịch vụ, VAT nhập hàng (khấu trừ / trực tiếp) VÀ Nhà cung cấp (danh sách, nhóm NCC, công nợ NCC, thanh toán NCC, lịch sử nhập/trả, cổng NCC của mình). Chủ yêu cầu riêng cho NCC: "xem còn edge case gì thiếu và làm chưa tốt phần nào, học và cải thiện".
+KiotViet: kv/retail-giao-dich__*.txt, kv/retail-nha-cung-cap__nha-cung-cap.txt, kv/retail-so-quy__so-quy.txt.
+Code: docs/PO-NCC.md, docs/API-po.md; src/web/screens/ liên quan nhập hàng/PO/NCC (tìm trong App.tsx: "Nhà cung cấp", "Gợi ý đặt hàng", "Đơn đặt NCC", nhập hàng), src/shop/web/pages/ncc/* (cổng NCC), route po/suppliers/purchases.
