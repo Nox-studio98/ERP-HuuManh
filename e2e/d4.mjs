@@ -339,17 +339,19 @@ try {
   // ================= 7. Gợi ý đặt hàng =================
   step("Gợi ý đặt hàng → tạo phiếu nhập nháp");
   await goErp(pg, "/purchasing");
-  await pg.getByLabel("Chọn Cherry Mỹ").waitFor();
-  const row = pg.locator("tr", { hasText: "Cherry Mỹ" }).first();
-  assert(/\d/.test(await row.innerText()), "Cherry Mỹ có trong gợi ý (đã bán 4 kg, tồn 1 kg)");
-  await pg.getByLabel("Chọn Cherry Mỹ").check();
+  // Máy tính: hộp tick có nhãn ẩn "Chọn <tên>" trong bảng; điện thoại: thẻ có hộp tick nhãn "<tên>"
+  const pickCherry = pg.getByRole("checkbox", { name: /^(Chọn )?Cherry Mỹ$/ }).first();
+  await pickCherry.waitFor();
+  assert(await pg.getByText("Cherry Mỹ").first().isVisible(), "Cherry Mỹ có trong gợi ý (đã bán 4 kg, tồn 1 kg)");
+  await pickCherry.check();
   await pg.getByRole("button", { name: "Tạo phiếu nhập nháp" }).first().click();
-  await pg.getByText(/Đã tạo phiếu nhập nháp/).first().waitFor();
-  const rc = (await pg.locator(".banner b").first().innerText()).trim();
-  assert(/^PN/i.test(rc) || rc.length > 3, `phiếu nháp ${rc}`);
+  const made = pg.getByText(/Đã tạo phiếu nhập nháp PN/).first();
+  await made.waitFor();
+  const rc = (await made.innerText()).match(/PN-[\w-]+/)?.[0] ?? "";
+  assert(rc.length > 3, `phiếu nháp ${rc}`);
   await noHScroll(pg, "Gợi ý đặt hàng");
-  await pg.getByRole("button", { name: "Mở trong Kho" }).click();
-  await pg.waitForURL(/\/inventory/);
+  await pg.getByRole("button", { name: "Mở Nhập hàng" }).click();
+  await pg.waitForURL(/\/nhap-hang/);
   const docs = (await erp("GET", "/stock-docs?type=receipt&limit=10")).items ?? [];
   assert(docs.some((d) => d.code === rc && d.status === "draft"), `phiếu ${rc} ở trạng thái nháp trong Kho (API)`);
 

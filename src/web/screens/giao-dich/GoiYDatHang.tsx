@@ -124,7 +124,7 @@ export default function GoiYDatHang() {
                   { key: "s", header: "SO đang thiếu", width: pixel(112), align: "end", renderCell: (r) => r.shortageMilli ? <Badge variant="warning" label={q3(r.shortageMilli)} /> : <Text color="secondary">—</Text> },
                   { key: "b", header: "Bán/ngày", width: pixel(90), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
                   { key: "d", header: "Còn đủ", width: pixel(90), renderCell: (r) => r.daysCover == null ? <Text color="secondary">—</Text> : <Badge variant={r.daysCover < r.leadTimeDays ? "error" : r.daysCover < r.leadTimeDays + 2 ? "warning" : "success"} label={`${r.daysCover} ngày`} /> },
-                  { key: "q", header: "Đề xuất", width: pixel(150), align: "end", renderCell: (r) => <HStack gap={1} vAlign="center"><NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /><Text size="sm" color="secondary">{r.orderUnit}</Text></HStack> },
+                  { key: "q", header: "Đề xuất", width: pixel(190), align: "end", renderCell: (r) => <HStack gap={1} vAlign="center"><NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /><Text size="sm" color="secondary">{r.orderUnit}</Text></HStack> },
                 ]} />
               )}
               <HStack gap={2} vAlign="center" wrap="wrap"><StackItem size="fill"><Note>{chosen.length ? `Đã chọn ${chosen.length} dòng` : "Tick các dòng cần đặt"}</Note></StackItem>
