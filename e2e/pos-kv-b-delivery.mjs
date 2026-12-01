@@ -88,6 +88,7 @@ const tabBadge = async (page, i) => {
 };
 const tabCount = (page) => page.locator('[data-testid^="pos-tab-"]:not([data-testid="pos-tab-add"])').count();
 const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
+const pick = async (page, scope, label, opt) => { await scope.getByRole("combobox", { name: label }).click(); await (opt ? page.getByRole("option", { name: opt }) : page.getByRole("option")).first().click(); }; // Selector của Astryx: combobox + option
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
@@ -129,20 +130,20 @@ async function deliveryFlow(page, tag, { mode, name, phoneNo, addr, shotName }) 
   const sheet = page.getByTestId("delivery-sheet");
   await sheet.waitFor();
   await page.getByRole("dialog", { name: "Giao hàng" }).waitFor();
-  const submit = page.getByTestId("delivery-submit");
+  const submit = page.getByRole("button", { name: /^Tạo đơn giao/ });
   assert(await submit.isDisabled(), `[${tag}] chưa nhập người nhận → nút Tạo đơn giao bị khoá`);
   await sheet.getByLabel("Người nhận").fill(name);
   await sheet.getByLabel("Số điện thoại").fill(phoneNo);
   await sheet.getByLabel("Địa chỉ giao").fill(addr);
-  await sheet.getByLabel("Khu vực giao").selectOption({ label: "Nội thành gần · 20.000 ₫" }).catch(async () => { await sheet.getByLabel("Khu vực giao").selectOption({ index: 1 }); });
+  await pick(page, sheet, "Khu vực giao", /Nội thành gần/);
   await page.waitForFunction(() => /20\.000/.test(document.querySelector('[data-testid="delivery-totals"]')?.textContent ?? ""));
   assert(bigNum(await sheet.getByLabel("Phí giao (₫)").inputValue()) === 20000, `[${tag}] chọn khu vực → gợi ý phí giao 20.000`);
-  const totalTxt = await sheet.locator('[data-testid="delivery-totals"] .grand .money').innerText();
+  const totalTxt = await sheet.getByTestId("delivery-total").innerText();
   const total = digits(totalTxt);
   assert(total > 20000, `[${tag}] tổng đơn giao = ${total} (hàng + phí giao)`);
   let prepay = 0;
   if (mode === "part") {
-    await sheet.getByRole("tab", { name: "Trả một phần" }).click();
+    await sheet.getByRole("radio", { name: "Trả một phần" }).click();
     prepay = 50000;
     await sheet.getByLabel("Số trả trước (₫)").fill("50000");
   }
@@ -249,13 +250,13 @@ try {
   await ds.getByLabel("Người nhận").fill("Anh Minh E2E");
   await ds.getByLabel("Số điện thoại").fill("0933111222");
   await ds.getByLabel("Địa chỉ giao").fill("5 Pasteur, Quận 1");
-  await ds.getByLabel("Khu vực giao").selectOption({ index: 1 });
+  await pick(o.page, ds, "Khu vực giao");
   await ds.getByTestId("delivery-discount").waitFor();
   assert(digits(await ds.getByTestId("delivery-discount").innerText()) === 5000, "sheet giao hàng hiện dòng Giảm giá 5.000 (không còn cảnh báo bỏ giảm giá tay)");
   assert(!(await ds.innerText()).includes("không áp giảm giá tay"), "đã bỏ cảnh báo cũ");
-  const dTotal = digits(await ds.locator('[data-testid="delivery-totals"] .grand .money').innerText());
+  const dTotal = digits(await ds.getByTestId("delivery-total").innerText());
   await shot(o.page, "pos-kv-b3-1440-giam-gia.png");
-  await o.page.getByTestId("delivery-submit").click();
+  await o.page.getByRole("button", { name: /^Tạo đơn giao/ }).click();
   const dDone = o.page.getByRole("dialog", { name: "Đã tạo đơn giao hàng" });
   const dSlip = dDone.getByTestId("delivery-slip");
   await dSlip.waitFor();
@@ -283,17 +284,17 @@ try {
   await ms.getByLabel("Người nhận").fill("Cô Hoa E2E");
   await ms.getByLabel("Số điện thoại").fill("0912345678");
   await ms.getByLabel("Địa chỉ giao").fill("7 Võ Văn Tần, Quận 3");
-  await ms.getByLabel("Khu vực giao").selectOption({ index: 1 });
-  await ms.getByRole("tab", { name: "Xe ngoài" }).click();
+  await pick(m.page, ms, "Khu vực giao");
+  await ms.getByRole("radio", { name: "Xe ngoài" }).click();
   await ms.getByLabel("Tên hãng / xe").fill("Ahamove");
   await ms.getByLabel("Mã vận đơn (nếu có)").fill("AHM-" + RUN);
-  await ms.getByRole("tab", { name: "Trả đủ" }).click();
-  await ms.getByLabel("Hình thức trả trước").selectOption("transfer");
+  await ms.getByRole("radio", { name: "Trả đủ" }).click();
+  await pick(m.page, ms, "Hình thức trả trước", /Chuyển khoản/);
   await noOverflow(m.page, "sheet giao hàng");
   await shot(m.page, "pos-kv-b3-390-sheet-duoi.png");
   await ms.evaluate((el) => { const b = el.closest(".body"); if (b) b.scrollTop = 0; });
   await shot(m.page, "pos-kv-b3-390-sheet.png");
-  await m.page.getByTestId("delivery-submit").click();
+  await m.page.getByRole("button", { name: /^Tạo đơn giao/ }).click();
   const md = m.page.getByRole("dialog", { name: "Đã tạo đơn giao hàng" });
   await md.getByTestId("delivery-slip").waitFor();
   const mcode = (await md.getByTestId("delivery-slip").locator(".l", { hasText: "Mã đơn" }).first().innerText()).replace(/Mã đơn\s*/, "").trim();
