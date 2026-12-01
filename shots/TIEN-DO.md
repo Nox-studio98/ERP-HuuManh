@@ -5,10 +5,11 @@
 - #41: viết lại khung Kho + hộp thoại Kiểm kê/Chuyển kho/Huỷ hàng (M15–M18) bằng Astryx ngay trong #41. Xuất file hàng hoá trên điện thoại: chưa làm.
 - #44: hộp thoại dài (trả hàng, hoá đơn đầu vào, mua dịch vụ, form NCC) ở 390px → toàn màn hình + chân dính như phiếu nhập.
 - E2E: chạy toàn bộ MỘT lần ở cuối, khi mọi PR xong (một agent, máy không bận).
+- #43: chấp nhận bundle 199,8 kB gzip tính theo phần tải ngay ở index.html; cho phép 2 plugin Vite sửa module nội bộ Astryx 0.7.17 (nâng Astryx phải kiểm lại).
 - Gộp: khi xong hết, không còn gì phải làm. Thứ tự #41 → #42 → #44 → #45 → #40 → #43.
 
 ## Hàng đợi
-1. #43 website (bundle ≤ 200 kB gzip là điều kiện gộp).
+1. ~~#43 website~~ xong (fdde899).
 2. #45 sửa E2E gaps2/ux2b-shots; #41 sửa thẻ "Còn bán ≤ 3 ngày", mã hàng xuống dòng, `<div style>`.
 3. #41 Kho Astryx (M15–M18).
 4. #44 hộp thoại 390px toàn màn hình.
