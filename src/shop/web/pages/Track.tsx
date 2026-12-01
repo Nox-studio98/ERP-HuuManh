@@ -228,14 +228,14 @@ export function OrderPanel({ o, token, phone4, onChange, placed, me: meMode, onC
 
       <Grid columns={{ minWidth: 340, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols} align="start">
         <VStack gap={5}>
-          <Card padding={5}>
+          {events.length > 0 && <Card padding={5}>
             <VStack gap={4} data-testid="timeline">
               <Heading level={3}>Tiến trình đơn hàng</Heading>
               <OrderSteps activeStep={Math.max(0, events.length - 1)} orientation="vertical" label="Tiến trình đơn hàng">
                 {events.map((e, i) => <Step key={i} step={i} label={e.statusLabel} description={[e.note, fmtDateTime(e.at)].filter(Boolean).join(" · ")} />)}
               </OrderSteps>
             </VStack>
-          </Card>
+          </Card>}
           <Card padding={5}>
             <VStack gap={3}>
               <Heading level={3}>Sản phẩm</Heading>

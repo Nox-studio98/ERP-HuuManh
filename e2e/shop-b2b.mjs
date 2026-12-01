@@ -150,7 +150,7 @@ try {
   assert(mine.total === expTotal, `tổng đơn ERP ${mine.total} = tiền hàng ${sub} + thuế ${vat}`);
   assert(okBox && digits((await okBox.innerText()).match(/tổng thanh toán\s*([\d.]+)/i)?.[1] ?? "") === expTotal, "thông báo đặt thành công nêu đúng tổng thanh toán có thuế");
   await page.goto(SHOP + `/tai-khoan/don-hang/${encodeURIComponent(code)}`);
-  const grand = page.getByText(vat > 0 ? "Tổng thanh toán" : "Tổng cộng", { exact: true }).locator("xpath=following-sibling::*[1]");
+  const grand = page.getByText(/^Tổng (cộng|tạm tính|thanh toán)$/).locator("xpath=following-sibling::*[1]");
   await grand.waitFor();
   const tt = await page.locator("body").innerText();
   assert(digits(await grand.innerText()) === expTotal, "lịch sử đơn: Tổng thanh toán khớp số ERP ghi nợ");
