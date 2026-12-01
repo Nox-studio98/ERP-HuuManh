@@ -248,6 +248,7 @@ try {
   await must("POST", `/stock-docs/${d2.id}/lines`, { lotId: lot.id, countedQty: 38.5, unit: "kg" });
   await go("/inventory");
   await page.getByRole("button", { name: "Gộp kiểm kê" }).click();
+  await page.getByRole("checkbox").first().waitFor();
   await shot("m15-gop-kiem-ke-1440");
   for (const c of await page.getByRole("checkbox").all()) await c.check().catch(() => {});
   await page.getByRole("button", { name: /Gộp \d+ phiếu/ }).click();
