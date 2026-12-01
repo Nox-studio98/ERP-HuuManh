@@ -183,6 +183,7 @@ export function NhomList() {
 export function NhomDetail({ id }: { id: number }) {
   const can = useCan();
   const g = useLoad(() => get<Group>(`/customer-groups/${id}`), [id]);
+  const compact = useCompact();
   const [tab, setTab] = useState("members");
   const [dlg, setDlg] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -195,7 +196,7 @@ export function NhomDetail({ id }: { id: number }) {
   const grp = g.data;
   if (g.err) return <ErrorBanner err={g.err} onRetry={g.reload} />;
   if (!grp) return <LoadingRows rows={4} />;
-  const ids = [...sel];
+  const ids = [...sel].map(Number);
   const act = async (path: string, body: any, ok: string) => {
     setBusy(true);
     try { await post(`/customer-groups/${id}/${path}`, { customerIds: ids, ...body }); toast(ok, "ok"); setSel(new Set()); g.reload(); members.reload(); } catch { /* toast */ } finally { setBusy(false); }
@@ -207,6 +208,12 @@ export function NhomDetail({ id }: { id: number }) {
     { key: "phone", header: "Điện thoại", renderCell: (m: any) => <Text>{m.phone ?? "—"}</Text> },
     { key: "spend", header: "Tổng bán", align: "end", renderCell: (m: any) => <Text hasTabularNumbers>{vnd(m.spend)}</Text> },
     { key: "state", header: "Trạng thái", renderCell: (m: any) => <HStack gap={1}>{m.pinned ? <Badge label="Ghim tay" variant="info" /> : m.member ? <Badge label="Trong nhóm" variant="success" /> : <Badge label="Chưa trong nhóm" variant="neutral" />}{m.excluded ? <Badge label="Đã loại" variant="warning" /> : null}{m.eligible && !m.member ? <Badge label="Đủ điều kiện" variant="teal" /> : null}</HStack> },
+  ];
+  // Điện thoại: 1 cột tên (kèm mã · SĐT, trạng thái) + tổng bán, tránh bảng 5 cột bị bóp chữ.
+  const stateBadges = (m: any) => <HStack gap={1} wrap="wrap">{m.pinned ? <Badge label="Ghim tay" variant="info" /> : m.member ? <Badge label="Trong nhóm" variant="success" /> : <Badge label="Chưa trong nhóm" variant="neutral" />}{m.excluded ? <Badge label="Đã loại" variant="warning" /> : null}</HStack>;
+  const compactCols: TableColumn<any>[] = [
+    { key: "name", header: "Khách", renderCell: (m: any) => <VStack gap={1}><HStack gap={2} vAlign="center" wrap="wrap"><Link href={`/khach-hang/${m.id}`} onClick={(e) => { e.preventDefault(); navigate(`/khach-hang/${m.id}`); }}><Text weight="medium">{m.name}</Text></Link><TypeBadge type={m.type} /></HStack><Text type="supporting">{m.code}{m.phone ? ` · ${m.phone}` : ""}</Text>{stateBadges(m)}</VStack> },
+    { key: "spend", header: "Tổng bán", align: "end", width: pixel(128), renderCell: (m: any) => <Text hasTabularNumbers>{vnd(m.spend)}</Text> },
   ];
   return (
     <VStack gap={4}>
@@ -247,7 +254,7 @@ export function NhomDetail({ id }: { id: number }) {
         </HStack>
       ) : null}
       {members.err ? <ErrorBanner err={members.err} onRetry={members.reload} /> : members.loading && !members.data ? <LoadingRows rows={4} /> : data.length === 0 ? <EmptyState isCompact title={tab === "members" ? "Nhóm chưa có khách" : tab === "eligible" ? "Chưa có khách đủ điều kiện" : "Chưa loại khách nào"} description={tab === "members" ? "Thêm tay từ tab Đủ điều kiện hoặc chạy nhóm tự động." : undefined} /> : (
-        <Table<any> data={data} columns={memberCols} idKey="id" density="compact" plugins={can("b2b.write") ? { selection } : undefined} hasHover />
+        <Table<any> data={data} columns={compact ? compactCols : memberCols} idKey="id" density="compact" plugins={can("b2b.write") ? { selection } : undefined} hasHover />
       )}
       {dlg ? <NhomDialog isOpen onOpenChange={(o) => !o && setDlg(false)} group={grp} onDone={() => { g.reload(); members.reload(); }} /> : null}
     </VStack>

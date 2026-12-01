@@ -51,7 +51,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const list: any[] = invs.data ?? [];
   const { selectionConfig } = useTableSelectionState<any>({ data: list, idKey: "id", selectedKeys: sel as Set<any>, setSelectedKeys: setSel as any });
   const selection = useTableSelection<any>({ ...selectionConfig, getRowLabel: (i: any) => i.code });
-  const picked = list.filter((i) => sel.has(i.id));
+  const picked = list.filter((i) => [...sel].map(Number).includes(i.id));
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
@@ -166,7 +166,10 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
     { key: "address", header: "Địa chỉ giao" },
     { key: "act", header: "", align: "end", renderCell: (b: any) => can("b2b.write") ? <Button label="Sửa" size="sm" variant="ghost" icon={<Icon icon={Pencil} />} onClick={() => setEditA(b)} /> : null },
   ];
-  const ordCols: TableColumn<any>[] = [
+  const ordCols: TableColumn<any>[] = compact ? [
+    { key: "code", header: "Đơn", renderCell: (o: any) => <VStack gap={0}><Text weight="medium">{o.code}</Text><Text type="supporting">{ymd(o.createdAt)}{o.deliveryDate ? ` · giao ${ymd(o.deliveryDate)}` : ""}</Text></VStack> },
+    { key: "total", header: "Tổng", align: "end", width: pixel(112), renderCell: (o: any) => <VStack gap={0} hAlign="end"><Text hasTabularNumbers>{vnd(o.total)}</Text><Badge label={o.status === "completed" ? "Hoàn tất" : o.status} variant={o.status === "completed" ? "success" : "warning"} /></VStack> },
+  ] : [
     { key: "code", header: "Mã đơn", renderCell: (o: any) => <Text weight="medium">{o.code}</Text> },
     { key: "createdAt", header: "Ngày", renderCell: (o: any) => <Text>{ymd(o.createdAt)}</Text> },
     { key: "deliveryDate", header: "Giao", renderCell: (o: any) => <Text>{ymd(o.deliveryDate)}</Text> },
@@ -235,7 +238,7 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
             <HStack justify="between" vAlign="center"><Heading level={3}>Liên hệ</Heading>{can("b2b.write") ? <Button label="Thêm" size="sm" icon={<Icon icon={Plus} />} onClick={() => setEditC({})} /> : null}</HStack>
             <Table density="compact" idKey="id" data={c.contacts ?? []} columns={[
               { key: "name", header: "Họ tên", renderCell: (x: any) => <Text weight="medium">{x.name}{!x.active ? " (ngừng)" : ""}</Text> },
-              { key: "role", header: "Vai trò", renderCell: (x: any) => <Text>{[x.role, x.isReceiver ? "Nhận hàng" : null].filter(Boolean).join(" · ") || "—"}</Text> },
+              { key: "role", header: "Vai trò", renderCell: (x: any) => <Text>{[x.role, x.isReceiver && x.role !== "Nhận hàng" ? "Nhận hàng" : null].filter(Boolean).join(" · ") || "—"}</Text> },
               { key: "phone", header: "SĐT", renderCell: (x: any) => <Text>{x.phone ?? "—"}</Text> },
               { key: "act", header: "", align: "end", renderCell: (x: any) => can("b2b.write") ? <IconButton label={`Sửa ${x.name}`} tooltip="Sửa" icon={<Icon icon={Pencil} />} size="sm" variant="ghost" onClick={() => setEditC(x)} /> : null },
             ]} />

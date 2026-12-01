@@ -141,8 +141,9 @@ export default function KhachHang() {
       {can("b2b.write") ? <Button label="Thêm khách" variant="primary" size="sm" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} /> : null}
     </>
   );
-  const selIds = [...sel];
-  const selRows = rows.filter((r) => sel.has(r.id));
+  // Bảng Astryx có thể trả khoá chọn dạng chuỗi: chuẩn hoá về số trước khi so khớp/gửi API.
+  const selIds = [...sel].map(Number);
+  const selRows = rows.filter((r) => selIds.includes(r.id));
   const clearFilter = () => { setQText(""); setFilters({ ...EMPTY_FILTERS }); };
 
   const body = (() => {
