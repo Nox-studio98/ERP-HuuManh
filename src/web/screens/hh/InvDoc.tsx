@@ -312,7 +312,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
       {type === "waste" && editable && maxWaste >= WASTE_WARN_BP ? <Banner status="warning" title={`Hao hụt lũy kế của lô lên tới ${pctBp(maxWaste)} lượng nhập, có thể cần duyệt`} description="Vượt ngưỡng hao hụt, phiếu sẽ chuyển quản lý duyệt trước khi trừ kho." container="section" collapsible={false} /> : null}
       {editable && writer ? (
         <HStack gap={2} wrap="wrap">
-          {!adding ? <Button size={narrow ? "sm" : "md"} variant={type === "count" ? undefined : "primary"} icon={<Icon icon={Plus} />} label={type === "count" ? "Thêm dòng (quét / tìm)" : "Thêm dòng"} onClick={() => setAdding(true)} /> : null}
+          {!adding ? <Button size={narrow ? "sm" : "md"} variant={type === "count" ? undefined : "primary"} icon={<Icon icon={Plus} />} label="Thêm dòng (quét / tìm)" onClick={() => setAdding(true)} /> : null}
           {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Thêm hàng theo nhóm" icon={<Icon icon={Layers} />} onClick={() => setBulk(true)} /> : null}
           {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Nhập kết quả từ Excel / CSV" icon={<Icon icon={FileSpreadsheet} />} onClick={() => setImporting(true)} data-testid="count-import-open" /> : null}
         </HStack>

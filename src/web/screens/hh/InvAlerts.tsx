@@ -163,7 +163,7 @@ export function Trace({ initial = "" }: { initial?: string }) {
     <Grid columns={{ minWidth: 380, max: 2 }} gap={5}>
       <VStack gap={3}>
         <Heading level={4}>Truy vết lô hàng</Heading>
-        <ScanField label="Mã lô hoặc mã vạch" placeholder="vd: HML00000012" onCode={setCode} />
+        <ScanField label="Mã vạch / mã lô" placeholder="vd: HML00000012" onCode={setCode} />
         <Text type="supporting">Quét hoặc nhập mã lô để xem lô nhập từ nhà cung cấp nào, đã bán cho đơn nào và các biến động kho.</Text>
       </VStack>
       <VStack gap={4}>

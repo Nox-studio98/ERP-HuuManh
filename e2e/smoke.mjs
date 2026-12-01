@@ -124,32 +124,36 @@ try {
   const w = await newPage(mobile, "warehouse");
   await firstLogin(w.page, warehouseName, whTmp);
   await go(w.page, "/inventory");
-  await w.page.getByRole("button", { name: "+ Nhập hàng" }).click();
+  await w.page.getByRole("button", { name: "Nhập hàng", exact: true }).click();
   {
     const dlg = w.page.getByRole("dialog");
-    await dlg.getByLabel("Nhà cung cấp").selectOption({ index: 1 });
+    await dlg.getByRole("button", { name: /^Nhà cung cấp/ }).click();
+    await w.page.getByRole("option").first().click();
     await dlg.getByLabel("Số chứng từ NCC").fill("NCC-" + RUN);
     await dlg.getByRole("button", { name: "Tạo phiếu nháp" }).click();
     const exp = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const addLine = async (search, pick, qty, unit, cost, docQty) => {
-      await dlg.getByRole("button", { name: "+ Thêm dòng (quét / tìm)" }).click();
-      await dlg.getByLabel("Tìm hàng hoá").fill(search);
-      await dlg.locator("button.dt-card", { hasText: pick }).first().click();
-      await dlg.getByLabel("Số lượng thực nhận").fill(String(qty).replace(".", ","));
-      if (docQty != null) await dlg.getByLabel("Số lượng theo chứng từ NCC").fill(String(docQty));
-      await dlg.getByLabel("Đơn vị").selectOption(unit);
-      await dlg.getByLabel(/^Giá nhập/).fill(String(cost));
-      await dlg.getByLabel("Hạn sử dụng").fill(exp);
+    const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }); await f.fill(String(v).replace(".", ",")); await f.blur(); };
+    const addLine = async (search, pick, qty, unitLabel, cost, docQty) => {
+      const open = dlg.getByRole("button", { name: "Thêm dòng (quét / tìm)" });
+      if (await open.isVisible().catch(() => false)) await open.click();
+      await dlg.getByRole("textbox", { name: "Tìm hàng" }).fill(search);
+      await dlg.getByRole("button", { name: pick }).first().click();
+      await num("Số lượng thực nhận", qty);
+      if (docQty != null) await num("Số lượng theo chứng từ NCC", docQty);
+      await dlg.locator("button[aria-haspopup]").first().click();
+      await w.page.getByRole("option", { name: unitLabel, exact: true }).click();
+      await num(/^Giá nhập/, cost);
+      await dlg.getByRole("textbox", { name: "Hạn sử dụng" }).fill(exp);
       await dlg.getByRole("button", { name: "Thêm dòng", exact: true }).click();
       await toastOk(w.page, /Đã thêm dòng/);
     };
     // 2 thùng Táo Envy (1 thùng = 18 kg) → 36 kg; giá nhập 1.800.000/thùng = 100.000/kg
-    await addLine("Táo Envy", "Táo Envy", 2, "thung", 1800000, 2);
+    await addLine("Táo Envy", "Táo Envy", 2, "thùng", 1800000, 2);
     // 12 trái Dưa lưới (theo chứng từ 13: lệch -1)
-    await addLine("Dưa lưới", "Dưa lưới Đài Loan", 12, "trai", 80000, 13);
-    await dlg.locator(".dt-card", { hasText: "Dưa lưới" }).getByText("12 trái").first().waitFor();
+    await addLine("Dưa lưới", "Dưa lưới Đài Loan", 12, "trái", 80000, 13);
+    await dlg.getByText("12 trái").first().waitFor();
     assert(true, "dòng Dưa lưới hiển thị 12 trái");
-    await dlg.locator(".dt-card", { hasText: "Táo Envy" }).getByText("2 thùng").first().waitFor();
+    await dlg.getByText("2 thùng").first().waitFor();
     assert(true, "dòng Táo hiển thị đúng đơn vị nhập (2 thùng, không phải 36 thùng)");
     await dlg.getByRole("button", { name: "Ghi sổ" }).click();
   }
@@ -159,8 +163,8 @@ try {
   assert(lotTao.qtyOnHandMilli >= 36000, `API: lô Táo có ≥ 36 kg (milli=${lotTao.qtyOnHandMilli})`);
   const lots10 = (await apiGet(w.ctx, "/stock/lots?productId=10")).items;
   assert(lots10.at(-1).qtyOnHandMilli >= 12000, "API: lô Dưa lưới có ≥ 12 trái");
-  await w.page.getByRole("tab", { name: "Chứng từ" }).click();
-  await w.page.locator(".dt-card", { hasText: "Đã ghi sổ" }).first().waitFor();
+  await w.page.locator('[data-tab-value="docs"]').click();
+  await w.page.getByText("Đã ghi sổ").first().waitFor();
   ok("danh sách chứng từ có phiếu nhập đã ghi sổ");
 
   // ============ 4. Giá ============
@@ -396,14 +400,14 @@ try {
   // FEFO có thể lấy lô cũ hơn (các lần chạy trước) → lấy đúng lô đã xuất cho đơn vừa bán từ API đơn hàng
   const ordId = (await apiGet(o.ctx, "/orders?limit=50")).items.find((x) => x.code === orderCode).id;
   const lotCode = (await apiGet(o.ctx, "/orders/" + ordId)).lines.find((l) => l.product_id === tao.id).lots[0].lot_code;
-  await o.page.getByRole("tab", { name: "Truy vết lô" }).click();
+  await o.page.locator('[data-tab-value="trace"]').click();
   await o.page.getByLabel("Mã vạch / mã lô").fill(lotCode);
   await o.page.getByRole("button", { name: "Tra", exact: true }).click();
   await o.page.getByRole("heading", { name: new RegExp(`Lô ${lotCode}`) }).waitFor();
   await o.page.getByText("Đơn đã bán từ lô này").waitFor();
-  assert(await o.page.locator(".dt-card", { hasText: orderCode }).first().isVisible(), `truy vết lô ${lotCode} thấy đơn ${orderCode}`);
+  assert(await o.page.getByText(orderCode).first().isVisible(), `truy vết lô ${lotCode} thấy đơn ${orderCode}`);
   assert(await o.page.getByText(/Vựa đầu mối|Công ty|HTX|Vườn/).first().isVisible(), "truy vết lô hiển thị nhà cung cấp");
-  await o.page.locator(".dt-card", { hasText: "Bán" }).first().waitFor();
+  await o.page.getByText("Bán", { exact: true }).first().waitFor();
   ok("truy vết lô hiển thị phiếu nhập, đơn bán và biến động kho");
 
   // ============ 12. Ảnh desktop ============

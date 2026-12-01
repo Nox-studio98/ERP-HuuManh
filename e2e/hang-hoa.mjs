@@ -262,7 +262,7 @@ try {
   const lotRm = (await api("GET", `/stock/lots?productId=${prods["Cà rốt"].id}`)).body.items[0];
   await must("POST", `/stock-docs/${wd.id}/lines`, { lotId: lotRm.id, qty: 30, unit: "kg", reason: "heo" });
   await go(`/inventory?open=${wd.id}`);
-  await page.getByText("Ảnh chứng từ").waitFor();
+  await page.getByRole("heading", { name: "Ảnh chứng từ" }).waitFor();
   await shot("m18-xuat-huy-1440");
   allow(422, /stock-docs\/\d+\/post$/);
   await page.getByRole("button", { name: "Ghi sổ" }).click();

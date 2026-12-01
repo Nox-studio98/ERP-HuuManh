@@ -1,6 +1,6 @@
 // Kho: tab Chứng từ (M15): lọc, danh sách, tick phiếu kiểm kê nháp để gộp, sao chép phiếu.
 import { useEffect, useMemo, useState } from "react";
-import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
@@ -119,8 +119,15 @@ export function Docs({ onOpen, onCreate, onCopied }: { onOpen: (id: number) => v
     <VStack gap={4}>
       <HStack gap={3} wrap="wrap" vAlign="end">
         <DateRangeInput label="Khoảng ngày" value={range as any} onChange={(v: any) => v && setRange(v)} presets={PRESETS} hasClear={false} numberOfMonths={narrow ? 1 : 2} width={narrow ? "100%" : 280} />
-        <TextInput label="Tìm chứng từ" isLabelHidden placeholder="Mã chứng từ…" startIcon={Search} hasClear value={q} onChange={setQ} width={narrow ? "100%" : 220} />
-        <Selector label="Trạng thái" isLabelHidden placeholder="Mọi trạng thái" hasClear value={status} onChange={(v: string | null) => setStatus(v)} options={Object.entries(DOC_STATUS).map(([value, label]) => ({ value, label }))} width={narrow ? "100%" : 180} />
+        {narrow ? (
+          <HStack gap={2} width="100%">
+            <StackItem size="fill"><TextInput label="Tìm chứng từ" isLabelHidden placeholder="Mã chứng từ…" startIcon={Search} hasClear value={q} onChange={setQ} width="100%" /></StackItem>
+            <StackItem size="fill"><Selector label="Trạng thái" isLabelHidden placeholder="Trạng thái" hasClear value={status} onChange={(v: string | null) => setStatus(v)} options={Object.entries(DOC_STATUS).map(([value, label]) => ({ value, label }))} width="100%" /></StackItem>
+          </HStack>
+        ) : (<>
+          <TextInput label="Tìm chứng từ" isLabelHidden placeholder="Mã chứng từ…" startIcon={Search} hasClear value={q} onChange={setQ} width={220} />
+          <Selector label="Trạng thái" isLabelHidden placeholder="Mọi trạng thái" hasClear value={status} onChange={(v: string | null) => setStatus(v)} options={Object.entries(DOC_STATUS).map(([value, label]) => ({ value, label }))} width={180} />
+        </>)}
         {!narrow ? <Button label="Xuất CSV" icon={<Icon icon={Download} />} onClick={csv} isDisabled={!rows.length} /> : null}
       </HStack>
       {narrow ? (

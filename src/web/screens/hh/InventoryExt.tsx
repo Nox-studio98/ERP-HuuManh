@@ -91,7 +91,7 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
           ) : null}
           {narrow ? (
             <List hasDividers>{rows.map((l) => (
-              <ListItem key={l.lotId} itemKey={String(l.lotId)} label={`${l.productName} · ${l.lotCode}`} description={<Text type="supporting" size="sm">{`Còn ${nf(l.qtyOnHandMilli / 1000)} · ${l.locationName}`}</Text>}
+              <ListItem key={l.lotId} itemKey={String(l.lotId)} label={l.productName} description={<Text type="supporting" size="sm">{`${l.lotCode} · còn ${nf(l.qtyOnHandMilli / 1000)} · ${l.locationName}`}</Text>}
                 endContent={<VStack gap={0.5} hAlign="end">{l.status === "quarantine" ? <Dot variant="error" label="Cách ly" /> : dayBadge(l.daysLeft)}<Text type="supporting" size="xsm">{sug(l).label}</Text></VStack>}
                 swipe={writer && l.status !== "quarantine" ? createSwipe({ trailing: [{ id: "huy", label: "Xuất huỷ", icon: <Icon icon={Trash2} />, onActivate: () => makeWaste([l]), variant: "destructive" }] }) : undefined} />
             ))}</List>
