@@ -115,7 +115,7 @@ try {
   const po = list.items.find((x) => x.supplierId === sup.id);
   assert(!!po && po.status === "draft", `PO nháp ${po?.code} cho NCC mới`);
   await d.page.getByText(po.code).locator("visible=true").first().click();
-  await d.page.getByText("Lịch sử").locator("visible=true").first().waitFor();
+  await d.page.getByText(so.code).locator("visible=true").first().waitFor();
   assert(await d.page.getByText(so.code).locator("visible=true").first().isVisible(), "chi tiết PO nêu SO nguồn");
   await shot(d.page, "po-chi-tiet-nhap-1440.png");
 

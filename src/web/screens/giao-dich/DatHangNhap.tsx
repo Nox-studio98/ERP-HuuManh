@@ -36,7 +36,7 @@ export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" 
 const PoBadge = ({ s }: { s: string }) => <Badge variant={PO_STATUS[s]?.[1] ?? "neutral"} label={PO_STATUS[s]?.[0] ?? s} />;
 const HISTORY: Record<string, string> = {
   "po.create": "Tạo PO", "po.update": "Sửa PO nháp", "po.approve": "Duyệt & gửi NCC", "po.request_approval": "Gửi chủ duyệt", "po.approval_rejected": "Chủ từ chối duyệt", "po.cancel": "Huỷ PO", "po.close": "Đóng PO",
-  "po.supplier_confirm": "NCC xác nhận", "po.supplier_propose": "NCC đề xuất sửa", "po.supplier_reject": "NCC từ chối", "po.proposal_accept": "Chấp nhận đề xuất", "po.proposal_reject": "Từ chối đề xuất", "po.receive": "Nhận hàng", "po.deposit": "Đặt cọc",
+  "po.supplier_confirm": "NCC xác nhận", "po.supplier_propose": "NCC đề xuất sửa", "po.supplier_reject": "NCC từ chối", "po.proposal_accept": "Chấp nhận đề xuất", "po.proposal_reject": "Từ chối đề xuất", "po.receive": "Nhận hàng", "po.deposit": "Đặt cọc", "po.cutoff_now.create": "Chốt ngay từ phần thiếu", "po.cutoff.create": "Chốt đêm tạo PO", "po.recalc.cancel": "Huỷ do tính lại phần thiếu", "po.cutoff.update": "Chốt đêm cập nhật PO", "po.cutoff_now.update": "Chốt ngay cập nhật PO", "po.recalc.create": "Tính lại tạo PO", "po.recalc.update": "Tính lại cập nhật PO",
 };
 const q3 = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
 const ymdVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
