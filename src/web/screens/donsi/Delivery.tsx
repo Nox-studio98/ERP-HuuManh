@@ -1,0 +1,305 @@
+import { useRef, useState } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Grid } from "@astryxdesign/core/Grid";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Selector } from "@astryxdesign/core/Selector";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Printer } from "lucide-react";
+import { ApiError, get, items, post } from "../../api";
+import { fmtDay, todayVN, unitLabel } from "../../format";
+import { navigate, usePath, useSearch, setQuery } from "../../router";
+import { useCan } from "../../store";
+import { toast } from "../../components/toast";
+import { useAsync } from "../../components/ui";
+import { Scanner } from "../../components/Scanner";
+import { DELIVERY_STATUS, REJECT_REASONS, REJECT_LABEL, q3, round3 } from "../b2b/kit";
+import { HStack, VStack, Gate, Tien, Trang, useNarrow, vnd, Nhom } from "./kit";
+import { Modal } from "./OrderDetail";
+
+export default function Delivery() {
+  const path = usePath();
+  const m = path.match(/^\/deliveries\/(\d+)/);
+  return m ? <DeliveryDetail id={Number(m[1])} /> : <DeliveryList />;
+}
+
+/** In một tài liệu HTML đơn giản (phiếu soạn / phiếu giao) bằng cửa sổ in của trình duyệt. */
+function printDoc(title: string, body: string) {
+  const w = window.open("", "_blank", "width=800,height=900");
+  if (!w) { toast("Trình duyệt chặn cửa sổ in", "error"); return; }
+  const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
+  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:14px/1.4 sans-serif;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:6px;text-align:left;vertical-align:top}h1{font-size:18px}.r{text-align:right}</style></head><body><h1>${esc(title)}</h1>${body}</body></html>`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
+
+type Col3 = "confirmed" | "preparing" | "shipping";
+const COLS: { v: Col3; label: string; hint: string; cta: string }[] = [
+  { v: "confirmed", label: "Cần soạn", hint: "Không có đơn cần soạn", cta: "Soạn" },
+  { v: "preparing", label: "Đang soạn", hint: "Không có phiếu đang soạn", cta: "Mở phiếu" },
+  { v: "shipping", label: "Đang giao", hint: "Không có phiếu đang giao", cta: "Mở phiếu" },
+];
+
+function DeliveryList() {
+  const nho = useNarrow();
+  const sp = new URLSearchParams(useSearch());
+  const [view, setView] = useState(sp.get("tab") === "gop" ? "gop" : "bang");
+  const [date, setDate] = useState(sp.get("date") || todayVN(1));
+  const [win, setWin] = useState("");
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<Col3>("confirmed");
+  const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
+  const l = (st: Col3) => useAsync(() => get("/b2b/orders", { status: st, limit: 100, ...(win ? { deliveryWindow: win } : {}) }).then((r) => items<any>(r)), [win]); // eslint-disable-line
+  const l1 = l("confirmed"), l2 = l("preparing"), l3 = l("shipping");
+  const lists: Record<Col3, typeof l1> = { confirmed: l1, preparing: l2, shipping: l3 };
+  const data = (c: Col3) => (lists[c].data ?? []).filter((o) => !q.trim() || `${o.code} ${o.customerName} ${o.addressLabel ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => String(a.deliveryDate + (a.deliveryWindow ?? "99")).localeCompare(b.deliveryDate + (b.deliveryWindow ?? "99")));
+  const [busy, setBusy] = useState<number | null>(null);
+  const open = async (o: any, col: Col3) => {
+    setBusy(o.id);
+    try {
+      if (col === "confirmed") { const r: any = await post(`/b2b/orders/${o.id}/pick`); toast("Đã tạo phiếu soạn", "ok"); navigate(`/deliveries/${r.deliveryId}`); }
+      else { const d: any = await get(`/b2b/orders/${o.id}`); const dl = [...d.deliveries].reverse().find((x: any) => ["picking", "ready", "shipping"].includes(x.status)); if (dl) navigate(`/deliveries/${dl.id}`); else toast("Đơn chưa có phiếu giao đang xử lý", "error"); }
+    } catch { /* toast */ } finally { setBusy(null); }
+  };
+  const card = (o: any, col: Col3, cta: string) => (
+    <Card key={o.id} padding={3} onClick={() => open(o, col)}>
+      <VStack gap={1}>
+        <HStack justify="between"><Text weight="semibold">{o.code}</Text><Text hasTabularNumbers>{vnd(o.total)}</Text></HStack>
+        <Text maxLines={1}>{o.customerName}</Text>
+        <HStack justify="between" align="center"><Text type="supporting" size="xsm">{o.addressLabel ?? ""} · {fmtDay(o.deliveryDate)}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}</Text><Badge variant="info" label={busy === o.id ? "…" : cta} /></HStack>
+      </VStack>
+    </Card>
+  );
+  const loading = l1.loading || l2.loading || l3.loading;
+  const reload = () => { l1.reload(); l2.reload(); l3.reload(); };
+  const total = COLS.reduce((a, c) => a + (lists[c.v].data?.length ?? 0), 0);
+
+  const loc = (
+    <VStack gap={5}>
+      <Nhom tieuDe="Khung giờ giao"><Selector label="Khung giờ" isLabelHidden value={win} onChange={setWin} options={[{ value: "", label: "Mọi khung giờ" }, ...(wins.data ?? []).map((w) => ({ value: w, label: w }))]} /></Nhom>
+      <Nhom tieuDe="Tìm phiếu"><TextInput label="Tìm phiếu" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} placeholder="Mã đơn, khách, chi nhánh" /></Nhom>
+    </VStack>
+  );
+  return (
+    <Trang title="Soạn & giao" hint="Việc của thủ kho: soạn hàng theo lô rồi giao, nhóm theo khung giờ và chi nhánh." loc={loc} actions={<HStack gap={2}><SegmentedControl label="Cách xem" value={view} onChange={(v) => { setView(v); setQuery({ tab: v === "gop" ? "gop" : undefined }); }} size="sm"><SegmentedControlItem value="bang" label="Bảng việc" /><SegmentedControlItem value="gop" label="Soạn gộp" /></SegmentedControl><Button label="Tải lại" variant="ghost" onClick={reload} /></HStack>}>
+      {view === "gop" ? <PickList date={date} setDate={setDate} win={win} /> : (
+        <Gate loading={loading} empty={total === 0} emptyTitle="Không có đơn nào cần soạn hoặc giao" emptyHint="Đơn sỉ đã giữ hàng sẽ hiện ở đây." emptyAction={<Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} />}>
+          <VStack gap={3}>
+            {nho && <SegmentedControl label="Cột" value={tab} onChange={(v) => setTab(v as Col3)} size="sm" layout="fill">{COLS.map((c) => <SegmentedControlItem key={c.v} value={c.v} label={`${c.label.replace("Cần soạn", "Chờ soạn")}${lists[c.v].data ? ` ${lists[c.v].data!.length}` : ""}`} />)}</SegmentedControl>}
+            <Grid columns={nho ? 1 : 3} gap={4}>
+              {COLS.filter((c) => !nho || c.v === tab).map((c) => (
+                <VStack key={c.v} gap={2}>
+                  <HStack justify="between" align="center"><Heading level={5}>{c.label}</Heading><Badge variant={c.v === "confirmed" && data(c.v).length ? "warning" : "neutral"} label={String(data(c.v).length)} /></HStack>
+                  {data(c.v).length ? data(c.v).map((o) => card(o, c.v, c.cta)) : <Text type="supporting" size="sm">{c.hint}</Text>}
+                </VStack>
+              ))}
+            </Grid>
+          </VStack>
+        </Gate>
+      )}
+    </Trang>
+  );
+}
+
+/** Phiếu soạn gộp: mỗi mặt hàng tổng cần lấy trong ngày giao, chia theo chi nhánh/đơn, kèm lô và ghi chú dòng. */
+function PickList({ date, setDate, win }: { date: string; setDate: (d: string) => void; win: string }) {
+  const r = useAsync(() => get("/b2b/pick-list", { date, ...(win ? { window: win } : {}) }), [date, win]);
+  const d: any = r.data;
+  const inPhieu = () => printDoc(`Phiếu soạn gộp ${fmtDay(date)}${win ? " · " + win : ""}`, `<table><tr><th>Mặt hàng</th><th class="r">Tổng cần lấy</th><th>Chia theo chi nhánh</th><th>Lô</th></tr>${(d?.items ?? []).map((i: any) => `<tr><td>${i.productName}</td><td class="r">${i.totalMilli / 1000} ${i.unit}</td><td>${i.orders.map((o: any) => `${o.branchLabel ?? o.customerName}${o.deliveryWindow ? " (" + o.deliveryWindow + ")" : ""}: ${o.qtyMilli / 1000}${o.note ? " — " + o.note : ""}`).join("<br>")}</td><td>${[...new Set(i.orders.flatMap((o: any) => o.lots.map((l: any) => l.lotCode)))].join(", ")}</td></tr>`).join("")}</table>`);
+  return (
+    <VStack gap={3}>
+      <HStack gap={3} align="end" wrap="wrap">
+        <DateInput label="Ngày giao" value={date as any} onChange={(v: any) => v && setDate(v)} />
+        <Button label="In phiếu soạn gộp" icon={<Printer size={16} />} onClick={inPhieu} isDisabled={!d?.items?.length} />
+        {d && <Text type="supporting" size="sm">{d.orderCount} đơn · {d.items.length} mặt hàng</Text>}
+      </HStack>
+      <Gate loading={r.loading} error={!!r.err} onRetry={r.reload} empty={!d?.items?.length} emptyTitle="Không có đơn đã giữ hàng cho ngày này" emptyHint="Chỉ đơn đã xác nhận hoặc đang soạn mới vào phiếu soạn gộp.">
+        <VStack gap={2}>
+          {(d?.items ?? []).map((i: any) => (
+            <Card key={i.productId} padding={3}>
+              <VStack gap={2}>
+                <HStack justify="between" align="center"><Heading level={5}>{i.productName}</Heading><Text weight="semibold" hasTabularNumbers>{q3(i.totalMilli / 1000)} {unitLabel(i.unit)}</Text></HStack>
+                {i.orders.map((o: any) => (
+                  <HStack key={o.orderId} justify="between" align="start" gap={3} wrap="wrap">
+                    <VStack gap={0}><Text size="sm">{o.branchLabel ?? o.customerName} · {o.orderCode}</Text><Text type="supporting" size="xsm">{o.customerName}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}{o.note ? ` · ${o.note}` : ""}</Text></VStack>
+                    <VStack gap={0} align="end"><Text size="sm" hasTabularNumbers>{q3(o.qtyMilli / 1000)} {unitLabel(i.unit)}</Text><Text type="supporting" size="xsm">{o.lots.map((l: any) => `${l.lotCode} (${q3(l.qtyMilli / 1000)})`).join(", ")}</Text></VStack>
+                  </HStack>
+                ))}
+              </VStack>
+            </Card>
+          ))}
+        </VStack>
+      </Gate>
+    </VStack>
+  );
+}
+
+const SCAN_MSG: Record<string, string> = {
+  not_in_doc: "Sai hàng: mặt hàng này không thuộc đơn.", wrong_lot: "Sai lô: lô này không được giữ cho đơn. Lấy đúng lô theo phiếu.", duplicate_scan: "Quét trùng: lô này đã được quét rồi.",
+  unknown_code: "Mã không tồn tại trong hệ thống.", over_pick: "Đã soạn đủ số lượng cho mặt hàng này.", unknown_unit: "Đơn vị không hợp lệ.",
+};
+
+function DeliveryDetail({ id }: { id: number }) {
+  const can = useCan();
+  const d = useAsync(() => get(`/deliveries/${id}`), [id]);
+  const [data, setData] = useState<any>(null);
+  const del: any = data ?? d.data;
+  const [flash, setFlash] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [log, setLog] = useState<{ code: string; ok: boolean; msg: string }[]>([]);
+  const [mode, setMode] = useState<"" | "confirm" | "fail" | "ship" | "ready">("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<any>(null);
+  const [reason, setReason] = useState("");
+  const [shipper, setShipper] = useState("");
+  const busyScan = useRef(false);
+  const order = useAsync(() => (del?.orderId ? get(`/b2b/orders/${del.orderId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [del?.orderId]);
+  if (d.loading && !del) return <Trang title="Phiếu giao"><Gate loading>{null}</Gate></Trang>;
+  if (!del) return <Trang title="Phiếu giao" actions={<Button label="Soạn & giao" onClick={() => navigate("/deliveries")} />}><Gate empty emptyTitle="Không tìm thấy phiếu giao">{null}</Gate></Trang>;
+
+  const toU = (l: any, milli: number) => (l.qtyMilli > 0 ? round3((milli * l.qty) / l.qtyMilli) : 0);
+  const picking = del.status === "picking";
+  const mismatch = del.lines.some((l: any) => l.pickedMilli !== l.qtyMilli);
+  const totalOrdered = del.lines.reduce((s: number, l: any) => s + l.qtyMilli, 0);
+  const totalPicked = del.lines.reduce((s: number, l: any) => s + Math.min(l.pickedMilli, l.qtyMilli), 0);
+  const pct = totalOrdered ? Math.round((totalPicked / totalOrdered) * 100) : 0;
+
+  const onCode = async (code: string) => {
+    if (!picking || busyScan.current) return;
+    busyScan.current = true;
+    try {
+      const r = await post(`/deliveries/${id}/scan`, { code }, { silent: true });
+      setData(r); setFlash({ kind: "ok", text: `Đã nhận ${code}` }); setLog((x) => [{ code, ok: true, msg: "Đã nhận" }, ...x].slice(0, 6)); navigator.vibrate?.(40);
+    } catch (e) {
+      const msg = e instanceof ApiError ? SCAN_MSG[e.code] ?? e.message : "Lỗi quét";
+      setFlash({ kind: "error", text: msg }); setLog((x) => [{ code, ok: false, msg }, ...x].slice(0, 6)); navigator.vibrate?.([80, 60, 80]);
+    } finally { busyScan.current = false; }
+  };
+  const act = async (path: string, body: unknown, okMsg: string) => {
+    setBusy(true);
+    try { const r = await post(`/deliveries/${id}/${path}`, body, { silent: true }); if (path !== "confirm") setData(r); toast(okMsg, "ok"); setMode(""); return r; }
+    catch (e) {
+      if (e instanceof ApiError) { if (e.code === "reason_required") { setMode("ready"); toast("Số soạn lệch so với đơn: nhập lý do", "error"); } else toast(e.message, "error"); }
+    } finally { setBusy(false); }
+  };
+  const inPhieu = (gia: boolean) => printDoc(`Phiếu giao ${del.code}`, `<p>Khách: ${order.data ? (order.data as any).customerName : ""} · ${(order.data as any)?.addressLabel ?? ""}${(order.data as any)?.address ? " — " + (order.data as any).address : ""}</p><p>Giao ${fmtDay((order.data as any)?.deliveryDate)} ${del.deliveryWindow ?? ""}</p><table><tr><th>Hàng</th><th class="r">SL đặt</th>${gia ? '<th class="r">Đơn giá</th>' : ""}<th>Ghi chú</th></tr>${del.lines.map((l: any) => { const ol = (order.data as any)?.lines?.find((x: any) => x.id === l.orderLineId); return `<tr><td>${l.productName}</td><td class="r">${q3(l.qty)} ${unitLabel(l.unit)}</td>${gia ? `<td class="r">${vnd(ol?.unitPrice)}</td>` : ""}<td>${l.note ?? ""}</td></tr>`; }).join("")}</table><p>Người nhận ký: ______________________</p>`);
+
+  return (
+    <Trang title={`Phiếu ${del.code}`} hint={`Đơn #${del.orderId}${del.shipper ? ` · Người giao: ${del.shipper}` : ""}${del.receiverName ? ` · Nhận: ${del.receiverName}` : ""}${del.deliveryWindow ? ` · ${del.deliveryWindow}` : ""}`}
+      actions={<HStack gap={2} wrap="wrap"><Button label="Soạn & giao" variant="ghost" onClick={() => navigate("/deliveries")} /><Button label="In phiếu giao" icon={<Printer size={16} />} onClick={() => inPhieu(false)} /><Button label="In có giá" variant="ghost" onClick={() => inPhieu(true)} /><Badge variant={del.status === "delivered" ? "success" : del.status === "failed" ? "error" : "info"} label={DELIVERY_STATUS[del.status] ?? del.status} /></HStack>}>
+      <VStack gap={4}>
+        <Card padding={3}><VStack gap={2}><HStack justify="between"><Text weight="semibold">Đã soạn {pct}%</Text><Text type="supporting" size="sm">{del.lines.filter((l: any) => l.pickedMilli >= l.qtyMilli).length}/{del.lines.length} mặt hàng đủ</Text></HStack><ProgressBar label="Tiến độ soạn" isLabelHidden value={pct} variant="success" /></VStack></Card>
+        {picking && (
+          <Card padding={3}><VStack gap={3}>
+            <Heading level={5}>Quét lô để soạn</Heading>
+            <Scanner continuous onCode={onCode} />
+            {flash && <Banner data-testid="scan-flash" status={flash.kind === "error" ? "error" : "success"} title={flash.text} />}
+            {log.length > 0 && <VStack gap={0.5}>{log.map((x, i) => <Text key={i} type="supporting" size="xsm">{x.ok ? "✓" : "✗"} {x.code}: {x.msg}</Text>)}</VStack>}
+          </VStack></Card>
+        )}
+        <VStack gap={2} data-testid="pick-list">
+          {del.lines.map((l: any) => {
+            const full = l.pickedMilli >= l.qtyMilli;
+            return (
+              <Card key={l.orderLineId} padding={3} variant={full ? "green" : undefined}>
+                <VStack gap={2}>
+                  <HStack justify="between" wrap="wrap" gap={2}><VStack gap={0}><Text weight="semibold">{l.productName}</Text>{l.note ? <Text type="supporting" size="xsm">Ghi chú: {l.note}</Text> : null}</VStack><Badge variant={full ? "success" : l.pickedMilli > 0 ? "warning" : "info"} label={l.isService ? "Dịch vụ" : `Soạn ${q3(toU(l, l.pickedMilli))}/${q3(l.qty)} ${unitLabel(l.unit)}`} /></HStack>
+                  {l.isService ? <Text type="supporting" size="sm">Dịch vụ: không cần soạn, không có lô.</Text> : l.lots.length ? <VStack gap={1}><Text type="supporting" size="xsm">Lấy theo lô (FEFO):</Text>{l.lots.map((x: any) => <HStack key={x.lotId} justify="between"><Text weight="semibold" hasTabularNumbers>{x.lotCode}</Text><Text size="sm">{q3(toU(l, x.qtyMilli))} {unitLabel(l.unit)}{x.expiresAt ? ` · HSD ${fmtDay(x.expiresAt)}` : ""}</Text></HStack>)}</VStack> : <Text type="supporting" size="sm">Không còn lô giữ (đã xuất hoặc đã nhả).</Text>}
+                  {del.status === "delivered" && <Text size="sm">Đã giao {q3(toU(l, l.deliveredMilli))}{l.rejectedMilli ? ` · từ chối ${q3(toU(l, l.rejectedMilli))} (${REJECT_LABEL[l.rejectReason] ?? l.rejectReason})` : ""}</Text>}
+                </VStack>
+              </Card>
+            );
+          })}
+        </VStack>
+        {del.note && <Text type="supporting" size="sm">Ghi chú: {del.note}</Text>}
+        <HStack gap={2} wrap="wrap">
+          {picking && <Button label="Soạn xong" variant="primary" isDisabled={busy} onClick={() => (mismatch ? setMode("ready") : act("ready", {}, "Đã soạn xong"))} />}
+          {del.status === "ready" && <Button label="Giao đi" variant="primary" onClick={() => setMode("ship")} />}
+          {["ready", "shipping"].includes(del.status) && <Button label="Xác nhận đã giao" onClick={() => setMode("confirm")} />}
+          {["picking", "ready", "shipping"].includes(del.status) && <Button label="Giao thất bại" variant="ghost" onClick={() => setMode("fail")} />}
+          {del.status === "delivered" && <Button label="Xem đơn & hoá đơn" onClick={() => navigate(`/b2b-orders/${del.orderId}`)} />}
+        </HStack>
+      </VStack>
+      <Modal open={mode === "ready"} onClose={() => setMode("")} width={460}>
+        <VStack gap={3}><Heading level={4}>Soạn xong: có lệch số lượng</Heading>
+          <Banner status="warning" title="Số soạn chưa khớp đơn" description={del.lines.filter((l: any) => l.pickedMilli !== l.qtyMilli).map((l: any) => `${l.productName} (${q3(toU(l, l.pickedMilli))}/${q3(l.qty)})`).join("; ")} />
+          <TextArea label="Lý do lệch" value={reason} onChange={setReason} />
+          <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={() => setMode("")} /><Button label="Xác nhận soạn xong" variant="primary" isDisabled={busy || reason.trim().length < 3} onClick={() => act("ready", { reason: reason.trim() }, "Đã soạn xong")} /></HStack></VStack>
+      </Modal>
+      <Modal open={mode === "ship"} onClose={() => setMode("")} width={420}>
+        <VStack gap={3}><Heading level={4}>Giao đi</Heading><TextInput label="Người giao / biển số xe (tuỳ chọn)" value={shipper} onChange={setShipper} />
+          <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={() => setMode("")} /><Button label="Xác nhận giao đi" variant="primary" isDisabled={busy} onClick={() => act("ship", shipper.trim() ? { shipper: shipper.trim() } : {}, "Đã giao đi")} /></HStack></VStack>
+      </Modal>
+      <Modal open={mode === "fail"} onClose={() => setMode("")} width={460}>
+        <VStack gap={3}><Heading level={4}>Giao thất bại</Heading><Banner status="info" title="Hàng giữ sẽ được nhả" description="Đơn chuyển “Giao thất bại” và có thể giữ hàng lại để giao lần khác." /><TextArea label="Lý do" value={reason} onChange={setReason} />
+          <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={() => setMode("")} /><Button label="Ghi nhận giao thất bại" variant="primary" isDisabled={busy || reason.trim().length < 3} onClick={() => act("fail", { reason: reason.trim() }, "Đã ghi nhận giao thất bại")} /></HStack></VStack>
+      </Modal>
+      {mode === "confirm" && <ConfirmDialog del={del} toU={toU} busy={busy} canPay={can("debt.write")} onClose={() => setMode("")} onSubmit={async (body) => { const r = await act("confirm", body, "Đã xác nhận giao hàng"); if (r) { setDone(r); d.reload(); setData(null); } }} />}
+      <Modal open={!!done} onClose={() => setDone(null)} width={480}>
+        {done && <VStack gap={3}><Heading level={4}>Đã giao hàng</Heading>
+          <Banner status="success" title="Đơn đã hoàn tất theo số thực giao" />
+          {done.variance?.length ? <Banner status="info" title="Chênh lệch cân" description={done.variance.map((v: any) => `${v.productName}: đặt ${q3(v.orderedMilli / 1000)} · giao ${q3(v.deliveredMilli / 1000)} (${v.diffMilli > 0 ? "+" : ""}${q3(v.diffMilli / 1000)}, ${v.diffAmount > 0 ? "+" : ""}${vnd(v.diffAmount)})`).join("; ")} /> : null}
+          {done.backorder && <Banner status="info" title={`Đã tạo đơn bổ sung ${done.backorder.code}`} description="Cho phần giao thiếu, chờ xác nhận." />}
+          {done.invoice ? (<Card padding={3} data-testid="invoice-result"><VStack gap={1}><HStack justify="between"><Text weight="semibold">Hoá đơn {done.invoice.code}</Text><Badge variant="neutral" label={`HĐĐT: ${done.invoice.einvoiceStatus}`} /></HStack><HStack justify="between"><Text type="supporting">Tổng tiền</Text><Text weight="semibold">{vnd(done.invoice.total)}</Text></HStack><HStack justify="between"><Text type="supporting">Hạn thanh toán</Text><Text>{fmtDay(done.invoice.dueDate)}</Text></HStack>{done.paid ? <Text size="sm">Đã thu ngay {vnd(done.paid.amount)} ({done.paid.method === "cash" ? "tiền mặt" : "chuyển khoản"})</Text> : null}</VStack></Card>) : <Banner status="info" title="Không có hàng giao nên không lập hoá đơn" />}
+          <HStack justify="end" gap={2}>{done.invoice && <Button label="Mở hoá đơn" variant="ghost" onClick={() => navigate(`/invoices?id=${done.invoice.id}`)} />}<Button label="Xem đơn" variant="primary" onClick={() => { setDone(null); navigate(`/b2b-orders/${del.orderId}`); }} /></HStack></VStack>}
+      </Modal>
+    </Trang>
+  );
+}
+
+/** Xác nhận giao: thực giao / từ chối từng dòng, chênh cân + lý do, đơn bổ sung, khách trả ngay. */
+function ConfirmDialog({ del, toU, busy, canPay, onClose, onSubmit }: { del: any; toU: (l: any, m: number) => number; busy: boolean; canPay: boolean; onClose: () => void; onSubmit: (b: any) => void }) {
+  const [name, setName] = useState("");
+  const [backorder, setBackorder] = useState<boolean>(!!del.backorderDefault);
+  const [vr, setVr] = useState("");
+  const [pay, setPay] = useState<"" | "cash" | "transfer">("");
+  const [amount, setAmount] = useState(0);
+  const [st, setSt] = useState<Record<number, { del: number; rej: number; reason: string }>>(() => Object.fromEntries(del.lines.map((l: any) => [l.orderLineId, { del: Math.min(toU(l, l.pickedMilli) || l.qty, l.qty), rej: 0, reason: "" }])));
+  const set = (id: number, p: Partial<{ del: number; rej: number; reason: string }>) => setSt({ ...st, [id]: { ...st[id], ...p } });
+  const shortLines = del.lines.filter((l: any) => { const s = st[l.orderLineId]; return l.qty - s.del - s.rej > 1e-9; });
+  const invalid = del.lines.some((l: any) => { const s = st[l.orderLineId]; return s.del + s.rej > l.qty + 1e-9 || (s.rej > 0 && !s.reason); });
+  // chênh cân (hàng bán theo cân): hiện số lượng, vượt dung sai thì bắt buộc lý do
+  const tol = del.weightToleranceBp ?? 500;
+  const diffs = del.lines.filter((l: any) => l.sellByWeight).map((l: any) => { const s = st[l.orderLineId]; return { l, diff: round3(s.del + s.rej - l.qty), bp: Math.round((Math.abs(s.del + s.rej - l.qty) * 10000) / (l.qty || 1)) }; }).filter((x: any) => x.diff !== 0);
+  const needVr = diffs.some((x: any) => x.bp > tol);
+  return (
+    <Modal open onClose={onClose} width={640}>
+      <VStack gap={3}>
+        <Heading level={4}>Xác nhận giao hàng</Heading>
+        <TextInput label="Người nhận hàng" value={name} onChange={setName} />
+        <Text type="supporting" size="sm">Hoá đơn lập theo số thực giao. Hàng bị từ chối không xuất kho.</Text>
+        {del.lines.map((l: any) => {
+          const s = st[l.orderLineId]; const over = s.del + s.rej > l.qty + 1e-9;
+          return (
+            <Card key={l.orderLineId} padding={3}><VStack gap={2}>
+              <HStack justify="between"><Text weight="semibold">{l.productName}</Text><Text type="supporting" size="sm">Đặt {q3(l.qty)} {unitLabel(l.unit)}</Text></HStack>
+              <HStack gap={3} wrap="wrap"><NumberInput label={`Giao (${unitLabel(l.unit)})`} value={s.del} min={0} step={0.5} onChange={(n: number) => set(l.orderLineId, { del: n || 0 })} width={150} /><NumberInput label="Từ chối" value={s.rej || undefined} min={0} step={0.5} onChange={(n: number) => set(l.orderLineId, { rej: n || 0, ...(!n ? { reason: "" } : {}) })} width={130} /></HStack>
+              {over && <Text size="sm">Giao + từ chối vượt số đặt.</Text>}
+              {s.rej > 0 && <Selector label="Lý do từ chối" value={s.reason} onChange={(v) => set(l.orderLineId, { reason: v })} options={REJECT_REASONS.map(([k, v]) => ({ value: k, label: v }))} placeholder="Chọn lý do" />}
+            </VStack></Card>
+          );
+        })}
+        {diffs.length > 0 && <Banner status={needVr ? "warning" : "info"} title="Chênh lệch cân so với đặt" description={diffs.map((x: any) => `${x.l.productName}: ${x.diff > 0 ? "+" : ""}${x.diff} ${unitLabel(x.l.unit)} (${(x.bp / 100).toFixed(1)}%)`).join("; ")} />}
+        {needVr && <TextInput label={`Lý do chênh lệch (quá ${tol / 100}%)`} value={vr} onChange={setVr} />}
+        {shortLines.length > 0 && <Switch label={`Tạo đơn bổ sung cho phần thiếu: ${shortLines.map((l: any) => `${l.productName} ${q3(round3(l.qty - st[l.orderLineId].del - st[l.orderLineId].rej))}`).join(", ")}`} value={backorder} onChange={setBackorder} />}
+        {canPay && (
+          <VStack gap={2}>
+            <SegmentedControl label="Khách trả ngay" value={pay} onChange={(v) => setPay(v as any)} size="sm"><SegmentedControlItem value="" label="Ghi nợ" /><SegmentedControlItem value="cash" label="Trả tiền mặt" /><SegmentedControlItem value="transfer" label="Chuyển khoản" /></SegmentedControl>
+            {pay && <NumberInput label="Số tiền thu ngay (₫)" value={amount || undefined} min={0} step={10000} onChange={(n: number) => setAmount(Math.round(n || 0))} width={220} />}
+          </VStack>
+        )}
+        <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={onClose} />
+          <Button label="Xác nhận đã giao" variant="primary" isDisabled={busy || !name.trim() || invalid || (needVr && vr.trim().length < 3) || (!!pay && amount <= 0)}
+            onClick={() => onSubmit({ receiverName: name.trim(), ...(shortLines.length ? { backorder } : {}), ...(vr.trim() ? { varianceReason: vr.trim() } : {}), ...(pay ? { paid: { method: pay, amount } } : {}), lines: del.lines.map((l: any) => { const s = st[l.orderLineId]; return { orderLineId: l.orderLineId, deliveredQty: s.del, ...(s.rej ? { rejectedQty: s.rej, rejectReason: s.reason } : {}) }; }) })} /></HStack>
+      </VStack>
+    </Modal>
+  );
+}
+void Tien;

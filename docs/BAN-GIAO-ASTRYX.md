@@ -152,14 +152,16 @@ Mô tả trên GitHub của #41, #42, #43, #45 **chưa cập nhật** phần gia
 - Giao: thu ngay khi giao (`paid`), chênh cân (`variance`, quá `b2b.weight_tolerance_bp` bắt buộc lý do). Trả hàng: `refund.mode` debt/keep_credit/cash/transfer; quá `b2b.return_max_days` cần duyệt, không nhập kho; lô quá hạn không nhập lại.
 - Mẫu tin Zalo 10 mẫu `message.tpl.*` (chủ sửa qua Cài đặt; không có biến giá vốn); nhập hàng loạt: trùng theo chi nhánh, `GET /bulk-import/template.csv`, `POST /bulk-import/errors.csv`.
 
-**Giao diện (đã có)**: danh sách, tạo/sửa, chi tiết đơn sỉ, mẫu tin Zalo (`3188f06`); soạn & giao (phiếu soạn gộp, thu khi giao, chênh cân), hoá đơn sỉ, công nợ theo chi nhánh + QR (`c5da7d7`); E2E b2b theo giao diện mới, nhập hàng loạt nhận khách/ngày/nguồn từ màn tạo đơn (`6681f61`). Mã trong `src/web/screens/donsi/`.
+**Giao diện (đã có)**: danh sách, tạo/sửa, chi tiết đơn sỉ, mẫu tin Zalo (`3188f06`); soạn & giao, hoá đơn sỉ, công nợ theo chi nhánh + QR (`c5da7d7`); E2E b2b + nhập hàng loạt nhận khách/ngày/nguồn từ màn tạo đơn (`6681f61`). Giai đoạn B hoàn thiện (phiên 1/12): **trả hàng sỉ** (`donsi/Return.tsx`: lý do + nhập kho/huỷ theo từng dòng, xem trước hoá đơn điều chỉnh, sau khi lập mở hoá đơn điều chỉnh liên kết hai chiều), **báo giá** (`donsi/Quotes.tsx`: lọc, tạo, gửi tin, gia hạn, huỷ, chuyển thành đơn có so giá báo với giá hiện tại), **nguồn đơn** (`donsi/Nguon.tsx`, nút trong màn tạo đơn: báo giá / sao chép / đơn lặp; báo giá gắn `quoteId` vào đơn), **đơn lặp** (`donsi/Recurring.tsx`), khung **nhập hàng loạt** (`b2b/bulk/BulkImport.tsx`: tiêu đề, thẻ, chọn khách/ngày/nguồn bằng Astryx; thanh tóm tắt nằm ở chân trang dính đáy), **bản điện thoại** (hộp thoại dài toàn màn hình có chân dính `FormDialog` trong `donsi/kit.tsx`; chân trang dính của tạo đơn, chi tiết đơn). Lưu ý: `Tab` của Astryx không có vai trò `tab` (là `button`) nên E2E bulk-* đã đổi selector. Mã trong `src/web/screens/donsi/`.
 
 **Còn lại**
-1. Kiểm commit WIP `e648305` (`e2e/b2b.mjs`, `donsi/Debts.tsx`, `donsi/Zalo.tsx`): `tsc`, chạy. CI đỏ trước đó chỉ do gitleaks báo nhầm khoá tham số — đã thêm vào `.gitleaksignore` (`1de9f4a`); kiểm CI xanh.
-2. Đối chiếu 21 màn concept (`concept-erp/src/pages/don-si/*`, 32 biến thể) và làm phần thiếu: trả hàng sỉ + hoá đơn điều chỉnh, báo giá → đơn, đơn lặp, nhập hàng loạt trong luồng tạo đơn (ảnh/Zalo/Excel), bản điện thoại.
-3. E2E: smoke → b2b, bulk-batch, bulk-chat, bulk-image, shop-b2b, ncc (phần ERP); vitest toàn bộ (lần gần nhất 1408/1408); ảnh 1440/390 so concept; cập nhật PR.
-4. Sau khi #41 vào main: dòng hàng **Dịch vụ** (`products.kind`, không lô) — `priceLines` và `confirmOrderFlow` chưa phân biệt; xử lý + test.
-5. Ghi "Còn lại" PR: HĐĐT dòng có chiết khấu chưa gửi trường chiết khấu sang MISA; QR hình trên PDF hoá đơn; gộp nhiều đơn thành một; xem trước/bỏ ngày/báo thiếu của đơn lặp; ngôn xưng theo khách; hoàn tiền (cash/transfer) khi trả hàng là bước riêng sau phiếu trả (lỗi thì số dư có vẫn trên khách).
+1. Dòng hàng **Dịch vụ** (sau khi #41 vào main): `products.kind`, không lô — `priceLines` và `confirmOrderFlow` chưa phân biệt; xử lý + test (mục 4).
+2. Đơn lặp: xem trước đơn sắp sinh, bỏ qua một ngày, báo thiếu hàng trước 1 ngày (concept đề xuất, cần API).
+3. Chưa làm: bảng kê cuối tháng (concept "đề xuất, chờ duyệt"); mẫu in phiếu soạn/giao theo chi nhánh; chọn cột + gộp nhiều đơn thành một ở danh sách; bản vẽ lại từng bước của nhập hàng loạt (lưới duyệt ô, quy chuẩn tên, lô) vẫn dùng bộ thành phần cũ trong `b2b/bulk/`.
+4. HĐĐT dòng có chiết khấu chưa gửi trường chiết khấu sang MISA; QR hình trên PDF hoá đơn (hiện chỉ in nội dung chuyển khoản).
+5. Ngôn xưng theo khách (anh/chị/cô/chú) trong mẫu tin Zalo.
+6. Hoàn tiền cash/transfer khi trả hàng là bước riêng sau phiếu trả (lỗi thì số dư có vẫn nằm trên khách).
+7. `e2e/gaps2.mjs` (đơn lặp theo thẻ cũ) và `ux2b-shots.mjs` còn dựa vào giao diện cũ của báo giá/đơn lặp: sửa khi cần chạy lại.
 
 ---
 

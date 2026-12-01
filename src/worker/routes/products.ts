@@ -597,6 +597,7 @@ productRoutes.delete("/product-groups/:id", requirePerm("products.write"), async
 });
 
 // ---- Nhà cung cấp ----
+// DX-14: hồ sơ đầy đủ (nhóm, liên hệ, Zalo, email, ngân hàng, ghi chú, loại NCC hàng/dịch vụ, chiết khấu trả sớm) + cảnh báo trùng SĐT / MST.
 const supplierBody = z.object({
   code: z.string().trim().min(1).max(30).optional(),
   name: z.string().trim().min(1).max(200),
@@ -605,51 +606,116 @@ const supplierBody = z.object({
   taxCode: z.string().trim().max(30).nullish(),
   paymentTermsDays: z.number().int().min(0).default(0),
   active: z.boolean().default(true),
+  groupId: z.number().int().positive().nullish(),
+  kind: z.enum(["goods", "service"]).default("goods"),
+  contactName: z.string().trim().max(100).nullish(),
+  zalo: z.string().trim().max(30).nullish(),
+  email: z.string().trim().max(200).nullish(),
+  bankCode: z.string().trim().max(30).nullish(),
+  bankAccount: z.string().trim().max(40).nullish(),
+  bankHolder: z.string().trim().max(100).nullish(),
+  note: z.string().trim().max(500).nullish(),
+  earlyPayDays: z.number().int().min(0).max(365).nullish(),
+  earlyPayDiscountBp: z.number().int().min(0).max(10000).nullish(),
+  allowDuplicate: z.boolean().optional(), // bỏ qua cảnh báo trùng SĐT / MST
 });
-const supplierSel = `SELECT id, code, name, phone, address, tax_code AS taxCode, payment_terms_days AS paymentTermsDays, active FROM suppliers`;
+export const supplierSel = `SELECT s.id, s.code, s.name, s.phone, s.address, s.tax_code AS taxCode, s.payment_terms_days AS paymentTermsDays, s.active,
+  s.group_id AS groupId, g.name AS groupName, s.kind, s.contact_name AS contactName, s.zalo, s.email, s.bank_code AS bankCode, s.bank_account AS bankAccount,
+  s.bank_holder AS bankHolder, s.note, s.early_pay_days AS earlyPayDays, s.early_pay_discount_bp AS earlyPayDiscountBp, s.created_at AS createdAt
+  FROM suppliers s LEFT JOIN supplier_groups g ON g.id = s.group_id`;
+/** Số tài khoản ngân hàng chỉ cho vai trò xem công nợ (không lộ cho thu ngân / bán hàng online). */
+function supplierOut(r: any, role: any) {
+  const o = { ...r, active: !!r.active };
+  if (!can(role, "debt.view")) { delete o.bankCode; delete o.bankAccount; delete o.bankHolder; }
+  return o;
+}
+const normPhone = (p: string | null | undefined) => (p ?? "").replace(/[\s.\-()]/g, "");
+
+async function supplierDuplicates(db: D1Database, b: { phone?: string | null; taxCode?: string | null }, exceptId: number | null) {
+  const out: { id: number; code: string; name: string; field: "phone" | "taxCode" }[] = [];
+  const phone = normPhone(b.phone);
+  if (phone) {
+    const r = await db.prepare(`SELECT id, code, name FROM suppliers WHERE REPLACE(REPLACE(REPLACE(phone,' ',''),'.',''),'-','') = ? AND id <> ? LIMIT 3`).bind(phone, exceptId ?? 0).all<any>();
+    for (const x of r.results) out.push({ ...x, field: "phone" });
+  }
+  const tax = (b.taxCode ?? "").trim();
+  if (tax) {
+    const r = await db.prepare(`SELECT id, code, name FROM suppliers WHERE REPLACE(tax_code,' ','') = ? AND id <> ? LIMIT 3`).bind(tax.replace(/\s/g, ""), exceptId ?? 0).all<any>();
+    for (const x of r.results) out.push({ ...x, field: "taxCode" });
+  }
+  return out;
+}
+async function checkSupplierGroup(db: D1Database, groupId: number | null | undefined) {
+  if (!groupId) return;
+  if (!(await db.prepare(`SELECT id FROM supplier_groups WHERE id = ?`).bind(groupId).first())) throw new AppError(422, "invalid_group", "Nhóm nhà cung cấp không tồn tại");
+}
 
 productRoutes.get("/suppliers", requirePerm("inventory.view"), async (c) => {
   const q = c.req.query("q")?.trim();
   const { limit, cursor } = pageParams(c);
+  const where = ["s.id > ?"];
   const binds: unknown[] = [cursor];
-  if (q) binds.push(`%${q}%`, `%${q}%`);
-  const { results } = await c.env.DB
-    .prepare(`${supplierSel} WHERE id > ? ${q ? "AND (name LIKE ? OR code LIKE ?)" : ""} ORDER BY id LIMIT ?`)
-    .bind(...binds, limit + 1)
-    .all<any>();
-  return c.json({ items: results.slice(0, limit).map((r) => ({ ...r, active: !!r.active })), nextCursor: results.length > limit ? results[limit - 1].id : null });
+  if (q) {
+    where.push("(s.name LIKE ? OR s.code LIKE ? OR s.phone LIKE ? OR s.tax_code LIKE ?)");
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  // DX-5: bộ chọn (phiếu nhập, PO) chỉ lấy NCC đang giao dịch bằng ?activeOnly=1; mặc định vẫn trả cả NCC ngừng (kèm cờ active) cho màn quản lý
+  if (c.req.query("activeOnly") === "1") where.push("s.active = 1");
+  if (c.req.query("kind") === "goods" || c.req.query("kind") === "service") (where.push("s.kind = ?"), binds.push(c.req.query("kind")));
+  if (c.req.query("groupId")) (where.push("s.group_id = ?"), binds.push(Number(c.req.query("groupId"))));
+  const role = c.get("user").role;
+  const { results } = await c.env.DB.prepare(`${supplierSel} WHERE ${where.join(" AND ")} ORDER BY s.id LIMIT ?`).bind(...binds, limit + 1).all<any>();
+  return c.json({ items: results.slice(0, limit).map((r) => supplierOut(r, role)), nextCursor: results.length > limit ? results[limit - 1].id : null });
 });
 productRoutes.post("/suppliers", requirePerm("inventory.write"), async (c) => {
   const db = c.env.DB;
   const b = await parseBody(c, supplierBody);
+  await checkSupplierGroup(db, b.groupId);
+  if (!b.allowDuplicate) {
+    const dup = await supplierDuplicates(db, b, null);
+    if (dup.length) throw conflict("duplicate_supplier_contact", "Số điện thoại hoặc mã số thuế đã có ở nhà cung cấp khác", { duplicates: dup });
+  }
   const code = b.code ?? (await nextCode(db, "NCC"));
   await guarded(
     () =>
       db.batch([
         db
-          .prepare(`INSERT INTO suppliers(code, name, phone, address, tax_code, payment_terms_days, active) VALUES (?,?,?,?,?,?,?)`)
-          .bind(code, b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0),
-        auditStmt(c, { action: "supplier.create", entity: "supplier", entityId: code, after: { ...b, code } }),
+          .prepare(
+            `INSERT INTO suppliers(code, name, phone, address, tax_code, payment_terms_days, active, group_id, kind, contact_name, zalo, email, bank_code, bank_account, bank_holder, note, early_pay_days, early_pay_discount_bp, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+          )
+          .bind(code, b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0, b.groupId ?? null, b.kind, b.contactName ?? null, b.zalo ?? null, b.email ?? null, b.bankCode ?? null, b.bankAccount ?? null, b.bankHolder ?? null, b.note ?? null, b.earlyPayDays ?? null, b.earlyPayDiscountBp ?? null),
+        auditStmt(c, { action: "supplier.create", entity: "supplier", entityId: code, after: { ...b, code, bankAccount: b.bankAccount ? "***" : null } }),
       ]),
     "Mã nhà cung cấp đã tồn tại",
   );
-  const row = await db.prepare(`${supplierSel} WHERE code = ?`).bind(code).first<any>();
-  return c.json({ ...row, active: !!row.active }, 201);
+  const row = await db.prepare(`${supplierSel} WHERE s.code = ?`).bind(code).first<any>();
+  return c.json(supplierOut(row, c.get("user").role), 201);
 });
 productRoutes.put("/suppliers/:id", requirePerm("inventory.write"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const b = await parseBody(c, supplierBody.omit({ code: true }));
-  const cur = await db.prepare(`${supplierSel} WHERE id = ?`).bind(id).first<any>();
+  const cur = await db.prepare(`${supplierSel} WHERE s.id = ?`).bind(id).first<any>();
   if (!cur) throw notFound();
+  await checkSupplierGroup(db, b.groupId);
+  if (!b.allowDuplicate) {
+    const dup = await supplierDuplicates(db, b, id);
+    if (dup.length) throw conflict("duplicate_supplier_contact", "Số điện thoại hoặc mã số thuế đã có ở nhà cung cấp khác", { duplicates: dup });
+  }
+  const { allowDuplicate: _ad, ...rest } = b;
+  void _ad;
   await db.batch([
     db
-      .prepare(`UPDATE suppliers SET name=?, phone=?, address=?, tax_code=?, payment_terms_days=?, active=? WHERE id=?`)
-      .bind(b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0, id),
-    auditStmt(c, { action: "supplier.update", entity: "supplier", entityId: id, before: cur, after: b }),
+      .prepare(
+        `UPDATE suppliers SET name=?, phone=?, address=?, tax_code=?, payment_terms_days=?, active=?, group_id=?, kind=?, contact_name=?, zalo=?, email=?, bank_code=?, bank_account=?, bank_holder=?, note=?, early_pay_days=?, early_pay_discount_bp=? WHERE id=?`,
+      )
+      .bind(b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0, b.groupId ?? null, b.kind, b.contactName ?? null, b.zalo ?? null, b.email ?? null, b.bankCode ?? null, b.bankAccount ?? null, b.bankHolder ?? null, b.note ?? null, b.earlyPayDays ?? null, b.earlyPayDiscountBp ?? null, id),
+    // đổi MST khi đã có hoá đơn: lịch sử giữ trong nhật ký (edge case 16)
+    auditStmt(c, { action: "supplier.update", entity: "supplier", entityId: id, before: { ...cur, bankAccount: cur.bankAccount ? "***" : null }, after: { ...rest, bankAccount: rest.bankAccount ? "***" : null } }),
   ]);
-  const row = await db.prepare(`${supplierSel} WHERE id = ?`).bind(id).first<any>();
-  return c.json({ ...row, active: !!row.active });
+  const row = await db.prepare(`${supplierSel} WHERE s.id = ?`).bind(id).first<any>();
+  return c.json(supplierOut(row, c.get("user").role));
 });
 
 productRoutes.get("/locations", requirePerm("inventory.view"), async (c) => {

@@ -11,6 +11,7 @@ import { cleanupGuardsStmt } from "./services/guard";
 import { sweepStaleDrafts } from "./services/online-ops";
 import { reconcileSepay } from "./services/sepay-reconcile";
 import { runPoCutoffIfDue } from "./services/po";
+import { runAllGroups } from "./services/customer-groups";
 import { cancelStaleCodOrders } from "../shop/worker/lib/cod-expiry";
 import { staleShiftAlerts } from "./services/shift-cash";
 
@@ -83,6 +84,7 @@ export async function runScheduled(event: ScheduledController, env: Env) {
     .run();
   // A-17: lô vừa hết hạn đang giữ cho đơn → đổi sang lô tốt NGAY (không đợi 08:00 — giao buổi sáng sớm không xuất lô quá hạn)
   await step("swap_expired_reservations", () => swapBadReservationsAllStores(env.DB));
+  await step("customer_groups", () => runAllGroups(env.DB)); // N3: nhóm khách tự động (thêm/bỏ theo điều kiện, audit từng lần chuyển)
   await step("retention", () => runRetention(env)); // C-29: GPS > 12 tháng, PII nhân viên nghỉ > 24 tháng
   await step("backup", () => backupToR2(env)); // C-06: lỗi sao lưu được ghi log, không chặn bước khác
 }

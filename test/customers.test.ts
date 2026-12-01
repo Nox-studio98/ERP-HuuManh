@@ -66,7 +66,7 @@ describe("customers", () => {
     expect(mg.body.phone).toBe("0901234567");
     const list = await api("warehouse", "GET", "/api/v1/customers?type=b2b&q=PII");
     expect(list.body.items[0].phone).toBe("090****567");
-    expect(list.body.items[0].debt).toEqual({ balance: 0, overdueAmount: 0 });
+    expect(list.body.items[0].debt).toMatchObject({ balance: 0, overdueAmount: 0, overdueCount: 0, overLimit: false });
     expect((await api("cashier", "GET", "/api/v1/customers")).status).toBe(403);
   });
 

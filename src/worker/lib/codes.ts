@@ -40,3 +40,15 @@ export const PREFIX = {
   cashIn: "PT",
   cashOut: "PC",
 } as const;
+
+/** N11: mã khách lẻ ngắn KL-0132 (dãy doc_sequences 'KL','-'); bỏ qua số đã bị mã khác chiếm. Mã cũ KL-yyyymmdd-nnnn giữ nguyên. */
+export async function nextRetailCode(db: D1Database): Promise<string> {
+  for (let i = 0; i < 50; i++) {
+    const r = await db
+      .prepare(`INSERT INTO doc_sequences(prefix, day, seq) VALUES ('KL','-',1) ON CONFLICT(prefix, day) DO UPDATE SET seq = seq + 1 RETURNING seq`)
+      .first<{ seq: number }>();
+    const code = `KL-${String(r!.seq).padStart(4, "0")}`;
+    if (!(await db.prepare(`SELECT 1 FROM customers WHERE code = ?`).bind(code).first())) return code;
+  }
+  throw new Error("Không sinh được mã khách lẻ");
+}

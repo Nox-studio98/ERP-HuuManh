@@ -141,14 +141,14 @@ try {
   step("Màn thật (1440): chọn khách → nguồn Ảnh bảng → bước tải ảnh (4 bước)");
   await go(d.page, "/b2b-orders/bulk");
   await pick(d.page, name);
-  await d.page.getByRole("tab", { name: "Ảnh bảng" }).click();
+  await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
   await d.page.getByText("Kéo ảnh bảng vào đây").waitFor();
   assert((await d.page.locator(".bk-steps .bk-step").count()) === 4, "nguồn Ảnh bảng có thanh 4 bước");
   assert((await d.page.locator('.bk-steps .bk-step[aria-current="step"]').innerText()).includes("Tải ảnh"), "đang ở bước Tải ảnh");
   await shot(d.page, "a-desktop-tai-anh.png");
-  await d.page.getByRole("tab", { name: "Tin nhắn Zalo" }).click();
+  await d.page.getByRole("button", { name: "Tin nhắn Zalo" }).click();
   assert((await d.page.locator(".bk-steps .bk-step").count()) === 3, "nguồn khác vẫn 3 bước");
-  await d.page.getByRole("tab", { name: "Ảnh bảng" }).click();
+  await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
 
   step("Tải ảnh → trình duyệt dò lưới (3 cột chi nhánh, 5 dòng) → Đọc ảnh");
   await d.page.getByLabel("Chọn ảnh bảng").setInputFiles({ name: "bang.png", mimeType: "image/png", buffer: png });
@@ -212,7 +212,7 @@ try {
   assert(goods === expect, `tiền hàng của lô = ${goods} (mong ${expect}: Bí xanh 8, Khoai tây 9 sau khi duyệt)`);
   assert(det.liveTotal === dets.reduce((s, o) => s + o.total, 0) && det.liveTotal >= goods, `tổng lô = tổng các đơn (đã gồm thuế): ${det.liveTotal}`);
   await d.page.getByRole("button", { name: /^Xem lô/ }).click();
-  await d.page.getByRole("tab", { name: "Lô đã nhập", selected: true }).waitFor();
+  await d.page.getByRole("button", { name: "Lô đã nhập" }).waitFor();
   await d.page.getByText(`Lô ${batches[0].id}`).first().waitFor();
   await shot(d.page, "f-desktop-lo-da-nhap.png");
   assert((await apiGet(d.ctx, "/bulk-import/image-status")).usedToday >= 1, "đã tính 1 lần đọc ảnh vào hạn mức ngày");
@@ -223,7 +223,7 @@ try {
   await login(m.page);
   await go(m.page, "/b2b-orders/bulk");
   await pick(m.page, `Chuỗi Ảnh Bảng M ${RUN}`);
-  await m.page.getByRole("tab", { name: "Ảnh bảng" }).click();
+  await m.page.getByRole("button", { name: "Ảnh bảng" }).click();
   await m.page.getByText("Kéo ảnh bảng vào đây").waitFor();
   await m.page.locator(".bk-steps").evaluate((e) => e.scrollIntoView({ block: "start" }));
   await m.page.evaluate(() => window.scrollBy(0, -80));
