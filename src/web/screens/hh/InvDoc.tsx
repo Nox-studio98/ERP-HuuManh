@@ -25,15 +25,13 @@ import { DOC_STATUS, DOC_TYPES, fmtDate, fmtDateTime, qtyText, unitLabel, withSh
 import { useUnitMap } from "../../units";
 import { useCan } from "../../store";
 import { Dot, Modal, Num, SideSheet, nf, pctBp, useNarrow, vnd } from "./kit";
-import { AttachmentsPanel, BulkCountDialog } from "./InventoryExt";
+import { AttachmentsPanel, BulkCountDialog, useWasteThresholds } from "./InventoryExt";
 import { LineAdder, REASONS } from "./InvLine";
 import { docDot } from "./InvDocs";
 import CountImportSheet from "../CountImport";
 
 const pname = (x: any) => x.productName ?? x.name ?? `#${x.productId}`;
 const WIDTH: Record<string, number> = { count: 980, receipt: 900, transfer: 900, waste: 800, internal_use: 760 };
-/** Mức mặc định của `waste.photo_required_vnd` và `approval.waste_pct_bp`; chỉ để nhắc trước, server mới là nơi quyết định. */
-const PHOTO_VND = 500_000, WASTE_WARN_BP = 500;
 
 /** Nạp tồn hiện tại của các lô (tối đa 5 trang) để cảnh báo "đã bán thêm sau khi chụp số liệu" và % hao hụt của lô. */
 function useLotMap(on: boolean, key: unknown) {
@@ -187,6 +185,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
   const lines: any[] = d?.lines ?? [];
   const costOk = can("prices.view_cost");
   const writer = can("inventory.write");
+  const { photoVnd: PHOTO_VND, wasteBp: WASTE_WARN_BP } = useWasteThresholds(type === "waste");
   const lotMap = useLotMap(!!d && (type === "count" || type === "waste") && (d.status === "draft" || d.status === "pending_approval"), d?.id);
 
   const act = async (what: "post" | "cancel") => {
@@ -242,7 +241,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
     name, lotCol,
     { key: "q", header: "SL huỷ", align: "end", width: pixel(110), renderCell: (l) => qtyText(l.qtyShown ?? l.qtyMilli, l.unit) },
     { key: "why", header: "Lý do", width: pixel(100), renderCell: (l) => REASONS.find((r) => r[0] === l.reason)?.[1] ?? l.reason ?? "—" },
-    ...(lotMap.size ? [{ key: "pct", header: "% hao của lô", align: "end", width: pixel(120), renderCell: (l: any) => { const p = lotWaste(l); return p == null ? "—" : <Num tone={p >= WASTE_WARN_BP ? "orange" : undefined}>{pctBp(p)}</Num>; } }] as TableColumn<any>[] : []),
+    ...(lotMap.size ? [{ key: "pct", header: "% hao của lô", align: "end", width: pixel(120), renderCell: (l: any) => { const p = lotWaste(l); return p == null ? "—" : <Num tone={WASTE_WARN_BP > 0 && p >= WASTE_WARN_BP ? "orange" : undefined}>{pctBp(p)}</Num>; } }] as TableColumn<any>[] : []),
     ...(costOk ? [{ key: "val", header: "Giá trị vốn", align: "end", width: pixel(120), renderCell: (l: any) => vnd(money(l)) }] as TableColumn<any>[] : []),
     ...del_,
   ] : type === "receipt" ? [
@@ -307,9 +306,9 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
         {d.transferStatus === "in_transit" ? <Banner status="info" title="Hàng đang đi đường" description="Chưa bán được ở nguồn lẫn đích." endContent={writer ? <Button size="sm" variant="primary" label="Nhận hàng" icon={<ArrowRightIcon />} onClick={() => setReceiving(true)} /> : undefined} container="section" collapsible={false} /> : null}
         {d.transferStatus === "received" ? <Banner status="success" title={`Đã nhận hàng lúc ${fmtDateTime(d.receivedAt)}`} container="section" collapsible={false} /> : null}
       </>) : null}
-      {type === "waste" && editable && wasteValue >= PHOTO_VND && !(d.attachments ?? []).length ? <Banner status="warning" title={`Giá trị huỷ ${vnd(wasteValue)} từ ${vnd(PHOTO_VND)}: bắt buộc có ảnh chứng từ`} description="Đính ảnh bên dưới trước khi ghi sổ." container="section" collapsible={false} /> : null}
+      {type === "waste" && editable && PHOTO_VND > 0 && wasteValue >= PHOTO_VND && !(d.attachments ?? []).length ? <Banner status="warning" title={`Giá trị huỷ ${vnd(wasteValue)} từ ${vnd(PHOTO_VND)}: bắt buộc có ảnh chứng từ`} description="Đính ảnh bên dưới trước khi ghi sổ." container="section" collapsible={false} /> : null}
       {type === "waste" && editable && hasQuarantine && !(d.attachments ?? []).length ? <Banner status="warning" title="Có lô cách ly: bắt buộc có ảnh chứng từ" container="section" collapsible={false} /> : null}
-      {type === "waste" && editable && maxWaste >= WASTE_WARN_BP ? <Banner status="warning" title={`Hao hụt lũy kế của lô lên tới ${pctBp(maxWaste)} lượng nhập, có thể cần duyệt`} description="Vượt ngưỡng hao hụt, phiếu sẽ chuyển quản lý duyệt trước khi trừ kho." container="section" collapsible={false} /> : null}
+      {type === "waste" && editable && WASTE_WARN_BP > 0 && maxWaste >= WASTE_WARN_BP ? <Banner status="warning" title={`Hao hụt lũy kế của lô lên tới ${pctBp(maxWaste)} lượng nhập, có thể cần duyệt`} description="Vượt ngưỡng hao hụt, phiếu sẽ chuyển quản lý duyệt trước khi trừ kho." container="section" collapsible={false} /> : null}
       {editable && writer ? (
         <HStack gap={2} wrap="wrap">
           {!adding ? <Button size={narrow ? "sm" : "md"} variant={type === "count" ? undefined : "primary"} icon={<Icon icon={Plus} />} label="Thêm dòng (quét / tìm)" onClick={() => setAdding(true)} /> : null}
@@ -326,7 +325,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
         </HStack>
       ) : null}
       {type === "waste" && costOk && lines.length ? <HStack hAlign="end"><Text weight="semibold">{`Tổng giá trị huỷ theo giá vốn: ${vnd(wasteValue)}`}</Text></HStack> : null}
-      {type === "waste" ? <AttachmentsPanel docId={d.id} editable={d.status === "draft" || d.status === "pending_approval"} attachments={d.attachments ?? []} onChanged={reload} /> : null}
+      {type === "waste" ? <AttachmentsPanel docId={d.id} editable={d.status === "draft" || d.status === "pending_approval"} attachments={d.attachments ?? []} onChanged={reload} photoVnd={PHOTO_VND} wasteBp={WASTE_WARN_BP} /> : null}
       {type === "receipt" && d.status === "posted" && d.supplierId && writer ? <HStack><Button icon={<Icon icon={Undo2} />} label="Trả hàng NCC" onClick={() => setReturning(true)} /></HStack> : null}
     </VStack>
   );

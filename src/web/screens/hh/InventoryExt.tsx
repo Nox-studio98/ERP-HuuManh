@@ -179,8 +179,20 @@ export function BulkCountDialog({ docId, onClose, onDone }: { docId: number; onC
   );
 }
 
+/** M18. Ngưỡng huỷ hàng đang áp dụng (ảnh chứng từ từ giá trị, hao hụt cần duyệt) đọc từ cài đặt thật; 0 = tắt. Chỉ để nhắc trước, server quyết định. */
+export function useWasteThresholds(on: boolean) {
+  const [t, setT] = useState<{ photoVnd: number; wasteBp: number }>({ photoVnd: 0, wasteBp: 0 });
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    get("/stock/waste-thresholds", undefined, { silent: true }).then((r: any) => { if (live) setT({ photoVnd: r.photoRequiredVnd ?? 0, wasteBp: r.wastePctBp ?? 0 }); }).catch(() => {});
+    return () => { live = false; };
+  }, [on]);
+  return t;
+}
+
 /** N17. Ảnh chứng từ phiếu huỷ: tải lên (chụp bằng điện thoại), xem, xoá khi chưa ghi sổ. */
-export function AttachmentsPanel({ docId, editable, attachments, onChanged }: { docId: number; editable: boolean; attachments: any[]; onChanged: () => void }) {
+export function AttachmentsPanel({ docId, editable, attachments, onChanged, photoVnd, wasteBp }: { docId: number; editable: boolean; attachments: any[]; onChanged: () => void; photoVnd: number; wasteBp: number }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const up = async (f: File) => {
@@ -199,7 +211,7 @@ export function AttachmentsPanel({ docId, editable, attachments, onChanged }: { 
               onRemove={editable ? async (e) => { e.stopPropagation(); try { await del(`/stock-docs/${docId}/attachments/${a.id}`, undefined, { silent: true }); onChanged(); } catch (er) { toast(er instanceof ApiError ? er.message : "Không xoá được", "error"); } } : undefined} />;
           })}
         </HStack>
-      ) : <Text type="supporting">Chưa có ảnh. Huỷ giá trị từ 500.000 ₫ hoặc huỷ lô cách ly bắt buộc có ảnh trước khi ghi sổ.</Text>}
+      ) : <Text type="supporting">{`Chưa có ảnh. ${photoVnd > 0 ? `Huỷ giá trị từ ${vnd(photoVnd)} hoặc huỷ` : "Huỷ"} lô cách ly bắt buộc có ảnh trước khi ghi sổ.${wasteBp > 0 ? ` Hao hụt lũy kế của lô vượt ${pctBp(wasteBp)} lượng nhập cần quản lý duyệt.` : ""}`}</Text>}
     </VStack>
   );
 }
