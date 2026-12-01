@@ -1,4 +1,4 @@
-// Kho (M14–M18): tab Lô – HSD, báo cáo hao hụt, gộp/sao chép phiếu kiểm kê, đếm theo nhóm, ảnh chứng từ xuất huỷ.
+// Kho (M14–M18): tab Lô – HSD, báo cáo hao hụt, đếm theo nhóm, ảnh chứng từ xuất huỷ.
 import { useEffect, useRef, useState } from "react";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -10,12 +10,12 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
-import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Camera, Copy, Merge, Search, Trash2 } from "lucide-react";
+import { Camera, Search } from "lucide-react";
 import { ApiError, del, get, items, post } from "../../api";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
@@ -113,28 +113,6 @@ export function WasteReport() {
   );
 }
 
-/** N15. Gộp nhiều phiếu kiểm kê nháp thành một: cùng một lô không cộng dồn, lấy số của phiếu lập sau. */
-export function MergeCountDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [docs, setDocs] = useState<any[] | null>(null), [sel, setSel] = useState<string[]>([]), [busy, setBusy] = useState(false), [res, setRes] = useState<any>(null);
-  useEffect(() => { get("/stock-docs", { type: "count", status: "draft", limit: 50 }, { silent: true }).then((r) => setDocs(items<any>(r).filter((x) => !x.mergedInto))).catch(() => setDocs([])); }, []);
-  return (
-    <Modal onClose={res ? onDone : onClose} width={560} title="Gộp phiếu kiểm kê" subtitle="Chỉ gộp được phiếu kiểm kê nháp chưa gộp"
-      footer={res ? <Button variant="primary" label="Xong" onClick={onDone} /> : <><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label={`Gộp ${sel.length} phiếu`} icon={<Icon icon={Merge} />} isLoading={busy} isDisabled={sel.length < 2} onClick={async () => {
-        setBusy(true);
-        try { setRes(await post("/stock-docs/merge-count", { ids: sel.map(Number) }, { silent: true })); } catch (e) { toast(e instanceof ApiError ? e.message : "Không gộp được", "error"); } finally { setBusy(false); }
-      }} /></>}>
-      {res ? (<>
-        <Banner status="success" title={`Đã tạo phiếu ${res.code} từ ${res.merged.join(", ")}`} description={`${res.lines.length} dòng. Phiếu gốc giữ nguyên nhưng không ghi sổ được nữa.`} container="section" collapsible={false} />
-        {res.conflicts.length ? <Banner status="warning" title={`${res.conflicts.length} lô được đếm ở nhiều phiếu với số khác nhau`} description="Hệ thống lấy số của phiếu lập sau cùng, không cộng dồn. Kiểm tra lại các lô này trước khi ghi sổ." container="section" collapsible={false} /> : null}
-      </>) : docs === null ? <Skeleton height={100} index={0} /> : !docs.length ? <EmptyState isCompact title="Không có phiếu kiểm kê nháp" description="Tạo ít nhất hai phiếu kiểm kê nháp để gộp." /> : (
-        <CheckboxList label="Phiếu kiểm kê nháp" value={sel} onChange={setSel} density="compact">
-          {docs.map((x) => <CheckboxListItem key={x.id} value={String(x.id)} label={x.code} description={`${fmtDateTime(x.createdAt)}${x.lockLots ? " · khoá lô" : ""}`} />)}
-        </CheckboxList>
-      )}
-    </Modal>
-  );
-}
-
 /** N15. Thêm vào phiếu kiểm kê mọi lô của một nhóm hàng tại vị trí kiểm. */
 export function BulkCountDialog({ docId, onClose, onDone }: { docId: number; onClose: () => void; onDone: () => void }) {
   const [groups, setGroups] = useState<Group[]>([]), [g, setG] = useState<string | null>(null), [fill, setFill] = useState("system"), [busy, setBusy] = useState(false);
@@ -152,15 +130,6 @@ export function BulkCountDialog({ docId, onClose, onDone }: { docId: number; onC
   );
 }
 
-/** Sao chép phiếu (kiểm kê chụp lại số hệ thống lúc sao chép). */
-export function CopyDocButton({ docId, onCopied }: { docId: number; onCopied: (id: number) => void }) {
-  const [busy, setBusy] = useState(false);
-  return <Button size="sm" label="Sao chép phiếu" icon={<Icon icon={Copy} />} isLoading={busy} onClick={async () => {
-    setBusy(true);
-    try { const r: any = await post(`/stock-docs/${docId}/copy`, {}, { silent: true }); toast(`Đã tạo phiếu ${r.code}${r.skipped?.length ? ` (bỏ ${r.skipped.length} dòng không còn hợp lệ)` : ""}`, "ok"); onCopied(r.id); } catch (e) { toast(e instanceof ApiError ? e.message : "Không sao chép được", "error"); } finally { setBusy(false); }
-  }} />;
-}
-
 /** N17. Ảnh chứng từ phiếu huỷ: tải lên (chụp bằng điện thoại), xem, xoá khi chưa ghi sổ. */
 export function AttachmentsPanel({ docId, editable, attachments, onChanged }: { docId: number; editable: boolean; attachments: any[]; onChanged: () => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -175,12 +144,11 @@ export function AttachmentsPanel({ docId, editable, attachments, onChanged }: { 
         {editable ? <><input ref={input} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) up(f); e.target.value = ""; }} /><Button size="sm" label="Chụp / thêm ảnh" icon={<Icon icon={Camera} />} isLoading={busy} onClick={() => input.current?.click()} /></> : null}</HStack>
       {attachments.length ? (
         <HStack gap={2} wrap="wrap">
-          {attachments.map((a) => (
-            <VStack key={a.id} gap={1} hAlign="center">
-              <a href={`/api/v1/stock-docs/${docId}/attachments/${a.id}`} target="_blank" rel="noreferrer"><img src={`/api/v1/stock-docs/${docId}/attachments/${a.id}`} alt="Ảnh chứng từ" width={96} height={96} style={{ objectFit: "cover", borderRadius: 8 }} /></a>
-              {editable ? <Button size="sm" variant="ghost" isIconOnly label="Xoá ảnh" icon={<Icon icon={Trash2} />} onClick={async () => { try { await del(`/stock-docs/${docId}/attachments/${a.id}`, undefined, { silent: true }); onChanged(); } catch (e) { toast(e instanceof ApiError ? e.message : "Không xoá được", "error"); } }} /> : null}
-            </VStack>
-          ))}
+          {attachments.map((a) => {
+            const url = `/api/v1/stock-docs/${docId}/attachments/${a.id}`;
+            return <Thumbnail key={a.id} src={url} alt="Ảnh chứng từ" label="Ảnh chứng từ" showRemoveOn="always" onClick={() => window.open(url, "_blank", "noopener")}
+              onRemove={editable ? async (e) => { e.stopPropagation(); try { await del(`/stock-docs/${docId}/attachments/${a.id}`, undefined, { silent: true }); onChanged(); } catch (er) { toast(er instanceof ApiError ? er.message : "Không xoá được", "error"); } } : undefined} />;
+          })}
         </HStack>
       ) : <Text type="supporting">Chưa có ảnh. Huỷ giá trị từ 500.000 ₫ hoặc huỷ lô cách ly bắt buộc có ảnh trước khi ghi sổ.</Text>}
     </VStack>
