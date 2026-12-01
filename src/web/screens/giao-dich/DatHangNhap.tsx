@@ -42,7 +42,7 @@ const q3 = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDi
 const ymdVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- hộp thoại lý do / phản hồi NCC / cọc
-function ReasonDialog({ title, confirm, danger, onClose, onSubmit, hint }: { title: string; confirm: string; danger?: boolean; hint?: string; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
+export function ReasonDialog({ title, confirm, danger, onClose, onSubmit, hint }: { title: string; confirm: string; danger?: boolean; hint?: string; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   return (

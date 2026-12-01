@@ -12,6 +12,7 @@ import { get, post } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
+import { ReasonDialog } from "./DatHangNhap";
 import { dmy, KpiRow, LoadingBody, Money, Note, PageShell, vnd } from "./kit";
 
 type Row = Record<string, any>;
@@ -25,6 +26,7 @@ export default function TuNcc() {
   const [sub, setSub] = useState<any>(null);
   const [rev, setRev] = useState(0);
   const [err, setErr] = useState(false);
+  const [rejecting, setRejecting] = useState<Row | null>(null);
   useEffect(() => { setErr(false); get("/supplier-submissions").then(setSub).catch(() => setErr(true)); }, [rev]);
   useEffect(() => { setQuotes(null); get("/supplier-quotes", { date }, { silent: true }).then((r) => setQuotes(r.items ?? [])).catch(() => setQuotes([])); }, [date]);
   const costView = can("prices.view_cost");
@@ -63,7 +65,7 @@ export default function TuNcc() {
             { key: "t", header: "Tổng", width: pixel(130), align: "end", renderCell: (r) => <Money n={r.total} bold /> },
             { key: "a", header: "", width: pixel(210), renderCell: (r) => can("purchasing.approve") ? (
               <HStack gap={1}><Button label="Nhận vào" variant="primary" size="sm" onClick={async () => { await post(`/supplier-invoice-uploads/${r.id}/accept`, {}); toast("Đã đưa vào Hoá đơn đầu vào", "ok"); setRev((x) => x + 1); }} />
-                <Button label="Từ chối" variant="ghost" size="sm" onClick={async () => { const why = prompt("Lý do từ chối hoá đơn?"); if (!why || why.trim().length < 3) return; await post(`/supplier-invoice-uploads/${r.id}/reject`, { reason: why.trim() }); setRev((x) => x + 1); }} /></HStack>) : null },
+                <Button label="Từ chối" variant="ghost" size="sm" onClick={() => setRejecting(r)} /></HStack>) : null },
           ]} />
         ) : (
           <Table<Row> data={sub.balanceDisputes} idKey="period" density="compact" dividers="rows" verticalAlign="middle" emptyState={<Note>Chưa có NCC nào báo lệch số dư.</Note>} columns={[
@@ -75,6 +77,7 @@ export default function TuNcc() {
           ]} />
         )}
       </VStack>
+      {rejecting ? <ReasonDialog title={`Từ chối hoá đơn ${rejecting.invoiceNo}`} confirm="Từ chối hoá đơn" danger onClose={() => setRejecting(null)} onSubmit={async (reason) => { await post(`/supplier-invoice-uploads/${rejecting.id}/reject`, { reason }); toast("Đã từ chối hoá đơn", "ok"); setRev((x) => x + 1); }} /> : null}
     </PageShell>
   );
 }

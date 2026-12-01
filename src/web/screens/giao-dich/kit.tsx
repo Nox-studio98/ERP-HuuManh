@@ -29,7 +29,7 @@ import { Search, Columns3, Inbox, Filter } from "lucide-react";
 import { money } from "../../format";
 
 export const useCompact = () => useMediaQuery("(max-width: 768px)");
-export const vnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + " ₫");
+export const vnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + "\u00a0₫");
 export const kg = (milli: number | null | undefined) => (milli == null ? "—" : (milli / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 }));
 export const dmy = (iso?: string | null) => {
   if (!iso) return "—";
