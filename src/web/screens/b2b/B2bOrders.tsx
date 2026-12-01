@@ -1,5 +1,5 @@
 import { usePath } from "../../router";
-import Recurring from "./Recurring";
+import Recurring from "../donsi/Recurring";
 import BulkImport from "./bulk/BulkImport";
 import OrderList from "../donsi/OrderList";
 import OrderForm from "../donsi/OrderForm";
