@@ -17,7 +17,7 @@ let bad = 0;
 const sql = (s) => { const f = join(ROOT, ".wrangler", "kh-shots.sql"); mkdirSync(join(ROOT, ".wrangler"), { recursive: true }); writeFileSync(f, s.join(";\n") + ";\n"); try { execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--persist-to", PERSIST, `--file=${f}`], { cwd: ROOT, stdio: "pipe" }); } catch (e) { console.error(String(e.stdout) + String(e.stderr)); throw e; } };
 const browser = await chromium.launch();
 async function open(w, h, mobile) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: mobile ? 2 : 1, isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.DPR ?? (mobile ? 2 : 1)), isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
   const page = await ctx.newPage(); page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => { console.error("pageerror", e.message); bad++; });
   page.on("response", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/") && r.status() >= 400 && !/\/auth\/me$|by-branch$/.test(u.pathname)) console.error("  http", r.status(), u.pathname); });

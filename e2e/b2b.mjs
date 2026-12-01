@@ -27,6 +27,7 @@ function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert:
 const allowed = [];
 const allow = (status, re, why, optional = false) => allowed.push({ status, re, why, used: 0, optional, sticky: false });
 const allowAlways = (status, re, why) => allowed.push({ status, re, why, used: 0, optional: true, sticky: true });
+allowAlways(404, /\/debts\/customers\/\d+\/by-branch$/, "API công nợ theo chi nhánh (nhóm đơn sỉ #45) chưa có trên main: giao diện ẩn khối này");
 
 function watch(page, who) {
   page.on("console", (m) => {

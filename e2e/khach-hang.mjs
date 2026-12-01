@@ -70,7 +70,7 @@ try {
     const x = dlg(page);
     await x.getByLabel("Họ tên").fill(`Khách UI ${RUN}`);
     await x.getByLabel("Số điện thoại").fill((await call("get", `/customers/${sạch.id}`)).phone);
-    await x.getByText(/Trùng khách/).waitFor();
+    await x.getByText(/Trùng khách/).first().waitFor();
     assert(await x.getByRole("button", { name: "Lưu", exact: true }).isDisabled(), "trùng SĐT khách lẻ → khoá Lưu");
     await x.getByLabel("Số điện thoại").fill(phoneNew);
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
@@ -133,7 +133,7 @@ try {
   {
     const x = dlg(page);
     await x.getByLabel("Tên nhóm").fill(`Mua nhiều ${RUN}`);
-    await x.getByRole("button", { name: "Tự thêm và bỏ" }).click();
+    await x.getByRole("radio", { name: "Tự thêm và bỏ" }).click();
     await x.getByRole("button", { name: "Thêm điều kiện" }).click();
     await typeNum(page, x.getByLabel("Giá trị").first(), 400000);
     await x.getByText(/Có \d+ khách đủ điều kiện/).waitFor();
@@ -145,12 +145,12 @@ try {
   assert(grp && grp.updateMode === "add_remove" && grp.rule.all[0].value === 400000, "API: nhóm tự động đã tạo đúng điều kiện");
   await go(page, `/customer-groups/${grp.id}`);
   await page.getByRole("button", { name: "Đủ điều kiện" }).first().click();
-  await page.getByText(nợ.name).waitFor();
+  await page.getByRole("link", { name: nợ.name }).waitFor();
   assert(true, "tab Đủ điều kiện liệt kê khách đạt ngưỡng");
 
   step("Gộp khách trùng: so sánh rồi gộp");
   await go(page, "/khach-hang/gop-trung");
-  await page.getByText("Hồ sơ giữ lại").waitFor();
+  await page.getByRole("heading", { name: "Hồ sơ giữ lại" }).waitFor();
   await page.getByRole("button", { name: "Gộp hai hồ sơ" }).click();
   await page.waitForURL(/\/khach-hang\/\d+$/);
   const merged = (await call("get", "/customers?status=merged&limit=50")).items;
