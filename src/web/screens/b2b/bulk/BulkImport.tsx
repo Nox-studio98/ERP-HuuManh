@@ -1,10 +1,17 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { get } from "../../../api";
-import { Button, Select, Input, Segmented, useAsync } from "../../../components/ui";
-import { PageHeader } from "../../../components/list";
+import { Button, Select, useAsync } from "../../../components/ui";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Text } from "@astryxdesign/core/Text";
+import { Button as AButton } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Trang, VStack } from "../../donsi/kit";
 import { money, todayVN } from "../../../format";
 import { setQuery } from "../../../router";
-import { Back, CustomerSelect, type CustomerLite } from "../kit";
+import { CustomerSelect, type CustomerLite } from "../kit";
 import ChatMode from "./ChatMode";
 import NamingTab from "./NamingTab";
 import SheetMode from "./SheetMode";
@@ -117,36 +124,44 @@ export default function BulkImport() {
   ];
 
   return (
-    <div className="stack">
-      <Back to="/b2b-orders" label="Đơn sỉ" />
-      <PageHeader title="Nhập đơn hàng loạt" subtitle="Dán tin nhắn Zalo, bảng Excel hoặc tải ảnh bảng của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn." />
-      <div className="bk-tabs" role="tablist" aria-label="Nhập đơn hàng loạt">
-        {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
-            {t.label}{t.badge ? <span className="bk-count" aria-label={`${t.badge} tên chờ xử lý`}>{t.badge}</span> : null}
-          </button>
-        ))}
-      </div>
+    <Trang title="Nhập đơn hàng loạt" hint="Dán tin nhắn Zalo, bảng Excel hoặc tải ảnh bảng của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn."
+      actions={<AButton label="Đơn sỉ" variant="ghost" href="/b2b-orders" />}
+      footer={bar && tab === "entry" ? (
+            <div className="bk-bar" role="region" aria-label="Tóm tắt đơn">
+              <div className="kv"><span>Dòng</span><b>{bar.rows}</b></div>
+              <div className="kv"><span>Tạm tính</span><b>{money(bar.subtotal)}</b></div>
+              <div className="kv"><span>Còn xử lý</span><b className={bar.pending ? "warn" : undefined}>{bar.pending ? `${bar.pending} dòng` : "Xong"}</b></div>
+              <span className="grow" />
+              <Button size="lg" loading={bar.busy} disabled={bar.pending > 0 || bar.rows === 0} onClick={bar.onCreate}>{bar.createLabel ?? "Tạo đơn"}</Button>
+            </div>
+      ) : undefined}>
+    <VStack gap={4}>
+      <TabList value={tab} onChange={(v) => setTab(v as TabId)} hasDivider>
+        {tabs.map((t) => <Tab key={t.id} value={t.id} label={t.label} endContent={t.badge ? <Badge variant="warning" label={String(t.badge)} /> : undefined} />)}
+      </TabList>
 
       {tab === "entry" && (
         <>
-          <div className="card flat">
-            <div className="bk-entry">
+          <Card padding={4}>
+            <Grid columns={{ minWidth: 240, repeat: "fit" }} gap={4}>
               <CustomerSelect value={customer ? { id: customer.id, name: customer.name, code: customer.code } : null} onChange={pickCustomer} label="Khách sỉ" />
-              <div className="stack" style={{ gap: 4 }}>
-                <Input label="Ngày giao" type="date" min={todayVN()} value={date} onChange={(e) => setDate(e.target.value)} />
-                {weekday && <span className="hint">{weekday}</span>}
-              </div>
-              <div className="field"><span className="lbl">Nguồn đơn</span>
-                <Segmented value={source} onChange={setSource} options={SOURCES.map((s) => ({ v: s.id, label: s.label }))} />
-              </div>
-            </div>
+              <VStack gap={1}>
+                <DateInput label="Ngày giao" value={date as any} onChange={(v: any) => v && setDate(v)} />
+                {weekday && <Text type="supporting" size="xsm">{weekday}</Text>}
+              </VStack>
+              <VStack gap={1}>
+                <Text weight="semibold" size="sm">Nguồn đơn</Text>
+                <TabList value={source} onChange={(v) => setSource(v as SourceId)} size="sm">
+                  {SOURCES.map((x) => <Tab key={x.id} value={x.id} label={x.label} />)}
+                </TabList>
+              </VStack>
+            </Grid>
             {customer && addrs.length > 1 && source === "chat" && (
               <div style={{ marginTop: "var(--s-3)", maxWidth: 520 }}>
                 <Select label="Địa chỉ giao" value={addrId} onChange={(e) => setAddr(e.target.value)}>{addrs.map((a: any) => <option key={a.id} value={a.id}>{a.label} — {a.address}</option>)}</Select>
               </div>
             )}
-          </div>
+          </Card>
 
           <div className="bk-steps" aria-label="Các bước">
             {STEPS[source].map((s, i) => {
@@ -162,15 +177,6 @@ export default function BulkImport() {
             <Src key={`${customer.id}:${source}`} customerId={customer.id} customer={customer} deliveryDate={date} addressId={addrId} setBar={setBar} setStep={setStep} openBatch={openBatch} />
           )}
 
-          {bar && (
-            <div className="bk-bar" role="region" aria-label="Tóm tắt đơn">
-              <div className="kv"><span>Dòng</span><b>{bar.rows}</b></div>
-              <div className="kv"><span>Tạm tính</span><b>{money(bar.subtotal)}</b></div>
-              <div className="kv"><span>Còn xử lý</span><b className={bar.pending ? "warn" : undefined}>{bar.pending ? `${bar.pending} dòng` : "Xong"}</b></div>
-              <span className="grow" />
-              <Button size="lg" loading={bar.busy} disabled={bar.pending > 0 || bar.rows === 0} onClick={bar.onCreate}>{bar.createLabel ?? "Tạo đơn"}</Button>
-            </div>
-          )}
         </>
       )}
       {tab === "naming" && <NamingTab onChanged={summary.reload} />}
@@ -196,6 +202,7 @@ export default function BulkImport() {
           <BatchesTab key={`${openId ?? ""}:${customer?.id ?? 0}:${allBatches}`} customerId={allBatches ? undefined : customer?.id} openId={openId ?? undefined} />
         </div>
       )}
-    </div>
+    </VStack>
+    </Trang>
   );
 }
