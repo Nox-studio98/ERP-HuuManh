@@ -143,12 +143,13 @@ try {
   step("Báo giá từ khách → thêm hàng → lưu → gửi (PDF)");
   await o.page.getByRole("link", { name: "Tạo báo giá" }).click();
   await o.page.getByRole("button", { name: "Lưu báo giá" }).waitFor();
-  await o.page.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
-  await o.page.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+  // Giao diện Astryx: ô "Tìm hàng", bấm kết quả để thêm
+  await o.page.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
+  await o.page.getByRole("button", { name: /Táo Envy/ }).first().click();
   await o.page.getByLabel("Số lượng Táo Envy").waitFor();
   assert((await o.page.getByLabel("Số lượng Táo Envy").inputValue()) === "", "báo giá: dòng mới có số lượng TRỐNG");
   assert(await o.page.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "chưa nhập số lượng → khoá Lưu báo giá");
-  await o.page.getByLabel("Số lượng Táo Envy").fill("10");
+  await fillNum(o.page.getByLabel("Số lượng Táo Envy"), "10");
   await o.page.getByText("143.000").first().waitFor();
   assert(true, "hiện giá bảng sỉ cấp 1 = 143.000 ₫/kg khi chọn hàng");
   await o.page.getByRole("button", { name: "Lưu báo giá" }).click();
@@ -174,7 +175,7 @@ try {
   console.log("  --- mẫu tin báo giá ---\n" + qv.split("\n").map((x) => "  | " + x).join("\n"));
   await o.page.getByTestId("msg-send").click();
   await toastOk(o.page, /Đã sao chép tin nhắn/);
-  await dlg(o.page).getByRole("button", { name: "Đóng" }).click();
+  await dlg(o.page).getByRole("button", { name: "Xong", exact: true }).click();
 
   // ============ 5. Chuyển thành đơn ============
   step("Chuyển báo giá thành đơn → kiểm hạn mức → giữ hàng");
@@ -459,13 +460,14 @@ try {
     step("Báo giá + Đơn lặp dùng lưới mới, thuế theo dòng; sửa mã khách / mã chi nhánh");
     await go(pg, `/quotes?new=${cid}`);
     const qd = pg.getByRole("dialog", { name: "Tạo báo giá" });
-    await qd.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
-    await qd.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+    await qd.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
+    await qd.getByRole("button", { name: /Táo Envy/ }).first().click();
     await qd.getByLabel("Số lượng Táo Envy").waitFor();
     assert(await qd.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "báo giá: thiếu số lượng → khoá Lưu");
     await dsShot(pg, "bao-gia-thieu-so-luong-1440.png");
-    await qd.getByLabel("Số lượng Táo Envy").fill("4");
-    await qd.getByLabel("Thuế suất Táo Envy").selectOption("800");
+    await fillNum(qd.getByLabel("Số lượng Táo Envy"), "4");
+    await qd.getByRole("combobox", { name: "Thuế Táo Envy" }).click();
+    await pg.getByRole("option", { name: "8%", exact: true }).click();
     await dsShot(pg, "bao-gia-du-1440.png");
     await qd.getByRole("button", { name: "Lưu báo giá" }).click();
     await pg.getByTestId("quote-totals").waitFor();
@@ -480,16 +482,17 @@ try {
     // --- đơn lặp
     await go(pg, "/b2b-orders/lap");
     await pg.getByTestId("recurring").waitFor();
-    await pg.getByRole("button", { name: "+ Mẫu đơn lặp" }).first().click();
+    await pg.getByRole("button", { name: "Tạo mẫu lặp", exact: true }).first().click();
     const rd = pg.getByRole("dialog", { name: "Mẫu đơn lặp mới" });
-    await rd.getByPlaceholder("Gõ tên, mã hoặc SĐT khách…").fill(`Khách thuế ${RUN}`);
-    await rd.getByRole("option", { name: new RegExp(`Khách thuế ${RUN}`) }).click();
+    await rd.getByRole("button", { name: /Chọn khách/ }).click();
+    await pg.getByRole("option", { name: new RegExp(`Khách thuế ${RUN}`) }).click();
     await rd.getByRole("button", { name: "T2", exact: true }).click();
-    await rd.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
-    await rd.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
+    await rd.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
+    await rd.getByRole("button", { name: /Táo Envy/ }).first().click();
     assert(await rd.getByRole("button", { name: "Lưu", exact: true }).isDisabled(), "đơn lặp: thiếu số lượng → khoá Lưu");
-    await rd.getByLabel("Số lượng Táo Envy").fill("2");
-    await rd.getByLabel("Thuế suất Táo Envy").selectOption("500");
+    await fillNum(rd.getByLabel("Số lượng Táo Envy"), "2");
+    await rd.getByRole("combobox", { name: "Thuế Táo Envy" }).click();
+    await pg.getByRole("option", { name: "5%", exact: true }).click();
     await dsShot(pg, "don-lap-1440.png");
     await rd.getByRole("button", { name: "Lưu", exact: true }).click();
     await toastOk(pg, /Đã tạo mẫu đơn lặp/);
@@ -569,7 +572,7 @@ try {
   await go(o.page, "/debts");
   await o.page.getByText(custName).first().waitFor();
   await shot(o.page, "cong-no.png");
-  await o.page.getByText("Phải trả, phiếu, nhắc nợ…").first().click();
+  await o.page.getByText(/^Phải trả, /).first().click();
   await o.page.getByRole("tab", { name: "Phải trả" }).click();
   await o.page.getByText("Còn phải trả").first().waitFor();
   await o.page.getByRole("tab", { name: "Nhắc nợ" }).click();
@@ -611,12 +614,32 @@ try {
   await o.page.locator(".dt-card").filter({ hasText: /Phát hành HĐĐT/ }).first().waitFor();
   assert((await o.page.locator("input[type=password]").count()) === 0, "màn Tích hợp không có ô nhập secret");
   await go(o.page, "/quotes");
-  await o.page.locator(".dt-card").filter({ hasText: quoteCode }).first().waitFor();
+  await o.page.getByText(quoteCode).first().waitFor();
   await go(o.page, "/b2b-orders");
   await o.page.getByText(orderCode).first().waitFor();
   await go(o.page, "/deliveries");
   await o.page.getByText("Cần soạn").first().waitFor();
   ok("Báo giá / Đơn sỉ / Soạn & giao / NCC / Tích hợp / Ngân hàng hiển thị đúng");
+
+  // ============ 13b. Trả hàng sỉ (giao diện Astryx) ============
+  step("Trả hàng sỉ: chọn dòng, SL ≤ đã giao, lý do, xem trước → hoá đơn điều chỉnh liên kết hoá đơn gốc");
+  await go(o.page, `/b2b-orders/${orderId}`);
+  await o.page.getByRole("button", { name: "Trả hàng", exact: true }).click();
+  {
+    const r = dlg(o.page);
+    await r.getByTestId("return-dialog").waitFor();
+    await r.getByRole("checkbox", { name: /Táo Envy/ }).check();
+    await fillNum(r.getByLabel(/^SL trả/), "99");
+    await r.getByText("Số lượng trả vượt số đã giao").first().waitFor();
+    assert(await r.getByRole("button", { name: "Lập hoá đơn điều chỉnh" }).isDisabled(), "trả vượt số đã giao → khoá nút lập hoá đơn điều chỉnh");
+    await fillNum(r.getByLabel(/^SL trả/), "1");
+    await r.getByText("Xem trước hoá đơn điều chỉnh").waitFor();
+    await dsShot(o.page, "tra-hang-1440.png");
+    await r.getByRole("button", { name: "Lập hoá đơn điều chỉnh" }).click();
+  }
+  await o.page.waitForURL(/\/invoices\?id=\d+/);
+  const adj = (await apiGet(o.ctx, `/b2b/orders/${orderId}`)).invoices.find((i) => i.kind === "adjustment");
+  assert(adj && adj.total < 0, `đã lập hoá đơn điều chỉnh ${adj?.code} (${adj?.total})`);
 
   // ============ 14. Ảnh desktop ============
   step("Ảnh desktop (Công nợ, Đơn sỉ)");
