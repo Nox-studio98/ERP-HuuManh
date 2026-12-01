@@ -13,6 +13,7 @@ import { QuickAddDialog } from "./ban-le/QuickAdd";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { MobileCart } from "./ban-le/MobileCart";
+import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
 import { Switch } from "@astryxdesign/core/Switch";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
@@ -68,11 +69,16 @@ export default function Pos() {
 }
 
 function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boolean }) {
-  const [cash, setCash] = useState(0), [busy, setBusy] = useState(false), [byDenom, setByDenom] = useState(false), [denoms, setDenoms] = useState<Denoms>({});
+  const mobile = useMobile(); // ≤ 768px: màn mở ca riêng (P6), mặc định đếm theo mệnh giá bằng nút −/+
+  const [cash, setCash] = useState(0), [busy, setBusy] = useState(false), [byDenom, setByDenom] = useState(mobile), [denoms, setDenoms] = useState<Denoms>({});
   const auth = useAuth();
   const last = useAsync(async () => { try { return (await get("/shifts/last", undefined, { silent: true }))?.shift ?? null; } catch { return null; } }, []);
   const l = last.data;
   const open = async () => { setBusy(true); try { await post("/shifts/open", { openingCash: cash, ...(byDenom ? { denoms: Object.fromEntries(Object.entries(denoms).filter(([, n]) => n > 0)) } : {}) }); toast("Đã mở ca", "ok"); window.dispatchEvent(new Event("hm:shift")); onOpened(); } catch {} finally { setBusy(false); } };
+  if (mobile) {
+    return <MobileOpenShift storeLine={`${auth.user?.storeName ? auth.user.storeName + " · " : ""}${auth.user?.fullName ?? ""}`} allowed={allowed} busy={busy} last={l ?? null} lastLoading={last.loading}
+      byDenom={byDenom} onByDenom={(v) => { setByDenom(v); if (v) setCash(denomsTotal(denoms)); }} denoms={denoms} onDenoms={(d) => { setDenoms(d); setCash(denomsTotal(d)); }} cash={cash} onCash={setCash} onOpen={open} />;
+  }
   return (
     <div className="hero-panel">
       <div className="hero-grid">

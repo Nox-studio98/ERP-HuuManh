@@ -80,7 +80,7 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand").waitFor();
+  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor();
 };
 const tabBadge = async (page, i) => {
   const n = page.getByTestId(`pos-tab-${i}`).locator(".pos-tab-n");
@@ -157,7 +157,7 @@ try {
     assert((await tabBadge(page, 1)) === 1, "sang tab 2: tab 1 vẫn giữ hàng");
     await addProduct(page, "Bưởi da xanh");
     await showCart(page);
-    assert(digits(await page.locator(".grand").innerText()) === 65000, "tab 2 tổng 65.000 (chỉ có Bưởi, không lẫn hàng tab 1)");
+    assert(digits(await page.locator(".grand, [data-testid=m-cart-total]").first().innerText()) === 65000, "tab 2 tổng 65.000 (chỉ có Bưởi, không lẫn hàng tab 1)");
     await shot(page, `pos-kv-e2e-${tag}-tabs.png`);
     const code = await payCash(page);
     const ord = await findOrder(o.ctx, code);
@@ -168,11 +168,16 @@ try {
     await page.getByLabel("Tìm sản phẩm").waitFor();
     assert((await tabBadge(page, 1)) === 1, "tải lại trang: tab 1 còn hàng");
     await showCart(page);
-    const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
-    assert((await qtyIn.inputValue()) === "2", "tải lại trang: Dưa lưới số lượng 2");
+    if (big) {
+      const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
+      assert((await qtyIn.inputValue()) === "2", "tải lại trang: Dưa lưới số lượng 2");
+    } else {
+      // điện thoại: dòng giỏ (P2) ghi "2 trái × …"; sửa số lượng ở BottomSheet
+      assert(/^2 trái/.test((await page.getByTestId("m-cart-lines").innerText()).split("\n").find((x) => /trái ×/.test(x)) ?? ""), "tải lại trang: Dưa lưới số lượng 2 (giỏ điện thoại)");
+    }
     // dọn: bỏ giỏ tab 1 để các bước sau bắt đầu sạch
     await page.getByRole("button", { name: "Xoá giỏ" }).click();
-    if (!big) await page.getByRole("button", { name: /← Thêm hàng/ }).click().catch(() => {});
+    if (!big) await page.getByRole("button", { name: /← Thêm hàng|Quay lại chọn hàng/ }).click().catch(() => {});
   };
   await flowTabs(o.page, "1440", true);
 
@@ -283,15 +288,25 @@ try {
   const copyFlow = async (page, tag) => {
     step(`[${tag}] Đơn hàng → Sao chép: tab mới ở POS đúng hàng, đơn vị, số lượng`);
     await go(page, `/orders?open=${orderA.id}`);
-    await page.getByRole("button", { name: "Sao chép", exact: true }).waitFor();
+    const mob = tag === "390";
+    if (mob) await page.getByTestId("m-order-menu").getByRole("button").waitFor(); else await page.getByRole("button", { name: "Sao chép", exact: true }).waitFor();
     if (tag === "390") await noOverflow(page, "Đơn hàng (mở chi tiết)");
     await shot(page, `pos-kv-e2e-${tag}-don-hang.png`);
     const tabsBefore = await page.evaluate(() => JSON.parse(localStorage.getItem("hm_pos_tabs") ?? "{\"tabs\":[]}").tabs.length);
-    await page.getByRole("button", { name: "Sao chép", exact: true }).click();
+    if (mob) { await page.getByTestId("m-order-menu").getByRole("button").click(); await page.getByRole("menuitem", { name: "Sao chép sang hoá đơn mới" }).click(); }
+    else await page.getByRole("button", { name: "Sao chép", exact: true }).click();
     await page.waitForURL(/\/pos/);
-    await page.locator(".cartline").first().waitFor();
+    await (mob ? page.getByTestId("m-cart-lines") : page.locator(".cartline").first()).waitFor();
     await toastOk(page, /Đã sao chép hoá đơn/);
     assert((await tabCount(page)) === tabsBefore + 1, "sao chép mở thêm 1 tab mới");
+    if (mob) {
+      // điện thoại (P2): mỗi dòng ghi "số lượng đơn vị × giá"; đơn vị quy đổi và số lượng phải đúng
+      const t = await page.getByTestId("m-cart-lines").innerText();
+      assert(/Lê Hàn Quốc\s*\n?\s*2 thùng/.test(t) && /Táo Envy\s*\n?\s*1,25 kg/.test(t) && /Dưa lưới Đài Loan\s*\n?\s*3 trái/.test(t), `giỏ sao chép (ĐT): ${t.replace(/\n/g, " | ")}`);
+      assert(digits(await page.getByTestId("m-cart-total").innerText()) === fullA.total, `tổng giỏ sao chép = tổng đơn gốc (${fullA.total})`);
+      await shot(page, `pos-kv-e2e-${tag}-sao-chep.png`); await noOverflow(page, "POS giỏ sau sao chép");
+      return;
+    }
     assert((await page.locator(".cartline").count()) === 3, "tab mới có 3 dòng");
     const le = page.locator(".cartline", { hasText: "Lê Hàn Quốc" }), tao = page.locator(".cartline", { hasText: "Táo Envy" }), dua = page.locator(".cartline", { hasText: "Dưa lưới" });
     assert((await le.locator('select[aria-label="Đơn vị"]').inputValue()) === "thung" && (await le.getByLabel("Số lượng Lê Hàn Quốc").last().inputValue()) === "2", "Lê: 2 thùng (đúng đơn vị quy đổi và SỐ LƯỢNG = 2, không phải 20)");
@@ -307,8 +322,8 @@ try {
   const bulkFlow = async (page, tag, pickSeller, noteText) => {
     await go(page, "/orders");
     await page.getByRole("button", { name: "Chọn nhiều" }).click();
-    await page.locator(`input[aria-label="Chọn đơn ${orderC.code}"]:visible`).check();
-    await page.locator(`input[aria-label="Chọn đơn ${orderD.code}"]:visible`).check();
+    if (tag === "390") await page.getByRole("checkbox", { name: `Chọn đơn ${orderC.code}` }).check(); else await page.locator(`input[aria-label="Chọn đơn ${orderC.code}"]:visible`).check();
+    if (tag === "390") await page.getByRole("checkbox", { name: `Chọn đơn ${orderD.code}` }).check(); else await page.locator(`input[aria-label="Chọn đơn ${orderD.code}"]:visible`).check();
     await page.getByRole("region", { name: "Chọn nhiều đơn" }).getByText("2", { exact: true }).waitFor();
     if (tag === "390") await noOverflow(page, "Đơn hàng (chọn nhiều)");
     await shot(page, `pos-kv-e2e-${tag}-chon-nhieu.png`);
@@ -338,7 +353,7 @@ try {
   await login(m.page, OWNER.u, OWNER.p);
   await flowTabs(m.page, "390", false);
   await noOverflow(m.page, "POS (giỏ)");
-  await m.page.getByRole("button", { name: /← Thêm hàng/ }).click().catch(() => {});
+  await m.page.getByRole("button", { name: /← Thêm hàng|Quay lại chọn hàng/ }).click().catch(() => {});
   await noOverflow(m.page, "POS (danh sách hàng)");
 
   step("[ĐT 390] Lưới ảnh + lọc nhóm, không tràn ngang");

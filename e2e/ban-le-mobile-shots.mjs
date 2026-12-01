@@ -1,14 +1,14 @@
 // Ảnh màn điện thoại nhóm Bán lẻ (P2 giỏ, P4 danh sách hoá đơn, P5 chi tiết + chia sẻ, P6 mở/đóng ca) + thanh toán có Ví điện tử + PIN duyệt.
 //   npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/bl-m1 9621
 //   BASE=http://localhost:9621 PERSIST=.wrangler/bl-m1 OUT=/đường/dẫn node e2e/ban-le-mobile-shots.mjs
-// ONLY=p2,p4,... chỉ chụp một số phần. Ảnh 390×844 (DPR 2), riêng thanh toán Ví điện tử thêm 1440×900.
+// Lần đầu trên DB mới thêm SETUP=1 (nhập tồn kho, PIN, cài đặt). ONLY=p2,pay,pin,p4,p5,p6,pay1440 chọn phần cần chụp. Ảnh 390×844 (DPR 2), riêng thanh toán Ví điện tử thêm 1440×900.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const BASE = process.env.BASE ?? "http://localhost:9621";
 const OUT = process.env.OUT ?? "docs/screenshots/ban-le";
-const ONLY = (process.env.ONLY ?? "p2,p4,p5,p6,pay").split(",");
+const ONLY = (process.env.ONLY ?? "p2,pay,pin,p4,p5,p6,pay1440").split(",");
 const OWNER = { u: "chu", p: process.env.OWNER_PASS ?? "ChuCuaHang-2026" };
 const PW = "MatKhau-Moi-2026";
 mkdirSync(OUT, { recursive: true });
@@ -46,15 +46,25 @@ const mk = async (u, name) => { await send(o.ctx, "POST", "/users", { username: 
 const pwA = await mk("thungan3", "Thu ngân Mai");
 const mkOrder = (ctx, qty = 2, note) => send(ctx, "POST", "/pos/orders", { clientUuid: "ms-" + Math.random().toString(36).slice(2), lines: [{ productId: 10, unit: "trai", qty, ...(note ? { note } : {}) }, { productId: 1, unit: "kg", qty: 1.25 }], payments: [{ method: "cash", amount: 5_000_000 }] }).catch((e) => { console.log("order", e.message); return null; });
 const WEIGH = "Táo Envy";
+if (ONLY.includes("pay1440")) {
+  // thanh toán có Ví điện tử ở 1440 (nét gấp đôi)
+  await send(o.ctx, "POST", "/shifts/open", { openingCash: 500000 }).catch(() => {});
+  const s14 = await session({ ...desktop, deviceScaleFactor: 2 }, OWNER.u, OWNER.p); const w = s14.page; cur = w;
+  await go(w, "/pos");
+  await tryDo("thanh toán 1440", async () => {
+    await w.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
+    await w.locator(`button.ptile[aria-label="Thêm ${WEIGH}"]`).click();
+    await w.getByRole("button", { name: "1,5 kg" }).first().click(); await w.getByRole("button", { name: /^Thêm 1,5 kg/ }).click();
+    await w.getByRole("button", { name: /^Thanh toán/ }).click();
+    const d = w.getByRole("dialog", { name: "Thanh toán" }); await d.waitFor();
+    await d.getByLabel("Số tiền (Tiền mặt)").fill("217500"); await d.getByLabel("Số tiền (Ví điện tử)").fill("150000");
+    await snap(w, "thanh-toan-vi-1440");
+  });
+}
 
-// ---------- P6: mở ca (thu ngân chưa có ca) rồi P2 giỏ
+// ---------- P2 giỏ (thu ngân 3, mở ca bằng ô tiền)
 const s = await session(mobile, "thungan3", pwA); const p = s.page; cur = p;
 await go(p, "/pos");
-if (ONLY.includes("p6")) await tryDo("P6 mở ca", async () => {
-  await p.getByTestId("m-open-shift").waitFor();
-  await snap(p, "p6-mo-ca-390");
-  await p.getByRole("button", { name: "Đếm theo mệnh giá" }).click().catch(() => {});
-});
 await tryDo("mở ca", async () => {
   await p.getByRole("button", { name: "Mở ca", exact: true }).waitFor();
   await p.getByLabel(/Tiền đầu ca/).first().fill("500000").catch(() => {});
@@ -78,6 +88,29 @@ if (ONLY.includes("p2")) {
     await p.getByRole("button", { name: "Xong", exact: true }).click();
   });
 }
+if (ONLY.includes("pay") || ONLY.includes("pin")) {
+  await tryDo("thanh toán 390", async () => {
+    await p.getByRole("button", { name: /^Thanh toán/ }).click();
+    const d = p.getByRole("dialog", { name: "Thanh toán" }); await d.waitFor();
+    await d.getByLabel("Số tiền (Tiền mặt)").fill("217500");
+    await d.getByLabel("Số tiền (Ví điện tử)").fill("150000");
+    await snap(p, "thanh-toan-vi-390");
+    await p.evaluate(() => document.querySelector("dialog[open] [class*=content], dialog[open]")?.scrollTo?.(0, 0));
+  });
+  await tryDo("PIN duyệt 390", async () => {
+    const d = p.getByRole("dialog", { name: "Thanh toán" });
+    await d.getByRole("button", { name: "Quay lại" }).click();
+    await p.getByTestId("m-cart-lines").getByText("Táo Envy").click();
+    await p.getByLabel("Giảm giá (%)").fill("30"); await p.keyboard.press("Tab");
+    await p.getByRole("button", { name: "Xong", exact: true }).click();
+    await p.getByRole("button", { name: /^Thanh toán/ }).click();
+    const d2 = p.getByRole("dialog", { name: "Thanh toán" }); await d2.waitFor();
+    await d2.getByRole("button", { name: /^(Hoàn tất|Thử lại)/ }).click();
+    await d2.getByTestId("pos-approval").waitFor({ timeout: 8000 });
+    await d2.getByTestId("pin-approval").scrollIntoViewIfNeeded();
+    await snap(p, "pin-duyet-390");
+  });
+}
 if (ONLY.includes("p4") || ONLY.includes("p5")) {
   await mkOrder(s.ctx, 2, "chọn quả to"); await mkOrder(s.ctx, 1); const last = await mkOrder(s.ctx, 3);
   await go(p, "/orders");
@@ -99,5 +132,30 @@ if (ONLY.includes("p4") || ONLY.includes("p5")) {
     await dl.saveAs(join(OUT, "p5-anh-hoa-don.png")); console.log("  ảnh p5-anh-hoa-don");
   });
   void last;
+}
+if (ONLY.includes("p6")) {
+  const pw4 = await mk("thungan4", "Thu ngân Hải");
+  const s6 = await session(mobile, "thungan4", pw4); const q = s6.page; cur = q;
+  await go(q, "/pos");
+  await tryDo("P6 mở ca", async () => {
+    await q.getByTestId("m-open-shift").waitFor();
+    await snap(q, "p6-mo-ca-390");
+    for (const [d, n] of [[500000, 1], [200000, 1], [100000, 2], [50000, 1], [20000, 2]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("vi-VN")}` }).click();
+    await snap(q, "p6-mo-ca-dem-390");
+    await q.getByRole("button", { name: "Mở ca", exact: true }).click();
+    await q.getByLabel("Tìm sản phẩm").waitFor();
+  });
+  await tryDo("P6 đơn tiền mặt", async () => { await mkOrder(s6.ctx, 2); });
+  await go(q, "/shift-close");
+  await tryDo("P6 đóng ca", async () => {
+    await q.getByTestId("m-shift-close").waitFor();
+    await q.getByTestId("m-shift-total").waitFor();
+    for (const [d, n] of [[500000, 2], [200000, 1], [100000, 2], [50000, 1], [20000, 2], [10000, 1]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("vi-VN")}` }).click();
+    await q.evaluate(() => window.scrollTo(0, 0)); await snap(q, "p6-dong-ca-390");
+    await q.getByLabel(/Lý do chênh lệch/).fill("Trả nhầm tiền thừa 30.000 ₫").catch(() => {});
+    await q.getByLabel(/Giữ lại trong két/).fill("500000").catch(() => {});
+    await q.keyboard.press("Tab");
+    await q.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await snap(q, "p6-dong-ca-cuoi-390");
+  });
 }
 await browser.close();

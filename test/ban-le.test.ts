@@ -335,7 +335,9 @@ describe("Ví điện tử trên POS", () => {
     const pays = (await db().prepare(`SELECT method, amount, fund_id FROM payments WHERE order_id = ? ORDER BY id`).bind(o.body.id).all()).results as any[];
     expect(pays.find((p) => p.method === "ewallet")).toMatchObject({ amount: 60000, fund_id: 918 });
     expect(pays.find((p) => p.method === "cash")!.fund_id).not.toBe(918);
-    const sum = await api("cashier", "GET", `${V}/shifts/${cashierShift}/summary`);
+    const sid = (await db().prepare(`SELECT shift_id FROM orders WHERE id = ?`).bind(o.body.id).first<{ shift_id: number }>())!.shift_id;
+    const sum = await api("owner", "GET", `${V}/shifts/${sid}/summary`);
+    expect(sum.status).toBe(200);
     expect(sum.body.byPayment.find((r: any) => r.method === "ewallet")?.net).toBeGreaterThanOrEqual(60000);
     // thanh toán ví vượt tổng: máy chủ từ chối (chỉ tiền mặt được thừa)
     const over = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), lines: [line(1)], payments: [{ method: "ewallet", amount: 150000 }] });

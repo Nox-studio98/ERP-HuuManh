@@ -107,7 +107,7 @@ export function MobileCart(p: MobileCartProps) {
           <VStack gap={3}>
             <MoneyField label="Giảm giá cả đơn (₫)" value={p.discount} onChange={p.onDiscount} width="100%" />
             {p.sellers && p.sellers.length > 0 ? (
-              <Selector label="Người bán" value={p.sellerValue} onChange={(v) => v && p.onSeller(Number(v))} options={p.sellers.map((s) => ({ value: String(s.id), label: s.name }))} width="100%" />
+              <span data-testid="pos-seller"><Selector label="Người bán" value={p.sellerValue} onChange={(v) => v && p.onSeller(Number(v))} options={p.sellers.map((s) => ({ value: String(s.id), label: s.name }))} width="100%" /></span>
             ) : null}
             <span data-testid="pos-charges"><Button label="Thu khác (phí đóng gói…)" icon={<Icon icon={Plus} />} data-testid="pos-add-charge" width="100%" onClick={p.onAddCharge} /></span>
           </VStack>

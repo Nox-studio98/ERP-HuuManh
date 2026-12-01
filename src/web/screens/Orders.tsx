@@ -291,7 +291,7 @@ function MetaForm({ order, onCancel, onDone }: { order: any; onCancel: () => voi
   );
 }
 
-function MetaSheet({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: () => void }) {
+export function MetaSheet({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: () => void }) {
   const sellers = useSellerList();
   const [seller, setSeller] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   const nothing = !seller && !note.trim();

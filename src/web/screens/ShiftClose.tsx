@@ -17,18 +17,21 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Button as AxButton } from "@astryxdesign/core/Button";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
+import { MobileShiftClose } from "./ban-le/MobileShift";
+import { useMobile } from "./ban-le/mobile-kit";
 
 /** Báo cáo cuối ca (backend salesSummary): byChannel[{channel,orders,revenue}], byMethod[{method,amount}], topProducts[{productId,name,qtyMilli,revenue}] */
 type Row = { label: string; value: number; extra?: string };
 const rowsOf = (x: any, labelKey: string): Row[] => (Array.isArray(x) ? x.map((r) => ({ label: String(r[labelKey] ?? "—"), value: r.revenue ?? r.amount ?? 0, extra: r.qtyMilli != null ? qtyText(r.qtyMilli) : r.orders != null ? `${r.orders} đơn` : undefined })) : []);
 
 export default function ShiftClose() {
+  const mobile = useMobile(); // ≤ 768px: màn chốt ca riêng (P6); cùng dữ liệu và hành động
   const queue = useQueue(); // A-09: còn đơn offline chưa đồng bộ thì chưa được chốt ca
   const cur = useAsync(async () => { try { const r = await get("/shifts/current", undefined, { silent: true }); return r?.shift ?? (r?.id ? r : null); } catch { return null; } }, []);
   const [counted, setCounted] = useState(0), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   const [report, setReport] = useState<any>(null);
   // N8: đếm theo mệnh giá, giữ lại két, nộp phần còn lại về quỹ; N9: thu/chi két
-  const [byDenom, setByDenom] = useState(false), [denoms, setDenoms] = useState<Denoms>({}), [keep, setKeep] = useState<number | null>(null), [fundId, setFundId] = useState(""), [moveOpen, setMoveOpen] = useState(false);
+  const [byDenom, setByDenom] = useState(mobile), [denoms, setDenoms] = useState<Denoms>({}), [keep, setKeep] = useState<number | null>(null), [fundId, setFundId] = useState(""), [moveOpen, setMoveOpen] = useState(false);
   const funds = useAsync(async () => { try { return (await get("/shifts/deposit-funds", undefined, { silent: true })).items as { id: number; name: string }[]; } catch { return []; } }, []);
   const [srvExpected, setSrvExpected] = useState<number | undefined>();
   // Tổng kết theo hình thức thanh toán ngay trên màn chốt ca để đối chiếu máy POS thẻ / sao kê chuyển khoản
@@ -55,6 +58,20 @@ export default function ShiftClose() {
       }
     } finally { setBusy(false); }
   };
+  if (mobile) {
+    const exp = expected ?? sum.data?.cashFormula?.expected; // điện thoại: hiện chênh lệch ngay khi đếm (số dự kiến của máy chủ ở /shifts/:id/summary)
+    const needR = exp != null ? counted !== exp : needReason;
+    return (
+      <>
+        <MobileShiftClose shift={s} expected={exp} formula={sum.data?.cashFormula} byPayment={sum.data?.byPayment} counted={counted} onCounted={setCounted} byDenom={byDenom}
+          onByDenom={(v) => { setByDenom(v); if (v) setCounted(denomsTotal(denoms)); }} denoms={denoms} onDenoms={(d) => { setDenoms(d); setCounted(denomsTotal(d)); }}
+          keptCash={keptCash} onKeep={setKeep} deposit={deposit} fundId={fundId} onFund={setFundId} funds={funds.data ?? []} reason={reason} onReason={setReason} needReason={needR}
+          queueCount={queue.length} onSync={() => syncQueue(true)} onMove={() => setMoveOpen(true)} busy={busy} onBack={() => navigate("/pos")}
+          canClose={!(queue.length > 0 || (needR && reason.trim().length < 3) || (deposit > 0 && !fundId))} onClose={close} />
+        <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
+      </>
+    );
+  }
   return (
     <div className="hero-panel" style={{ maxWidth: 980 }}>
      <div className="hero-grid">

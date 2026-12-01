@@ -6,6 +6,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -24,7 +25,8 @@ import { rangeOf, usePagedList, type DateRange, type Preset } from "../../compon
 import { CHANNELS, METHODS, fmtDateTime, money } from "../../format";
 import { navigate, setQuery } from "../../router";
 import { useCan } from "../../store";
-import { OrderDetail, useSellers } from "../Orders";
+import { MetaSheet, OrderDetail, useSellers } from "../Orders";
+import { BulkVoidDialog } from "./VoidDialog";
 import { statusLabel, statusVariant } from "./MobileOrderView";
 import { MScreen } from "./mobile-kit";
 
@@ -41,6 +43,7 @@ export default function MobileOrders() {
   const [tab, setTab] = useState("all"), [sort, setSort] = useState("");
   const [show, setShowState] = useState<string[]>(loadShow);
   const [scan, setScan] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
   const sellers = useSellers();
   const effStatus = tab === "giao" ? "shipping" : tab === "huy" ? "cancelled" : status;
@@ -61,9 +64,15 @@ export default function MobileOrders() {
     </HStack>
   );
   const rows = list.rows;
+  const selectable = (o: any) => o.kind === "sale";
+  const toggle = (id: number) => setPicked((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
   return (
     <MScreen testId="m-orders" title="Hoá đơn"
-      right={<IconButton label="Quét mã hoá đơn" icon={<Icon icon={ScanLine} />} variant="ghost" onClick={() => setScan(true)} />}
+      right={<HStack gap={1} vAlign="center">
+        {can("orders.edit") ? <Button label={picking ? "Thoát chọn nhiều" : "Chọn nhiều"} size="sm" variant={picking ? "secondary" : "ghost"} onClick={() => (picking ? stopPicking() : setPicking(true))} /> : null}
+        <IconButton label="Quét mã hoá đơn" icon={<Icon icon={ScanLine} />} variant="ghost" onClick={() => setScan(true)} />
+      </HStack>}
       sub={<VStack gap={2}>
         <TextInput label="Tìm hoá đơn" isLabelHidden value={q} onChange={(v) => { setQ(v); setQuery({ q: v || undefined }); }} startIcon={<Icon icon={Search} />} placeholder="Mã hoá đơn, khách, SĐT, tên hàng…" />
         {chips}
@@ -95,7 +104,8 @@ export default function MobileOrders() {
                 show.includes("tt") && o.methods?.length ? o.methods.map((m: string) => METHODS[m] ?? m).join(" + ") : null,
               ].filter(Boolean).join(" · ");
               return (
-                <Item key={o.id} onClick={() => open(o.id)}
+                <Item key={o.id} onClick={() => (picking ? selectable(o) && toggle(o.id) : open(o.id))}
+                  startContent={picking ? <CheckboxInput label={`Chọn đơn ${o.code}`} isLabelHidden value={picked.has(o.id)} isDisabled={!selectable(o)} onChange={() => toggle(o.id)} /> : undefined}
                   label={<HStack gap={2} vAlign="center"><Text weight="semibold">{o.code}</Text><Badge label={statusLabel(o)} variant={statusVariant(o)} /></HStack>}
                   description={`${fmtDateTime(o.createdAt)}${info ? " · " + info : ""}`}
                   endContent={<Text weight="semibold" hasTabularNumbers>{o.kind === "return" ? "-" : ""}{money(o.total)}</Text>} />
@@ -104,7 +114,18 @@ export default function MobileOrders() {
           </VStack>
         )}
       {list.hasMore && !list.loading ? <Button label={list.loadingMore ? "Đang tải…" : "Xem thêm"} isDisabled={list.loadingMore} onClick={list.loadMore} width="100%" /> : null}
-      {can("pos.sell") ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos")} /></span> : null}
+      {picking ? (
+        <VStack gap={2} role="region" aria-label="Chọn nhiều đơn" className="m-foot">
+          <HStack hAlign="between" vAlign="center"><Text><b>{picked.size}</b> đơn đã chọn</Text><Button label="Bỏ chọn" size="sm" variant="ghost" isDisabled={!picked.size} onClick={() => setPicked(new Set())} /></HStack>
+          <HStack gap={2} wrap="wrap">
+            <Button label="Sửa người bán / ghi chú" isDisabled={!picked.size} onClick={() => setBulkOpen(true)} />
+            {can("pos.void") ? <Button label="Huỷ hàng loạt" variant="destructive" isDisabled={!picked.size} onClick={() => setBulkVoid(true)} /> : null}
+          </HStack>
+        </VStack>
+      ) : null}
+      <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); stopPicking(); }} />
+      {bulkOpen ? <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} /> : null}
+      {can("pos.sell") && !picking ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos")} /></span> : null}
       <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã hoá đơn"><Scanner onCode={(c) => { setQ(c); setQuery({ q: c }); setScan(false); }} /></Sheet>
     </MScreen>
   );
