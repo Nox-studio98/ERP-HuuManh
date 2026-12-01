@@ -13,7 +13,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { ApiError, post } from "../../api";
+import { ApiError, get, items, post } from "../../api";
+import { useAsync } from "../../components/ui";
 import { fmtDay, unitLabel } from "../../format";
 import { navigate } from "../../router";
 import { toast } from "../../components/toast";
@@ -34,6 +35,9 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
   const get_ = (id: number): RL => st[id] ?? { on: false, qty: 0, ly: LY_DO[0].value, khac: "", restock: true };
   const dat = (id: number, p: Partial<RL>) => setSt({ ...st, [id]: { ...get_(id), ...p } });
   const [mode, setMode] = useState("debt");
+  const [fundSel, setFundSel] = useState<Record<string, string>>({});
+  // quỹ để chi hoàn tiền (cần quyền xem quỹ; không có quyền → để máy chủ chọn quỹ mặc định theo cách hoàn)
+  const funds = useAsync(() => get("/funds", undefined, { silent: true }).then((r) => items<any>(r).filter((f) => f.active)).catch(() => [] as any[]), []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ code: string; msg: string } | null>(null);
 
@@ -44,6 +48,16 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
   const quaSo = d.lines.some((l: any) => get_(l.id).on && get_(l.id).qty > delivered(l) + 1e-9);
   const thieuLyDo = chosen.some((l: any) => { const x = get_(l.id); return (x.ly || x.khac).trim().length < 2; });
   const orig = d.invoices?.find((i: any) => i.kind === "sale");
+  const hoan = mode === "cash" || mode === "transfer";
+  const quyLoai = (funds.data ?? []).filter((f: any) => (mode === "cash" ? f.type === "cash" : f.type !== "cash" && ["bank", "ewallet"].includes(f.type)));
+  const quyId = hoan ? fundSel[mode] ?? (quyLoai[0] ? String(quyLoai[0].id) : "") : "";
+  const quyChon = quyLoai.find((f: any) => String(f.id) === quyId);
+  // còn nợ của hoá đơn gốc được trừ trước; phần vượt mới là tiền chi hoàn (khớp cách tính của máy chủ)
+  const conNo = Math.max(orig?.outstanding ?? 0, 0);
+  const giaTriTra = goods + vat;
+  const truNo = hoan ? Math.min(giaTriTra, conNo) : 0;
+  const soChi = hoan ? giaTriTra - truNo : 0;
+  const khongCoTien = hoan && giaTriTra > 0 && soChi <= 0;
   const quaHan = err?.code === "return_too_late" || err?.code === "restock_expired" || err?.code === "restock_lot_expired";
 
   const go = async () => {
@@ -51,9 +65,10 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
     try {
       const r: any = await post(`/b2b/orders/${d.id}/returns`, {
         lines: chosen.map((l: any) => { const x = get_(l.id); return { orderLineId: l.id, qty: x.qty, unit: l.unit, restock: l.isService ? false : x.restock, reason: (x.ly || x.khac).trim() }; }),
-        refund: { mode },
+        refund: hoan && quyId ? { mode, fundId: Number(quyId) } : { mode },
       }, { silent: true });
-      toast(`Đã lập hoá đơn điều chỉnh ${r.invoice.code} (${vnd(r.invoice.total)})${r.refund?.status === "failed" ? ". Hoàn tiền chưa thực hiện được, hoàn ở màn Công nợ" : ""}`, "ok");
+      const hoanTin = r.refund?.status === "done" ? `. Đã chi hoàn ${vnd(r.refund.amount)}` : r.refund?.status === "pending_approval" ? `. Phiếu chi hoàn ${vnd(r.refund.amount)} chờ duyệt, duyệt xong mới chi quỹ` : "";
+      toast(`Đã lập hoá đơn điều chỉnh ${r.invoice.code} (${vnd(r.invoice.total)})${hoanTin}`, "ok");
       onDone();
       if (r.invoice?.id) navigate(`/invoices?id=${r.invoice.id}`);
     } catch (e) {
@@ -79,7 +94,7 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
     <HStack gap={2} justify="end" align="center" wrap="wrap">
       {nho ? <Text weight="semibold" hasTabularNumbers>{vnd(goods + vat)}</Text> : null}
       <Button label="Bỏ qua" variant="ghost" onClick={onClose} />
-      <Button label="Lập hoá đơn điều chỉnh" variant="primary" isLoading={busy} isDisabled={busy || !chosen.length || quaSo || thieuLyDo} onClick={go} />
+      <Button label="Lập hoá đơn điều chỉnh" variant="primary" isLoading={busy} isDisabled={busy || !chosen.length || quaSo || thieuLyDo || khongCoTien || (hoan && !funds.loading && !!funds.data?.length && !quyId)} onClick={go} />
     </HStack>
   );
 
@@ -118,12 +133,27 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
           })}
         </VStack>
         <VStack gap={2}>
-          <HStack gap={2} align="center"><Heading level={6}>Cách hoàn</Heading><Badge variant="neutral" label={goods + vat > 0 ? "áp dụng cho phần dư có" : "chưa chọn hàng"} /></HStack>
+          <HStack gap={2} align="center"><Heading level={6}>Cách hoàn</Heading><Badge variant="neutral" label={goods + vat > 0 ? "hoàn tiền: phần vượt còn nợ" : "chưa chọn hàng"} /></HStack>
           <RadioList label="Cách hoàn" isLabelHidden value={mode} onChange={setMode}>
             <RadioListItem value="debt" label="Trừ vào công nợ" /><RadioListItem value="keep_credit" label="Giữ số dư có cho khách" />
             <RadioListItem value="cash" label="Hoàn tiền mặt" /><RadioListItem value="transfer" label="Hoàn chuyển khoản" />
           </RadioList>
-          {mode === "cash" || mode === "transfer" ? <Text type="supporting" size="xsm">Hoàn tiền là bước riêng sau phiếu trả: nếu chưa thực hiện được, số dư có vẫn nằm trên khách, hoàn ở màn Công nợ.</Text> : null}
+          {hoan ? (
+            <Card variant="muted" padding={3}>
+              <VStack gap={2}>
+                {(funds.data ?? []).length ? (
+                  <Selector label={mode === "cash" ? "Quỹ chi tiền mặt" : "Quỹ chuyển khoản"} size="sm" value={quyId} onChange={(v) => setFundSel({ ...fundSel, [mode]: v })} width={nho ? undefined : 260}
+                    options={quyLoai.map((f: any) => ({ value: String(f.id), label: f.name }))} />
+                ) : <Text type="supporting" size="xsm">Hệ thống sẽ chi từ quỹ {mode === "cash" ? "tiền mặt" : "ngân hàng"} mặc định.</Text>}
+                {(funds.data ?? []).length && !quyLoai.length ? <Banner status="warning" title={`Chưa có quỹ ${mode === "cash" ? "tiền mặt" : "ngân hàng"} đang dùng`} description="Chọn cách hoàn khác hoặc thêm quỹ ở màn Sổ quỹ." /> : null}
+                <HStack justify="between"><Text type="supporting" size="sm">Giá trị trả (gồm thuế)</Text><Text hasTabularNumbers size="sm">{vnd(giaTriTra)}</Text></HStack>
+                <HStack justify="between"><Text type="supporting" size="sm">Trừ vào công nợ hoá đơn {orig?.code ?? ""}</Text><Text hasTabularNumbers size="sm">{vnd(truNo)}</Text></HStack>
+                <HStack justify="between"><Text weight="semibold">Chi hoàn {mode === "cash" ? "tiền mặt" : "chuyển khoản"}{quyChon ? ` · ${quyChon.name}` : ""}</Text><Text weight="semibold" hasTabularNumbers>{vnd(soChi)}</Text></HStack>
+                {khongCoTien ? <Banner status="warning" title="Không có tiền để hoàn" description="Hoá đơn còn nợ lớn hơn giá trị trả: trả hàng chỉ trừ vào công nợ. Chọn Trừ vào công nợ." /> : null}
+                <Text type="supporting" size="xsm">Phiếu trả, hoá đơn điều chỉnh, trừ nợ và phiếu chi được ghi cùng lúc: lỗi thì không ghi gì. Chi vượt ngưỡng duyệt thì chờ duyệt, duyệt xong mới chi quỹ.</Text>
+              </VStack>
+            </Card>
+          ) : null}
         </VStack>
         {xemTruoc}
       </VStack>
