@@ -87,17 +87,19 @@ for (const tag of want) {
     await api("POST", `/stock-docs/${d.id}/post`);
   }
   await page.goto(BASE + "/inventory");
-  await page.getByRole("button", { name: "Xuất dùng nội bộ" }).click();
+  await page.getByRole("button", { name: "Lập phiếu" }).click();
+  await page.getByRole("menuitem", { name: "Xuất dùng nội bộ" }).click();
   await page.getByText("Lý do / mục đích sử dụng").waitFor();
   await page.getByLabel(/Lý do \/ mục đích/).fill("Làm hàng mẫu cho khách sỉ nhà hàng Biển Xanh");
   await shot("internal-use-1-tao-phieu");
   await page.getByRole("button", { name: "Tạo phiếu nháp" }).click();
   await page.getByText("Chưa có dòng nào").waitFor();
-  await page.getByRole("button", { name: /Thêm dòng/ }).click();
-  await page.getByLabel("Tìm hàng hoá").fill(`SHOT-${RUN}-IU`);
-  await page.locator("button.dt-card").first().click();
-  await page.getByLabel("Số lượng xuất dùng").fill("5");
-  await page.getByRole("button", { name: "Thêm dòng" }).last().click();
+  await page.getByRole("button", { name: "Thêm dòng (quét / tìm)" }).click();
+  await page.getByRole("textbox", { name: "Tìm hàng" }).fill(`SHOT-${RUN}-IU`);
+  await page.getByRole("button", { name: "Quýt đường" }).first().click();
+  const qtyIn = page.getByRole("spinbutton", { name: "Số lượng xuất dùng" });
+  await qtyIn.fill("5"); await qtyIn.blur();
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
   await page.getByText("Đã thêm dòng").waitFor().catch(() => {});
   await page.waitForTimeout(500);
   await shot("internal-use-2-fefo");

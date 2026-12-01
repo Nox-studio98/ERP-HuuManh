@@ -74,7 +74,12 @@ async function readUpload(c: Ctx) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const modeRaw = typeof form.mode === "string" ? form.mode : "skip";
   if (modeRaw !== "skip" && modeRaw !== "update") throw new AppError(422, "validation_error", "mode phải là skip hoặc update");
-  return { bytes, filename: file.name || "import", mode: modeRaw as ImportMode };
+  // N13: overwrite=name,group,... (chỉ hàng hoá, chỉ khi mode=update) — cột nào được ghi đè lên hàng đã có; bỏ trống = mọi cột có dữ liệu
+  const ovRaw = typeof form.overwrite === "string" ? form.overwrite : "";
+  const ALLOWED = new Set(["name", "group", "byWeight", "barcode", "origin", "shelfLife", "minStock", "price"]);
+  const ovList = ovRaw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (ovList.some((x) => !ALLOWED.has(x))) throw new AppError(422, "validation_error", "overwrite có cột không hợp lệ");
+  return { bytes, filename: file.name || "import", mode: modeRaw as ImportMode, overwrite: ovList.length ? new Set(ovList) : undefined };
 }
 
 async function sha256(bytes: Uint8Array) {
@@ -98,6 +103,7 @@ const summarize = (rows: { status: string; errors: string[] }[]) => ({
   exists: rows.filter((r) => r.status === "exists" && !r.errors.length).length,
   merged: rows.filter((r) => r.status === "merged" && !r.errors.length).length,
   error: rows.filter((r) => r.errors.length).length,
+  possibleDuplicate: rows.filter((r) => (r as any).possibleDuplicate && !r.errors.length).length,
 });
 
 importRoutes.post("/imports/:kind/preview", guard, async (c) => {
@@ -110,10 +116,11 @@ importRoutes.post("/imports/:kind/preview", guard, async (c) => {
 
 importRoutes.post("/imports/:kind/commit", guard, async (c) => {
   const d = kindDef(c);
-  const { bytes, filename, mode } = await readUpload(c);
+  const { bytes, filename, mode, overwrite } = await readUpload(c);
   const { a } = await analyze(c, d, bytes, filename);
   const fileHash = await sha256(bytes);
-  const built = a.build(mode, { fileHash, filename });
+  // overwrite đổi kết quả ghi → đưa vào khoá chống nhập lặp
+  const built = a.build(mode, { fileHash: overwrite ? `${fileHash}:${[...overwrite].sort().join("+")}` : fileHash, filename, overwrite });
   const errorRows = a.rows.filter((r) => r.errors.length).length;
   if (built.created + built.updated === 0) {
     throw new AppError(422, "nothing_to_import", errorRows ? "Không có dòng hợp lệ nào để ghi — hãy sửa các dòng lỗi rồi tải lại" : "Không có dòng nào cần ghi (tất cả đã tồn tại và đang chọn bỏ qua)", { skipped: built.skipped, errors: errorRows });

@@ -43,6 +43,7 @@ export function docShape(d: any) {
     discountAmount: d.discount_amount ?? 0, invoiceDate: d.invoice_date ?? null, payNowAmount: d.pay_now_amount ?? 0, payNowMethod: d.pay_now_method ?? null,
     payNowFundId: d.pay_now_fund_id ?? null, payReconStatus: d.pay_recon_status ?? "none", dupRefReason: d.dup_ref_reason ?? null, costAmount: d.cost_amount ?? 0,
     sourceDocId: d.source_doc_id ?? null,
+    mergedInto: d.merged_into ?? null, copiedFrom: d.copied_from ?? null,
   };
 }
 
@@ -74,7 +75,7 @@ export async function loadLines(db: D1Database, docId: number, role: Role) {
   }));
 }
 
-async function requireDraft(db: D1Database, id: number) {
+export async function requireDraft(db: D1Database, id: number) {
   const d = await loadDoc(db, id);
   if (d.status !== "draft") throw conflict("doc_not_draft", "Chứng từ không còn ở trạng thái nháp");
   return d;
@@ -117,7 +118,8 @@ inventoryRoutes.get("/stock-docs", requirePerm("inventory.view"), async (c) => {
 
 inventoryRoutes.get("/stock-docs/:id", requirePerm("inventory.view"), async (c) => {
   const d = await loadDoc(c.env.DB, Number(c.req.param("id")));
-  return c.json({ ...docShape(d), lines: await loadLines(c.env.DB, d.id, c.get("user").role) });
+  const { results: att } = await c.env.DB.prepare(`SELECT id, content_type AS contentType, size, created_by AS createdBy, created_at AS createdAt FROM stock_doc_attachments WHERE doc_id = ? ORDER BY id`).bind(d.id).all();
+  return c.json({ ...docShape(d), lines: await loadLines(c.env.DB, d.id, c.get("user").role), attachments: att });
 });
 
 const createDocBody = z.object({
@@ -208,8 +210,9 @@ inventoryRoutes.post("/stock-docs/:id/lines", requirePerm("inventory.write"), as
 
   if (type === "receipt") {
     const b = await parseBody(c, receiptLine);
-    const p = await db.prepare(`SELECT id, active, merged_into FROM products WHERE id = ?`).bind(b.productId).first<any>();
+    const p = await db.prepare(`SELECT id, active, merged_into, kind FROM products WHERE id = ?`).bind(b.productId).first<any>();
     if (!p || !p.active || p.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng không tồn tại hoặc đã ngừng kinh doanh");
+    if (p.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho");
     const f = await unitFactor(db, b.productId, b.unit);
     const qty = toMilli(b.qty, f);
     const docQty = b.docQty != null ? toMilli(b.docQty, f) : qty;
@@ -405,6 +408,7 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
   const db = c.env.DB;
   const u = c.get("user");
   const type = doc.type as DocType;
+  if (doc.merged_into != null) throw conflict("doc_merged", "Phiếu này đã được gộp sang phiếu khác, hãy xử lý phiếu gộp", { mergedInto: doc.merged_into });
   const { results: lines } = await db.prepare(`SELECT * FROM stock_doc_lines WHERE doc_id = ? ORDER BY id`).bind(doc.id).all<any>();
   if (!lines.length) throw new AppError(422, "empty_doc", "Chứng từ chưa có dòng nào");
   const now = new Date().toISOString();
@@ -432,7 +436,8 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
     const pp = await planReceiptPurchase(c, doc, lines);
     purchaseWarnings = pp.warnings;
     for (const l of lines) {
-      const prod = await db.prepare(`SELECT shelf_life_days, active, merged_into FROM products WHERE id = ?`).bind(l.product_id).first<any>();
+      const prod = await db.prepare(`SELECT shelf_life_days, active, merged_into, kind FROM products WHERE id = ?`).bind(l.product_id).first<any>();
+      if (prod?.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho", { lineId: l.id, productId: l.product_id });
       if (!prod || !prod.active || prod.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng đã ngừng kinh doanh hoặc đã gộp sang mã khác, không nhận hàng được", { lineId: l.id, productId: l.product_id, mergedInto: prod?.merged_into ?? null });
       const expires = l.expires_at ?? (prod?.shelf_life_days ? new Date(Date.now() + prod.shelf_life_days * 86400_000).toISOString() : null);
       const tmp = `TMP-${crypto.randomUUID()}`;
@@ -511,6 +516,16 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
     // B-03: vượt phần khả dụng nhưng còn trong tồn → thử chuyển phần giữ của đơn sang lô khác trước khi báo lỗi
     for (const [lotId, out] of outPerLot) lots.set(lotId, await ensureAvailable(db, lotId, out));
     if (type === "waste") {
+      // N17: huỷ giá trị lớn hoặc huỷ lô cách ly phải có ảnh chứng từ
+      const photoMin = await getSetting(db, "waste.photo_required_vnd", 500_000);
+      if (photoMin > 0) {
+        const wasteValue = lines.reduce((sum, l) => sum + val(lots.get(l.lot_id)!.unit_cost, l.qty_milli), 0);
+        const quarantined = lines.some((l) => lots.get(l.lot_id)!.status === "quarantine");
+        if (wasteValue >= photoMin || quarantined) {
+          const att = await db.prepare(`SELECT COUNT(*) n FROM stock_doc_attachments WHERE doc_id = ?`).bind(doc.id).first<{ n: number }>();
+          if (!att?.n) throw new AppError(422, "photo_required", quarantined && wasteValue < photoMin ? "Huỷ lô đang cách ly cần đính kèm ảnh chứng từ" : `Phiếu huỷ giá trị ${wasteValue}đ (từ ${photoMin}đ) cần đính kèm ảnh chứng từ`, { wasteValue, threshold: photoMin, quarantined });
+        }
+      }
       const pct = await getSetting(db, "approval.waste_pct_bp", 500);
       for (const [lotId, out] of outPerLot) {
         const lot = lots.get(lotId)!;
@@ -794,6 +809,7 @@ const lotShape = (l: any, seeCost: boolean) => ({
   supplierId: l.supplier_id, receiptDocId: l.receipt_doc_id, receivedAt: l.received_at, expiresAt: l.expires_at,
   qtyInMilli: l.qty_in_milli, qtyOnHandMilli: l.qty_on_hand_milli, qtyReservedMilli: l.qty_reserved_milli,
   status: l.status, quarantineReason: l.quarantine_reason ?? null, quarantinedAt: l.quarantined_at ?? null, expired: isExpired(l), ...(seeCost ? { unitCost: l.unit_cost } : {}),
+  ...(l.wasted_milli != null ? { wastedMilli: l.wasted_milli, wastePctBp: l.qty_in_milli > 0 ? Math.round((l.wasted_milli * 10000) / l.qty_in_milli) : 0 } : {}),
 });
 
 inventoryRoutes.get("/stock/lots", requirePerm("inventory.view"), async (c) => {
@@ -807,7 +823,7 @@ inventoryRoutes.get("/stock/lots", requirePerm("inventory.view"), async (c) => {
   const { limit, cursor } = pageParams(c);
   if (cursor) (where.push("l.id > ?"), binds.push(cursor));
   const { results } = await c.env.DB
-    .prepare(`SELECT l.*, p.name AS product_name FROM lots l JOIN products p ON p.id = l.product_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY l.id LIMIT ?`)
+    .prepare(`SELECT l.*, p.name AS product_name, (SELECT COALESCE(-SUM(m.qty_delta_milli),0) FROM stock_moves m WHERE m.lot_id = l.id AND m.move_type = 'waste') AS wasted_milli FROM lots l JOIN products p ON p.id = l.product_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY l.id LIMIT ?`)
     .bind(...binds, limit + 1)
     .all<any>();
   const seeCost = can(c.get("user").role, "prices.view_cost");
@@ -826,7 +842,9 @@ inventoryRoutes.get("/stock/card", requirePerm("inventory.view"), async (c) => {
   const opening = await db.prepare(`SELECT COALESCE(SUM(qty_delta_milli),0) q FROM stock_moves WHERE product_id IN ${fam} AND at < ?2`).bind(pid, fromUtc).first<{ q: number }>();
   const { results } = await db
     .prepare(
-      `SELECT m.*, l.lot_code FROM stock_moves m JOIN lots l ON l.id = m.lot_id
+      `SELECT m.*, l.lot_code,
+              CASE m.ref_type WHEN 'stock_doc' THEN (SELECT code FROM stock_docs WHERE id = m.ref_id) WHEN 'order' THEN (SELECT code FROM orders WHERE id = m.ref_id) END AS ref_code
+         FROM stock_moves m JOIN lots l ON l.id = m.lot_id
         WHERE m.product_id IN ${fam} AND m.at >= ?2 AND m.at < ?3 ORDER BY m.id`,
     )
     .bind(pid, fromUtc, toUtc)
@@ -836,7 +854,7 @@ inventoryRoutes.get("/stock/card", requirePerm("inventory.view"), async (c) => {
   const moves = results.map((m) => {
     bal += m.qty_delta_milli;
     return {
-      id: m.id, at: m.at, lotId: m.lot_id, lotCode: m.lot_code, moveType: m.move_type, refType: m.ref_type, refId: m.ref_id,
+      id: m.id, at: m.at, lotId: m.lot_id, lotCode: m.lot_code, moveType: m.move_type, refType: m.ref_type, refId: m.ref_id, refCode: m.ref_code ?? null,
       qtyDeltaMilli: m.qty_delta_milli, balanceMilli: bal, userId: m.user_id, ...(seeCost ? { unitCost: m.unit_cost } : {}),
     };
   });

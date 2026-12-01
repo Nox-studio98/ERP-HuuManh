@@ -8,15 +8,19 @@ import { currentAvgCost, resolvePrice, suggestFromCost } from "../services/prici
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
+import { forbidden } from "../lib/errors";
+import { groupIdsWithChildren } from "../services/product-meta";
 
 export const priceRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
 
-const listSel = `SELECT id, name, channel, customer_group_id AS customerGroupId, customer_id AS customerId, kind, priority, active, version FROM price_lists`;
+const listSel = `SELECT id, name, channel, customer_group_id AS customerGroupId, customer_id AS customerId, kind, priority, active, version,
+  base_list_id AS baseListId, formula_pct_bp AS formulaPctBp, round_to AS roundTo, round_mode AS roundMode, auto_follow AS autoFollow, fill_missing AS fillMissing FROM price_lists`;
+const listOut = (r: any) => ({ ...r, active: !!r.active, autoFollow: !!r.autoFollow, fillMissing: !!r.fillMissing });
 
 priceRoutes.get("/price-lists", requirePerm("prices.view_sell"), async (c) => {
   const { results } = await c.env.DB.prepare(`${listSel} ORDER BY priority DESC, id`).all<any>();
-  return c.json({ items: results.map((r) => ({ ...r, active: !!r.active })), nextCursor: null });
+  return c.json({ items: results.map(listOut), nextCursor: null });
 });
 
 const listFields = {
@@ -27,6 +31,39 @@ const listFields = {
   kind: z.enum(["base", "group", "promo", "customer"]),
   priority: z.number().int().min(0).max(1000),
 };
+/** N10: công thức bảng giá con = bảng gốc ± %, làm tròn. Bỏ trống khi sửa = giữ nguyên. */
+const formulaFields = {
+  baseListId: z.number().int().positive().nullish(),
+  formulaPctBp: z.number().int().min(-10000).max(100000).optional(),
+  roundTo: z.number().int().min(0).max(1_000_000).optional(),
+  roundMode: z.enum(["nearest", "up", "down"]).optional(),
+  autoFollow: z.boolean().optional(),
+  fillMissing: z.boolean().optional(),
+};
+
+/** Giá theo công thức: base × (1 + pct) rồi làm tròn bội số roundTo (0 = làm tròn đồng). */
+export function formulaPrice(base: number, pctBp: number, roundTo: number, mode: "nearest" | "up" | "down") {
+  const raw = (base * (10000 + pctBp)) / 10000;
+  if (!roundTo) return Math.max(0, Math.round(raw));
+  const q = raw / roundTo;
+  return Math.max(0, (mode === "up" ? Math.ceil(q - 1e-9) : mode === "down" ? Math.floor(q + 1e-9) : Math.round(q)) * roundTo);
+}
+
+/** Bảng gốc phải tồn tại, khác chính nó và không tạo vòng (A gốc của B gốc của A). */
+async function checkBaseList(db: D1Database, id: number | null, baseListId: number | null | undefined, autoFollow: boolean | undefined) {
+  if (!baseListId) {
+    if (autoFollow) throw new AppError(422, "validation_error", "Tự cập nhật cần chọn bảng giá gốc", { fields: { baseListId: "Chọn bảng giá gốc" } });
+    return;
+  }
+  if (id != null && baseListId === id) throw new AppError(422, "validation_error", "Bảng giá không thể lấy chính nó làm gốc", { fields: { baseListId: "Chọn bảng khác" } });
+  let cur: number | null = baseListId;
+  for (let i = 0; i < 10 && cur != null; i++) {
+    const r: { id: number; base_list_id: number | null } | null = await db.prepare(`SELECT id, base_list_id FROM price_lists WHERE id = ?`).bind(cur).first();
+    if (!r) throw new AppError(422, "invalid_price_list", "Bảng giá gốc không tồn tại", { fields: { baseListId: "Bảng giá gốc không tồn tại" } });
+    if (id != null && r.base_list_id === id) throw new AppError(422, "price_list_cycle", "Bảng giá gốc đang lấy bảng này làm gốc (vòng lặp)", { fields: { baseListId: "Tạo vòng lặp" } });
+    cur = r.base_list_id;
+  }
+}
 
 /** A-22: bảng giá riêng (kind='customer') bắt buộc gắn một khách đang hoạt động; loại khác không được gắn khách. */
 async function checkListCustomer(db: D1Database, kind: string, customerId: number | null | undefined) {
@@ -41,14 +78,15 @@ async function checkListCustomer(db: D1Database, kind: string, customerId: numbe
 
 priceRoutes.post("/price-lists", requirePerm("prices.write"), async (c) => {
   const db = c.env.DB;
-  const b = await parseBody(c, z.object(listFields));
+  const b = await parseBody(c, z.object({ ...listFields, ...formulaFields }));
   await checkListCustomer(db, b.kind, b.customerId);
+  await checkBaseList(db, null, b.baseListId, b.autoFollow);
   const stmt = db
-    .prepare(`INSERT INTO price_lists(name, channel, customer_group_id, customer_id, kind, priority) VALUES (?,?,?,?,?,?)`)
-    .bind(b.name, b.channel, b.customerGroupId ?? null, b.customerId ?? null, b.kind, b.priority);
+    .prepare(`INSERT INTO price_lists(name, channel, customer_group_id, customer_id, kind, priority, base_list_id, formula_pct_bp, round_to, round_mode, auto_follow, fill_missing) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(b.name, b.channel, b.customerGroupId ?? null, b.customerId ?? null, b.kind, b.priority, b.baseListId ?? null, b.formulaPctBp ?? 0, b.roundTo ?? 0, b.roundMode ?? "nearest", b.autoFollow ? 1 : 0, b.fillMissing ? 1 : 0);
   const [res] = await guarded(() => db.batch([stmt, auditStmt(c, { action: "price_list.create", entity: "price_list", entityId: b.name, after: b })]));
   const row = await db.prepare(`${listSel} WHERE id = ?`).bind(res.meta.last_row_id).first<any>();
-  return c.json({ ...row, active: !!row.active }, 201);
+  return c.json(listOut(row), 201);
 });
 
 priceRoutes.put("/price-lists/:id", requirePerm("prices.write"), async (c) => {
@@ -56,11 +94,14 @@ priceRoutes.put("/price-lists/:id", requirePerm("prices.write"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id) || id <= 0) throw notFound("price_list_not_found", "Không tìm thấy bảng giá");
   // C-30: version bắt buộc (EC-38) — hai người sửa cùng lúc thì lần lưu sau nhận 409
-  const b = await parseBody(c, z.object({ ...listFields, active: z.boolean(), version: z.number().int().positive() }));
+  const b = await parseBody(c, z.object({ ...listFields, ...formulaFields, active: z.boolean(), version: z.number().int().positive() }));
   const cur = await db.prepare(`${listSel} WHERE id = ?`).bind(id).first<any>();
   if (!cur) throw notFound("price_list_not_found", "Không tìm thấy bảng giá");
   if (cur.version !== b.version) throw conflict("version_conflict", "Bảng giá đã được người khác cập nhật, hãy tải lại", { currentVersion: cur.version });
   await checkListCustomer(db, b.kind, b.customerId);
+  const baseListId = b.baseListId === undefined ? cur.baseListId : b.baseListId;
+  const autoFollow = b.autoFollow ?? !!cur.autoFollow;
+  await checkBaseList(db, id, baseListId, autoFollow);
   if (cur.kind === "base" && cur.active && (!b.active || b.kind !== "base")) {
     const other = await db.prepare(`SELECT COUNT(*) n FROM price_lists WHERE kind='base' AND active=1 AND id<>?`).bind(id).first<{ n: number }>();
     if (!other?.n) throw conflict("last_base_price_list", "Phải còn ít nhất một bảng giá nền đang dùng");
@@ -68,14 +109,14 @@ priceRoutes.put("/price-lists/:id", requirePerm("prices.write"), async (c) => {
   const res = await guarded(() =>
     db.batch([
       assertStmt(db, "price_list.update", `SELECT version = ? FROM price_lists WHERE id = ?`, [b.version, id]),
-      db.prepare(`UPDATE price_lists SET name=?, channel=?, customer_group_id=?, customer_id=?, kind=?, priority=?, active=?, version = version + 1 WHERE id=? AND version=?`)
-        .bind(b.name, b.channel, b.customerGroupId ?? null, b.customerId ?? null, b.kind, b.priority, b.active ? 1 : 0, id, b.version),
+      db.prepare(`UPDATE price_lists SET name=?, channel=?, customer_group_id=?, customer_id=?, kind=?, priority=?, active=?, base_list_id=?, formula_pct_bp=?, round_to=?, round_mode=?, auto_follow=?, fill_missing=?, version = version + 1 WHERE id=? AND version=?`)
+        .bind(b.name, b.channel, b.customerGroupId ?? null, b.customerId ?? null, b.kind, b.priority, b.active ? 1 : 0, baseListId ?? null, b.formulaPctBp ?? cur.formulaPctBp, b.roundTo ?? cur.roundTo, b.roundMode ?? cur.roundMode, autoFollow ? 1 : 0, b.fillMissing === undefined ? (cur.fillMissing ? 1 : 0) : b.fillMissing ? 1 : 0, id, b.version),
       auditStmt(c, { action: "price_list.update", entity: "price_list", entityId: id, before: { ...cur, active: !!cur.active }, after: b }),
     ]),
   );
   void res;
   const row = await db.prepare(`${listSel} WHERE id = ?`).bind(id).first<any>();
-  return c.json({ ...row, active: !!row.active });
+  return c.json(listOut(row));
 });
 
 const priceSel = `SELECT p.id, p.price_list_id AS priceListId, pl.name AS priceListName, pl.kind, pl.priority, p.product_id AS productId,
@@ -181,6 +222,8 @@ const bulkBody = z.object({
   effectiveFrom: z.string().optional(),
   items: z.array(z.object({ productId: z.number().int().positive(), unitPrice: z.number().int().min(0) })).min(1).max(500),
   note: z.string().trim().max(300).optional(),
+  /** N11: người có quyền duyệt giá bỏ qua chặn biên tối thiểu (bắt buộc ghi lý do ở note, ≥ 3 ký tự). */
+  overrideMargin: z.boolean().optional(),
 });
 
 priceRoutes.post("/prices/bulk", requirePerm("prices.write"), async (c) => {
@@ -199,7 +242,7 @@ function voidFutureStmt(db: D1Database, priceListId: number, productId: number, 
  * Đổi giá hàng loạt theo quy tắc M3 (giữ lịch sử, thời điểm hiệu lực không lùi về quá khứ,
  * người thiếu prices.approve → giá pending + approval 'price.activate'). Dùng lại cho M7 (chấp nhận gợi ý giá).
  */
-export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>) {
+export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>, opts: { skipBlocked?: boolean; followDepth?: number } = {}) {
   const db = c.env.DB;
   const u = c.get("user");
   const now = new Date().toISOString();
@@ -219,9 +262,30 @@ export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>) {
 
   const autoApprove = can(u.role, "prices.approve");
   const belowCost: number[] = [];
+  // N11: giá ≤ vốn hoặc thấp hơn vốn × (1 + biên tối thiểu) bị chặn (0 = tắt)
+  const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
+  const blocked: { productId: number; unitPrice: number; avgCost: number; minPrice: number }[] = [];
   for (const i of b.items) {
     const avg = await currentAvgCost(db, i.productId);
     if (avg != null && i.unitPrice < avg) belowCost.push(i.productId);
+    if (minBp > 0 && avg != null) {
+      const minPrice = Math.ceil((avg * (10000 + minBp)) / 10000);
+      if (i.unitPrice <= avg || i.unitPrice < minPrice) blocked.push({ productId: i.productId, unitPrice: i.unitPrice, avgCost: avg, minPrice });
+    }
+  }
+  if (blocked.length) {
+    const canOverride = b.overrideMargin && autoApprove && (b.note?.length ?? 0) >= 3;
+    if (b.overrideMargin && !autoApprove) throw new AppError(403, "forbidden", "Chỉ người có quyền duyệt giá được bỏ qua biên tối thiểu");
+    if (b.overrideMargin && autoApprove && !canOverride) throw new AppError(422, "validation_error", "Bỏ qua biên tối thiểu phải ghi lý do (ít nhất 3 ký tự)", { fields: { note: "Nhập lý do" } });
+    if (!canOverride) {
+      if (opts.skipBlocked) {
+        const drop = new Set(blocked.map((x) => x.productId));
+        b = { ...b, items: b.items.filter((i) => !drop.has(i.productId)) };
+        if (!b.items.length) return { status: "active" as const, effectiveFrom: from, priceIds: [] as number[], belowCost: [] as number[], skipped: blocked };
+      } else {
+        throw new AppError(422, "below_min_margin", `Có ${blocked.length} mặt hàng có giá thấp hơn biên lãi tối thiểu ${minBp / 100}% so với giá vốn`, { minMarginBp: minBp, items: blocked });
+      }
+    }
   }
 
   const stmts: D1PreparedStatement[] = [];
@@ -252,8 +316,175 @@ export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>) {
   stmts.push(auditStmt(c, { action: autoApprove ? "price.bulk_update" : "price.bulk_request", entity: "price_list", entityId: b.priceListId, after: { items: b.items, effectiveFrom: from, belowCost }, reason: b.note }));
   const res = await guarded(() => db.batch(stmts));
   const priceIds = res.filter((r, idx) => idx < stmts.length - 1 && r.meta.last_row_id && (autoApprove ? idx % 3 === 2 : idx % 2 === 0)).map((r) => r.meta.last_row_id as number);
-  return { status: autoApprove ? ("active" as const) : ("pending_approval" as const), effectiveFrom: from, priceIds, belowCost };
+  // N10: giá bảng gốc đã có hiệu lực → các bảng con bật "tự cập nhật" sinh dòng giá mới (cùng luồng duyệt)
+  const followed = autoApprove ? await followBaseChange(c, b.priceListId, b.items.map((i) => i.productId), opts.followDepth ?? 0) : [];
+  return { status: autoApprove ? ("active" as const) : ("pending_approval" as const), effectiveFrom: from, priceIds, belowCost, ...(followed.length ? { followed } : {}) };
 }
+
+// ---------------------------------------------------------------- công thức / tự cập nhật (N10)
+type ListRow = { id: number; base_list_id: number | null; formula_pct_bp: number; round_to: number; round_mode: "nearest" | "up" | "down"; auto_follow: number; fill_missing: number; active: number };
+
+/** Giá hiệu lực hiện tại của một bảng giá theo từng hàng (productId → unit_price). */
+async function currentListPrices(db: D1Database, listId: number, productIds?: number[]) {
+  const now = new Date().toISOString();
+  const ph = productIds?.length ? `AND product_id IN (${productIds.map(() => "?").join(",")})` : "";
+  const { results } = await db
+    .prepare(`SELECT product_id, unit_price FROM prices WHERE price_list_id = ? AND status = 'active' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ${ph} ORDER BY effective_from, id`)
+    .bind(listId, now, now, ...(productIds ?? []))
+    .all<{ product_id: number; unit_price: number }>();
+  const m = new Map<number, number>();
+  for (const r of results) m.set(r.product_id, r.unit_price);
+  return m;
+}
+
+/** Tính giá bảng con từ bảng gốc: hàng đã có giá ở bảng con; fill_missing → thêm hàng chưa có. */
+async function formulaItems(db: D1Database, list: ListRow, productIds?: number[]) {
+  if (!list.base_list_id) throw new AppError(422, "no_base_list", "Bảng giá chưa có bảng giá gốc để tính công thức");
+  const base = await currentListPrices(db, list.base_list_id, productIds);
+  const own = await currentListPrices(db, list.id, productIds);
+  const items: { productId: number; basePrice: number; unitPrice: number; current: number | null }[] = [];
+  for (const [pid, bp] of base) {
+    if (!own.has(pid) && !list.fill_missing && !productIds) continue;
+    if (!own.has(pid) && !list.fill_missing && productIds && !productIds.includes(pid)) continue;
+    items.push({ productId: pid, basePrice: bp, unitPrice: formulaPrice(bp, list.formula_pct_bp, list.round_to, list.round_mode), current: own.get(pid) ?? null });
+  }
+  return items;
+}
+
+/** Bảng gốc vừa đổi giá → áp công thức cho các bảng con bật tự cập nhật. Mỗi bảng con một batch riêng (có audit); hàng chạm biên tối thiểu bị bỏ qua. */
+async function followBaseChange(c: Ctx, baseListId: number, productIds: number[], depth: number) {
+  if (depth >= 3) return [];
+  const db = c.env.DB;
+  const { results: deps } = await db.prepare(`SELECT * FROM price_lists WHERE base_list_id = ? AND auto_follow = 1 AND active = 1`).bind(baseListId).all<ListRow>();
+  const out: { priceListId: number; updated: number; skipped: number }[] = [];
+  for (const dep of deps) {
+    const items = (await formulaItems(db, dep, productIds)).filter((i) => i.current !== i.unitPrice && i.unitPrice > 0);
+    if (!items.length) continue;
+    const r = await applyBulkPrices(c, { priceListId: dep.id, items: items.map((i) => ({ productId: i.productId, unitPrice: i.unitPrice })), note: `Tự cập nhật theo bảng giá gốc #${baseListId}` }, { skipBlocked: true, followDepth: depth + 1 });
+    const skipped = (r as any).skipped?.length ?? 0;
+    out.push({ priceListId: dep.id, updated: items.length - skipped, skipped });
+  }
+  return out;
+}
+
+const previewBody = z.object({
+  priceListId: z.number().int().positive().optional(),
+  baseListId: z.number().int().positive().optional(),
+  pctBp: z.number().int().min(-10000).max(100000).optional(),
+  roundTo: z.number().int().min(0).max(1_000_000).optional(),
+  roundMode: z.enum(["nearest", "up", "down"]).optional(),
+  productIds: z.array(z.number().int().positive()).max(500).optional(),
+  groupId: z.number().int().positive().optional(),
+  includeMissing: z.boolean().optional(),
+});
+
+async function resolveProductScope(db: D1Database, b: { productIds?: number[]; groupId?: number }) {
+  if (b.productIds?.length) return b.productIds;
+  if (!b.groupId) return undefined;
+  const gids = await groupIdsWithChildren(db, b.groupId);
+  const { results } = await db.prepare(`SELECT id FROM products WHERE active = 1 AND merged_into IS NULL AND kind = 'goods' AND group_id IN (${gids.map(() => "?").join(",")})`).bind(...gids).all<{ id: number }>();
+  return results.map((r) => r.id);
+}
+
+/** Xem trước giá theo công thức (không ghi): trả giá mới + cảnh báo chạm vốn / dưới biên tối thiểu (cần prices.view_cost mới thấy vốn). */
+priceRoutes.post("/prices/formula-preview", requirePerm("prices.write"), async (c) => {
+  const db = c.env.DB;
+  const b = await parseBody(c, previewBody);
+  const target = b.priceListId ? await db.prepare(`SELECT * FROM price_lists WHERE id = ?`).bind(b.priceListId).first<ListRow>() : null;
+  if (b.priceListId && !target) throw notFound("price_list_not_found", "Không tìm thấy bảng giá");
+  const list: ListRow = {
+    id: target?.id ?? 0, base_list_id: b.baseListId ?? target?.base_list_id ?? null, formula_pct_bp: b.pctBp ?? target?.formula_pct_bp ?? 0,
+    round_to: b.roundTo ?? target?.round_to ?? 0, round_mode: b.roundMode ?? target?.round_mode ?? "nearest",
+    auto_follow: 0, fill_missing: (b.includeMissing ?? !!target?.fill_missing) ? 1 : 0, active: 1,
+  };
+  const scope = await resolveProductScope(db, b);
+  const items = await formulaItems(db, list, scope);
+  const seeCost = can(c.get("user").role, "prices.view_cost");
+  const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
+  const ids = items.map((i) => i.productId);
+  const names = new Map<number, any>();
+  if (ids.length) for (const r of (await db.prepare(`SELECT id, sku, name FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>()).results) names.set(r.id, r);
+  const rows = [];
+  for (const i of items) {
+    const avg = seeCost ? await currentAvgCost(db, i.productId) : null;
+    const warnings: string[] = [];
+    if (avg != null) {
+      if (i.unitPrice <= avg) warnings.push("at_or_below_cost");
+      else if (minBp > 0 && i.unitPrice < Math.ceil((avg * (10000 + minBp)) / 10000)) warnings.push("below_min_margin");
+    }
+    rows.push({ productId: i.productId, sku: names.get(i.productId)?.sku, name: names.get(i.productId)?.name, basePrice: i.basePrice, currentPrice: i.current, unitPrice: i.unitPrice, ...(seeCost ? { avgCost: avg, marginBp: avg != null && i.unitPrice > 0 ? Math.round(((i.unitPrice - avg) / i.unitPrice) * 10000) : null } : {}), warnings });
+  }
+  return c.json({ baseListId: list.base_list_id, pctBp: list.formula_pct_bp, roundTo: list.round_to, roundMode: list.round_mode, minMarginBp: seeCost ? minBp : undefined, items: rows });
+});
+
+/** Áp công thức của bảng giá con (đi qua applyBulkPrices: lịch sử giá, duyệt, chặn biên tối thiểu). */
+priceRoutes.post("/price-lists/:id/apply-formula", requirePerm("prices.write"), async (c) => {
+  const db = c.env.DB;
+  const id = Number(c.req.param("id"));
+  const list = await db.prepare(`SELECT * FROM price_lists WHERE id = ?`).bind(id).first<ListRow>();
+  if (!list) throw notFound("price_list_not_found", "Không tìm thấy bảng giá");
+  const b = await parseBody(c, z.object({ productIds: z.array(z.number().int().positive()).max(500).optional(), groupId: z.number().int().positive().optional(), effectiveFrom: z.string().optional(), note: z.string().trim().max(300).optional(), overrideMargin: z.boolean().optional() }).default({}));
+  const scope = await resolveProductScope(db, b);
+  const items = (await formulaItems(db, list, scope)).filter((i) => i.current !== i.unitPrice);
+  if (!items.length) throw new AppError(422, "nothing_to_apply", "Không có giá nào thay đổi theo công thức");
+  const r = await applyBulkPrices(c, { priceListId: id, items: items.slice(0, 500).map((i) => ({ productId: i.productId, unitPrice: i.unitPrice })), effectiveFrom: b.effectiveFrom, note: b.note ?? "Áp công thức bảng giá", overrideMargin: b.overrideMargin });
+  return c.json({ ...r, applied: Math.min(items.length, 500) }, r.status === "active" ? 201 : 202);
+});
+
+/** Bảng so sánh giá nhiều bảng cạnh nhau + rà giá bán ≤ giá vốn / ≤ giá nhập cuối (N12: sửa vẫn đi qua /prices/bulk). */
+priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) => {
+  const db = c.env.DB;
+  const u = c.get("user");
+  const listIds = [...new Set((c.req.query("lists") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 5);
+  if (!listIds.length) throw new AppError(422, "validation_error", "Chọn ít nhất một bảng giá (tối đa 5)");
+  const review = c.req.query("review");
+  if (review && !["below_cost", "below_last_cost"].includes(review)) throw new AppError(422, "validation_error", "review không hợp lệ");
+  const seeCost = can(u.role, "prices.view_cost");
+  if (review && !seeCost) throw forbidden("cost_forbidden", "Rà theo giá vốn cần quyền xem giá vốn");
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 100) || 100, 1), 300);
+  const cursor = Number(c.req.query("cursor") ?? 0) || 0;
+  const q = c.req.query("q")?.trim();
+  const where = ["p.active = 1", "p.merged_into IS NULL", "p.kind = 'goods'", "p.id > ?"];
+  const binds: unknown[] = [cursor];
+  const groupId = Number(c.req.query("groupId")) || null;
+  if (groupId) { const gids = await groupIdsWithChildren(db, groupId); where.push(`p.group_id IN (${gids.map(() => "?").join(",")})`); binds.push(...gids); }
+  if (q) { where.push(`(p.name LIKE ? OR p.sku LIKE ?)`); binds.push(`%${q}%`, `%${q}%`); }
+  const lists = (await db.prepare(`SELECT id, name, kind FROM price_lists WHERE id IN (${listIds.map(() => "?").join(",")}) ORDER BY priority DESC, id`).bind(...listIds).all<any>()).results;
+  const now = new Date().toISOString();
+  const items: any[] = [];
+  let last = cursor;
+  let hasMore = false;
+  for (let guard = 0; guard < 30 && items.length < limit && !hasMore; guard++) {
+    const { results: prods } = await db.prepare(`SELECT p.id, p.sku, p.name, p.base_unit, g.name AS group_name FROM products p LEFT JOIN product_groups g ON g.id = p.group_id WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT 200`).bind(...binds).all<any>();
+    if (!prods.length) break;
+    const ids = prods.map((p) => p.id);
+    const { results: pr } = await db
+      .prepare(`SELECT price_list_id, product_id, unit_price FROM prices WHERE status = 'active' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) AND price_list_id IN (${listIds.map(() => "?").join(",")}) AND product_id IN (${ids.map(() => "?").join(",")}) ORDER BY effective_from, id`)
+      .bind(now, now, ...listIds, ...ids)
+      .all<any>();
+    const byProd = new Map<number, Record<number, number>>();
+    for (const r of pr) (byProd.get(r.product_id) ?? byProd.set(r.product_id, {}).get(r.product_id)!)[r.price_list_id] = r.unit_price;
+    for (const p of prods) {
+      last = p.id;
+      binds[0] = p.id;
+      const prices = byProd.get(p.id) ?? {};
+      const row: any = { productId: p.id, sku: p.sku, name: p.name, baseUnit: p.base_unit, groupName: p.group_name, prices };
+      if (seeCost) {
+        const avg = await currentAvgCost(db, p.id);
+        const lastLot = await db.prepare(`SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY received_at DESC, id DESC LIMIT 1`).bind(p.id).first<{ unit_cost: number }>();
+        row.avgCost = avg; row.lastCost = lastLot?.unit_cost ?? null;
+        row.marginBp = {} as Record<number, number | null>;
+        for (const [lid, price] of Object.entries(prices)) row.marginBp[lid] = avg != null && price > 0 ? Math.round(((price - avg) / price) * 10000) : null;
+        const ref = review === "below_last_cost" ? row.lastCost : avg;
+        if (review && !(ref != null && Object.values(prices).some((pv) => pv <= ref))) continue;
+      }
+      items.push(row);
+      if (items.length >= limit) { hasMore = true; break; }
+    }
+    if (prods.length < 200) break;
+  }
+  return c.json({ lists, items, nextCursor: hasMore ? last : null });
+});
 
 // ---------------------------------------------------------------- duyệt giá
 function activateStmts(c: Ctx, price: any, approverId: number, effectiveFrom: string) {
@@ -284,6 +515,7 @@ export async function activatePrice(c: Ctx, priceId: number, approverId: number)
   const now = new Date().toISOString();
   const from = p.effective_from > now ? p.effective_from : now;
   await db.batch(activateStmts(c, p, approverId, from));
+  await followBaseChange(c, p.price_list_id, [p.product_id], 0);
   return db.prepare(`${priceSel} WHERE p.id = ?`).bind(priceId).first();
 }
 
@@ -315,6 +547,7 @@ priceRoutes.post("/prices/:id/approve", requirePerm("prices.approve"), async (c)
       .prepare(`UPDATE approvals SET status='approved', decided_by=?, decided_at=?, decision_note=? WHERE type='price.activate' AND ref_id=? AND status='pending'`)
       .bind(u.id, now, note ?? null, String(id)),
   ]);
+  await followBaseChange(c, p.price_list_id, [p.product_id], 0);
   return c.json(await db.prepare(`${priceSel} WHERE p.id = ?`).bind(id).first());
 });
 
