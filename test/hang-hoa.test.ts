@@ -613,3 +613,42 @@ describe("HH8 quyền xuất file", () => {
     expect(who).toEqual(["manager", "owner"]);
   });
 });
+
+describe("M14/M18 ngưỡng huỷ và khuyến mãi xả", () => {
+  it("ngưỡng huỷ lấy từ cài đặt thật, người chỉ xem kho cũng đọc được", async () => {
+    await db().prepare(`UPDATE settings SET value = '700000' WHERE key = 'waste.photo_required_vnd'`).run();
+    await db().prepare(`UPDATE settings SET value = '800' WHERE key = 'approval.waste_pct_bp'`).run();
+    const r = await api("warehouse", "GET", `${V}/stock/waste-thresholds`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ photoRequiredVnd: 700000, wastePctBp: 800 });
+    const m = await api("manager", "GET", `${V}/stock/waste-thresholds`);
+    expect(m.status).toBe(200);
+    expect(m.body).toEqual({ photoRequiredVnd: 700000, wastePctBp: 800 });
+    await db().prepare(`UPDATE settings SET value = '500000' WHERE key = 'waste.photo_required_vnd'`).run();
+    await db().prepare(`UPDATE settings SET value = '500' WHERE key = 'approval.waste_pct_bp'`).run();
+  });
+
+  it("khuyến mãi xả: tạo nháp theo HSD sớm nhất, chặn giá ≤ vốn, bỏ qua cần quyền + lý do", async () => {
+    const p = await mkProduct();
+    await setPrice(p.id, 50000);
+    const l1 = await mkLot(p.id, { expDays: 2, cost: 40000 });
+    const l2 = await mkLot(p.id, { expDays: 5, cost: 40000 });
+    const ok = await api("manager", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id, l2.id], pctBp: 1000 });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body).toMatchObject({ kind: "percent", valueBp: 1000, status: "draft" });
+    expect(ok.body.items).toEqual([{ productId: p.id, groupId: null, qtyMilli: null }]);
+    const days = (Date.parse(ok.body.endsAt) - Date.now()) / 86400_000;
+    expect(days).toBeGreaterThan(1.9); expect(days).toBeLessThan(3.1);
+    // giảm 30%: 35.000 < vốn 40.000 → chặn
+    const bad = await api("manager", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id], pctBp: 3000 });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe("below_min_margin");
+    expect(bad.body.error.details?.items?.[0]?.priceAfter).toBe(35000);
+    const noReason = await api("owner", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id], pctBp: 3000, overrideMargin: true });
+    expect(noReason.status).toBe(422);
+    const forced = await api("owner", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id], pctBp: 3000, overrideMargin: true, reason: "Xả hết trong ngày" });
+    expect(forced.status, JSON.stringify(forced.body)).toBe(201);
+    const noPerm = await api("cashier", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id], pctBp: 1000 });
+    expect(noPerm.status).toBe(403);
+  });
+});

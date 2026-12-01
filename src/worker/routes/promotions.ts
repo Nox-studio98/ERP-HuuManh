@@ -9,7 +9,7 @@ import { vnDayRangeUtc } from "../lib/time";
 import { lineAmount } from "../lib/money";
 import { parseBody, unitFactor } from "../services/http";
 import { registerApprovalHandler } from "../services/approval-registry";
-import { resolvePrice } from "../services/pricing";
+import { currentAvgCost, resolvePrice } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { groupIdsOf, planPromotions } from "../services/promo-checkout";
 import { loyaltyConfig, pointsStmts } from "../services/loyalty-points";
@@ -168,6 +168,74 @@ promotionRoutes.get("/promotions", requirePerm("prices.view_sell"), async (c) =>
     .bind(...params)
     .all<any>();
   return c.json({ items: results.map((p) => ({ ...view(p), voucherCount: p.voucher_count, itemCount: p.item_count })) });
+});
+
+/**
+ * Khuyến mãi xả hàng từ tab Lô – HSD (M14): giảm % cho các mặt hàng của các lô đã chọn, tạo ở trạng thái nháp
+ * (gửi duyệt qua /promotions/:id/submit như thường). Giá sau giảm không được ≤ giá vốn hoặc thấp hơn biên tối thiểu
+ * `prices.min_margin_bp`, trừ khi người có quyền duyệt giá chọn bỏ qua kèm lý do. Không lộ giá vốn nếu không có `prices.view_cost`.
+ */
+const clearanceBody = z.object({
+  lotIds: z.array(z.number().int().positive()).min(1).max(100),
+  pctBp: z.number().int().min(1).max(9000),
+  endsAt: z.string().min(8).max(40).optional(),
+  overrideMargin: z.boolean().default(false),
+  reason: z.string().trim().max(200).optional(),
+});
+promotionRoutes.post("/promotions/clearance", requirePerm("promotions.write"), async (c) => {
+  const b = await parseBody(c, clearanceBody);
+  const db = c.env.DB;
+  const u = c.get("user");
+  const ids = [...new Set(b.lotIds)];
+  const lots = (await db
+    .prepare(`SELECT l.id, l.product_id, l.expires_at, l.status, l.qty_on_hand_milli, p.name FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids).all<any>()).results;
+  if (lots.length !== ids.length) throw notFound("not_found", "Có lô không tồn tại");
+  const usable = lots.filter((l) => l.status === "active" && l.qty_on_hand_milli > 0);
+  if (!usable.length) throw new AppError(422, "no_lots", "Không có lô nào còn bán được để xả (lô cách ly hoặc hết tồn không được khuyến mãi)");
+  const productIds = [...new Set(usable.map((l) => l.product_id as number))];
+  const now = new Date().toISOString();
+  const earliest = usable.map((l) => l.expires_at as string | null).filter((x): x is string => !!x).sort()[0] ?? null;
+  const endsRaw = b.endsAt ?? earliest;
+  if (!endsRaw) throw new AppError(422, "validation_error", "Các lô không có hạn dùng, hãy nhập thời hạn khuyến mãi");
+  const endsAt = parseWhen(endsRaw, "end");
+  if (endsAt <= now) throw new AppError(422, "invalid_period", "Thời hạn khuyến mãi đã qua (lô sắp / đã hết hạn), hãy chọn thời hạn sau thời điểm hiện tại");
+  const seeCost = can(u.role, "prices.view_cost");
+  const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
+  const blocked: Record<string, unknown>[] = [];
+  for (const pid of productIds) {
+    const name = usable.find((l) => l.product_id === pid)!.name;
+    const avg = await currentAvgCost(db, pid);
+    if (avg == null) continue;
+    let sell: number;
+    try { sell = (await resolvePrice(db, pid, { channel: "pos" })).unitPrice; } catch { continue; }
+    const after = Math.round((sell * (10000 - b.pctBp)) / 10000);
+    const minPrice = minBp > 0 ? Math.ceil((avg * (10000 + minBp)) / 10000) : avg + 1;
+    if (after <= avg || after < minPrice) blocked.push({ productId: pid, name, priceAfter: after, ...(seeCost ? { avgCost: avg, minPrice } : {}) });
+  }
+  let overridden = false;
+  if (blocked.length) {
+    if (b.overrideMargin) {
+      if (!can(u.role, "prices.approve")) throw forbidden("forbidden", "Chỉ người có quyền duyệt giá được bỏ qua biên lãi tối thiểu");
+      if ((b.reason?.length ?? 0) < 3) throw new AppError(422, "validation_error", "Bỏ qua biên lãi phải ghi lý do (ít nhất 3 ký tự)", { fields: { reason: "Nhập lý do" } });
+      overridden = true;
+    } else {
+      throw new AppError(422, "below_min_margin", `Giá sau giảm của ${blocked.length} mặt hàng thấp hơn giá vốn / biên lãi tối thiểu`, { items: blocked, ...(seeCost ? { minMarginBp: minBp } : {}) });
+    }
+  }
+  const code = await nextPromoCode(db);
+  const name = `Xả hàng sắp hết hạn -${b.pctBp / 100}% (${code})`;
+  await db.batch([
+    db.prepare(
+      `INSERT INTO promotions(code, name, kind, channels, value_bp, value_amount, min_order, max_discount, starts_at, ends_at, requires_voucher, stackable, priority, status, created_by)
+       VALUES (?,?,'percent','pos,online',?,NULL,0,NULL,?,?,0,0,0,'draft',?)`,
+    ).bind(code, name, b.pctBp, now, endsAt, u.id),
+    ...itemStmts(db, null, code, productIds.map((productId) => ({ productId }))),
+    auditStmt(c, { action: "promotion.create_clearance", entity: "promotion", entityId: code, after: { name, lotIds: ids, productIds, pctBp: b.pctBp, endsAt, overrideMargin: overridden }, reason: overridden ? b.reason : undefined }),
+  ]);
+  const row = await db.prepare(`SELECT id FROM promotions WHERE code = ?`).bind(code).first<{ id: number }>();
+  const { p, items } = await loadPromo(db, row!.id);
+  return c.json({ ...view(p, items), skippedLots: lots.length - usable.length }, 201);
 });
 
 promotionRoutes.get("/promotions/:id", requirePerm("prices.view_sell"), async (c) => {
