@@ -4,15 +4,11 @@ import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
-import { Switch } from "@astryxdesign/core/Switch";
-import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Send, Printer } from "lucide-react";
 import { ApiError, get, post } from "../../api";
 import { fmtDay, unitLabel } from "../../format";
@@ -22,6 +18,7 @@ import { toast } from "../../components/toast";
 import { useAsync } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, StatusBadge, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
 import { ZaloSheet } from "./Zalo";
+import ReturnDialog from "./Return";
 import { vatLabel } from "../b2b/OrderLines";
 
 const vatByRate = (lines: any[]) => {
@@ -83,6 +80,11 @@ export default function OrderDetail({ id }: { id: number }) {
   return (
     <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={d ? `${d.customerName} · giao ${fmtDay(d.deliveryDate)}${d.deliveryWindow ? " · " + d.deliveryWindow : ""} · ${d.addressLabel ?? ""}` : undefined}
       actions={<HStack gap={2} wrap="wrap"><Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
+      footer={nho && d && ((["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write")) || (d.status === "confirmed" && can("b2b.deliver"))) ? (
+        <HStack justify="between" align="center" gap={3}>
+          <VStack gap={0}><Text type="supporting" size="xsm">Giá trị đơn</Text><Text weight="semibold" hasTabularNumbers>{vnd(d.total)}</Text></VStack>
+          {d.status === "confirmed" ? <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} /> : <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
+        </HStack>) : undefined}
       phai={d ? (
         <VStack gap={4}>
           <VStack gap={2}><Heading level={5}>Công nợ công ty mẹ</Heading>
@@ -123,8 +125,8 @@ export default function OrderDetail({ id }: { id: number }) {
             {d.note && <Text type="supporting" size="sm">Ghi chú: {d.note}</Text>}
             <HStack gap={2} wrap="wrap">
               {d.status !== "cancelled" && <Button label="Gửi tin Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("zalo")} />}
-              {["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
-              {d.status === "confirmed" && can("b2b.deliver") && <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} />}
+              {!nho && ["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
+              {!nho && d.status === "confirmed" && can("b2b.deliver") && <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} />}
               {openDel && <Button label={`Mở phiếu giao ${openDel.code}`} onClick={() => navigate(`/deliveries/${openDel.id}`)} />}
               {["draft", "new", "confirmed"].includes(d.status) && can("b2b.write") && <Button label="Sửa đơn" onClick={() => navigate(`/b2b-orders/${id}/sua`)} />}
               {can("b2b.write") && <Button label="Sao chép đơn" variant="ghost" onClick={() => navigate(`/b2b-orders/moi?copy=${id}`)} />}
@@ -155,48 +157,5 @@ export default function OrderDetail({ id }: { id: number }) {
       {mode === "cancel" && d && <ReasonDialog title={`Huỷ đơn ${d.code}`} confirm="Huỷ đơn & nhả hàng" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/b2b/orders/${id}/cancel`, { reason }); toast("Đã huỷ đơn", "ok"); setMode(""); o.reload(); }} />}
       {mode === "return" && d && <ReturnDialog d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
     </Trang>
-  );
-}
-
-/** Trả hàng sỉ: chọn dòng, nhập lại kho hay huỷ (hao hụt), cách hoàn tiền, xem trước thuế. */
-function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
-  const [q, setQ] = useState<Record<number, number>>({});
-  const [restock, setRestock] = useState(true);
-  const [reason, setReason] = useState("");
-  const [mode, setMode] = useState("debt");
-  const [busy, setBusy] = useState(false);
-  const chosen = d.lines.filter((l: any) => (q[l.id] ?? 0) > 0);
-  const delivered = (l: any) => (l.qtyMilli > 0 ? (l.deliveredMilli * l.qty) / l.qtyMilli : 0);
-  const amount = (l: any) => { const dl = delivered(l); const f = dl ? (q[l.id] ?? 0) / dl : 0; return Math.round(l.lineTotal * f); };
-  const goods = chosen.reduce((s: number, l: any) => s + amount(l), 0);
-  const vat = chosen.reduce((s: number, l: any) => s + (l.vatRateBp > 0 ? Math.round((amount(l) * l.vatRateBp) / 10000) : 0), 0);
-  const go = async () => {
-    setBusy(true);
-    try {
-      const r: any = await post(`/b2b/orders/${d.id}/returns`, { lines: chosen.map((l: any) => ({ orderLineId: l.id, qty: q[l.id], unit: l.unit, restock, reason: reason.trim() })), refund: { mode } }, { silent: true });
-      toast(`Đã lập hoá đơn điều chỉnh ${r.invoice.code} (${vnd(r.invoice.total)})${r.refund?.status === "failed" ? ". Hoàn tiền chưa thực hiện được, hoàn ở màn Công nợ" : ""}`, "ok");
-      onDone();
-    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open onClose={onClose} width={620}>
-      <VStack gap={3}>
-        <Heading level={4}>Trả hàng sau hoá đơn</Heading>
-        <Banner status="info" title="Hoá đơn gốc không bị sửa" description="Hệ thống lập hoá đơn điều chỉnh âm. Quá số ngày cho phép: cần quyền duyệt và không nhập lại kho." />
-        {d.lines.map((l: any) => (
-          <HStack key={l.id} justify="between" align="center" wrap="wrap" gap={2}>
-            <VStack gap={0}><Text weight="semibold">{l.productName}</Text><Text type="supporting" size="xsm">Đã giao {Math.round(delivered(l) * 1000) / 1000} {unitLabel(l.unit)}</Text></VStack>
-            <NumberInput label={`Trả (${unitLabel(l.unit)})`} size="sm" value={q[l.id] || undefined} min={0} max={delivered(l)} step={0.5} onChange={(v: number) => setQ({ ...q, [l.id]: Math.min(v || 0, delivered(l)) })} width={150} />
-          </HStack>
-        ))}
-        <Switch label="Nhập lại kho đúng lô gốc (tắt = huỷ / hao hụt)" value={restock} onChange={setRestock} />
-        <TextInput label="Lý do trả" value={reason} onChange={setReason} />
-        <SegmentedControl label="Cách hoàn" value={mode} onChange={setMode} size="sm">
-          <SegmentedControlItem value="debt" label="Trừ vào công nợ" /><SegmentedControlItem value="keep_credit" label="Giữ số dư có" /><SegmentedControlItem value="cash" label="Hoàn tiền mặt" /><SegmentedControlItem value="transfer" label="Hoàn chuyển khoản" />
-        </SegmentedControl>
-        {chosen.length > 0 && <Card variant="muted" padding={3}><VStack gap={0.5}><Text size="sm">Tiền hàng trả: {vnd(goods)}</Text><Text size="sm">Thuế hoàn: {vnd(vat)}</Text><Text weight="semibold">Giảm công nợ / số dư có: {vnd(goods + vat)}</Text></VStack></Card>}
-        <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label="Lập hoá đơn điều chỉnh" variant="primary" isDisabled={busy || !chosen.length || reason.trim().length < 2} onClick={go} /></HStack>
-      </VStack>
-    </Modal>
   );
 }

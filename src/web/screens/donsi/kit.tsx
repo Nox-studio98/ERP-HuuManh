@@ -1,6 +1,7 @@
 // Bộ khung dùng chung cho các màn Bán sỉ (Astryx). Khung ứng dụng (AppShell, thanh bên) do App.tsx lo.
 import { useState, type ReactNode } from "react";
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, HStack, VStack } from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -71,7 +72,7 @@ export function Trang({ title, hint, actions, children, loc, locRong, phai, phai
         start={loc && !nho ? <LayoutPanel hasDivider width={locRong ?? 240} padding={4} label="Bộ lọc">{loc}</LayoutPanel> : undefined}
         end={phai && !nho ? <LayoutPanel hasDivider width={phaiRong ?? 340} padding={4} label="Thông tin kèm theo">{phai}</LayoutPanel> : undefined}
         content={<LayoutContent padding={nho ? 3 : 4}>{nho && phai ? <VStack gap={4}>{children}{phai}</VStack> : children}</LayoutContent>}
-        footer={footer ? <LayoutFooter hasDivider padding={nho ? 3 : 4}>{footer}</LayoutFooter> : undefined}
+        footer={footer ? <LayoutFooter hasDivider padding={nho ? 3 : 4}><VStack data-ds-foot="">{footer}</VStack></LayoutFooter> : undefined}
       />
       {loc && nho ? <BottomSheet isOpen={mo} onOpenChange={setMo} label="Bộ lọc" padding={4}>{loc}</BottomSheet> : null}
     </>
@@ -89,7 +90,7 @@ export function Kpi({ nhan, gia, ghi }: { nhan: string; gia: string; ghi?: strin
     </Card>
   );
 }
-export const KpiRow = ({ children, min = 180 }: { children: ReactNode; min?: number }) => <Grid columns={{ minWidth: min, repeat: "fit" }} gap={3}>{children}</Grid>;
+export const KpiRow = ({ children, min = 150 }: { children: ReactNode; min?: number }) => <Grid columns={{ minWidth: min, repeat: "fit" }} gap={3}>{children}</Grid>;
 export const Nhom = ({ tieuDe, children }: { tieuDe: string; children: ReactNode }) => <VStack gap={2}><Heading level={6}>{tieuDe}</Heading>{children}</VStack>;
 
 /** Bảng trên PC; điện thoại tự đổi thành thẻ (tiêu đề cột : giá trị). */
@@ -114,3 +115,31 @@ export function BangDT({ data, columns, idKey, hasHover, onRowClick }: { data: a
   );
 }
 export { HStack, VStack };
+
+/** Hộp thoại có đầu, thân cuộn và chân dính (nút chính luôn thấy). Điện thoại: toàn màn hình; PC: hộp thoại giữa màn. */
+export function FormDialog({ title, subtitle, onClose, footer, width = 620, tall, children }: { title: string; subtitle?: string; onClose: () => void; footer: ReactNode; width?: number; tall?: boolean; children: ReactNode }) {
+  const nho = useNarrow();
+  const dong = (o: boolean) => { if (!o) onClose(); };
+  if (nho) return (
+    <Dialog isOpen onOpenChange={dong} variant="fullscreen" purpose="form" padding={0}>
+      <VStack padding={3}><DialogHeader title={title} subtitle={subtitle} onOpenChange={dong} /></VStack>
+      <StackItem size="fill">
+        <Layout height="fill" padding={0} content={<LayoutContent padding={3} label={title}>{children}</LayoutContent>} footer={<LayoutFooter hasDivider label="Thao tác"><VStack padding={3}>{footer}</VStack></LayoutFooter>} />
+      </StackItem>
+    </Dialog>
+  );
+  if (!tall) return (
+    <Dialog isOpen onOpenChange={dong} width={width} purpose="form">
+      <DialogHeader title={title} subtitle={subtitle} onOpenChange={dong} />
+      <VStack padding={4} gap={3}>{children}{footer}</VStack>
+    </Dialog>
+  );
+  return (
+    <Dialog isOpen onOpenChange={dong} width={width} purpose="form" maxHeight="90dvh" padding={0}>
+      <VStack padding={4}><DialogHeader title={title} subtitle={subtitle} onOpenChange={dong} /></VStack>
+      <VStack height="min(70dvh, 720px)">
+        <Layout height="fill" padding={0} content={<LayoutContent padding={4} label={title}>{children}</LayoutContent>} footer={<LayoutFooter hasDivider label="Thao tác"><VStack padding={4}>{footer}</VStack></LayoutFooter>} />
+      </VStack>
+    </Dialog>
+  );
+}

@@ -1,0 +1,132 @@
+// Trả hàng sỉ sau hoá đơn: chọn dòng, SL ≤ đã giao, lý do + xử lý hàng theo từng dòng, xem trước hoá đơn điều chỉnh.
+import { useState } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Divider } from "@astryxdesign/core/Divider";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { ApiError, post } from "../../api";
+import { fmtDay, unitLabel } from "../../format";
+import { navigate } from "../../router";
+import { toast } from "../../components/toast";
+import { FormDialog, HStack, VStack, useNarrow, vnd } from "./kit";
+
+const LY_DO = [
+  { value: "Hàng hư, dập", label: "Hàng hư, dập" },
+  { value: "Giao sai hàng", label: "Giao sai hàng" },
+  { value: "Khách đổi ý", label: "Khách đổi ý" },
+  { value: "", label: "Lý do khác (nhập)" },
+];
+type RL = { on: boolean; qty: number; ly: string; khac: string; restock: boolean };
+
+export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
+  const nho = useNarrow();
+  const delivered = (l: any) => (l.qtyMilli > 0 ? (l.deliveredMilli * l.qty) / l.qtyMilli : 0);
+  const [st, setSt] = useState<Record<number, RL>>({});
+  const get_ = (id: number): RL => st[id] ?? { on: false, qty: 0, ly: LY_DO[0].value, khac: "", restock: true };
+  const dat = (id: number, p: Partial<RL>) => setSt({ ...st, [id]: { ...get_(id), ...p } });
+  const [mode, setMode] = useState("debt");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ code: string; msg: string } | null>(null);
+
+  const chosen = d.lines.filter((l: any) => get_(l.id).on && get_(l.id).qty > 0);
+  const amount = (l: any) => { const dl = delivered(l); return dl ? Math.round((l.lineTotal * get_(l.id).qty) / dl) : 0; };
+  const goods = chosen.reduce((s: number, l: any) => s + amount(l), 0);
+  const vat = chosen.reduce((s: number, l: any) => s + (l.vatRateBp > 0 ? Math.round((amount(l) * l.vatRateBp) / 10000) : 0), 0);
+  const quaSo = d.lines.some((l: any) => get_(l.id).on && get_(l.id).qty > delivered(l) + 1e-9);
+  const thieuLyDo = chosen.some((l: any) => { const x = get_(l.id); return (x.ly || x.khac).trim().length < 2; });
+  const orig = d.invoices?.find((i: any) => i.kind === "sale");
+  const quaHan = err?.code === "return_too_late" || err?.code === "restock_expired" || err?.code === "restock_lot_expired";
+
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r: any = await post(`/b2b/orders/${d.id}/returns`, {
+        lines: chosen.map((l: any) => { const x = get_(l.id); return { orderLineId: l.id, qty: x.qty, unit: l.unit, restock: x.restock, reason: (x.ly || x.khac).trim() }; }),
+        refund: { mode },
+      }, { silent: true });
+      toast(`Đã lập hoá đơn điều chỉnh ${r.invoice.code} (${vnd(r.invoice.total)})${r.refund?.status === "failed" ? ". Hoàn tiền chưa thực hiện được, hoàn ở màn Công nợ" : ""}`, "ok");
+      onDone();
+      if (r.invoice?.id) navigate(`/invoices?id=${r.invoice.id}`);
+    } catch (e) {
+      const a = e instanceof ApiError ? e : null;
+      setErr({ code: a?.code ?? "", msg: (e as Error).message });
+      if (a?.code === "restock_expired" || a?.code === "restock_lot_expired") setSt(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, { ...v, restock: false }])));
+    } finally { setBusy(false); }
+  };
+
+  const xemTruoc = (
+    <Card variant="muted" padding={3}>
+      <VStack gap={2}>
+        <Heading level={6}>Xem trước hoá đơn điều chỉnh</Heading>
+        <HStack justify="between"><Text type="supporting" size="sm">Tiền hàng hoàn</Text><Text hasTabularNumbers size="sm">{vnd(goods)}</Text></HStack>
+        <HStack justify="between"><Text type="supporting" size="sm">Thuế GTGT hoàn</Text><Text hasTabularNumbers size="sm">{vnd(vat)}</Text></HStack>
+        <Divider />
+        <HStack justify="between"><Text weight="semibold">Giảm công nợ / số dư có</Text><Text weight="semibold" hasTabularNumbers>{vnd(goods + vat)}</Text></HStack>
+        <Text type="supporting" size="xsm">{orig ? `Hoá đơn ${orig.code} giữ nguyên. ` : ""}Hệ thống lập hoá đơn điều chỉnh âm liên kết với hoá đơn gốc, thuế theo đúng dòng gốc.</Text>
+      </VStack>
+    </Card>
+  );
+  const footer = (
+    <HStack gap={2} justify="end" align="center" wrap="wrap">
+      {nho ? <Text weight="semibold" hasTabularNumbers>{vnd(goods + vat)}</Text> : null}
+      <Button label="Bỏ qua" variant="ghost" onClick={onClose} />
+      <Button label="Lập hoá đơn điều chỉnh" variant="primary" isLoading={busy} isDisabled={busy || !chosen.length || quaSo || thieuLyDo} onClick={go} />
+    </HStack>
+  );
+
+  return (
+    <FormDialog title={`Trả hàng sỉ · ${d.code}`} subtitle={d.customerName} onClose={onClose} footer={footer} width={680} tall>
+      <VStack gap={3} data-testid="return-dialog">
+        <MetadataList columns="single" label={{ width: 110 }}>
+          <MetadataListItem label="Hoá đơn gốc">{orig ? `${orig.code} · ${vnd(orig.total)}` : "—"} · giao {fmtDay(d.completedAt ?? d.deliveryDate)}</MetadataListItem>
+          <MetadataListItem label="Chi nhánh">{d.addressLabel ?? "—"}</MetadataListItem>
+        </MetadataList>
+        <Banner status="info" title="Hoá đơn gốc không bị sửa" description="Quá số ngày cho phép kể từ ngày giao: cần quyền duyệt và không nhập lại kho (chọn huỷ / hao hụt). Hôm nay thuộc kỳ đã khoá: không lập được." />
+        {err ? <Banner status="error" title={quaHan ? "Trả hàng quá hạn cho phép" : "Chưa lập được hoá đơn điều chỉnh"} description={err.msg} /> : null}
+        {quaSo ? <Banner status="error" title="Số lượng trả vượt số đã giao" description="Sửa lại số lượng ở dòng báo lỗi." /> : null}
+        <VStack gap={2}>
+          {d.lines.map((l: any) => {
+            const x = get_(l.id); const dl = delivered(l);
+            return (
+              <Card key={l.id} padding={3}>
+                <VStack gap={2}>
+                  <HStack justify="between" align="center" gap={2}>
+                    <CheckboxInput label={l.productName} value={x.on} onChange={(v) => dat(l.id, { on: v, qty: v && !x.qty ? Math.round(dl * 1000) / 1000 : x.qty })} isDisabled={dl <= 0} />
+                    <Text type="supporting" size="xsm">đã giao {Math.round(dl * 1000) / 1000} {unitLabel(l.unit)}</Text>
+                  </HStack>
+                  {x.on ? (
+                    <HStack gap={2} wrap="wrap" align="end">
+                      <NumberInput label={`SL trả (${unitLabel(l.unit)})`} size="sm" value={x.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(l.id, { qty: v || 0 })} width={140}
+                        status={x.qty > dl + 1e-9 ? { type: "error", message: `Tối đa ${Math.round(dl * 1000) / 1000}` } : undefined} />
+                      <Selector label="Lý do" size="sm" value={x.ly} onChange={(v) => dat(l.id, { ly: v })} options={LY_DO} width={170} />
+                      {x.ly === "" ? <TextInput label="Lý do khác" size="sm" value={x.khac} onChange={(v) => dat(l.id, { khac: v })} width={170} /> : null}
+                      <Selector label="Xử lý hàng" size="sm" value={x.restock ? "kho" : "huy"} onChange={(v) => dat(l.id, { restock: v === "kho" })} width={160} options={[{ value: "kho", label: "Nhập lại kho" }, { value: "huy", label: "Huỷ / hao hụt" }]} />
+                    </HStack>
+                  ) : null}
+                </VStack>
+              </Card>
+            );
+          })}
+        </VStack>
+        <VStack gap={2}>
+          <HStack gap={2} align="center"><Heading level={6}>Cách hoàn</Heading><Badge variant="neutral" label={goods + vat > 0 ? "áp dụng cho phần dư có" : "chưa chọn hàng"} /></HStack>
+          <RadioList label="Cách hoàn" isLabelHidden value={mode} onChange={setMode}>
+            <RadioListItem value="debt" label="Trừ vào công nợ" /><RadioListItem value="keep_credit" label="Giữ số dư có cho khách" />
+            <RadioListItem value="cash" label="Hoàn tiền mặt" /><RadioListItem value="transfer" label="Hoàn chuyển khoản" />
+          </RadioList>
+          {mode === "cash" || mode === "transfer" ? <Text type="supporting" size="xsm">Hoàn tiền là bước riêng sau phiếu trả: nếu chưa thực hiện được, số dư có vẫn nằm trên khách, hoàn ở màn Công nợ.</Text> : null}
+        </VStack>
+        {xemTruoc}
+      </VStack>
+    </FormDialog>
+  );
+}
