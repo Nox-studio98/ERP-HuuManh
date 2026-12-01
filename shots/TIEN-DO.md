@@ -17,3 +17,10 @@
 5. ~~#40 P2/P4/P5/P6 + Ví điện tử~~ xong (ce93be8).
 6. Phụ thuộc chéo — #43 KL xong (2f0c0a3, nhánh chứa #42); #40, #45 đang làm (gộp nhánh #41 vào). (ghép thử): tem cân EAN-13 + Dịch vụ không lô ở POS (#40) và đơn sỉ (#45) sau #41; mã KL-nnnn website (#43) sau #42.
 7. Gộp lần lượt: merge main vào nhánh → tsc + vitest toàn bộ → đẩy → CI xanh → bỏ nháp → merge.
+
+## Kết quả (1/12/2026, ~20:50 UTC)
+Đã gộp vào main theo thứ tự: #41, #42, #44, #45, #40, #43, #47 (việc còn lại của Hàng hoá). CI main xanh (3180dd7).
+- Sửa khi gộp: #45 — bỏ b2b/Customers.tsx (thay bằng /khach-hang), nút Tạo đơn ở khách sỉ mở /b2b-orders/moi?customerId=; #40 — migration 0057 bỏ cột order_lines.note trùng 0061 (chưa áp dụng ở production).
+- Sửa CSS: chữ trắng trên nút chính Astryx (app.css không còn đè màu).
+- Không chạy E2E (chủ quyết bỏ).
+- Việc của chủ: tạo release v1.2.0 trên GitHub, duyệt deploy-production, kiểm production.
