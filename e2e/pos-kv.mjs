@@ -183,7 +183,7 @@ try {
     const groups = (await apiGet(o.ctx, "/product-groups")).items;
     const countApi = async (gid) => (await apiGet(o.ctx, `/products?limit=60&active=1${gid ? "&groupId=" + gid : ""}`)).items.length;
     const tiles = () => page.locator(".pos-products .ptile");
-    await page.getByRole("tab", { name: "Lưới ảnh" }).click();
+    await page.getByRole("radio", { name: "Bán thường" }).click();
     await page.getByTestId("pos-photo-grid").waitFor();
     const all = await tiles().count();
     assert(all === (await countApi(0)), `lưới ảnh: tất cả ${all} ô`);
@@ -202,7 +202,7 @@ try {
     await page.getByRole("group", { name: "Nhóm hàng" }).getByRole("button", { name: "Tất cả", exact: true }).click();
     await page.waitForFunction((n) => document.querySelectorAll(".pos-products .ptile").length === n, all);
     if (tag === "390") await noOverflow(page, "POS lưới ảnh");
-    await page.getByRole("tab", { name: "Danh sách" }).click();
+    await page.getByRole("radio", { name: "Bán nhanh" }).click();
     assert((await page.getByTestId("pos-photo-grid").count()) === 0, "về dạng danh sách");
   };
   await gridFlow(o.page, "1440");

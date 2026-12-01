@@ -75,7 +75,7 @@ export default function Orders() {
     />
   );
   return (
-    <div className="stack">
+    <div className="stack orders-screen">
       <PageHeader subtitle={<>{rangeLabel}{sum ? <> · {sum.rowsTotal} phiếu</> : null}</>}
         actions={<>{canEdit && <Button variant={picking ? "soft" : "ghost"} onClick={() => (picking ? stopPicking() : setPicking(true))}>{picking ? "Thoát chọn nhiều" : "Chọn nhiều"}</Button>}{cp.menu}<Button variant="ghost" size="sm" disabled={exporting} onClick={exportLines} title="Mỗi dòng hàng một dòng Excel, theo đúng bộ lọc hiện tại">{exporting ? "Đang xuất…" : "Xuất chi tiết hàng (Excel)"}</Button><ExportButton filename={`don-hang-${range.from}_${range.to}`} rows={list.rows} columns={[
           { label: "Mã đơn", value: (o) => o.code }, { label: "Thời gian", value: (o) => fmtDateTime(o.createdAt) }, { label: "Kênh", value: (o) => CHANNELS[o.channel] ?? o.channel },
@@ -99,12 +99,12 @@ export default function Orders() {
       </FilterBar>
       <div className="stack">
       <AdvancedSearch key={JSON.stringify(adv)} value={adv} onApply={setAdv} isOpen={advOpen} setOpen={setAdvOpen} />
-      <KpiRow items={[
+      <div className="orders-kpis"><KpiRow items={[
         { label: "Số đơn", value: sum ? sum.orderCount : "—", sub: sum ? `${sum.saleCount} đã hoàn tất` : undefined },
         { label: "Doanh thu", value: sum ? money(sum.revenue) : "—", sub: sum && sum.returnTotal ? `đã trừ trả ${money(sum.returnTotal)}` : "đơn hoàn tất", tone: "ok" },
         { label: "Trả / huỷ", value: sum ? sum.returnCount + sum.cancelledCount : "—", sub: sum ? `${sum.returnCount} trả · ${sum.cancelledCount} huỷ` : undefined, tone: sum && sum.returnCount + sum.cancelledCount > 0 ? "warn" : undefined },
         { label: "Giá trị TB / đơn", value: sum ? money(sum.avgOrder) : "—" },
-      ]} />
+      ]} /></div>
       {picking && (
         <div className="card row wrap between" role="region" aria-label="Chọn nhiều đơn" style={{ padding: "10px 14px", gap: 10 }}>
           <span><b>{picked.size}</b> đơn đã chọn <span className="muted small">(chỉ đơn bán)</span></span>
