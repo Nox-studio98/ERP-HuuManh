@@ -5,9 +5,9 @@
 - #41: viết lại khung Kho + hộp thoại Kiểm kê/Chuyển kho/Huỷ hàng (M15–M18) bằng Astryx ngay trong #41. Xuất file hàng hoá trên điện thoại: chưa làm.
 - #44: hộp thoại dài (trả hàng, hoá đơn đầu vào, mua dịch vụ, form NCC) ở 390px → toàn màn hình + chân dính như phiếu nhập.
 - #44: hộp thoại ngắn (thanh toán, đặt cọc, lý do, loại chi phí, VietQR) giữ hộp thoại thường trên điện thoại.
-- E2E: chạy toàn bộ MỘT lần ở cuối, khi mọi PR xong (một agent, máy không bận).
+- E2E: chủ quyết BỎ (16:10 UTC 1/12). Gộp dựa trên tsc + vitest toàn bộ + CI xanh.
 - #43: chấp nhận bundle 199,8 kB gzip tính theo phần tải ngay ở index.html; cho phép 2 plugin Vite sửa module nội bộ Astryx 0.7.17 (nâng Astryx phải kiểm lại).
-- Gộp: khi xong hết, không còn gì phải làm. Thứ tự #41 → #42 → #44 → #45 → #40 → #43.
+- Gộp: chủ cho gộp luôn khi xong (merge commit), không cần hỏi lại. Thứ tự #41 → #42 → #44 → #45 → #40 → #43.
 
 ## Hàng đợi
 1. ~~#43 website~~ xong (fdde899).
@@ -16,4 +16,4 @@
 4. ~~#44 hộp thoại 390px toàn màn hình~~ xong (a1464e4).
 5. ~~#40 P2/P4/P5/P6 + Ví điện tử~~ xong (ce93be8).
 6. Phụ thuộc chéo — #43 KL xong (2f0c0a3, nhánh chứa #42); #40, #45 đang làm (gộp nhánh #41 vào). (ghép thử): tem cân EAN-13 + Dịch vụ không lô ở POS (#40) và đơn sỉ (#45) sau #41; mã KL-nnnn website (#43) sau #42.
-7. Kiểm tra cuối: E2E toàn bộ mỗi nhánh, rồi gộp lần lượt (merge main → tsc/vitest/E2E → CI xanh).
+7. Gộp lần lượt: merge main vào nhánh → tsc + vitest toàn bộ → đẩy → CI xanh → bỏ nháp → merge.
