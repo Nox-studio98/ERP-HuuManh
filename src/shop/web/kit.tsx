@@ -243,7 +243,7 @@ function ShopFooter() {
         <VStack gap={6} paddingBlock={8} paddingInline={5} width="100%" maxWidth={1200} role="contentinfo">
           <Grid columns={{ minWidth: 200, max: 4 }} gap={6}>
             <VStack gap={3}>
-              <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={48} height={48} alt="" /><Heading level={4}>{brand}</Heading></HStack>
+              <HStack gap={2} vAlign="center"><img src="/logo-256.webp" width={48} height={48} alt="" /><Heading level={3}>{brand}</Heading></HStack>
               {site?.tagline && <Text type="supporting" size="sm" color="secondary">{site.tagline}. Cân đúng ký, giao tận nơi.</Text>}
               <HStack gap={2} wrap="wrap">
                 <Badge label="COD" variant="neutral" icon={<Icon icon={Banknote} size="xsm" />} />

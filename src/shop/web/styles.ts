@@ -8,7 +8,7 @@ export const s = stylex.create({
   hero: { backgroundColor: colorVars["--color-accent"], color: colorVars["--color-on-accent"], borderColor: colorVars["--color-accent"] },
   navInset: { paddingInline: "max(var(--spacing-5), calc((100% - 1200px) / 2 + var(--spacing-5)))" },
   onAccent: { color: colorVars["--color-on-accent"] },
-  onAccentSoft: { color: colorVars["--color-on-accent"], opacity: 0.86 },
+  onAccentSoft: { color: colorVars["--color-on-accent"] },
   gold: { color: colorVars["--color-warning"] },
   goldFill: { backgroundColor: colorVars["--color-warning"], color: colorVars["--color-on-warning"] },
   bigIcon: { width: spacingVars["--spacing-10"], height: spacingVars["--spacing-10"] },
