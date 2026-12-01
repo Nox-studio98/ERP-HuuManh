@@ -115,7 +115,7 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
             <HStack gap={2} wrap="wrap">
               {can("debt.write") && <Button label="Thu nợ bằng QR" variant="primary" icon={<QrCode size={16} />} onClick={() => setQr(true)} />}
               {can("debt.write") && <Button label="Thu tiền" icon={<HandCoins size={16} />} onClick={() => setPay(true)} />}
-              <Button label="Nhắc nợ qua Zalo" icon={<Send size={16} />} onClick={() => setZalo(true)} />
+              <Button label="Nhắc nợ qua Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setZalo(true)} />
               <Button label="Sao kê theo chi nhánh" icon={<ScrollText size={16} />} onClick={() => setStmt(true)} />
             </HStack>
           </VStack>

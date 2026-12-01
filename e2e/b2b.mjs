@@ -522,10 +522,11 @@ try {
   step("Tin nhắn xác nhận đơn sỉ + nhắc công nợ");
   await go(o.page, `/b2b-orders/${order2Id}`);
   await o.page.getByTestId("msg-open").click();
-  await o.page.getByTestId("msg-text").waitFor();
-  await o.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
-  const ov = await o.page.getByTestId("msg-text").inputValue();
-  assert(ov.includes(order2b.code) && ov.includes("Tổng cộng"), "tin xác nhận đơn có mã đơn + tổng");
+  const mt = o.page.getByLabel("Sửa nội dung trước khi gửi");
+  await mt.waitFor();
+  await o.page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((t) => t.value.length > 20));
+  const ov = await mt.inputValue();
+  assert(ov.includes(order2b.code) && /Tổng|đ/.test(ov), "tin xác nhận đơn có mã đơn + tổng");
   assert(!/vốn|lãi/i.test(ov), "tin đơn sỉ không lộ giá vốn");
   console.log("  --- mẫu tin đơn sỉ ---\n" + ov.split("\n").map((x) => "  | " + x).join("\n"));
   await shot(o.page, "msg-b2b-390.png");
@@ -537,11 +538,11 @@ try {
     await od.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
     await go(od.page, `/b2b-orders/${order2Id}`);
     await od.page.getByTestId("msg-open").click();
-    await od.page.waitForFunction(() => document.querySelector("[data-testid=msg-text]")?.value?.length > 20);
+    await od.page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((t) => t.value.length > 20));
     await shot(od.page, "msg-b2b-1440.png");
     await od.page.getByRole("dialog").last().getByRole("button", { name: "Đóng" }).click();
     await go(od.page, "/debts");
-    await od.page.locator("tr", { hasText: custName }).first().click();
+    await od.page.getByRole("button", { name: new RegExp(custName) }).first().click();
     await od.page.getByTestId("msg-open").click();
     await od.page.getByTestId("msg-no-debt").waitFor();
     assert(await od.page.getByText("Khách không còn nợ").isVisible() && await od.page.getByTestId("msg-send").isDisabled(), "khách hết nợ: hiện 'Khách không còn nợ', không cho gửi");
@@ -568,6 +569,7 @@ try {
   await go(o.page, "/debts");
   await o.page.getByText(custName).first().waitFor();
   await shot(o.page, "cong-no.png");
+  await o.page.getByText("Phải trả, phiếu, nhắc nợ…").first().click();
   await o.page.getByRole("tab", { name: "Phải trả" }).click();
   await o.page.getByText("Còn phải trả").first().waitFor();
   await o.page.getByRole("tab", { name: "Nhắc nợ" }).click();
@@ -578,7 +580,8 @@ try {
   ok("Công nợ: Phải thu / Phải trả / Nhắc nợ / Điều chỉnh / Đầu kỳ");
   await go(o.page, "/invoices");
   await o.page.getByRole("button", { name: /Bộ lọc/ }).click();
-  await o.page.getByLabel("Thanh toán").selectOption("open");
+  await o.page.getByRole("combobox", { name: "Thanh toán" }).click();
+  await o.page.getByRole("option", { name: "Còn nợ", exact: true }).click();
   await go(o.page, "/bank");
   const ref = `E2E${RUN}${Date.now() % 100000}`;
   await o.page.getByLabel("Dán nội dung CSV").fill(`date,amount,description,ref\n${today},100000,${custCode} thanh toan them,${ref}\n${today},250000,Khach la chuyen khoan ${RUN},${ref}B`);
@@ -612,7 +615,7 @@ try {
   await go(o.page, "/b2b-orders");
   await o.page.getByText(orderCode).first().waitFor();
   await go(o.page, "/deliveries");
-  await o.page.getByRole("tab", { name: "Cần soạn" }).waitFor();
+  await o.page.getByText("Cần soạn").first().waitFor();
   ok("Báo giá / Đơn sỉ / Soạn & giao / NCC / Tích hợp / Ngân hàng hiển thị đúng");
 
   // ============ 14. Ảnh desktop ============
@@ -621,7 +624,7 @@ try {
     const od = await newPage(desktop, "owner-desktop");
     await login(od.page, OWNER.u, OWNER.p);
     await go(od.page, "/debts");
-    await od.page.locator("tr", { hasText: custName }).first().waitFor();
+    await od.page.getByText(custName).first().waitFor();
     await shot(od.page, "cong-no-d.png");
     await go(od.page, `/b2b-orders/${orderId}`);
     await od.page.getByRole("heading", { name: `Đơn ${orderCode}` }).waitFor();

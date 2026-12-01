@@ -31,18 +31,20 @@ export function ZaloSheet({ orderId, invoiceId, customerId, onClose, start = "or
     post("/b2b/message-templates/render", { template: m, orderId, invoiceId, customerId }, { silent: true }).then((r: any) => setTxt(r.text)).catch((e) => setErr(e?.message ?? "Không dựng được tin"));
   }, [m, orderId, invoiceId, customerId]);
   const list: any[] = (tpls.data as any)?.templates ?? [];
+  const debt = useAsync(() => (customerId && m.startsWith("reminder") ? get(`/debts/customers/${customerId}/by-branch`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customerId, m]);
+  const noDebt = !!customerId && m.startsWith("reminder") && !!debt.data && (debt.data as any).total <= 0;
   const noi = (
     <VStack gap={3}>
       <Heading level={4}>Gửi tin Zalo</Heading>
       {nho ? <Selector label="Mẫu tin" value={m} onChange={setM} options={list.map((t) => ({ value: t.id, label: t.label }))} />
         : <SegmentedControl label="Mẫu tin" value={m} onChange={setM} size="sm">{list.slice(0, 6).map((t) => <SegmentedControlItem key={t.id} value={t.id} label={t.label} />)}</SegmentedControl>}
       {!nho && list.length > 6 ? <Selector label="Mẫu khác" value={m} onChange={setM} options={list.map((t) => ({ value: t.id, label: t.label }))} /> : null}
-      {err ? <Banner status="warning" title="Chưa dựng được tin" description={err} /> : (
+      {noDebt ? <VStack gap={2}><Banner data-testid="msg-no-debt" status="info" title="Khách không còn nợ" description="Không gửi nhắc nợ khi khách không còn hoá đơn chưa thu." /><HStack><Button label="Chia sẻ qua Zalo" data-testid="msg-send" isDisabled variant="primary" /></HStack></VStack> : err ? <Banner status="warning" title="Chưa dựng được tin" description={err} /> : (
         <>
           <Card variant="muted" padding={3}><VStack gap={2}><Text type="supporting" size="xsm">Xem trước trong Zalo</Text><ChatMessageBubble name="Rau Huy Hùng" metadata="bây giờ">{txt}</ChatMessageBubble></VStack></Card>
-          <TextArea label="Sửa nội dung trước khi gửi" value={txt} onChange={setTxt} rows={6} />
+          <TextArea label="Sửa nội dung trước khi gửi" data-testid="msg-text" value={txt} onChange={setTxt} rows={6} />
           <HStack gap={2}>
-            <Button label="Chia sẻ qua Zalo" variant="primary" icon={<Send size={16} />} onClick={() => shareOrCopy("Rau Huy Hùng", txt)} />
+            <Button label="Chia sẻ qua Zalo" data-testid="msg-send" variant="primary" icon={<Send size={16} />} onClick={() => shareOrCopy("Rau Huy Hùng", txt)} />
             <Button label="Sao chép" icon={<Copy size={16} />} onClick={async () => toast((await copyToClipboard(txt)) ? "Đã sao chép tin nhắn" : "Không sao chép được", "ok")} />
             <Button label="Đóng" variant="ghost" onClick={onClose} />
           </HStack>
