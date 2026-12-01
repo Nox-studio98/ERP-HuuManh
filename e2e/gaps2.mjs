@@ -200,6 +200,7 @@ try {
   await p2.getByRole("button", { name: "Đổi mật khẩu" }).click();
   await p2.locator("#main").waitFor();
   await p2.getByRole("tab", { name: "Xin nghỉ phép" }).click();
+  await p2.getByLabel("Loại nghỉ").locator("option", { hasText: "Nghỉ cưới" }).waitFor({ state: "attached" }); // danh sách tải từ API sau khi mở tab
   const types = await p2.getByLabel("Loại nghỉ").locator("option").allInnerTexts();
   assert(types.includes("Nghỉ cưới") && types.includes("Phép năm"), "form xin nghỉ của NV có loại nghỉ mới từ API: " + types.join(", "));
   if (SHOTS) { await p2.waitForTimeout(400); await p2.screenshot({ path: join(DIR, "gaps2-me-leave.png") }); }
