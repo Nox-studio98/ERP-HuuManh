@@ -13,6 +13,7 @@ import { reconcileSepay } from "./services/sepay-reconcile";
 import { runPoCutoffIfDue } from "./services/po";
 import { runAllGroups } from "./services/customer-groups";
 import { cancelStaleCodOrders } from "../shop/worker/lib/cod-expiry";
+import { staleShiftAlerts } from "./services/shift-cash";
 
 /** Chạy một bước cron độc lập: lỗi một bước không chặn bước khác. */
 async function step(name: string, fn: () => Promise<unknown>) {
@@ -56,6 +57,7 @@ export async function runScheduled(event: ScheduledController, env: Env) {
     await step("stale_drafts", () => sweepStaleDrafts(env.DB)); // audit #16: đơn nháp mồ côi chặn đồng bộ offline
     await step("stale_cod", () => cancelStaleCodOrders(env)); // audit: đơn COD khách vãng lai chưa xác nhận quá hạn → nhả tồn
     await step("hr_alerts", () => hrAttendanceAlerts(env)); // Đợt 4 — M9-23
+    await step("stale_shifts", () => staleShiftAlerts(env)); // N9: ca mở quá lâu → báo quản lý
     await step("sepay_reconcile", () => reconcileSepay(env)); // chỉ chạy khi có SEPAY_API_KEY
     await step("competitor_crawl", () => runDueCompetitorCrawls(env)); // Đợt 4 — M7
     return;

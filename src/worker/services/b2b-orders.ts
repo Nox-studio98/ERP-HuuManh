@@ -27,6 +27,10 @@ export interface LineIn {
   unitPrice?: number;
   /** Thuế suất GTGT của dòng (bp): 0/500/800/1000; -1 = không chịu thuế (KCT). Bỏ trống = theo mặt hàng, rồi theo tham số mặc định. */
   vatRateBp?: number | null;
+  /** Chiết khấu dòng (bp trên tiền hàng của dòng, 0–10000). Thuế tính sau chiết khấu. */
+  discountBp?: number;
+  /** Ghi chú theo dòng ("chín vừa"), in lên phiếu soạn. */
+  note?: string | null;
 }
 
 export interface PricedLine {
@@ -39,6 +43,9 @@ export interface PricedLine {
   /** -1 = KCT. Tiền thuế của dòng = round(lineTotal × bp / 10000), KCT/0% = 0. */
   vatRateBp: number;
   vatAmount: number;
+  /** Chiết khấu (VND) đã trừ khỏi lineTotal; lineTotal = tiền hàng − discount. */
+  discount: number;
+  note: string | null;
 }
 
 /** Thuế suất hợp lệ của dòng đơn sỉ (bp). -1 = Không chịu thuế (KCT). */
@@ -51,6 +58,14 @@ export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
   const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
   const vat = items.reduce((s, i) => s + i.vatAmount, 0);
   return { subtotal, vat, total: subtotal + vat };
+}
+
+/** Tập id mặt hàng loại Dịch vụ (products.kind='service') trong danh sách: không lô, không giữ tồn, không xuất kho, không cần soạn. */
+export async function serviceIdSet(db: D1Database, productIds: number[]): Promise<Set<number>> {
+  const ids = [...new Set(productIds)];
+  if (!ids.length) return new Set();
+  const { results } = await db.prepare(`SELECT id FROM products WHERE kind = 'service' AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: number }>();
+  return new Set(results.map((r) => r.id));
 }
 
 export async function storeIdOf(c: Ctx) {
@@ -99,8 +114,11 @@ export async function priceLines(
     }
     const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
     if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10% hoặc KCT)", { productId: l.productId });
-    const lineTotal = lineAmount(unitPrice, qtyMilli);
-    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal, priceListId, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp) });
+    const gross = lineAmount(unitPrice, qtyMilli);
+    if (l.discountBp != null && (!Number.isInteger(l.discountBp) || l.discountBp < 0 || l.discountBp > 10000)) throw new AppError(422, "invalid_discount", "Chiết khấu không hợp lệ (0–100%)");
+    const discount = l.discountBp ? Math.round((gross * l.discountBp) / 10000) : 0;
+    const lineTotal = gross - discount;
+    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal, priceListId, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp), discount, note: l.note?.trim() || null });
   }
   return out;
 }
@@ -108,16 +126,54 @@ export async function priceLines(
 export function orderLineInsert(db: D1Database, orderCode: string, l: PricedLine) {
   return db
     .prepare(
-      `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, line_total, vat_rate_bp, vat_amount)
-       VALUES ((SELECT id FROM orders WHERE code = ?), ?,?,?,?,?,?,?,?)`,
+      `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, line_total, vat_rate_bp, vat_amount, discount, note)
+       VALUES ((SELECT id FROM orders WHERE code = ?), ?,?,?,?,?,?,?,?,?,?)`,
     )
-    .bind(orderCode, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.priceListId, l.lineTotal, l.vatRateBp, l.vatAmount);
+    .bind(orderCode, l.productId, l.unit, l.qtyMilli, l.unitPrice, l.priceListId, l.lineTotal, l.vatRateBp, l.vatAmount, l.discount ?? 0, l.note ?? null);
+}
+
+/**
+ * Chiết khấu cả đơn (VND): chia theo tỷ lệ tiền hàng vào từng dòng (dòng cuối nhận phần dư), thuế tính lại sau chiết khấu.
+ * Trả danh sách dòng mới; đơn sỉ luôn lưu chiết khấu theo dòng để hoá đơn/trả hàng dùng chung một cách tính.
+ */
+export function spreadOrderDiscount(items: PricedLine[], amount: number): PricedLine[] {
+  if (amount <= 0) return items;
+  const base = items.reduce((s, i) => s + i.lineTotal, 0);
+  if (amount > base) throw new AppError(422, "invalid_discount", "Chiết khấu vượt tiền hàng");
+  let left = amount;
+  return items.map((it, idx) => {
+    const share = idx === items.length - 1 ? left : Math.min(left, Math.round((amount * it.lineTotal) / base));
+    left -= share;
+    const lineTotal = it.lineTotal - share;
+    return { ...it, discount: it.discount + share, lineTotal, vatAmount: vatAmountOf(lineTotal, it.vatRateBp) };
+  });
+}
+
+/** Chiết khấu phải có lý do; vượt b2b.max_discount_bp (trên tiền hàng chưa chiết khấu) cần b2b.approve. */
+export async function assertDiscountAllowed(c: Ctx, items: PricedLine[], reason?: string | null) {
+  const disc = items.reduce((s, i) => s + i.discount, 0);
+  if (disc <= 0) return;
+  if (!reason?.trim()) throw new AppError(422, "discount_reason_required", "Chiết khấu cần ghi lý do");
+  const gross = items.reduce((s, i) => s + i.lineTotal + i.discount, 0);
+  const max = await getSettingInt(c.env.DB, "b2b.max_discount_bp", 500);
+  if (gross > 0 && (disc * 10000) / gross > max && !can(c.get("user").role, "b2b.approve"))
+    throw forbidden("discount_needs_approval", `Chiết khấu vượt ${max / 100}% cần quyền duyệt đơn sỉ`);
+}
+
+/** Khung giờ giao hợp lệ theo Cài đặt (b2b.delivery_windows); trống = không chọn. */
+export async function assertDeliveryWindow(db: D1Database, w: string | null | undefined) {
+  if (!w) return;
+  const raw = (await db.prepare(`SELECT value FROM settings WHERE key = 'b2b.delivery_windows'`).first<{ value: string }>())?.value ?? "";
+  const ok = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (ok.length && !ok.includes(w)) throw new AppError(422, "invalid_delivery_window", "Khung giờ giao không nằm trong danh sách cho phép", { allowed: ok });
 }
 
 export interface OrderInsertInput {
   /** total = tổng thanh toán (tiền hàng + thuế); subtotal = tiền hàng (mặc định = total). */
   code: string; clientUuid: string; storeId: number; customerId: number; total: number; subtotal?: number; note?: string | null; userId: number;
   quoteId?: number | null; addressId: number; deliveryDate: string; recurringTemplateId?: number | null; importBatchId?: string | null; items: PricedLine[];
+  /** 'draft' = nháp: chưa giữ hàng, chưa tính hạn mức. Mặc định 'new'. */
+  status?: "new" | "draft"; deliveryWindow?: string | null; receiverName?: string | null; receiverPhone?: string | null; discountReason?: string | null;
 }
 
 /** Câu lệnh tạo một đơn sỉ ở trạng thái `new` (đơn + dòng). Dùng chung cho đơn lẻ và lô nhiều chi nhánh (bulk-batch.ts). */
@@ -125,11 +181,13 @@ export function orderInsertStmts(db: D1Database, o: OrderInsertInput): D1Prepare
   return [
     db
       .prepare(
-        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by,
-                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id, vat_by_line)
-         VALUES (?,?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?,?,1)`,
+        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by,
+                            quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id, vat_by_line,
+                            delivery_window, receiver_name, receiver_phone, discount_reason)
+         VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
       )
-      .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.subtotal ?? o.total, o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null),
+      .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.status ?? "new", o.subtotal ?? o.total, o.items.reduce((s, i) => s + (i.discount ?? 0), 0), o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null,
+        o.deliveryWindow ?? null, o.receiverName ?? null, o.receiverPhone ?? null, o.discountReason ?? null),
     ...o.items.map((i) => orderLineInsert(db, o.code, i)),
   ];
 }
@@ -174,6 +232,14 @@ export interface CreateOrderInput {
   aliasesToRemember?: AliasToRemember[];
   /** Nhập hàng loạt: tên hệ thống chưa nhận ra ngay từ đầu, gom vào "Tên chưa nhận ra". */
   unmatchedNames?: string[];
+  /** Lưu nháp: chưa giữ hàng, chưa kiểm hạn mức. */
+  draft?: boolean;
+  deliveryWindow?: string;
+  receiverName?: string;
+  receiverPhone?: string;
+  /** Chiết khấu cả đơn (VND) — chia vào các dòng. Kèm discountReason. */
+  orderDiscount?: number;
+  discountReason?: string;
 }
 
 /** Tạo đơn sỉ ở trạng thái `new` (chưa giữ tồn). Idempotent theo clientUuid. */
@@ -201,7 +267,9 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   }
   if (input.creditOverrideApprovalId) await assertOverrideUsable(db, input.creditOverrideApprovalId, input.customerId);
 
-  const items = await priceLines(c, customer, input.lines, quoteLines);
+  await assertDeliveryWindow(db, input.deliveryWindow);
+  const items = spreadOrderDiscount(await priceLines(c, customer, input.lines, quoteLines), input.orderDiscount ?? 0);
+  await assertDiscountAllowed(c, items, input.discountReason);
   const { subtotal, total } = orderTotals(items);
 
   const warnings: { productId: number; marginBp: number }[] = [];
@@ -216,9 +284,10 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   const stmts: D1PreparedStatement[] = orderInsertStmts(db, {
     code, clientUuid: input.clientUuid, storeId, customerId: input.customerId, total, subtotal, note: input.note, userId: user.id,
     quoteId: input.quoteId, addressId: input.addressId, deliveryDate: input.deliveryDate, recurringTemplateId: input.recurringTemplateId, items,
+    status: input.draft ? "draft" : "new", deliveryWindow: input.deliveryWindow, receiverName: input.receiverName, receiverPhone: input.receiverPhone, discountReason: input.discountReason,
   });
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
-  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, quoteId: input.quoteId ?? null } }));
+  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, quoteId: input.quoteId ?? null, draft: !!input.draft, discount: items.reduce((s, i) => s + i.discount, 0) } }));
   // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
   const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));
   if (remember.length) {
@@ -281,7 +350,8 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
   const user = c.get("user");
   const o = await db.prepare(`SELECT * FROM orders WHERE id = ? AND channel = 'b2b' AND kind = 'sale'`).bind(orderId).first<any>();
   if (!o) throw notFound("order_not_found", "Không tìm thấy đơn sỉ");
-  if (o.status !== "new" && o.status !== "delivery_failed") throw conflict("invalid_status", `Đơn đang ở trạng thái ${o.status}`, { status: o.status });
+  if (o.status !== "new" && o.status !== "delivery_failed" && o.status !== "draft") throw conflict("invalid_status", `Đơn đang ở trạng thái ${o.status}`, { status: o.status });
+  if (o.status === "draft" && (!o.delivery_date || o.delivery_date < vnDate())) throw new AppError(422, "invalid_delivery_date", "Ngày giao của đơn nháp đã qua, hãy đổi ngày giao trước khi giữ hàng");
 
   // Hạn mức nợ so theo orders.total = tổng thanh toán (đã gồm thuế GTGT theo dòng với đơn mới; đơn cũ không có thuế theo dòng nên không đổi), xem checkCredit
   const chk = await checkCredit(db, o.customer_id, o.total, orderId);
@@ -310,7 +380,9 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
   }
 
   const lines = (await db.prepare(`SELECT id, product_id, qty_milli FROM order_lines WHERE order_id = ? ORDER BY id`).bind(orderId).all<any>()).results;
-  const toReserve = lines.map((l) => ({ orderLineId: l.id, productId: l.product_id, qtyMilli: l.qty_milli }));
+  // Dịch vụ không có lô: không giữ tồn, không tính thiếu hàng (chỉ dòng hàng thường vào FEFO)
+  const services = await serviceIdSet(db, lines.map((l) => l.product_id));
+  const toReserve = lines.filter((l) => !services.has(l.product_id)).map((l) => ({ orderLineId: l.id, productId: l.product_id, qtyMilli: l.qty_milli }));
   // PO tự động (docs/PO-NCC.md 4.1): thiếu hàng không bị từ chối nữa — giữ phần có tồn, ghi phần thiếu; tắt po.allow_short_confirm = 409 như cũ.
   // Hạn mức nợ ở trên vẫn tính trên TOÀN BỘ giá trị đơn.
   const allowShort = await allowShortConfirm(db);
@@ -342,7 +414,7 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
         // K-B2B1: xác nhận lại (vd. sau giao thất bại) khi đã đủ tồn → đóng mọi phần thiếu cũ của đơn; upsert ngay sau đây mở lại đúng dòng còn thiếu
         db.prepare(`UPDATE so_shortages SET status = 'filled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE order_id = ? AND status = 'open'`).bind(orderId),
         ...shortageUpsertStmts(db, orderId, o.delivery_date ?? null, short),
-        db.prepare(`UPDATE orders SET status='confirmed', credit_override_approval_id = COALESCE(?, credit_override_approval_id) WHERE id = ? AND status IN ('new','delivery_failed')`).bind(override, orderId),
+        db.prepare(`UPDATE orders SET status='confirmed', credit_override_approval_id = COALESCE(?, credit_override_approval_id) WHERE id = ? AND status IN ('draft','new','delivery_failed')`).bind(override, orderId),
         auditStmt(c, {
           action: "b2b_order.confirm", entity: "b2b_order", entityId: o.code, before: { status: o.status },
           after: { status: "confirmed", creditOverrideApprovalId: override, ...(short.length ? { shortages: short.map((x) => ({ productId: x.productId, missingMilli: x.missingMilli })) } : {}) },
@@ -375,7 +447,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT ol.*, p.name AS product_name, p.sell_by_weight AS by_weight, ${FACTOR_SQL} AS factor,
+        `SELECT ol.*, p.name AS product_name, p.sell_by_weight AS by_weight, (p.kind = 'service') AS is_service, ${FACTOR_SQL} AS factor,
                 COALESCE((SELECT SUM(r.qty_milli) FROM reservations r WHERE r.order_line_id = ol.id AND r.status = 'active'), 0) AS reserved_milli,
                 COALESCE((SELECT SUM(dl.delivered_milli) FROM delivery_lines dl WHERE dl.order_line_id = ol.id), 0) AS delivered_milli
            FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
@@ -396,11 +468,13 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, vatAmount: o.total - o.subtotal, vatByLine: !!o.vat_by_line, note: o.note,
     addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, quoteId: o.quote_id, paymentTermsDays: o.terms_days ?? 0,
     creditOverrideApprovalId: o.credit_override_approval_id, recurringTemplateId: o.recurring_template_id,
+    deliveryWindow: o.delivery_window ?? null, receiverName: o.receiver_name ?? null, receiverPhone: o.receiver_phone ?? null,
+    discount: o.discount ?? 0, discountReason: o.discount_reason ?? null, isDraft: o.status === "draft",
     createdAt: o.created_at, completedAt: o.completed_at,
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,
-      unitPrice: l.unit_price, lineTotal: l.line_total, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
+      unitPrice: l.unit_price, lineTotal: l.line_total, discount: l.discount ?? 0, note: l.note ?? null, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight && !l.is_service, isService: !!l.is_service, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
       shortMilli: shortOf(l.id)?.qtyMilli ?? 0, poCode: shortOf(l.id)?.poCode ?? null, poStatus: shortOf(l.id)?.poStatus ?? null, poExpectedDate: shortOf(l.id)?.poExpectedDate ?? null,
     })),
     awaitingStock: awaiting.length > 0,

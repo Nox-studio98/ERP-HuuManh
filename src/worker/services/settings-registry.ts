@@ -6,6 +6,7 @@
  */
 import { VN_BANKS, bankOptionLabel } from "../lib/vn-banks";
 import { parseWorkdayTiers } from "./hr-common";
+import { unknownVars } from "./message-templates";
 
 export type SettingType = "vnd" | "bp" | "int" | "bool" | "enum" | "multi" | "intlist" | "text" | "pit";
 
@@ -44,6 +45,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "waste.photo_required_vnd", group: "Ngưỡng duyệt", label: "Xuất huỷ bắt buộc ảnh chứng từ từ giá trị", help: "Phiếu xuất huỷ có giá trị theo giá vốn từ mức này, hoặc có lô đang cách ly, phải đính kèm ít nhất một ảnh trước khi ghi sổ. Đặt 0 = tắt.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.writeoff_vnd", group: "Ngưỡng duyệt", label: "Xoá nợ / chiết khấu công nợ cần chủ duyệt khi vượt", help: "Đặt 0 = luôn phải duyệt.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.pos_return_vnd", group: "Ngưỡng duyệt", label: "Trả hàng tại quầy cần quản lý duyệt khi vượt", help: "Thu ngân chỉ tự trả hàng cho đơn của ca đang mở, giá trị không vượt mức này và hàng nhập lại kho; ngoài ra cần quản lý duyệt.", type: "vnd", min: 0, max: 10_000_000_000 },
+  { key: "approval.shift_cash_out_vnd", group: "Ngưỡng duyệt", label: "Chi két trong ca cần quản lý duyệt khi vượt", help: "Thu ngân chi tiền mặt từ két trong ca (chi lặt vặt, tạm ứng, nộp két giữa ca) vượt mức này phải có quản lý duyệt bằng PIN.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.pos_credit_vnd", group: "Ngưỡng duyệt", label: "Ghi nợ khách lẻ tại quầy cần quản lý duyệt khi vượt", help: "Thu ngân tự ghi nợ khách lẻ (còn trong hạn mức) từng lần không vượt mức này; vượt thì cần quản lý duyệt. Quản lý/chủ không bị giới hạn.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.quote_discount_bp", group: "Ngưỡng duyệt", label: "Báo giá thấp hơn bảng giá cần duyệt khi vượt", help: "Báo giá sỉ thấp hơn bảng giá quá % này cần duyệt.", type: "bp", min: 0, max: 10000 },
   { key: "approval.po_vnd", group: "Ngưỡng duyệt", label: "Đơn đặt NCC cần chủ duyệt khi vượt", help: "Đơn đặt NCC có giá trị lớn hơn mức này phải chờ chủ cửa hàng duyệt (quản lý chỉ duyệt được đơn nhỏ hơn).", type: "vnd", min: 0, max: 10_000_000_000 },
@@ -51,6 +53,10 @@ export const SETTING_DEFS: SettingDef[] = [
 
   // ===== Bán hàng & giá =====
   { key: "costing.method", group: "Bán hàng & giá", label: "Phương pháp tính giá vốn", help: "Theo lô nhập (lot) hoặc bình quân gia quyền (average).", type: "enum", options: o(["lot", "Theo lô nhập"], ["average", "Bình quân"]) },
+  { key: "pos.approval_pin_enabled", group: "Bán hàng & giá", label: "Duyệt bằng PIN tại quầy", help: "Bật: quản lý nhập PIN ngay tại quầy để duyệt giảm giá, bán dưới vốn, ghi nợ, trả hàng, chi két thay vì thu ngân chờ duyệt từ xa. Mọi lần duyệt đều ghi nhật ký.", type: "bool" },
+  { key: "pos.tare_enabled", group: "Bán hàng & giá", label: "Trừ bì khi cân", help: "Bật: khi cân có thể chọn hộp/túi để trừ khối lượng bì; khối lượng bán là khối lượng tịnh.", type: "bool" },
+  { key: "pos.manual_qr_confirm_enabled", group: "Bán hàng & giá", label: "Xác nhận VietQR thủ công", help: "Bật: quản lý được xác nhận mã VietQR đã nhận tiền khi SePay báo chậm (kèm mã tham chiếu ngân hàng và lý do). Khi giao dịch thật về sẽ tự khớp.", type: "bool" },
+  { key: "pos.shift_max_open_hours", group: "Bán hàng & giá", label: "Ca mở quá bao lâu thì báo quản lý", help: "Ca bán hàng còn mở quá số giờ này sẽ báo cho quản lý (mỗi ca báo một lần).", type: "int", unit: "giờ", min: 1, max: 72 },
   { key: "pos.allow_offline", group: "Bán hàng & giá", label: "Cho phép bán hàng khi mất mạng", help: "Bật: thu ngân vẫn lập đơn offline và đồng bộ lại sau.", type: "bool" },
   { key: "pos.offline_max_age_hours", group: "Bán hàng & giá", label: "Đơn bán offline đồng bộ chậm tối đa", help: "Đơn lập khi mất mạng được ghi theo giờ bán gốc; đồng bộ chậm quá số giờ này thì bị từ chối để quản lý xử lý.", type: "int", unit: "giờ", min: 1, max: 720 },
   { key: "pos.offline_price_tolerance_bp", group: "Bán hàng & giá", label: "Ngưỡng chấp nhận giá đã hiển thị khi offline", help: "Đơn offline giữ giá khách đã thấy nếu lệch bảng giá tại lúc bán không quá mức % này; vượt thì từ chối đồng bộ.", type: "bp", min: 0, max: 10000 },
@@ -89,6 +95,7 @@ export const SETTING_DEFS: SettingDef[] = [
   // ===== Công nợ =====
   { key: "debt.aging_buckets", group: "Công nợ", label: "Mốc tuổi nợ", help: "Các mốc ngày, cách nhau dấu phẩy và tăng dần. Ví dụ 30,60,90.", type: "intlist", min: 1, max: 3650 },
   { key: "debt.allocation", group: "Công nợ", label: "Cách gạch nợ khi khách trả tiền", help: "Hiện hệ thống gạch hoá đơn cũ nhất trước.", type: "enum", options: o(["oldest_first", "Hoá đơn cũ nhất trước"]) },
+  { key: "debt.small_writeoff_vnd", group: "Công nợ", label: "Khách chuyển thiếu: được chấp nhận một chạm", help: "Khách chuyển khoản thiếu dưới số tiền này thì nhân viên ghi xoá nợ ngay (kèm lý do); trên mức này phải chờ duyệt.", type: "int", unit: "VND", min: 0, max: 100000000 },
   { key: "b2b.new_credit_limit_max_vnd", group: "Công nợ", label: "Hạn mức nợ quản lý được tự đặt cho khách sỉ", help: "Quản lý đặt hạn mức cao hơn mức này (khi tạo khách hoặc nâng hạn mức) phải chờ chủ duyệt. Chủ không bị giới hạn.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "b2b.new_payment_terms_max_days", group: "Công nợ", label: "Hạn thanh toán quản lý được tự đặt cho khách sỉ", help: "Quản lý đặt hạn thanh toán dài hơn mức này phải chờ chủ duyệt.", type: "int", unit: "ngày", min: 0, max: 365 },
   { key: "remind.days_before_due", group: "Công nợ", label: "Nhắc nợ trước hạn", help: "Nhắc khách sỉ trước ngày đến hạn bao nhiêu ngày.", type: "int", unit: "ngày", min: 0, max: 60 },
@@ -107,6 +114,20 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "online.pack_recalc_shipping", group: "Online/website", label: "Xét lại ngưỡng miễn phí giao sau khi cân hàng", help: "Bật: tiền hàng thực tế dưới ngưỡng miễn phí giao của khu vực thì thu phí giao hàng (và ngược lại).", type: "bool" },
   { key: "online.max_open_orders_per_phone", group: "Online/website", label: "Số đơn chưa xác nhận tối đa mỗi SĐT / tài khoản", help: "Chống giữ hàng bằng đơn ảo: một số điện thoại (24 giờ gần nhất) hoặc một tài khoản (đơn COD) có quá số đơn mới / chờ thanh toán này thì không đặt thêm được cho tới khi cửa hàng xử lý.", type: "int", unit: "đơn", min: 1, max: 100 },
   { key: "online.cod_unconfirmed_hours", group: "Online/website", label: "Tự huỷ đơn COD chưa được xác nhận sau", help: "Đơn COD (khách vãng lai và tài khoản) ở trạng thái mới quá số giờ này mà chưa ai xác nhận thì tự huỷ và nhả tồn. 0 = tắt.", type: "int", unit: "giờ", min: 0, max: 720 },
+  { key: "b2b.delivery_windows", group: "Bán hàng & giá", label: "Khung giờ giao đơn sỉ", help: "Các khung giờ nhà hàng có thể chọn, cách nhau dấu phẩy, dạng 06:00-08:00.", type: "text", maxLen: 200 },
+  { key: "b2b.max_discount_bp", group: "Bán hàng & giá", label: "Chiết khấu đơn sỉ tối đa không cần duyệt", help: "Chiết khấu (tính trên tiền hàng) vượt mức này cần quyền duyệt đơn sỉ. 500 = 5%.", type: "int", unit: "bp (100 = 1%)", min: 0, max: 10000 },
+  { key: "b2b.weight_tolerance_bp", group: "Bán hàng & giá", label: "Dung sai hàng cân khi giao", help: "Số thực giao lệch so với đặt quá mức này (hàng bán theo cân) thì phải ghi lý do. 500 = 5%.", type: "int", unit: "bp (100 = 1%)", min: 0, max: 10000 },
+  { key: "b2b.return_max_days", group: "Bán hàng & giá", label: "Trả hàng sỉ: số ngày tối đa", help: "Quá số ngày kể từ ngày giao thì trả hàng cần quyền duyệt và mặc định không nhập lại kho (hao hụt).", type: "int", unit: "ngày", min: 0, max: 365 },
+  { key: "message.tpl.order_confirm", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Xác nhận đơn", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.preparing", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Đang soạn hàng", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.delivered", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Đã giao hàng", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.invoice", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Gửi hoá đơn + QR", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.paid", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Đã nhận tiền", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.reminder_soon", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Nhắc nợ sắp đến hạn", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.reminder_overdue", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Nhắc nợ quá hạn", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.reminder_late", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Nhắc nợ quá hạn nặng", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.thanks", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Cảm ơn", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
+  { key: "message.tpl.short_stock", group: "Bán hàng & giá", label: "Mẫu tin Zalo: Đơn thiếu hàng", help: "Chủ cửa hàng sửa. Dùng biến trong ngoặc nhọn như {ten_khach}, {ma_don}, {tong} (danh sách ở màn Mẫu tin). Biến lạ bị từ chối; không có biến giá vốn.", type: "text", maxLen: 1000 },
   { key: "b2b.backorder_on_short", group: "Bán hàng & giá", label: "Giao thiếu đơn sỉ: tự tạo đơn bổ sung", help: "Bật: phần đặt nhưng chưa giao (không phải hàng bị từ chối) được tạo thành đơn bổ sung chờ xác nhận. Có thể chọn lại ở từng lần xác nhận giao.", type: "bool" },
   { key: "payment.methods", group: "Online/website", label: "Phương thức thanh toán đơn online", help: "COD, chuyển khoản, cổng thanh toán.", type: "multi", options: o(["cod", "COD"], ["transfer", "Chuyển khoản"], ["gateway", "Cổng thanh toán"]) },
   { key: "payment.bank_bin", group: "Online/website", label: "Ngân hàng nhận tiền", help: "Ngân hàng của tài khoản nhận tiền, dùng tạo mã VietQR. Phải trùng ngân hàng đã liên kết trên SePay. Ngân hàng ghi \"API: chỉ qua VA\": nếu tài khoản kết nối API không có SMS thì ô Số tài khoản phải là số VA; kết nối có SMS nhận cả tài khoản chính (xem docs/SEPAY.md).", type: "enum", options: VN_BANKS.map((b) => ({ value: b.bin, label: bankOptionLabel(b) })) },
@@ -135,6 +156,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "sepay.prefix_b2b", group: "Thanh toán SePay", label: "Tiền tố mã thanh toán nợ sỉ", help: "2–5 chữ cái in hoa, + 8 chữ số. Phải khớp một 'Cấu trúc mã thanh toán' ở my.sepay.vn (Số nguyên, hậu tố 8–8). [Cần xác nhận]", type: "text", maxLen: 5 },
   { key: "sepay.prefix_pos", group: "Thanh toán SePay", label: "Tiền tố mã QR tại quầy", help: "2–5 chữ cái in hoa, + 8 chữ số. Phải khớp một 'Cấu trúc mã thanh toán' ở my.sepay.vn (Số nguyên, hậu tố 8–8), khác tiền tố nợ sỉ. [Cần xác nhận]", type: "text", maxLen: 5 },
   { key: "sepay.pos_qr_ttl_min", group: "Thanh toán SePay", label: "Thời hạn mã QR tại quầy", help: "Quá số phút này mã hết hiệu lực; tiền về sau đó vào danh sách chờ hoàn.", type: "int", unit: "phút", min: 1, max: 120 },
+  { key: "sepay.collect_qr_ttl_hours", group: "Thanh toán SePay", label: "Thời hạn mã QR thu nợ theo tổng", help: "Mã QR thu nợ nhiều hoá đơn của một khách còn hiệu lực bấy nhiêu giờ; tiền về sau đó vào danh sách chờ hoàn.", type: "int", unit: "giờ", min: 1, max: 720 },
   { key: "sepay.api_base", group: "Thanh toán SePay", label: "Địa chỉ API SePay (đối soát)", help: "Production: https://userapi.sepay.vn/v2 · Sandbox: https://userapi-sandbox.sepay.vn/v2. Đối soát chỉ chạy khi có secret SEPAY_API_KEY. [Cần xác nhận]", type: "text", maxLen: 100 },
 
   // ===== Tích điểm & khuyến mãi =====
@@ -258,6 +280,11 @@ export function validateSetting(def: SettingDef, raw: unknown): { value: string 
       if ((def.key === "shop.facebook_url" || def.key === "shop.zalo_oa_url") && s && !/^https:\/\/[^\s<>"']+$/i.test(s)) return { error: "Liên kết phải bắt đầu bằng https://" };
       if (def.key === "shop.email" && s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) return { error: "Email không hợp lệ" };
       if (def.key === "shop.name" && !s) return { error: "Không được để trống" };
+      if (def.key.startsWith("message.tpl.")) {
+        if (!s) return { error: "Mẫu tin không được để trống" };
+        const bad = unknownVars(s);
+        if (bad.length) return { error: `Biến không hợp lệ: ${bad.map((x) => `{${x}}`).join(", ")}` };
+      }
       if (def.key === "po.cutoff_time" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) return { error: "Giờ chốt dạng HH:MM, ví dụ 03:00" };
       if (def.format === "time") {
         if (s === "" && def.allowEmpty) return { value: "" };

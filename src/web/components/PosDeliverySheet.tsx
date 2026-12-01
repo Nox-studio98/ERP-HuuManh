@@ -5,7 +5,20 @@
 import { useEffect, useState } from "react";
 import { ApiError, get, post } from "../api";
 import { fmtDateTime, METHODS, money, qtyText, uuid } from "../format";
-import { Banner, Button, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "./ui";
+import { Printer, Truck } from "lucide-react";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Dlg, MoneyField } from "../screens/ban-le/kit";
+import { useAsync } from "./ui";
 import { Barcode } from "./Barcode";
 import { toast } from "./toast";
 
@@ -107,82 +120,83 @@ export function PosDeliverySheet({ lines, customer, orderDiscount = 0, onClose, 
 
   if (res && snap) {
     return (
-      <Sheet open onClose={onDone} title="Đã tạo đơn giao hàng" footer={<Button block size="lg" onClick={onDone}>Đơn mới</Button>}>
-        <div className="stack">
-          <Banner tone="info">Đơn <b>{res.code}</b> đã sang <b>Đang giao</b>. Hàng đã trừ kho; doanh thu ghi khi giao xong ở màn Đơn online.</Banner>
-          <DeliverySlip code={res.code} total={res.total} cod={res.cod} prepay={res.prepay} trackingUrl={res.trackingUrl} {...snap} />
-          <Button block variant="soft" data-testid="print-slip" onClick={() => window.print()}>In phiếu giao 80mm</Button>
-        </div>
-      </Sheet>
+      <Dlg isOpen setOpen={(v) => { if (!v) onDone(); }} title="Đã tạo đơn giao hàng" width={560} footer={<Button label="Đơn mới" variant="primary" size="lg" onClick={onDone} />}>
+        <Banner status="success" title={`Đơn ${res.code} đã sang “Đang giao”`} description="Hàng đã trừ kho; doanh thu ghi khi giao xong ở màn Đơn online." />
+        <DeliverySlip code={res.code} total={res.total} cod={res.cod} prepay={res.prepay} trackingUrl={res.trackingUrl} {...snap} />
+        <span data-testid="print-slip"><Button label="In phiếu giao 80mm" width="100%" icon={<Icon icon={Printer} />} onClick={() => window.print()} /></span>
+      </Dlg>
     );
   }
 
+  const stat = (k: string, v: string, testid?: string, strong?: boolean) => (
+    <VStack gap={0}><Text type="supporting" color="secondary">{k}</Text><span data-testid={testid}><Text weight={strong ? "bold" : "semibold"} color={strong ? "accent" : "primary"} hasTabularNumbers>{v}</Text></span></VStack>
+  );
   return (
-    <Sheet open onClose={onClose} title="Giao hàng" wide footer={
-      <Button block size="lg" loading={busy} disabled={!valid} data-testid="delivery-submit" onClick={submit}>Tạo đơn giao · {money(total)}</Button>
-    }>
-      <div className="stack" data-testid="delivery-sheet">
-        <div className="totals" data-testid="delivery-totals">
-          <div><span className="muted">Tiền hàng</span><span className="money">{quote.loading ? "…" : money(subtotal)}</span></div>
-          {discount > 0 && <div data-testid="delivery-discount"><span className="muted">Giảm giá</span><span className="money">-{money(discount)}</span></div>}
-          <div><span className="muted">Phí giao</span><span className="money">{money(fee)}</span></div>
-          <div className="grand"><span>Tổng</span><span className="money">{money(total)}</span></div>
-          <div><span className="muted">Trả trước tại quầy</span><span className="money">{money(prepay)}</span></div>
-          <div><span className="muted">Người giao thu hộ (COD)</span><b className="money" data-testid="delivery-cod">{money(cod)}</b></div>
-        </div>
-        {approval && (
-          <Banner data-testid="delivery-approval">{approval.message} Mã yêu cầu duyệt: <b>#{approval.id ?? "?"}</b>. Báo quản lý duyệt trong mục “Duyệt”, rồi bấm <b>Tạo đơn giao</b> lại (giữ nguyên giỏ hàng).</Banner>
-        )}
-        {needReason && <TextArea label="Lý do giảm giá / bán dưới giá vốn (bắt buộc)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}
-        <div className="grid2">
-          <Input label="Người nhận" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
-          <Input label="Số điện thoại" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={phone && !phoneOk ? "Số điện thoại chưa hợp lệ" : undefined} />
-        </div>
-        {addrs.data?.items?.length > 0 && (
-          <div className="row" style={{ flexWrap: "wrap", gap: 6 }} aria-label="Gợi ý địa chỉ">
-            {addrs.data.items.map((a: { label: string; address: string }, i: number) => (
-              <Button key={i} size="sm" variant="soft" onClick={() => setAddress(a.address)} title={a.address}>{a.label}: {a.address.length > 36 ? a.address.slice(0, 34) + "…" : a.address}</Button>
-            ))}
-          </div>
-        )}
-        <TextArea label="Địa chỉ giao" rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
-        <Select label="Khu vực giao" value={String(zoneId)} onChange={(e) => pickZone(Number(e.target.value))}>
-          <option value="0">Chọn khu vực (gợi ý phí)</option>
-          {(zones.data ?? []).map((z) => <option key={z.id} value={z.id}>{z.name} · {money(z.fee)}</option>)}
-        </Select>
-        <MoneyInput label="Phí giao (₫)" value={fee} onChange={setFee} hint="Sửa được; ghi vào phí giao của đơn" />
-
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="lbl">Người giao</span>
-          <Segmented value={who} onChange={setWho} options={[{ v: "staff", label: "Nhân viên" }, { v: "carrier", label: "Xe ngoài" }]} />
-          {who === "staff" ? (
-            <Select label="Nhân viên giao" value={String(staffId)} onChange={(e) => setStaffId(Number(e.target.value))}>
-              {(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
-            </Select>
-          ) : (
-            <div className="grid2">
-              <Input label="Tên hãng / xe" value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="Grab, Ahamove, xe tải…" />
-              <Input label="Mã vận đơn (nếu có)" value={tracking} onChange={(e) => setTracking(e.target.value)} />
-            </div>
-          )}
-        </div>
-
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="lbl">Thanh toán</span>
-          <Segmented value={mode} onChange={setMode} options={[{ v: "cod", label: "Thu hộ COD" }, { v: "part", label: "Trả một phần" }, { v: "full", label: "Trả đủ" }]} />
-          {mode !== "cod" && (
-            <div className="grid2">
-              <Select label="Hình thức trả trước" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
-                {PAY_METHODS.map((m) => <option key={m} value={m}>{METHODS[m] ?? m}</option>)}
-              </Select>
-              {mode === "part" ? <MoneyInput label="Số trả trước (₫)" value={prepayAmt} onChange={setPrepayAmt} /> : <div className="field"><span className="lbl">Số trả trước</span><b className="money">{money(total)}</b></div>}
-            </div>
-          )}
-        </div>
-        <Input label="Ghi chú giao hàng (không bắt buộc)" value={note} onChange={(e) => setNote(e.target.value)} />
-
-      </div>
-    </Sheet>
+    <Dlg isOpen setOpen={(v) => { if (!v) onClose(); }} title="Bán giao hàng" subtitle={customer ? `${customer.name}${customer.phone ? " · " + customer.phone : ""}` : "Tạo đơn giao từ quầy"} width={900}
+      footer={<><Button label="Huỷ" onClick={onClose} /><span data-testid="delivery-submit"><Button label={`Tạo đơn giao · ${money(total)}`} variant="primary" size="lg" icon={<Icon icon={Truck} />} isLoading={busy} isDisabled={!valid} onClick={submit} /></span></>}>
+      <VStack gap={4} data-testid="delivery-sheet">
+        {approval ? (
+          <span data-testid="delivery-approval"><Banner status="warning" title="Cần quản lý duyệt" description={`${approval.message.replace(/[.\s]+$/, "")}. Mã yêu cầu duyệt: #${approval.id ?? "?"}. Báo quản lý duyệt trong mục “Duyệt”, rồi bấm “Tạo đơn giao” lại (giữ nguyên giỏ hàng).`} /></span>
+        ) : null}
+        {needReason ? <TextArea label="Lý do giảm giá / bán dưới giá vốn (bắt buộc)" rows={2} value={reason} onChange={setReason} /> : null}
+        <Grid columns={{ minWidth: 340, max: 2 }} gap={5}>
+          <VStack gap={3}>
+            <Text type="label">Thông tin nhận hàng</Text>
+            <TextInput label="Người nhận" value={name} onChange={setName} autoComplete="off" />
+            <TextInput label="Số điện thoại" type="tel" inputMode="tel" value={phone} onChange={setPhone} status={phone && !phoneOk ? { type: "error", message: "Số điện thoại chưa hợp lệ" } : undefined} />
+            {addrs.data?.items?.length > 0 ? (
+              <HStack gap={2} wrap="wrap">
+                {addrs.data.items.map((a: { label: string; address: string }, i: number) => (
+                  <Button key={i} size="sm" label={`${a.label}: ${a.address.length > 30 ? a.address.slice(0, 28) + "…" : a.address}`} tooltip={a.address} onClick={() => setAddress(a.address)} />
+                ))}
+              </HStack>
+            ) : null}
+            <TextArea label="Địa chỉ giao" rows={2} value={address} onChange={setAddress} />
+            <Selector label="Khu vực giao" value={zoneId ? String(zoneId) : ""} placeholder="Chọn khu vực (gợi ý phí)" onChange={(v) => pickZone(Number(v) || 0)} options={(zones.data ?? []).map((z) => ({ value: String(z.id), label: `${z.name} · ${money(z.fee)}` }))} />
+            <MoneyField label="Phí giao (₫)" description="Sửa được; ghi vào phí giao của đơn" value={fee} onChange={setFee} />
+          </VStack>
+          <VStack gap={3}>
+            <Text type="label">Người giao</Text>
+            <SegmentedControl label="Người giao" value={who} onChange={(v) => setWho(v as "staff" | "carrier")}>
+              <SegmentedControlItem value="staff" label="Nhân viên" />
+              <SegmentedControlItem value="carrier" label="Xe ngoài" />
+            </SegmentedControl>
+            {who === "staff" ? (
+              <Selector label="Nhân viên giao" value={staffId ? String(staffId) : ""} placeholder="Chọn nhân viên" onChange={(v) => setStaffId(Number(v) || 0)} options={(staff.data ?? []).map((s) => ({ value: String(s.id), label: s.fullName }))} />
+            ) : (
+              <>
+                <TextInput label="Tên hãng / xe" value={carrier} onChange={setCarrier} placeholder="Grab, Ahamove, xe tải…" />
+                <TextInput label="Mã vận đơn (nếu có)" value={tracking} onChange={setTracking} />
+              </>
+            )}
+            <Text type="label">Thanh toán</Text>
+            <SegmentedControl label="Cách thanh toán" value={mode} onChange={(v) => setMode(v as "cod" | "part" | "full")}>
+              <SegmentedControlItem value="cod" label="Thu hộ COD" />
+              <SegmentedControlItem value="part" label="Trả một phần" />
+              <SegmentedControlItem value="full" label="Trả đủ" />
+            </SegmentedControl>
+            {mode !== "cod" ? (
+              <HStack gap={3} vAlign="end" wrap="wrap">
+                <Selector label="Hình thức trả trước" value={method} onChange={(v) => setMethod((String(v) || "cash") as typeof method)} options={PAY_METHODS.map((m) => ({ value: m, label: METHODS[m] ?? m }))} />
+                {mode === "part" ? <MoneyField label="Số trả trước (₫)" value={prepayAmt} onChange={setPrepayAmt} /> : <VStack gap={0}><Text type="supporting" color="secondary">Số trả trước</Text><Text weight="bold" hasTabularNumbers>{money(total)}</Text></VStack>}
+              </HStack>
+            ) : null}
+            <TextInput label="Ghi chú giao hàng (không bắt buộc)" value={note} onChange={setNote} />
+          </VStack>
+        </Grid>
+        <Divider />
+        <span data-testid="delivery-totals">
+          <Grid columns={{ minWidth: 130, max: 6 }} gap={4}>
+            {stat("Tiền hàng", quote.loading ? "…" : money(subtotal))}
+            {discount > 0 ? stat("Giảm giá", `-${money(discount)}`, "delivery-discount") : stat("Giảm giá", money(0))}
+            {stat("Phí giao", money(fee))}
+            {stat("Tổng đơn", money(total), "delivery-total")}
+            {stat("Trả trước tại quầy", money(prepay))}
+            {stat("Thu hộ (COD)", money(cod), "delivery-cod", true)}
+          </Grid>
+        </span>
+      </VStack>
+    </Dlg>
   );
 }
 

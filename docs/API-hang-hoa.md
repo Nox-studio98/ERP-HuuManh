@@ -20,7 +20,7 @@ Quyền mới: `products.export` (chủ + quản lý). Tham số mới: `product
 | GET | /products/export | products.export | `format=xlsx\|csv`, `scope=filtered\|all\|selected` (+`ids`), `columns=sku,name,group,kind,baseUnit,barcode,origin,onHand,minStock,price,avgCost,active,byWeight,shelfLife,vat,description,location`. Cột `avgCost` cần `prices.view_cost` (403 `cost_forbidden`). CSV chặn chèn công thức. Tối đa 20.000 dòng. Audit `product.export`. |
 | POST | /products/po-plan | purchasing.view | `{productIds,coverDays}` → gom theo NCC ưu tiên, `suggestedMilli`; chỉ đọc (tạo PO bằng `POST /purchase-orders`). |
 | POST | /labels/render | inventory.view | `{items:[{productId,kind:"product"\|"weight"\|"lot",copies,weightMilli?,lotId?,unit?}]}` → nhãn + `warnings` (`no_price`,`no_barcode`). Không bao giờ có giá vốn. Dịch vụ 422. |
-| GET | /products/lookup?code= | inventory.view | Hiểu thêm tem cân EAN-13 `2`+id(5)+gram(6)+số kiểm: trả `weight:{qtyMilli,unitPrice,amount}`; tiền tính theo giá hiện hành (N6). |
+| GET | /products/lookup?code= | inventory.view | Hiểu thêm tem cân EAN-13 `2`+id(5)+gram(6)+số kiểm: trả `weight:{qtyMilli,unitPrice,amount}`; tiền tính theo giá hiện hành (N6). Tem sai số kiểm → 422 `bad_weight_barcode`. |
 
 ### Tem cân
 `lib/weight-barcode.ts`: `2` + mã hàng 5 chữ số (products.id) + khối lượng 6 chữ số (milli kg = gram) + số kiểm EAN-13. Giá không nằm trong mã nên đổi giá sau khi in thì POS vẫn tính theo giá mới.

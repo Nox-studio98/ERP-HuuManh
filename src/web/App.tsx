@@ -31,11 +31,12 @@ const Approvals = lazy(() => import("./screens/Approvals"));
 const Users = lazy(() => import("./screens/Users"));
 const Settings = lazy(() => import("./screens/Settings"));
 import { KhachHangRouter, NhomRouter, Redirect } from "./screens/khach-hang";
-const Quotes = lazy(() => import("./screens/b2b/Quotes"));
+const Quotes = lazy(() => import("./screens/donsi/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
-const Delivery = lazy(() => import("./screens/b2b/Delivery"));
-const Invoices = lazy(() => import("./screens/b2b/Invoices"));
-const Debts = lazy(() => import("./screens/b2b/Debts"));
+const MessageTemplates = lazy(() => import("./screens/donsi/Zalo").then((m) => ({ default: m.MessageTemplates })));
+const Delivery = lazy(() => import("./screens/donsi/Delivery"));
+const Invoices = lazy(() => import("./screens/donsi/Invoices"));
+const Debts = lazy(() => import("./screens/donsi/Debts"));
 const Bank = lazy(() => import("./screens/b2b/Bank"));
 const Suppliers = lazy(() => import("./screens/giao-dich/NhaCungCap"));
 const NhapHang = lazy(() => import("./screens/giao-dich/NhapHang"));
@@ -93,6 +94,7 @@ const NAV: Nav[] = [
   { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
   { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
+  { path: "/message-templates", label: "Mẫu tin Zalo", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <MessageTemplates /> },
   { path: "/deliveries", label: "Soạn & giao", group: G.b2b, pri: 2, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },
   { path: "/online-orders", label: "Đơn online", group: G.online, perms: ["orders.online.manage"], icon: <ShoppingBag size={20} />, el: <OnlineOrders /> },
   { path: "/website", label: "Website", group: G.online, perms: ["products.write"], icon: <Globe size={20} />, el: <Website /> },

@@ -20,6 +20,15 @@ describe("scanner — bộ phát hiện quét mã vạch", () => {
     expect(detectScans(typed("8931234567890", 0, 120))).toEqual([]);
     expect(detectScans(typed("8931234567890", 0, 35))).toEqual([]); // đúng ngưỡng: chưa tính là máy quét
   });
+  it("nhịp giật (một khoảng 50ms giữa chuỗi nhanh 5ms) vẫn là quét; gõ tay đều 40ms thì không", () => {
+    const ev: KeyEv[] = [...typed("8930000000010", 0, 5, false)];
+    const shifted = ev.map((e, i) => ({ ...e, t: e.t + (i >= 7 ? 45 : 0) }));
+    shifted.push({ key: "Enter", t: shifted[shifted.length - 1].t + 5 });
+    expect(detectScans(shifted).map((s) => s.code)).toEqual(["8930000000010"]);
+    expect(detectScans(typed("8930000000010", 0, 40))).toEqual([]);
+    const slowTail = [...typed("89300", 0, 5, false), { key: "1", t: 140 }, { key: "Enter", t: 145 }];
+    expect(detectScans(slowTail)).toEqual([]); // một khoảng ≥ 3× ngưỡng → tách chuỗi
+  });
   it("ngắn hơn 4 ký tự → không phải quét", () => {
     expect(detectScans(typed("123", 0, 5))).toEqual([]);
     expect(detectScans(typed("1234", 0, 5))).toHaveLength(1);

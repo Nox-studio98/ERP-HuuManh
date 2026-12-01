@@ -31,5 +31,5 @@ export function useSite(): SiteInfo | null {
   return site;
 }
 
-/** Tên thương hiệu ngắn: bỏ phần khẩu hiệu sau dấu "—" ("Rau Huy Hùng — Trái cây tươi" → "Rau Huy Hùng"). */
+/** Tên thương hiệu ngắn: bỏ phần khẩu hiệu sau dấu "—" ("Rau Huy Hùng — Rau củ quả tươi" → "Rau Huy Hùng"). */
 export const brandName = (s: SiteInfo | null) => (s?.name.split(/\s+[—–-]\s+/)[0] || "Rau Huy Hùng");

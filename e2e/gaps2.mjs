@@ -32,7 +32,8 @@ page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resourc
 page.on("response", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/") && r.status() >= 400 && !(r.status() === 401 && /auth\/me$/.test(u.pathname))) fail(`${r.request().method()} ${u.pathname} → ${r.status()}`); });
 const apiGet = async (p) => { const r = await ctx.request.get(BASE + "/api/v1" + p, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${p} ${r.status()}`); return r.json(); };
 const apiPost = async (p, data) => { const r = await ctx.request.post(BASE + "/api/v1" + p, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${p} ${r.status()} ${await r.text()}`); return r.json(); };
-const toastOk = (re) => page.locator(".toast").filter({ hasText: re }).first().waitFor();
+const fillNum = async (loc, v) => { await loc.fill(v); await loc.press("Tab"); };
+const toastOk = (re) => page.locator(".toast, [role=status], [role=alert]").filter({ hasText: re }).first().waitFor();
 const shot = async (name) => { if (!SHOTS) return; await page.locator(".toast").first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); await page.waitForTimeout(450); await page.screenshot({ path: join(DIR, name) }); };
 const go = async (p) => { await page.goto(BASE + p); await page.locator("#main").waitFor(); };
 const dlg = () => page.getByRole("dialog").last();
@@ -68,41 +69,40 @@ try {
   ok("form có bộ chọn người phụ trách");
 
   step("Đơn lặp: tạo mẫu, bật/tắt, tạo đơn ngay");
-  await go("/b2b-orders");
-  await page.getByRole("tab", { name: "Đơn lặp" }).click();
+  await go("/b2b-orders/lap");
   await page.getByTestId("recurring").waitFor();
-  await btn(page, "+ Mẫu đơn lặp").first().click(); // nút ở đầu trang (trạng thái rỗng cũng có nút cùng tên)
-  const d2 = dlg();
-  await d2.getByLabel("Gõ tên, mã hoặc SĐT khách…").fill(cName).catch(async () => { await d2.getByPlaceholder("Gõ tên, mã hoặc SĐT khách…").fill(cName); });
-  await d2.getByRole("option", { name: new RegExp(cName) }).click();
+  await page.getByRole("button", { name: "Tạo mẫu lặp", exact: true }).first().click();
+  const d2 = page.getByRole("dialog", { name: "Mẫu đơn lặp mới" });
+  await d2.getByRole("button", { name: /Chọn khách/ }).click();
+  await page.getByRole("option", { name: new RegExp(cName) }).click();
   await d2.getByRole("button", { name: "T2", exact: true }).click();
   await d2.getByRole("button", { name: "T5", exact: true }).click();
-  await d2.getByLabel("Gõ mã hàng", { exact: true }).fill("TAO-ENVY");
-  await d2.getByLabel("Gõ mã hàng", { exact: true }).press("Enter");
-  await d2.getByLabel("Số lượng Táo Envy").fill("1");
+  await d2.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
+  await d2.getByRole("button", { name: /Táo Envy/ }).first().click();
+  await fillNum(d2.getByLabel("Số lượng Táo Envy"), "1");
   await shot("gaps2-recurring-form.png");
   await btn(d2, "Lưu").click();
   await toastOk(/Đã tạo mẫu đơn lặp/);
-  const card = page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first();
-  await card.getByText("T2, T5").waitFor();
+  const rec = page.getByTestId("recurring");
+  const card = () => rec.locator("div", { hasText: cName }).filter({ has: page.getByRole("button", { name: "Tạo đơn ngay" }) }).last();
+  await rec.getByText("T2, T5", { exact: false }).first().waitFor();
   await shot("gaps2-recurring-list.png");
   const tpl = (await apiGet("/b2b/recurring")).items.find((t) => t.customerName === cName);
   assert(tpl && tpl.weekdays.join() === "1,4" && tpl.active && tpl.lines[0].productName, "mẫu đã lưu: T2,T5, đang chạy, có tên hàng");
   // sửa: thêm T7
-  await btn(card, "Sửa").click();
+  await btn(card(), "Sửa").click();
   await dlg().getByRole("button", { name: "T7", exact: true }).click();
   await btn(dlg(), "Lưu").click();
   await toastOk(/Đã lưu mẫu đơn lặp/);
-  await page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first().getByText("T2, T5, T7").waitFor();
+  await rec.getByText("T2, T5, T7", { exact: false }).first().waitFor();
   ok("sửa mẫu: thêm T7");
   // tắt → nút tạo ngay bị khoá
-  await btn(page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first(), "Tắt").click();
+  await card().getByRole("switch", { name: `Bật ${cName}` }).click();
   await toastOk(/Đã tắt mẫu đơn lặp/);
-  assert(await btn(page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first(), "Tạo đơn ngay").isDisabled(), "mẫu tắt thì không tạo đơn ngay được");
-  await btn(page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first(), "Bật").click();
+  assert(await btn(card(), "Tạo đơn ngay").isDisabled(), "mẫu tắt thì không tạo đơn ngay được");
+  await card().getByRole("switch", { name: `Bật ${cName}` }).click();
   await toastOk(/Đã bật mẫu đơn lặp/);
-  // tạo đơn ngay (có thể thiếu tồn → chấp nhận 409 cho phép; kiểm tra bằng API sau)
-  await btn(page.locator("[data-testid=recurring] .cards-grid .card", { hasText: cName }).first(), "Tạo đơn ngay").click();
+  await btn(card(), "Tạo đơn ngay").click();
   await dlg().getByLabel("Ngày giao").fill(addDays(TODAY, 3));
   await shot("gaps2-recurring-generate.png");
   await btn(dlg(), "Tạo đơn").click();
@@ -141,7 +141,7 @@ try {
 
   step("Công nợ → Phiếu thu/chi: lọc và đảo phiếu");
   const pay = await apiPost("/debts/payments", { direction: "in", partnerType: "customer", partnerId: cust.id, fundId: 1, amount: 150000, method: "cash" });
-  await go("/debts");
+  await go("/debts?view=khac");
   await page.getByRole("tab", { name: "Phiếu thu/chi" }).click();
   await page.getByTestId("all-payments").waitFor();
   // giao diện mới: bộ lọc phụ gập sau nút "Bộ lọc" (điện thoại), khoảng ngày chọn bằng nút "Tuỳ chọn"

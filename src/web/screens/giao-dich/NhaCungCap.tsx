@@ -19,7 +19,7 @@ import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
-import { PaymentSheet } from "../b2b/Debts";
+import { PaymentSheet } from "../b2b/DebtsOld";
 import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";

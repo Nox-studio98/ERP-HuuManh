@@ -1,3 +1,6 @@
+import { VStack } from "@astryxdesign/core/VStack";
+import { s } from "../styles";
+import { Text } from "@astryxdesign/core/Text";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 declare global {
@@ -42,7 +45,7 @@ export function useTurnstile() {
       .then(() => {
         if (!hostRef.current || idRef.current || !window.turnstile) return;
         idRef.current = window.turnstile.render(hostRef.current, {
-          sitekey: key, language: "vi", theme: "auto",
+          sitekey: key, language: "vi", theme: "light",
           callback: (t: string) => setToken(t),
           "expired-callback": () => setToken(null),
           "error-callback": () => { setToken(null); setFailed(true); },
@@ -59,10 +62,10 @@ export function useTurnstile() {
   }, []);
 
   const node = key ? (
-    <div className="turnstile">
+    <VStack gap={2}>
       <div ref={setHost} />
-      {failed && <p className="hint err">Không tải được ô xác minh chống robot. Hãy tải lại trang hoặc kiểm tra kết nối.</p>}
-    </div>
+      {failed && <Text type="supporting" size="sm" xstyle={s.errorText} role="alert">Không tải được ô xác minh chống robot. Hãy tải lại trang hoặc kiểm tra kết nối.</Text>}
+    </VStack>
   ) : null;
   return { node, token, reset, required: !!key, ready: !key || !!token };
 }

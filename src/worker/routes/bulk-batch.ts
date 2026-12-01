@@ -7,11 +7,12 @@ import { auditStmt } from "../lib/audit";
 import { parseBody, pageParams } from "../services/http";
 import { DATE_RE } from "../services/b2b-orders";
 import { mapColumns, normName, parseSheet, SheetError } from "../services/sheet-parse";
-import { cancelBatch, confirmBatch, createBatch, creditPreview, loadBatch, BATCH_MAX_LINES, BATCH_MAX_ORDERS } from "../services/bulk-batch";
+import { branchDuplicates, cancelBatch, confirmBatch, createBatch, creditPreview, loadBatch, BATCH_MAX_LINES, BATCH_MAX_ORDERS } from "../services/bulk-batch";
 import { resolvePrice } from "../services/pricing";
 import { unitFactor } from "../services/http";
 import { convertQty, loadProducts } from "../services/bulk-lines";
 import { chatUnitOf, UNIT_TEXT } from "../services/chat-parse";
+import { toCsv } from "../services/debt-ledger";
 
 /** Nhập đơn hàng loạt — phần nhiều chi nhánh (docs/ZALO-ORDER.md mục 9). */
 export const bulkBatchRoutes = new Hono<AppBindings>();
@@ -19,7 +20,7 @@ export const bulkBatchRoutes = new Hono<AppBindings>();
 async function activeAddresses(db: D1Database, customerId: number) {
   const cu = await db.prepare(`SELECT id, name, type FROM customers WHERE id = ? AND active = 1`).bind(customerId).first<{ id: number; name: string; type: string }>();
   if (!cu || cu.type !== "b2b") throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
-  const rows = (await db.prepare(`SELECT id, label, address FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id`).bind(customerId).all<{ id: number; label: string; address: string }>()).results;
+  const rows = (await db.prepare(`SELECT id, label, address, code FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id`).bind(customerId).all<{ id: number; label: string; address: string }>()).results;
   return { customer: cu, addresses: rows };
 }
 
@@ -103,6 +104,7 @@ const batchSchema = z.object({
   allowDuplicate: z.boolean().optional(),
   aliasesToRemember: z.array(z.object({ alias: z.string().trim().min(1).max(100), productId: z.number().int().positive(), unit: z.string().max(20).nullish() })).max(200).optional(),
   unmatchedNames: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
+  branchDuplicate: z.enum(["new", "skip"]).optional(),
 });
 
 bulkBatchRoutes.post("/b2b/orders/batch", requirePerm("b2b.write"), async (c) => {
@@ -206,4 +208,31 @@ bulkBatchRoutes.delete("/bulk-import/column-map", requirePerm("b2b.write"), asyn
     auditStmt(c, { action: "column_map.delete", entity: "customer", entityId: b.customerId, before: { column: b.columnNorm } }),
   ]);
   return c.json({ ok: true });
+});
+
+// ---------- N15: trùng đơn theo chi nhánh, file mẫu Excel, tải danh sách dòng lỗi ----------
+bulkBatchRoutes.post("/bulk-import/duplicates", requirePerm("b2b.write"), async (c) => {
+  const b = await parseBody(c, z.object({ customerId: z.number().int().positive(), deliveryDate: z.string().regex(DATE_RE), addressIds: z.array(z.number().int().positive()).min(1).max(100) }));
+  return c.json({ duplicates: await branchDuplicates(c.env.DB, b.customerId, b.deliveryDate, b.addressIds) });
+});
+
+const csvResponse = (name: string, rows: unknown[][]) =>
+  new Response(toCsv(rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+
+/** File mẫu: mỗi dòng một mặt hàng, mỗi chi nhánh một cột số lượng (tên cột = mã chi nhánh). */
+bulkBatchRoutes.get("/bulk-import/template.csv", requirePerm("b2b.write"), async (c) => {
+  const cid = Number(c.req.query("customerId")) || 0;
+  const branches = cid ? (await activeAddresses(c.env.DB, cid)).addresses : [];
+  const cols = branches.length ? branches.map((a: any) => a.code ?? a.label) : ["CN01", "CN02"];
+  return csvResponse("mau-nhap-don-si.csv", [
+    ["Tên hàng", "Đơn vị", ...cols, "Ghi chú"],
+    ["Cà chua", "kg", ...cols.map((_: string, i: number) => (i === 0 ? 5 : 3)), "chín vừa"],
+    ["Rau muống", "bó", ...cols.map(() => 10), ""],
+  ]);
+});
+
+/** Danh sách dòng lỗi (số dòng + nội dung) để khách sửa rồi nhập lại. */
+bulkBatchRoutes.post("/bulk-import/errors.csv", requirePerm("b2b.write"), async (c) => {
+  const b = await parseBody(c, z.object({ errors: z.array(z.object({ row: z.number().int().min(1).max(100000), name: z.string().max(200).optional(), message: z.string().max(300) })).min(1).max(2000) }));
+  return csvResponse("dong-loi-nhap-don.csv", [["Dòng", "Tên hàng", "Lỗi"], ...b.errors.map((e) => [e.row, e.name ?? "", e.message])]);
 });

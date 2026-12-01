@@ -59,7 +59,7 @@ interface DocData {
 
 export async function shopHeader(env: Env) {
   const s = await env.DB.prepare(`SELECT name, address FROM stores WHERE active=1 ORDER BY id LIMIT 1`).first<{ name: string; address: string | null }>();
-  return { name: s?.name ?? "Rau Huy Hùng - Trái cây", address: s?.address ?? "" };
+  return { name: s?.name ?? "Rau Huy Hùng - Rau củ quả", address: s?.address ?? "" };
 }
 
 /** Hiển thị số lượng/đơn giá theo đúng đơn vị đã bán (quy đổi từ đơn vị chính nếu cần). */
@@ -222,7 +222,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
 
 export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uint8Array> {
   const i = await env.DB
-    .prepare(`SELECT i.*, c.name AS customer_name, c.code AS customer_code FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id WHERE i.id = ?`)
+    .prepare(`SELECT i.*, c.name AS customer_name, c.code AS customer_code, ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id) WHERE i.id = ?`)
     .bind(invoiceId)
     .first<any>();
   if (!i) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn");
@@ -251,7 +251,7 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
       `Ngày lập: ${fmtDate(i.issue_date)}   Hạn thanh toán: ${fmtDate(i.due_date)}`,
       ...(i.einvoice_no ? [`HĐĐT: ${i.einvoice_series ?? ""} ${i.einvoice_no}${i.einvoice_lookup_code ? `   Mã tra cứu: ${i.einvoice_lookup_code}` : ""}`] : ["(Bản thể hiện nội bộ, không thay thế hoá đơn điện tử)"]),
     ],
-    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : [])],
+    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : []), ...(i.branch_label ? [`Giao tại: ${i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}`] : [])],
     lines,
     totals: [
       ["Cộng tiền hàng", i.subtotal],

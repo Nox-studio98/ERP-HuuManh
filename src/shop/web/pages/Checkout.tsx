@@ -1,13 +1,34 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
+import { Link } from "@astryxdesign/core/Link";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Badge } from "@astryxdesign/core/Badge";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { Selector } from "@astryxdesign/core/Selector";
+import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
+import { ToggleButton, ToggleButtonGroup } from "@astryxdesign/core/ToggleButton";
+import { Slider } from "@astryxdesign/core/Slider";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Item } from "@astryxdesign/core/Item";
+import { Scale, Lock } from "lucide-react";
 import { api, ApiError, type Address, type OrderView } from "../lib/api";
-import { DistrictOptions, PROVINCE } from "../lib/geo";
+import { PROVINCE, useDistricts } from "../lib/geo";
 import { dayMonth, money, num, todayVN, unitName, uuid, weekdayOf } from "../lib/format";
 import { cartSubtotalEst, useDelivery, useQuote } from "../lib/quote";
-import { Link, navigate, usePageMeta } from "../lib/router";
+import { navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, prefs, ss, unitPriceOf, useAuth, useCart } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
 import { brandName, useSite } from "../lib/site";
-import { Empty, Field, Icon, Img, Loading, Modal, Notice } from "../ui";
+import { Crumbs, Empty, Img, Loading, MoneyRow, Page, s, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 import { DiscountRows, VoucherBox, useVoucher, voucherReason, voucherStore } from "../lib/voucher";
 
 const PAY = [
@@ -17,14 +38,27 @@ const PAY = [
 
 interface PriceChange { productId: number; oldPrice: number; newPrice: number }
 
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <Card padding={5}>
+      <VStack gap={4}>
+        <HStack gap={3} vAlign="center"><Badge label={String(n)} variant="info" /><Heading level={2}>{title}</Heading></HStack>
+        {children}
+      </VStack>
+    </Card>
+  );
+}
+
 export function CheckoutPage() {
   usePageMeta("Thanh toán");
+  const mobile = useMobile();
   const cart = useCart();
   const { me, ready, refresh } = useAuth();
   const ts = useTurnstile();
   const site = useSite();
   const brand = brandName(site);
   const privacy = site?.footerPages.find((x) => /bảo mật/i.test(x.title));
+  const districts = useDistricts();
 
   const [addrs, setAddrs] = useState<Address[]>([]);
   const [addrId, setAddrId] = useState<number | "new">("new");
@@ -61,18 +95,18 @@ export function CheckoutPage() {
   const saved = addrId === "new" ? null : addrs.find((a) => a.id === addrId) ?? null;
   const district = saved ? saved.district : f.district;
   const dl = useDelivery(district, slotTick);
-  const dates = useMemo(() => [...new Set(dl.slots.map((s) => s.date))].sort(), [dl.slots]);
+  const dates = useMemo(() => [...new Set(dl.slots.map((x) => x.date))].sort(), [dl.slots]);
   useEffect(() => {
     if (!dates.length) return;
     if (!date || !dates.includes(date)) {
-      const firstOk = dates.find((d) => dl.slots.some((s) => s.date === d && s.available)) ?? dates[0];
+      const firstOk = dates.find((d) => dl.slots.some((x) => x.date === d && x.available)) ?? dates[0];
       setDate(firstOk);
     }
   }, [dates, dl.slots, date]);
-  const daySlots = dl.slots.filter((s) => s.date === date);
+  const daySlots = dl.slots.filter((x) => x.date === date);
   // bỏ chọn khung nếu không còn khả dụng
   useEffect(() => {
-    if (slotKey && dl.slots.length && !dl.slots.some((s) => s.date === slotKey.date && s.id === slotKey.id && s.available)) setSlotKey(null);
+    if (slotKey && dl.slots.length && !dl.slots.some((x) => x.date === slotKey.date && x.id === slotKey.id && x.available)) setSlotKey(null);
   }, [dl.slots, slotKey]);
 
   const vc = useVoucher();
@@ -87,16 +121,14 @@ export function CheckoutPage() {
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
   const hasWeight = cart.some((c) => c.sellByWeight);
 
-  if (!ready) return <div className="wrap page"><Loading /></div>;
+  if (!ready) return <Page><Loading fill /></Page>;
   if (!cart.length)
-    return (
-      <div className="wrap page narrow"><h1>Thanh toán</h1><Empty title="Giỏ hàng đang trống" art><Link to="/san-pham" className="btn">Xem sản phẩm</Link></Empty></div>
-    );
+    return <Page><Empty title="Giỏ hàng đang trống" actions={<Button label="Xem sản phẩm" variant="primary" href="/san-pham" />} /></Page>;
 
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
-    setF((x) => ({ ...x, [k]: e.target.value }));
+  const set = (k: keyof typeof f) => (v: string) => {
+    setF((x) => ({ ...x, [k]: v }));
     setErrs((x) => { if (!x[k]) return x; const { [k]: _drop, ...rest } = x; return rest; });
-    if (k === "district") prefs.setDistrict(e.target.value);
+    if (k === "district") prefs.setDistrict(v);
   };
 
   const validate = () => {
@@ -119,7 +151,7 @@ export function CheckoutPage() {
     setFormErr(null);
     if (Object.keys(e).length) {
       announce("Vui lòng kiểm tra lại thông tin đặt hàng");
-      setTimeout(() => document.querySelector<HTMLElement>("[aria-invalid=true], #slot-e, .hint.err")?.scrollIntoView({ block: "center", behavior: "smooth" }), 30);
+      setTimeout(() => document.querySelector<HTMLElement>("[aria-invalid=true], #slot-e")?.scrollIntoView({ block: "center", behavior: "smooth" }), 30);
       return;
     }
     if (!me && ts.required && !ts.token) { setFormErr("Vui lòng hoàn tất ô xác minh chống robot."); return; }
@@ -182,183 +214,153 @@ export function CheckoutPage() {
     else cartActions.remove(stockItem.productId, stockItem.unit);
     setStockProblem(null);
   };
+  const total = quote?.total ?? subtotal;
+  const err = (k: string) => (errs[k] ? { type: "error" as const, message: errs[k] } : undefined);
 
   return (
-    <div className="wrap page checkout">
-      <h1>Thanh toán</h1>
-      {!me && <p className="muted guest-hint">Bạn đang đặt hàng không cần tài khoản. <Link to="/dang-nhap?next=/thanh-toan">Đăng nhập</Link> để dùng sổ địa chỉ và xem lịch sử đơn.</p>}
-      <form className="co-grid" onSubmit={submit} noValidate>
-        <div className="co-main">
-          <section className="card-box" aria-labelledby="h-addr">
-            <h2 id="h-addr"><span className="step">1</span> Địa chỉ giao hàng</h2>
-            {addrs.length > 0 && (
-              <div className="addr-list" role="radiogroup" aria-label="Địa chỉ đã lưu">
-                {addrs.map((a) => (
-                  <label key={a.id} className={`addr-opt ${addrId === a.id ? "on" : ""}`}>
-                    <input type="radio" name="addr" checked={addrId === a.id} onChange={() => setAddrId(a.id)} />
-                    <span>
-                      <strong>{a.receiverName}</strong> · {a.receiverPhone}
-                      {a.isDefault && <em className="badge soft">Mặc định</em>}
-                      <br />
-                      {[a.addressLine, a.ward, a.district, a.province].filter(Boolean).join(", ")}
-                    </span>
-                  </label>
-                ))}
-                <label className={`addr-opt ${addrId === "new" ? "on" : ""}`}>
-                  <input type="radio" name="addr" checked={addrId === "new"} onChange={() => setAddrId("new")} />
-                  <span><strong>Giao đến địa chỉ khác</strong></span>
-                </label>
-              </div>
-            )}
-            {!saved && (
-              <div className="form-grid">
-                <Field id="co-name" label="Họ tên người nhận" error={errs.receiverName}>{(p) => <input {...p} autoComplete="name" value={f.receiverName} onChange={set("receiverName")} />}</Field>
-                <Field id="co-phone" label="Số điện thoại" error={errs.receiverPhone}>{(p) => <input {...p} type="tel" inputMode="tel" autoComplete="tel" value={f.receiverPhone} onChange={set("receiverPhone")} />}</Field>
-                <Field id="co-line" label="Số nhà, tên đường" error={errs.addressLine}>{(p) => <input {...p} autoComplete="street-address" value={f.addressLine} onChange={set("addressLine")} />}</Field>
-                <Field id="co-ward" label="Phường/xã (không bắt buộc)">{(p) => <input {...p} value={f.ward} onChange={set("ward")} />}</Field>
-                <Field id="co-district" label="Quận/huyện" error={errs.district}>
-                  {(p) => (
-                    <select {...p} value={f.district} onChange={set("district")}>
-                      <option value="">Chọn quận/huyện…</option>
-                      <DistrictOptions />
-                    </select>
-                  )}
-                </Field>
-                <Field id="co-prov" label="Tỉnh/thành phố">{(p) => <input {...p} value={f.province} onChange={set("province")} />}</Field>
-                {!me && (
-                  <Field id="co-email" label="Email nhận thông báo (không bắt buộc)" error={errs.email} hint="Chúng tôi gửi xác nhận và cập nhật đơn qua email này.">
-                    {(p) => <input {...p} type="email" autoComplete="email" value={f.email} onChange={set("email")} />}
-                  </Field>
+    <Page gap={6}>
+      <VStack gap={3}>
+        <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Giỏ hàng", href: "/gio-hang" }, { label: "Thanh toán" }]} />
+        <Heading level={1}>Thanh toán</Heading>
+        {!me && <Text color="secondary">Bạn đang đặt hàng không cần tài khoản. <Link href="/dang-nhap?next=/thanh-toan">Đăng nhập</Link> để dùng sổ địa chỉ và xem lịch sử đơn.</Text>}
+      </VStack>
+      <form onSubmit={submit} noValidate>
+        <Grid columns={{ minWidth: 340, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols}>
+          <VStack gap={5}>
+            <Step n={1} title="Địa chỉ giao hàng">
+              {addrs.length > 0 && (
+                <RadioList label="Địa chỉ đã lưu" isLabelHidden value={String(addrId)} onChange={(v) => setAddrId(v === "new" ? "new" : Number(v))}>
+                  {addrs.map((a) => (
+                    <RadioListItem key={a.id} value={String(a.id)} label={`${a.receiverName} · ${a.receiverPhone}${a.isDefault ? " (Mặc định)" : ""}`} description={[a.addressLine, a.ward, a.district, a.province].filter(Boolean).join(", ")} />
+                  ))}
+                  <RadioListItem value="new" label="Giao đến địa chỉ khác" />
+                </RadioList>
+              )}
+              {!saved && (
+                <Grid columns={{ minWidth: 240, max: 2 }} gap={4}>
+                  <TextInput label="Họ tên người nhận" autoComplete="name" value={f.receiverName} onChange={set("receiverName")} status={err("receiverName")} />
+                  <TextInput label="Số điện thoại" type="tel" inputMode="tel" autoComplete="tel" value={f.receiverPhone} onChange={set("receiverPhone")} status={err("receiverPhone")} />
+                  <TextInput label="Số nhà, tên đường" autoComplete="street-address" value={f.addressLine} onChange={set("addressLine")} status={err("addressLine")} />
+                  <TextInput label="Phường/xã (không bắt buộc)" value={f.ward} onChange={set("ward")} />
+                  <Selector label="Quận/huyện" placeholder="Chọn quận/huyện…" value={f.district || undefined} onChange={(v) => set("district")(v ?? "")} options={districts.map((d) => ({ value: d, label: d }))} status={err("district")} />
+                  <TextInput label="Tỉnh/thành phố" value={f.province} onChange={set("province")} />
+                  {!me && <TextInput label="Email nhận thông báo (không bắt buộc)" type="email" autoComplete="email" description="Chúng tôi gửi xác nhận và cập nhật đơn qua email này." value={f.email} onChange={set("email")} status={err("email")} />}
+                </Grid>
+              )}
+              {district && !dl.loading && !dl.zone && <Notice kind="err">Chưa hỗ trợ giao hàng tới {district}. Vui lòng chọn khu vực khác.</Notice>}
+            </Step>
+
+            <Step n={2} title="Ngày và giờ giao">
+              {!district ? <Text color="secondary">Chọn quận/huyện để xem các khung giờ giao.</Text> : dl.loading && !dl.slots.length ? <Loading /> : (
+                <VStack gap={4}>
+                  <ToggleButtonGroup label="Chọn ngày giao" value={date} onChange={(v) => v && setDate(v)}>
+                    {dates.map((d) => {
+                      const ok = dl.slots.some((x) => x.date === d && x.available);
+                      const t = `${d === todayVN() ? "Hôm nay" : weekdayOf(d)} ${dayMonth(d)}`;
+                      return <ToggleButton key={d} value={d} label={`${weekdayOf(d)} ${dayMonth(d)}${ok ? "" : ", hết khung giờ"}`} isDisabled={!ok}>{t}</ToggleButton>;
+                    })}
+                  </ToggleButtonGroup>
+                  <RadioList label="Chọn khung giờ" value={slotKey && slotKey.date === date ? String(slotKey.id) : ""} onChange={(v) => { setSlotKey({ date, id: Number(v) }); setErrs((x) => { const { slot: _s, ...rest } = x; return rest; }); }}>
+                    {daySlots.map((x) => (
+                      <RadioListItem key={x.id} value={String(x.id)} label={x.label} isDisabled={!x.available} description={x.available ? undefined : x.reason === "full" ? "Hết chỗ" : "Đã quá giờ chốt"} />
+                    ))}
+                  </RadioList>
+                </VStack>
+              )}
+              {errs.slot && <Text type="supporting" size="sm" xstyle={s.errorText} id="slot-e" role="alert">{errs.slot}</Text>}
+            </Step>
+
+            <Step n={3} title="Thanh toán">
+              <RadioList label="Hình thức thanh toán" isLabelHidden value={pay} onChange={setPay}>
+                {PAY.map((o) => <RadioListItem key={o.v} value={o.v} label={o.t} description={o.d} />)}
+              </RadioList>
+              <TextArea label="Ghi chú cho cửa hàng (không bắt buộc)" rows={2} maxLength={500} value={f.note} onChange={set("note")} placeholder="Ví dụ: chọn rau non, gọi trước khi giao…" />
+            </Step>
+          </VStack>
+
+          <VStack gap={0} xstyle={mobile ? undefined : s.sticky}>
+            <Card padding={5} elevation="low">
+              <VStack gap={4} role="complementary" aria-label="Đơn hàng của bạn">
+                <Heading level={3}>Đơn hàng của bạn ({cart.length})</Heading>
+                <VStack gap={0}>
+                  {cart.map((c) => {
+                    const l = quote?.lines.find((x) => x.productId === c.productId);
+                    return (
+                      <Item key={`${c.productId}-${c.unit}`} label={c.name} description={`${num(c.qtyMilli / 1000)} ${unitName(c.unit)} × ${money(unitPriceOf(c))}`}
+                        startContent={<VStack width={48}><Img src={c.imageUrl} alt="" ratio={1} /></VStack>}
+                        endContent={<Text weight="semibold" hasTabularNumbers>{money(l?.lineTotal ?? Math.round((unitPriceOf(c) * c.qtyMilli) / 1000))}</Text>} />
+                    );
+                  })}
+                </VStack>
+                <Divider />
+                <VoucherBox code={vc.code} onChange={vc.set} quote={quote} loading={ql} idSuffix="-co" />
+                {canRedeem && (me!.points ?? 0) > 0 && (
+                  <VStack gap={2} data-testid="points-box">
+                    <Text type="label" weight="semibold">Dùng điểm thành viên</Text>
+                    <Text type="supporting" size="sm" color="secondary">Bạn có {num(me!.points ?? 0)} điểm{me!.pointValueVnd ? ` (1 điểm = ${money(me!.pointValueVnd)})` : ""}. Tối đa dùng được {num(pointsMax)} điểm cho đơn này.</Text>
+                    <HStack gap={2} vAlign="center">
+                      <NumberInput label="Số điểm dùng" isLabelHidden value={redeemEff} min={0} max={Math.max(0, pointsMax)} step={1} onChange={(v) => setRedeem(Math.max(0, Math.min(pointsMax, Math.floor(v || 0))))} width={120} />
+                      <Button label="Tối đa" variant="ghost" size="sm" isDisabled={pointsMax <= 0} onClick={() => setRedeem(pointsMax)} />
+                    </HStack>
+                    <Slider label="Chọn số điểm dùng" isLabelHidden value={redeemEff} min={0} max={Math.max(pointsMax, 1)} step={1} valueDisplay="none" isDisabled={pointsMax <= 0} onChange={(v: any) => setRedeem(Number(v))} />
+                  </VStack>
                 )}
-              </div>
-            )}
-            {district && !dl.loading && !dl.zone && <Notice kind="err">Chưa hỗ trợ giao hàng tới {district}. Vui lòng chọn khu vực khác.</Notice>}
-          </section>
-
-          <section className="card-box" aria-labelledby="h-slot">
-            <h2 id="h-slot"><span className="step">2</span> Ngày và giờ giao</h2>
-            {!district ? <p className="muted">Chọn quận/huyện để xem các khung giờ giao.</p> : dl.loading && !dl.slots.length ? <Loading /> : (
-              <>
-                <div className="dates" role="group" aria-label="Chọn ngày giao">
-                  {dates.map((d) => {
-                    const ok = dl.slots.some((s) => s.date === d && s.available);
-                    return (
-                      <button type="button" key={d} className={`date ${d === date ? "on" : ""}`} aria-pressed={d === date} disabled={!ok} onClick={() => setDate(d)} aria-label={`${weekdayOf(d)} ${dayMonth(d)}${ok ? "" : ", hết khung giờ"}`}>
-                        <span>{d === todayVN() ? "Hôm nay" : weekdayOf(d)}</span><strong>{dayMonth(d)}</strong>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="slots" role="radiogroup" aria-label="Chọn khung giờ">
-                  {daySlots.map((s) => {
-                    const on = slotKey?.date === s.date && slotKey.id === s.id;
-                    return (
-                      <label key={s.id} className={`slot ${on ? "on" : ""} ${s.available ? "" : "off"}`}>
-                        <input type="radio" name="slot" disabled={!s.available} checked={on} onChange={() => { setSlotKey({ date: s.date, id: s.id }); setErrs((x) => { const { slot: _s, ...rest } = x; return rest; }); }} />
-                        <strong>{s.label}</strong>
-                        {!s.available && <small>{s.reason === "full" ? "Hết chỗ" : "Đã quá giờ chốt"}</small>}
-                      </label>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-            {errs.slot && <p className="hint err" id="slot-e" role="alert">{errs.slot}</p>}
-          </section>
-
-          <section className="card-box" aria-labelledby="h-pay">
-            <h2 id="h-pay"><span className="step">3</span> Thanh toán</h2>
-            <div className="addr-list" role="radiogroup" aria-label="Hình thức thanh toán">
-              {PAY.map((o) => (
-                <label key={o.v} className={`addr-opt ${pay === o.v ? "on" : ""}`}>
-                  <input type="radio" name="pay" checked={pay === o.v} onChange={() => setPay(o.v)} />
-                  <span><strong>{o.t}</strong><br /><small className="muted">{o.d}</small></span>
-                </label>
-              ))}
-            </div>
-            <Field id="co-note" label="Ghi chú cho cửa hàng (không bắt buộc)">
-              {(p) => <textarea {...p} rows={2} maxLength={500} value={f.note} onChange={set("note")} placeholder="Ví dụ: chọn trái chín vừa, gọi trước khi giao…" />}
-            </Field>
-          </section>
-        </div>
-
-        <aside className="summary" aria-label="Đơn hàng của bạn">
-          <h2>Đơn hàng của bạn ({cart.length})</h2>
-          <ul className="mini-lines">
-            {cart.map((c) => {
-              const l = quote?.lines.find((x) => x.productId === c.productId);
-              return (
-                <li key={`${c.productId}-${c.unit}`}>
-                  <Img src={c.imageUrl} alt="" seed={c.name} />
-                  <div><span className="n">{c.name}</span><small className="muted">{num(c.qtyMilli / 1000)} {unitName(c.unit)} × {money(unitPriceOf(c))}</small></div>
-                  <span className="v">{money(l?.lineTotal ?? Math.round((unitPriceOf(c) * c.qtyMilli) / 1000))}</span>
-                </li>
-              );
-            })}
-          </ul>
-          <VoucherBox code={vc.code} onChange={vc.set} quote={quote} loading={ql} idSuffix="-co" />
-          {canRedeem && (me!.points ?? 0) > 0 && (
-            <div className="field" data-testid="points-box">
-              <label htmlFor="redeem-pts">Dùng điểm thành viên</label>
-              <p className="hint">Bạn có {num(me!.points ?? 0)} điểm{me!.pointValueVnd ? ` (1 điểm = ${money(me!.pointValueVnd)})` : ""}. Tối đa dùng được {num(pointsMax)} điểm cho đơn này.</p>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input id="redeem-pts" type="number" min={0} max={pointsMax} step={1} inputMode="numeric" value={redeemEff || ""} placeholder="0" style={{ width: 120 }}
-                  onChange={(e) => setRedeem(Math.max(0, Math.min(pointsMax, Math.floor(Number(e.target.value) || 0))))} />
-                <input type="range" aria-label="Chọn số điểm dùng" min={0} max={Math.max(pointsMax, 0)} value={redeemEff} onChange={(e) => setRedeem(Number(e.target.value))} disabled={pointsMax <= 0} style={{ flex: 1, minWidth: 0 }} />
-                <button type="button" className="btn ghost sm" disabled={pointsMax <= 0} onClick={() => setRedeem(pointsMax)}>Tối đa</button>
-              </div>
-            </div>
-          )}
-          <dl className="totals" aria-live="polite">
-            <div><dt>Tạm tính</dt><dd>{money(subtotal)}</dd></div>
-            <DiscountRows quote={quote} />
-            {(quote?.pointsRedeemed ?? 0) > 0 && <div data-testid="points-row"><dt>Dùng {num(quote!.pointsRedeemed!)} điểm</dt><dd style={{ color: "var(--brand-deep)" }}>-{money(quote!.pointsAmount ?? 0)}</dd></div>}
-            <div><dt>Phí giao hàng{quote?.zone ? ` (${quote.zone.name})` : ""}</dt><dd data-testid="ship-fee">{!district ? "—" : quote?.zone ? (quote.shippingFee === 0 ? "Miễn phí" : money(quote.shippingFee)) : ql ? "…" : "—"}</dd></div>
-            <div className="grand"><dt>Tổng cộng</dt><dd data-testid="grand-total">{money(quote?.total ?? subtotal)}</dd></div>
-          </dl>
-          {hasWeight && <p className="weight-note"><Icon n="info" size={16} /> Giá tạm tính, chốt theo cân thực tế.</p>}
-          {quote?.issues.map((i, k) => <p key={k} className={`hint ${i.code === "insufficient" || i.code === "out_of_stock" ? "" : "err"}`}>{i.message}</p>)}
-          {!me && ts.node}
-          {formErr && <Notice kind="err">{formErr}</Notice>}
-          <p className="muted small">Bằng việc đặt hàng, bạn đồng ý để {brand} liên hệ giao hàng theo thông tin trên{privacy && <> và <Link to={`/trang/${privacy.slug}`}>{privacy.title.toLowerCase()}</Link></>}.</p>
-          <div className="cart-cta">
-            <span className="cc-t"><small>Tổng cộng</small><strong>{money(quote?.total ?? subtotal)}</strong></span>
-            <button className="btn lg block" type="submit" disabled={busy || (!me && !ts.ready)}>{busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(quote?.total ?? subtotal)}`}</button>
-          </div>
-        </aside>
+                <VStack gap={2} aria-live="polite">
+                  <MoneyRow label="Tạm tính" value={money(subtotal)} />
+                  <DiscountRows quote={quote} />
+                  {(quote?.pointsRedeemed ?? 0) > 0 && <MoneyRow testId="points-row" label={`Dùng ${num(quote!.pointsRedeemed!)} điểm`} value={`-${money(quote!.pointsAmount ?? 0)}`} tone="success" />}
+                  <MoneyRow label={`Phí giao hàng${quote?.zone ? ` (${quote.zone.name})` : ""}`} valueTestId="ship-fee" tone={quote?.zone && quote.shippingFee === 0 ? "success" : undefined}
+                    value={!district ? "—" : quote?.zone ? (quote.shippingFee === 0 ? "Miễn phí" : money(quote.shippingFee)) : ql ? "…" : "—"} />
+                </VStack>
+                <Divider />
+                <MoneyRow label="Tổng cộng" value={money(total)} strong valueTestId="grand-total" />
+                {hasWeight && <HStack gap={2} vAlign="start"><Icon icon={Scale} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Giá tạm tính, chốt theo cân thực tế.</Text></HStack>}
+                {quote?.issues.map((i, k) => <Text key={k} type="supporting" size="sm" color="secondary" xstyle={i.code === "insufficient" || i.code === "out_of_stock" ? undefined : s.errorText}>{i.message}</Text>)}
+                {!me && ts.node}
+                {formErr && <Notice kind="err">{formErr}</Notice>}
+                <Text type="supporting" size="sm" color="secondary">Bằng việc đặt hàng, bạn đồng ý để {brand} liên hệ giao hàng theo thông tin trên{privacy && <> và <Link href={`/trang/${privacy.slug}`}>{privacy.title.toLowerCase()}</Link></>}.</Text>
+                <Button type="submit" label={busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(total)}`} variant="primary" size="lg" width="100%" isLoading={busy} isDisabled={!me && !ts.ready} icon={<Icon icon={Lock} />} />
+              </VStack>
+            </Card>
+          </VStack>
+        </Grid>
       </form>
 
-      <Modal
-        open={!!priceChange}
-        onClose={() => setPriceChange(null)}
-        title="Giá đã thay đổi"
-        foot={<><button className="btn ghost" onClick={() => { setPriceChange(null); navigate("/gio-hang"); }}>Xem lại giỏ hàng</button><button className="btn" onClick={confirmPrices}>Đồng ý giá mới và đặt hàng</button></>}
-      >
-        <p>Giá một số sản phẩm vừa được cập nhật. Vui lòng xác nhận trước khi đặt hàng:</p>
-        <ul className="price-diff">
-          {priceChange?.map((p) => {
-            const c = cart.find((x) => x.productId === p.productId);
-            const conv = (v: number) => (c ? Math.round((v * c.factorMilli) / 1000) : v);
-            return (
-              <li key={p.productId}>
-                <strong>{c?.name ?? `Sản phẩm #${p.productId}`}</strong>
-                <span><del>{money(conv(p.oldPrice))}</del> → <b className={p.newPrice > p.oldPrice ? "up" : "down"}>{money(conv(p.newPrice))}</b>/{unitName(c?.unit ?? "")}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </Modal>
-      <Modal
-        open={!!stockProblem}
-        onClose={() => setStockProblem(null)}
-        title="Không đủ hàng"
-        foot={<><button className="btn ghost" onClick={() => setStockProblem(null)}>Để sau</button><button className="btn" onClick={fixStock}>{stockProblem && stockProblem.availableMilli > 0 ? "Giảm theo số còn lại" : "Bỏ khỏi giỏ"}</button></>}
-      >
-        <p>
-          <strong>{stockItem?.name ?? "Một sản phẩm"}</strong>{" "}
-          {stockProblem && stockProblem.availableMilli > 0 ? <>hiện chỉ còn khoảng <b>{num(stockProblem.availableMilli / 1000)} {unitName(stockItem?.baseUnit ?? "")}</b></> : "hiện đã hết hàng"}, không đủ số lượng bạn chọn.
-        </p>
-      </Modal>
-    </div>
+      <Dialog isOpen={!!priceChange} onOpenChange={(o) => !o && setPriceChange(null)} width={460} purpose="required">
+        <VStack gap={4}>
+          <Heading level={2}>Giá đã thay đổi</Heading>
+          <Text>Giá một số sản phẩm vừa được cập nhật. Vui lòng xác nhận trước khi đặt hàng:</Text>
+          <VStack gap={2}>
+            {priceChange?.map((p) => {
+              const c = cart.find((x) => x.productId === p.productId);
+              const conv = (v: number) => (c ? Math.round((v * c.factorMilli) / 1000) : v);
+              return (
+                <HStack key={p.productId} hAlign="between" gap={3}>
+                  <Text weight="semibold">{c?.name ?? `Sản phẩm #${p.productId}`}</Text>
+                  <Text hasTabularNumbers><del>{money(conv(p.oldPrice))}</del> → <b>{money(conv(p.newPrice))}</b>/{unitName(c?.unit ?? "")}</Text>
+                </HStack>
+              );
+            })}
+          </VStack>
+          <HStack gap={2} hAlign="end" wrap="wrap">
+            <Button label="Xem lại giỏ hàng" variant="ghost" onClick={() => { setPriceChange(null); navigate("/gio-hang"); }} />
+            <Button label="Đồng ý giá mới và đặt hàng" variant="primary" onClick={confirmPrices} />
+          </HStack>
+        </VStack>
+      </Dialog>
+      <Dialog isOpen={!!stockProblem} onOpenChange={(o) => !o && setStockProblem(null)} width={460}>
+        <VStack gap={4}>
+          <Heading level={2}>Không đủ hàng</Heading>
+          <Text>
+            <b>{stockItem?.name ?? "Một sản phẩm"}</b>{" "}
+            {stockProblem && stockProblem.availableMilli > 0 ? <>hiện chỉ còn khoảng <b>{num(stockProblem.availableMilli / 1000)} {unitName(stockItem?.baseUnit ?? "")}</b></> : "hiện đã hết hàng"}, không đủ số lượng bạn chọn.
+          </Text>
+          <HStack gap={2} hAlign="end">
+            <Button label="Để sau" variant="ghost" onClick={() => setStockProblem(null)} />
+            <Button label={stockProblem && stockProblem.availableMilli > 0 ? "Giảm theo số còn lại" : "Bỏ khỏi giỏ"} variant="primary" onClick={fixStock} />
+          </HStack>
+        </VStack>
+      </Dialog>
+    </Page>
   );
 }

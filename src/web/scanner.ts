@@ -12,7 +12,9 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGr
 /** Dạng luồng: gọi push() cho từng keydown, nhận Scan khi gặp Enter kết thúc một lần quét. */
 export function createScanDetector(opts: ScanOpts = {}) {
   const minLen = opts.minLen ?? SCAN_MIN_LEN, maxGap = opts.maxGapMs ?? SCAN_MAX_GAP_MS;
-  let buf = "", lastT = 0, startIdx = 0, i = -1;
+  let buf = "", lastT = 0, startT = 0, startIdx = 0, i = -1;
+  /** Khoảng trễ một nhịp được bỏ qua khi cả chuỗi vẫn nhanh (máy quét Bluetooth / máy bận có nhịp giật): <3× ngưỡng và trung bình mỗi ký tự < ngưỡng. Người gõ tay không bao giờ đạt trung bình này. */
+  const jitterOk = (t: number) => buf.length >= 3 && t - lastT < maxGap * 3 && (t - startT) / buf.length < maxGap;
   const reset = () => { buf = ""; };
   return {
     push(ev: KeyEv): Scan | null {
@@ -20,14 +22,14 @@ export function createScanDetector(opts: ScanOpts = {}) {
       const { key, t } = ev;
       if (MODIFIERS.has(key)) return null; // Shift/CapsLock… không làm đứt nhịp
       if (key === "Enter") {
-        const ok = buf.length >= minLen && t - lastT < maxGap;
+        const ok = buf.length >= minLen && (t - lastT < maxGap || jitterOk(t));
         const out = ok ? { code: buf, start: startIdx, end: i } : null;
         reset();
         return out;
       }
       if (key.length !== 1) { reset(); return null; } // phím điều khiển khác (Tab, mũi tên…) → bỏ chuỗi đang gom
-      if (buf && t - lastT >= maxGap) reset(); // chậm → là người gõ, bắt đầu lại
-      if (!buf) startIdx = i;
+      if (buf && t - lastT >= maxGap && !jitterOk(t)) reset(); // chậm → là người gõ, bắt đầu lại
+      if (!buf) { startIdx = i; startT = t; }
       buf += key;
       lastT = t;
       return null;

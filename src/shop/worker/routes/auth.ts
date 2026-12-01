@@ -3,7 +3,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { hashPassword, randomToken, sha256, verifyPassword } from "../../../worker/lib/crypto";
 import { AppError } from "../../../worker/lib/errors";
-import { nextCode } from "../../../worker/lib/codes";
+import { nextRetailCode } from "../../../worker/lib/codes";
 import { sysAuditStmt } from "../../../worker/services/sysaudit";
 import type { ShopBindings, ShopAccount } from "../env";
 import { SESSION_COOKIE, SESSION_DAYS, loadAccount, sessionTokenOf } from "../lib/session";
@@ -60,7 +60,7 @@ authRoutes.post("/register", async (c) => {
     return c.json(GENERIC_OK, 201); // không tiết lộ email đã tồn tại
   }
   const groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
-  const ccode = await nextCode(db, "KL");
+  const ccode = await nextRetailCode(db);
   const passHash = await hashPassword(b.password);
   const token = randomToken(32);
   const tokenId = await sha256(token);

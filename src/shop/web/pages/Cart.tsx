@@ -1,27 +1,34 @@
-import { useEffect, useMemo } from "react";
-import { DistrictOptions } from "../lib/geo";
-import { money, num, unitName } from "../lib/format";
-import { Link, navigate, usePageMeta } from "../lib/router";
+import { useEffect, useMemo, useState } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
+import { Link } from "@astryxdesign/core/Link";
+import { Divider } from "@astryxdesign/core/Divider";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Selector } from "@astryxdesign/core/Selector";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Trash2, Truck, Scale, ShoppingBasket, Lock } from "lucide-react";
+import { money, unitName } from "../lib/format";
+import { useDistricts } from "../lib/geo";
+import { navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, estLine, prefs, ss, unitPriceOf, useCart, useDistrict } from "../lib/store";
 import { cartSubtotalEst, useDelivery, useQuote } from "../lib/quote";
-import { Empty, Icon, Img, Notice, Stepper } from "../ui";
 import { DiscountRows, VoucherBox, useVoucher } from "../lib/voucher";
-import { useState } from "react";
+import { Crumbs, Img, MoneyRow, Page, s, useMobile } from "../kit";
+import { Notice, Stepper } from "../kit-more";
 
-export function DistrictSelect({ value, onChange, id = "district", label = "Giao đến quận/huyện" }: { value: string; onChange: (v: string) => void; id?: string; label?: string }) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Chọn quận/huyện…</option>
-        <DistrictOptions />
-      </select>
-    </div>
-  );
+export function DistrictSelect({ value, onChange, label = "Giao đến quận/huyện" }: { value: string; onChange: (v: string) => void; label?: string }) {
+  const list = useDistricts();
+  return <Selector label={label} placeholder="Chọn quận/huyện…" value={value || undefined} onChange={(v) => onChange(v ?? "")} options={list.map((d) => ({ value: d, label: d }))} />;
 }
 
 export function CartPage() {
   usePageMeta("Giỏ hàng");
+  const mobile = useMobile();
   const cart = useCart();
   const [reNote] = useState(() => { const n = ss.get("hm_reorder_note"); if (n) ss.del("hm_reorder_note"); return n; });
   const district = useDistrict();
@@ -42,10 +49,15 @@ export function CartPage() {
 
   if (!cart.length)
     return (
-      <div className="wrap page narrow">
-        <h1>Giỏ hàng</h1>
-        <Empty title="Giỏ hàng đang trống" art><p>Chọn vài loại trái cây tươi cho hôm nay nhé.</p><Link to="/san-pham" className="btn">Xem sản phẩm</Link></Empty>
-      </div>
+      <Page gap={8}>
+        <EmptyState
+          icon={<Icon icon={ShoppingBasket} xstyle={s.bigIcon} color="secondary" />}
+          title="Giỏ hàng đang trống"
+          description="Chọn vài loại rau củ quả tươi cho hôm nay nhé, cửa hàng cân và giao tận nơi."
+          headingLevel={1}
+          actions={<Button label="Xem sản phẩm" variant="primary" href="/san-pham" />}
+        />
+      </Page>
     );
 
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
@@ -53,73 +65,87 @@ export function CartPage() {
   const issueFor = (id: number) => quote?.issues.filter((i) => i.productId === id) ?? [];
   const cartIssues = quote?.issues.filter((i) => i.productId === null) ?? [];
   const blocked = !!quote?.issues.some((i) => i.code === "unpublished");
-  const freeLeft = dl.zone?.freeOver != null ? Math.max(0, dl.zone.freeOver - subtotal) : null;
+  const freeOver = dl.zone?.freeOver ?? null;
+  const freeLeft = freeOver != null ? Math.max(0, freeOver - subtotal) : null;
+  const total = quote?.total ?? subtotal;
 
   return (
-    <div className="wrap page cart">
-      <h1>Giỏ hàng <small>({cart.length} mặt hàng)</small></h1>
+    <Page gap={6}>
+      <VStack gap={3}>
+        <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Giỏ hàng" }]} />
+        <HStack hAlign="between" vAlign="end"><Heading level={1}>Giỏ hàng</Heading><Text color="secondary">{cart.length} mặt hàng</Text></HStack>
+      </VStack>
       {reNote && <Notice kind="warn">{reNote}</Notice>}
-      <div className="cart-grid">
-        <div style={{ minWidth: 0 }}>
-        {dl.zone?.freeOver != null && quote?.zone && (
-          <div className="free-bar" data-testid="free-ship">
-            <div className="fb-t"><span>{freeLeft && freeLeft > 0 ? `Còn ${money(freeLeft)} nữa để được miễn phí giao` : "Đơn của bạn được miễn phí giao hàng"}</span><span>{money(subtotal)} / {money(dl.zone.freeOver)}</span></div>
-            <div className="fb-track" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((subtotal / Math.max(1, dl.zone.freeOver)) * 100))}%` }} /></div>
-          </div>
-        )}
-        <ul className="lines" aria-label="Sản phẩm trong giỏ">
-          {cart.map((it) => {
-            const l = byId.get(it.productId);
-            const issues = issueFor(it.productId);
-            return (
-              <li key={`${it.productId}-${it.unit}`} className="line">
-                <Link to={`/san-pham/${encodeURIComponent(it.slug)}`} className="line-img" aria-label={it.name}><Img src={it.imageUrl} alt="" seed={it.name} /></Link>
-                <div className="line-main">
-                  <Link to={`/san-pham/${encodeURIComponent(it.slug)}`} className="line-name">{it.name}</Link>
-                  <p className="muted small">{money(unitPriceOf(it))}/{unitName(it.unit)}</p>
-                  {it.sellByWeight && <p className="weight-note sm">Giá tạm tính, chốt theo cân thực tế</p>}
-                  {issues.map((i) => <p key={i.code} className="hint err">{i.message}</p>)}
-                  <div className="line-ctl">
-                    <Stepper allowRemove item={it} onChange={(m) => cartActions.setQty(it.productId, it.unit, m)} compact />
-                    <button className="btn sm ghost danger" onClick={() => cartActions.remove(it.productId, it.unit)} aria-label={`Bỏ ${it.name} khỏi giỏ`}><Icon n="trash" size={16} /><span className="hide-s"> Bỏ</span></button>
-                  </div>
-                </div>
-                <p className="line-total" aria-label={`Thành tiền ${money(l?.lineTotal ?? estLine(it))}`}>{money(l?.lineTotal ?? estLine(it))}{it.sellByWeight && <span className="tilde">tạm tính</span>}</p>
-              </li>
-            );
-          })}
-        </ul>
-        </div>
+      <Grid columns={{ minWidth: 340, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols}>
+        <VStack gap={5}>
+          {freeOver != null && quote?.zone && (
+            <Card variant="green" padding={4} data-testid="free-ship">
+              <VStack gap={2}>
+                <HStack gap={2} vAlign="start"><Icon icon={Truck} color="success" /><Text weight="semibold">{freeLeft && freeLeft > 0 ? `Còn ${money(freeLeft)} nữa để được miễn phí giao` : "Đơn của bạn được miễn phí giao hàng"}</Text></HStack>
+                <ProgressBar label="Tiến độ miễn phí giao hàng" isLabelHidden value={Math.min(100, (subtotal / Math.max(1, freeOver)) * 100)} variant="success" />
+                <HStack hAlign="between"><Text type="supporting" size="sm" color="secondary" hasTabularNumbers>{money(Math.min(subtotal, freeOver))}</Text><Text type="supporting" size="sm" color="secondary" hasTabularNumbers>Miễn phí từ {money(freeOver)}</Text></HStack>
+              </VStack>
+            </Card>
+          )}
+          <VStack gap={0} role="list" aria-label="Sản phẩm trong giỏ">
+            {cart.map((it, i) => {
+              const l = byId.get(it.productId);
+              const issues = issueFor(it.productId);
+              const lineTotal = l?.lineTotal ?? estLine(it);
+              return (
+                <VStack key={`${it.productId}-${it.unit}`} gap={4} paddingBlock={4} role="listitem">
+                  {i > 0 && <Divider />}
+                  <HStack gap={4} vAlign="start">
+                    <VStack width={mobile ? 88 : 112}><Link href={`/san-pham/${encodeURIComponent(it.slug)}`} aria-label={it.name}><Img src={it.imageUrl} alt="" ratio={1} /></Link></VStack>
+                    <VStack gap={2} xstyle={s.grow}>
+                      <HStack hAlign="between" vAlign="start" gap={3}>
+                        <VStack gap={0.5}>
+                          <Heading level={4}><Link href={`/san-pham/${encodeURIComponent(it.slug)}`}>{it.name}</Link></Heading>
+                          <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>{money(unitPriceOf(it))} / {unitName(it.unit)}</Text>
+                          {it.sellByWeight && <Text type="supporting" size="sm" color="secondary">Giá tạm tính, chốt theo cân thực tế</Text>}
+                        </VStack>
+                        <Button label={`Bỏ ${it.name} khỏi giỏ`} variant="ghost" size="sm" isIconOnly icon={<Icon icon={Trash2} />} tooltip="Bỏ khỏi giỏ" onClick={() => cartActions.remove(it.productId, it.unit)} />
+                      </HStack>
+                      {issues.map((x) => <Text key={x.code} type="supporting" size="sm" xstyle={s.errorText}>{x.message}</Text>)}
+                      <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                        <Stepper allowRemove size="sm" item={it} onChange={(m) => cartActions.setQty(it.productId, it.unit, m)} />
+                        <Text weight="bold" type="large" hasTabularNumbers aria-label={`Thành tiền ${money(lineTotal)}`}>{money(lineTotal)}{it.sellByWeight ? " (tạm tính)" : ""}</Text>
+                      </HStack>
+                    </VStack>
+                  </HStack>
+                </VStack>
+              );
+            })}
+          </VStack>
+          <Link href="/san-pham" isStandalone>Tiếp tục chọn sản phẩm</Link>
+        </VStack>
 
-        <aside className="summary" aria-label="Tóm tắt đơn hàng">
-          <h2>Tóm tắt</h2>
-          {priceNote.length > 0 && <Notice kind="warn">Giá đã được cập nhật:<ul>{priceNote.map((n) => <li key={n}>{n}</li>)}</ul></Notice>}
-          <div className="field">
-            <label htmlFor="district">Giao đến quận/huyện</label>
-            <select id="district" value={district} onChange={(e) => prefs.setDistrict(e.target.value)}>
-              <option value="">Chọn quận/huyện…</option>
-              <DistrictOptions />
-            </select>
-          </div>
-          <VoucherBox code={vc.code} onChange={vc.set} quote={quote} loading={loading} />
-          <dl className="totals" aria-live="polite">
-            <div><dt>Tạm tính</dt><dd>{money(subtotal)}</dd></div>
-            <DiscountRows quote={quote} />
-            <div><dt>Phí giao hàng{quote?.zone ? ` (${quote.zone.name})` : ""}</dt><dd data-testid="ship-fee">{!district ? "Chọn khu vực" : quote?.zone ? (quote.shippingFee === 0 ? "Miễn phí" : money(quote.shippingFee)) : loading ? "…" : "Chưa hỗ trợ"}</dd></div>
-            <div className="grand"><dt>Tổng cộng</dt><dd data-testid="grand-total">{money(quote?.total ?? subtotal)}</dd></div>
-          </dl>
-          {hasWeight && <p className="weight-note"><Icon n="info" size={16} /> Giá tạm tính, chốt theo cân thực tế. Cửa hàng sẽ báo nếu chênh lệch lớn.</p>}
-          {district && quote && !quote.zone && !loading && <p className="hint err" role="alert">Chưa hỗ trợ giao hàng tới {district}.</p>}
-          {dl.zone && dl.zone.minOrder > 0 && <p className="hint">Đơn tối thiểu {money(dl.zone.minOrder)} cho khu vực này.</p>}
-          {cartIssues.map((i) => <p key={i.code} className="hint err" role="alert">{i.message}</p>)}
-          {error && <p className="hint err" role="alert">{error.message}</p>}
-          <div className="cart-cta">
-            <span className="cc-t"><small>Tổng cộng</small><strong>{money(quote?.total ?? subtotal)}</strong></span>
-            <button className="btn lg block" disabled={blocked || !!error} onClick={() => navigate("/thanh-toan")}>Tiến hành đặt hàng</button>
-          </div>
-          <Link to="/san-pham" className="btn ghost block">Tiếp tục mua sắm</Link>
-        </aside>
-      </div>
-    </div>
+        <VStack gap={0} xstyle={mobile ? undefined : s.sticky}>
+          <Card padding={5} elevation="low">
+            <VStack gap={4} role="complementary" aria-label="Tóm tắt đơn hàng">
+              <Heading level={3}>Tóm tắt đơn hàng</Heading>
+              {priceNote.length > 0 && <Notice kind="warn" title="Giá đã được cập nhật">{priceNote.join("; ")}</Notice>}
+              <DistrictSelect value={district} onChange={(v) => prefs.setDistrict(v)} />
+              <VoucherBox code={vc.code} onChange={vc.set} quote={quote} loading={loading} />
+              <VStack gap={2} aria-live="polite">
+                <MoneyRow label="Tạm tính" value={money(subtotal)} />
+                <DiscountRows quote={quote} />
+                <MoneyRow label={`Phí giao hàng${quote?.zone ? ` (${quote.zone.name})` : ""}`} valueTestId="ship-fee" tone={quote?.zone && quote.shippingFee === 0 ? "success" : undefined}
+                  value={!district ? "Chọn khu vực" : quote?.zone ? (quote.shippingFee === 0 ? "Miễn phí" : money(quote.shippingFee)) : loading ? "…" : "Chưa hỗ trợ"} />
+              </VStack>
+              <Divider />
+              <MoneyRow label="Tổng cộng" value={money(total)} strong valueTestId="grand-total" />
+              {hasWeight && <HStack gap={2} vAlign="start"><Icon icon={Scale} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Giá tạm tính, chốt theo cân thực tế. Cửa hàng sẽ báo nếu chênh lệch lớn.</Text></HStack>}
+              {district && quote && !quote.zone && !loading && <Notice kind="err">Chưa hỗ trợ giao hàng tới {district}.</Notice>}
+              {dl.zone && dl.zone.minOrder > 0 && <Text type="supporting" size="sm" color="secondary">Đơn tối thiểu {money(dl.zone.minOrder)} cho khu vực này.</Text>}
+              {cartIssues.map((x) => <Notice key={x.code} kind="err">{x.message}</Notice>)}
+              {error && <Notice kind="err">{error.message}</Notice>}
+              <Button label={`Tiến hành đặt hàng · ${money(total)}`} variant="primary" size="lg" width="100%" isDisabled={blocked || !!error} icon={<Icon icon={Lock} />} onClick={() => navigate("/thanh-toan")} />
+              <Button label="Tiếp tục mua sắm" variant="ghost" width="100%" href="/san-pham" />
+            </VStack>
+          </Card>
+        </VStack>
+      </Grid>
+    </Page>
   );
 }
