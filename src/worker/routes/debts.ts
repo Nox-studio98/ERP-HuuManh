@@ -72,6 +72,16 @@ async function unappliedMap(db: D1Database, side: "receivable" | "payable") {
     .bind(pt, side === "receivable" ? "in" : "out")
     .all<{ pid: number; u: number }>();
   for (const r of pay.results) m.set(r.pid, (m.get(r.pid) ?? 0) + r.u);
+  if (side === "payable") {
+    // dư có NCC từ trả hàng sau khi đã thanh toán (chế độ "trừ nợ lần sau")
+    const adj = await db
+      .prepare(
+        `SELECT d.partner_id pid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) u
+           FROM debt_adjustments d WHERE d.partner_type = 'supplier' AND d.type = 'return_credit' AND d.status = 'posted' GROUP BY d.partner_id`,
+      )
+      .all<{ pid: number; u: number }>();
+    for (const r of adj.results) if (r.u > 0) m.set(r.pid, (m.get(r.pid) ?? 0) + r.u);
+  }
   if (side === "receivable") {
     const adj = await db
       .prepare(

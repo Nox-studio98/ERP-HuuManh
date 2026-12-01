@@ -9,7 +9,7 @@ import { ROLES } from "./format";
 import { PushToggle } from "./components/PushToggle";
 import { ChangePasswordSheet, CommandPalette, NotificationBell, SearchButtons, ShiftIndicator, UserMenu, useCommandK, type CmdScreen } from "./components/shell";
 import Login, { ChangePassword } from "./screens/Login";
-import { Apple, BadgePercent, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet } from "lucide-react";
+import { Apple, BadgePercent, FileInput, Inbox, SlidersHorizontal, PackagePlus, Receipt, Undo2, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet, Layers } from "lucide-react";
 import { Badge as AxBadge } from "@astryxdesign/core/Badge";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
@@ -20,7 +20,6 @@ const ShiftClose = lazy(() => import("./screens/ShiftClose"));
 const ShiftHistory = lazy(() => import("./screens/ShiftHistory"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
 const Orders = lazy(() => import("./screens/Orders"));
-const RetailCustomers = lazy(() => import("./screens/RetailCustomers"));
 const Inventory = lazy(() => import("./screens/Inventory"));
 const Products = lazy(() => import("./screens/hh/ProductsAx"));
 const Import = lazy(() => import("./screens/Import"));
@@ -31,7 +30,7 @@ const Reports = lazy(() => import("./screens/Reports"));
 const Approvals = lazy(() => import("./screens/Approvals"));
 const Users = lazy(() => import("./screens/Users"));
 const Settings = lazy(() => import("./screens/Settings"));
-const Customers = lazy(() => import("./screens/b2b/Customers"));
+import { KhachHangRouter, NhomRouter, Redirect } from "./screens/khach-hang";
 const Quotes = lazy(() => import("./screens/donsi/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
 const MessageTemplates = lazy(() => import("./screens/donsi/Zalo").then((m) => ({ default: m.MessageTemplates })));
@@ -39,7 +38,13 @@ const Delivery = lazy(() => import("./screens/donsi/Delivery"));
 const Invoices = lazy(() => import("./screens/donsi/Invoices"));
 const Debts = lazy(() => import("./screens/donsi/Debts"));
 const Bank = lazy(() => import("./screens/b2b/Bank"));
-const Suppliers = lazy(() => import("./screens/b2b/Suppliers"));
+const Suppliers = lazy(() => import("./screens/giao-dich/NhaCungCap"));
+const NhapHang = lazy(() => import("./screens/giao-dich/NhapHang"));
+const TraHangNhap = lazy(() => import("./screens/giao-dich/TraHangNhap"));
+const HoaDonDauVao = lazy(() => import("./screens/giao-dich/HoaDonDauVao"));
+const MuaDichVu = lazy(() => import("./screens/giao-dich/MuaDichVu"));
+const CaiDatMuaHang = lazy(() => import("./screens/giao-dich/CaiDatMuaHang"));
+const TuNcc = lazy(() => import("./screens/giao-dich/TuNcc"));
 const Integrations = lazy(() => import("./screens/b2b/Integrations"));
 const Exports = lazy(() => import("./screens/b2b/Exports"));
 const OnlineOrders = lazy(() => import("./screens/online/OnlineOrders"));
@@ -57,28 +62,36 @@ const HrPayroll = lazy(() => import("./screens/hr/Payroll"));
 const HrQrDisplay = lazy(() => import("./screens/hr/QrDisplay"));
 const HrStores = lazy(() => import("./screens/hr/Stores"));
 const Competitors = lazy(() => import("./screens/d4/Competitors"));
-const Purchasing = lazy(() => import("./screens/d4/Purchasing"));
-const PurchaseOrders = lazy(() => import("./screens/d4/PurchaseOrders"));
+const Purchasing = lazy(() => import("./screens/giao-dich/GoiYDatHang"));
+const PurchaseOrders = lazy(() => import("./screens/giao-dich/DatHangNhap"));
 const Promotions = lazy(() => import("./screens/d4/Promotions"));
 const FinReports = lazy(() => import("./screens/d4/FinReports"));
 const SalesReports = lazy(() => import("./screens/SalesReports"));
 const HrCommission = lazy(() => import("./screens/hr/Commission"));
 
 type Nav = { path: string; label: string; icon: ReactNode; perms: string[]; el: ReactNode; hidden?: boolean; group?: string; pri?: number };
-const G = { retail: "Bán lẻ", cust: "Khách hàng", stock: "Kho & hàng", b2b: "Bán sỉ", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự" };
-const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.b2b, G.online, G.fin, G.hr, G.admin];
+const G = { buy: "Giao dịch", retail: "Bán lẻ", cust: "Khách hàng", stock: "Kho & hàng", b2b: "Bán sỉ", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự" };
+const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.buy, G.b2b, G.online, G.fin, G.hr, G.admin];
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
   { path: "/pos", label: "Bán hàng", group: G.retail, pri: 1, perms: ["pos.sell"], icon: <ShoppingCart size={20} />, el: <Pos /> },
   { path: "/orders", label: "Đơn hàng", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
-  { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Customers /> }, // tạm: nhóm khach-hang thay bằng màn gộp
-  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, perms: ["b2b.view"], icon: <User size={20} />, el: <RetailCustomers /> },
+  { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <KhachHangRouter /> },
+  { path: "/customer-groups", label: "Nhóm khách hàng", group: G.cust, perms: ["b2b.view"], icon: <Layers size={20} />, el: <NhomRouter /> },
+  // Lối tắt quen thuộc: chuyển về màn gộp /khach-hang
+  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, perms: ["b2b.view"], icon: <User size={20} />, el: <Redirect kind="retail" /> },
   { path: "/inventory", label: "Kho", group: G.stock, pri: 4, perms: ["inventory.view"], icon: <Boxes size={20} />, el: <Inventory /> },
   { path: "/products", label: "Hàng hoá", group: G.stock, perms: ["inventory.view"], icon: <Apple size={20} />, el: <Products /> },
   { path: "/import", label: "Nhập Excel", group: G.stock, perms: ["products.write", "b2b.write", "inventory.write"], icon: <Upload size={20} />, el: <Import /> },
   { path: "/prices", label: "Giá", group: G.stock, perms: ["prices.view_sell"], icon: <BadgePercent size={20} />, el: <Prices /> },
-  { path: "/suppliers", label: "Nhà cung cấp", group: G.stock, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
-  { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Customers /> },
+  { path: "/nhap-hang", label: "Nhập hàng", group: G.buy, pri: 4, perms: ["inventory.view"], icon: <PackagePlus size={20} />, el: <NhapHang /> },
+  { path: "/tra-hang-nhap", label: "Trả hàng nhập", group: G.buy, perms: ["inventory.view"], icon: <Undo2 size={20} />, el: <TraHangNhap /> },
+  { path: "/purchase-invoices", label: "Hoá đơn đầu vào", group: G.buy, perms: ["reports.view"], icon: <FileInput size={20} />, el: <HoaDonDauVao /> },
+  { path: "/service-purchases", label: "Mua dịch vụ", group: G.buy, perms: ["debt.view"], icon: <Receipt size={20} />, el: <MuaDichVu /> },
+  { path: "/ncc-inbox", label: "Từ nhà cung cấp", group: G.buy, perms: ["purchasing.view"], icon: <Inbox size={20} />, el: <TuNcc /> },
+  { path: "/purchase-settings", label: "Cài đặt mua hàng", group: G.buy, perms: ["purchasing.approve", "settings.view"], icon: <SlidersHorizontal size={20} />, el: <CaiDatMuaHang /> },
+  { path: "/suppliers", label: "Nhà cung cấp", group: G.buy, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
+  { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
   { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
   { path: "/message-templates", label: "Mẫu tin Zalo", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <MessageTemplates /> },
@@ -101,8 +114,8 @@ const NAV: Nav[] = [
   { path: "/settings", label: "Cài đặt", group: G.admin, perms: ["settings.view"], icon: <SettingsIc size={20} />, el: <Settings /> },
   // ===== Đợt 4 =====
   { path: "/promotions", label: "Khuyến mãi", group: G.retail, perms: ["prices.view_sell"], icon: <Tag size={20} />, el: <Promotions /> },
-  { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.stock, perms: ["purchasing.view"], icon: <Lightbulb size={20} />, el: <Purchasing /> },
-  { path: "/purchase-orders", label: "Đơn đặt NCC", group: G.stock, perms: ["purchasing.view"], icon: <ClipboardList size={20} />, el: <PurchaseOrders /> },
+  { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.buy, perms: ["purchasing.view"], icon: <Lightbulb size={20} />, el: <Purchasing /> },
+  { path: "/purchase-orders", label: "Đơn đặt NCC", group: G.buy, perms: ["purchasing.view"], icon: <ClipboardList size={20} />, el: <PurchaseOrders /> },
   { path: "/competitors", label: "Giá đối thủ", group: G.stock, perms: ["competitors.view"], icon: <LineChart size={20} />, el: <Competitors /> },
   { path: "/sales-reports", label: "Báo cáo bán hàng", group: G.fin, perms: ["reports.view"], icon: <TrendingUp size={20} />, el: <SalesReports /> },
   { path: "/fin-reports", label: "Báo cáo tài chính", group: G.fin, perms: ["reports.view"], icon: <PieChart size={20} />, el: <FinReports /> },

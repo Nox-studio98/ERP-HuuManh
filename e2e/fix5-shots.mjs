@@ -92,12 +92,11 @@ for (const tag of want) {
     await shot("pos-ly-do-tu-duyet");
   });
   await section("khach-si", async () => {
-    await go("/customers");
-    await page.locator("tr.click:visible, button.dt-card:visible, tbody tr:visible").first().click();
-    await page.getByRole("button", { name: /^Sửa/ }).first().click();
-    const lim = page.getByLabel(/^Hạn mức/).first();
-    await lim.fill("9000000");
-    await page.getByLabel(/Lý do đổi hạn mức/).scrollIntoViewIfNeeded();
+    await go("/khach-hang?type=b2b");
+    await page.locator("tbody tr:visible, [role=listitem]:visible").first().click();
+    await page.getByRole("button", { name: "Mở trang đầy đủ" }).click().catch(() => {});
+    await page.getByRole("button", { name: "Hạn mức", exact: true }).click();
+    await page.getByLabel("Lý do").scrollIntoViewIfNeeded();
     await shot("khach-si-ly-do-han-muc");
   });
   await section("online", async () => {

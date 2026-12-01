@@ -14,6 +14,8 @@ import { adminRoutes } from "./admin";
 // Đợt 2
 import { customerRoutes } from "./customers";
 import { retailCustomerRoutes } from "./retail-customers";
+import { customerGroupRoutes } from "./customer-groups";
+import { customerToolRoutes } from "./customer-tools";
 import { quoteRoutes } from "./quotes";
 import { b2bRoutes } from "./b2b";
 import { bulkImportRoutes } from "./bulk-import";
@@ -30,6 +32,12 @@ import { payrollRoutes } from "./payroll";
 import { competitorRoutes } from "./competitors";
 import { purchasingRoutes } from "./purchasing";
 import { purchaseReturnRoutes } from "./purchase-returns";
+import { purchaseReceiptRoutes } from "./purchase-receipts";
+import { purchaseReportRoutes } from "./purchase-reports";
+import { supplierExtRoutes } from "./suppliers-ext";
+import { servicePurchaseRoutes } from "./service-purchases";
+import { purchaseInvoiceRoutes } from "./purchase-invoices";
+import { poExtraRoutes } from "./po-extras";
 import { promotionRoutes } from "./promotions";
 import { financeExtraRoutes } from "./finance-extra";
 import { dashboardRoutes } from "./dashboard";
@@ -65,8 +73,10 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", financeRoutes);
   v1.route("/", reportRoutes);
   v1.route("/", adminRoutes);
+  v1.route("/", customerToolRoutes); // trước customerRoutes: /customers/export, /customers/duplicates… không bị /customers/:id bắt
   v1.route("/", customerRoutes);
   v1.route("/", retailCustomerRoutes);
+  v1.route("/", customerGroupRoutes);
   v1.route("/", quoteRoutes);
   v1.route("/", b2bRoutes);
   v1.route("/", bulkImportRoutes);
@@ -82,6 +92,12 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", competitorRoutes);
   v1.route("/", purchasingRoutes);
   v1.route("/", purchaseReturnRoutes);
+  v1.route("/", purchaseReceiptRoutes);
+  v1.route("/", purchaseReportRoutes);
+  v1.route("/", supplierExtRoutes);
+  v1.route("/", servicePurchaseRoutes);
+  v1.route("/", purchaseInvoiceRoutes);
+  v1.route("/", poExtraRoutes);
   v1.route("/", promotionRoutes);
   v1.route("/", financeExtraRoutes);
   v1.route("/", dashboardRoutes);

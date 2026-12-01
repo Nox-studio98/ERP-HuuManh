@@ -53,17 +53,18 @@ try {
   step("Chọn người phụ trách khách sỉ từ /users/assignable (quản lý không có users.manage)");
   const mgrU = "ql" + RUN;
   const mgr = await apiPost("/users", { username: mgrU, fullName: `Quản lý ${RUN}`, role: "manager", tempPassword: "QuanLy-Tam-2026" });
-  await go("/customers");
-  await btn(page, "+ Thêm khách sỉ").click().catch(async () => { await page.getByRole("button", { name: /Thêm khách/ }).first().click(); });
+  await go("/khach-hang?type=b2b");
+  await page.getByRole("button", { name: "Thêm khách" }).first().click();
   const d1 = dlg();
-  const ownerSel = d1.getByLabel("Nhân viên phụ trách");
+  await d1.getByText("Khách sỉ", { exact: true }).first().click();
+  const ownerSel = d1.getByRole("combobox", { name: /^Nhân viên phụ trách/ });
   await ownerSel.waitFor();
-  const opts = await ownerSel.locator("option").allInnerTexts();
+  await ownerSel.click();
+  const opts = await page.getByRole("option").allInnerTexts();
   assert(opts.some((t) => t.includes(`Quản lý ${RUN}`)) && opts.some((t) => t.includes("(tôi)")), "danh sách phụ trách gồm chủ (tôi) và quản lý mới");
   await shot("gaps2-customer-owner.png");
-  await d1.getByLabel("Tên khách / công ty").fill(`Khách phụ trách ${RUN}`);
-  await ownerSel.selectOption({ label: `Quản lý ${RUN}` });
-  await d1.getByLabel("Tên người liên hệ").first().fill("Anh Nam").catch(() => {});
+  await page.getByRole("option", { name: new RegExp(`Quản lý ${RUN}`) }).click();
+  await d1.getByLabel("Tên công ty").fill(`Khách phụ trách ${RUN}`);
   await page.keyboard.press("Escape");
   ok("form có bộ chọn người phụ trách");
 

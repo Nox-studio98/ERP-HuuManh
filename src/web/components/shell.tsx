@@ -179,7 +179,7 @@ export function CommandPalette({ screens, onClose }: { screens: CmdScreen[]; onC
       const hits: Hit[] = [];
       const jobs: Promise<void>[] = [];
       if (can("orders.view")) jobs.push(get("/orders", { q: t, limit: 5 }, { silent: true }).then((r: any) => { for (const o of asItems<any>(r)) hits.push({ id: "o" + o.id, group: "Đơn hàng", label: o.code, sub: [o.customerName, money(o.total)].filter(Boolean).join(" · "), to: `/orders?open=${o.id}` }); }).catch(() => {}));
-      if (can("b2b.view")) jobs.push(get("/customers", { q: t, limit: 5 }, { silent: true }).then((r: any) => { for (const c of asItems<any>(r)) hits.push({ id: "c" + c.id, group: "Khách hàng", label: c.name, sub: c.code, to: `/customers/${c.id}` }); }).catch(() => {}));
+      if (can("b2b.view")) jobs.push(get("/customers", { q: t, limit: 5 }, { silent: true }).then((r: any) => { for (const c of asItems<any>(r)) hits.push({ id: "c" + c.id, group: "Khách hàng", label: c.name, sub: c.code, to: `/khach-hang/${c.id}`}); }).catch(() => {}));
       if (can("inventory.view")) jobs.push(get("/products", { q: t, limit: 5, active: 1 }, { silent: true }).then((r: any) => { for (const p of asItems<any>(r)) hits.push({ id: "p" + p.id, group: "Hàng hoá", label: p.name, sub: p.sku, to: `/products?q=${encodeURIComponent(p.sku ?? p.name)}` }); }).catch(() => {}));
       await Promise.all(jobs);
       if (live) { setRemote(hits); setBusy(false); }
