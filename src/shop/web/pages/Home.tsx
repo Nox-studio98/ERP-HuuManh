@@ -167,7 +167,7 @@ export function Home() {
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   const site = useSite();
   const { me } = useAuth();
-  if (loading) return <Page><Loading /></Page>;
+  if (loading) return <Page><Loading fill /></Page>;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   const blocks = data.blocks ?? legacyBlocks(data);
   const cat = blocks.find((b) => b.key === "categories");

@@ -14,6 +14,8 @@ export const s = stylex.create({
   bigIcon: { width: spacingVars["--spacing-10"], height: spacingVars["--spacing-10"] },
   midIcon: { width: spacingVars["--spacing-6"], height: spacingVars["--spacing-6"] },
   slide: { width: "min(100%, 520px)", flexShrink: 0 },
+  loadingFill: { minHeight: "70vh" },
+  noShrink: { flexShrink: 0 },
   slideWide: { width: "100%" },
   errorText: { color: colorVars["--color-error"] },
   header: { backgroundColor: colorVars["--color-background-surface"], borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: colorVars["--color-border"], position: "sticky", top: 0, zIndex: 10 },

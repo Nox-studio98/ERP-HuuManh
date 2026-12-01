@@ -12,7 +12,7 @@ interface Post { slug: string; title: string; excerpt: string | null; bodyMd: st
 export function PostPage({ slug }: { slug: string }) {
   const { data, error, loading, reload } = useAsync(() => api<Post>(`/posts/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Bài viết", data?.excerpt ?? undefined);
-  if (loading) return <Page><Loading /></Page>;
+  if (loading) return <Page><Loading fill /></Page>;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   return (
     <Page width={800} gap={5}>

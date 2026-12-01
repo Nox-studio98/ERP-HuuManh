@@ -48,9 +48,10 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   return { ...state, reload };
 }
 
-export function Loading({ label = "Đang tải…" }: { label?: string }) {
+/** `fill`: giữ chiều cao ~70% màn hình để chân trang không nhảy lên khi nội dung tải xong (CLS). */
+export function Loading({ label = "Đang tải…", fill = false }: { label?: string; fill?: boolean }) {
   return (
-    <HStack gap={3} hAlign="center" vAlign="center" paddingBlock={8} role="status">
+    <HStack gap={3} hAlign="center" vAlign={fill ? "start" : "center"} paddingBlock={8} role="status" xstyle={fill ? s.loadingFill : undefined}>
       <Icon icon={Leaf} color="success" />
       <Text color="secondary">{label}</Text>
     </HStack>

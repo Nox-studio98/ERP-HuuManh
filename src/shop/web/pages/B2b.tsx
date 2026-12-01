@@ -169,7 +169,7 @@ function QuickOrder() {
 export function B2bPage() {
   usePageMeta("Mua sỉ", "Đặt hàng sỉ rau củ quả cho nhà hàng, quán ăn, cửa hàng — giá sỉ, giao đúng ngày, công nợ cho khách được duyệt.");
   const { me, ready } = useAuth();
-  if (!ready) return <Page><Loading /></Page>;
+  if (!ready) return <Page><Loading fill /></Page>;
   return (
     <Page width={1000} gap={6}>
       <Heading level={1}>Mua sỉ</Heading>

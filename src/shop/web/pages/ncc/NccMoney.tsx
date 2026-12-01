@@ -14,7 +14,7 @@ import { addDaysYmd } from "./util";
 import { fmtDate, money, todayVN } from "../../lib/format";
 import { DOC_LABEL, downloadCsv, METHOD_LABEL, nccApi, type NccBill, type NccStatementLine } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
-import { Empty, ErrorBox, Loading, MoneyRow, useAsync } from "../../kit";
+import { Empty, ErrorBox, Loading, MoneyRow, s, useAsync } from "../../kit";
 import { DateField, ResponsiveTable } from "../../kit-table";
 
 /** Công nợ + sao kê, và lịch sử thanh toán — chỉ dữ liệu của chính nhà cung cấp, khớp sổ công nợ phải trả của cửa hàng. */
@@ -30,7 +30,7 @@ function Kpi({ label, value, note, tone, testId }: { label: string; value: strin
   );
 }
 
-const billStatus = (b: NccBill) => (b.outstanding <= 0 ? <Badge variant="success" label="Đã thanh toán" /> : b.overdueDays > 0 ? <Badge variant="error" label={`Quá hạn ${b.overdueDays} ngày`} /> : <Badge variant="neutral" label="Trong hạn" />);
+const billStatus = (b: NccBill) => (b.outstanding <= 0 ? <Badge variant="success" label="Đã thanh toán" xstyle={s.noShrink} /> : b.overdueDays > 0 ? <Badge variant="error" label={`Quá hạn ${b.overdueDays} ngày`} xstyle={s.noShrink} /> : <Badge variant="neutral" label="Trong hạn" xstyle={s.noShrink} />);
 
 export function NccDebtPage() {
   usePageMeta("Công nợ");

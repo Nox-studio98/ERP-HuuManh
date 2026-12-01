@@ -56,7 +56,7 @@ export function ProductPage({ slug }: { slug: string }) {
   const [unit, setUnit] = useState<string>("");
   const [qty, setQty] = useState<number | null>(null);
   useEffect(() => { if (p) { setUnit(p.units[0]?.unit ?? p.baseUnit); setQty(null); } }, [p]);
-  if (loading) return <Page><Loading /></Page>;
+  if (loading) return <Page><Loading fill /></Page>;
   if (error || !p) {
     const nf = (error as { status?: number })?.status === 404;
     return <Page>{nf ? <Empty title="Không tìm thấy sản phẩm" actions={<Button label="Xem sản phẩm khác" href="/san-pham" />}>Sản phẩm có thể đã ngừng bán.</Empty> : <ErrorBox error={error} onRetry={reload} />}</Page>;

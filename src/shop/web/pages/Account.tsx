@@ -306,7 +306,7 @@ export function AccountPage({ path }: { path: string }) {
   const { me, ready } = useAuth();
   usePageMeta("Tài khoản");
   useEffect(() => { if (ready && !me) navigate(`/dang-nhap?next=${encodeURIComponent(path)}`, true); }, [ready, me, path]);
-  if (!ready || !me) return <Page><Loading /></Page>;
+  if (!ready || !me) return <Page><Loading fill /></Page>;
   const m = match("/tai-khoan/don-hang/:code", path);
   const tab = path.startsWith("/tai-khoan/don-hang") ? "orders" : path.startsWith("/tai-khoan/dia-chi") ? "addr" : path.startsWith("/tai-khoan/diem") ? "points" : "profile";
   return (

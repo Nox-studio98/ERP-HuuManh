@@ -17,7 +17,7 @@ export function StaticPage({ slug }: { slug: string }) {
   const site = useSite();
   const { data, error, loading, reload } = useAsync(() => api<StaticPage>(`/pages/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Trang thông tin");
-  if (loading) return <Page><Loading /></Page>;
+  if (loading) return <Page><Loading fill /></Page>;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   const toc = tocOf(data.bodyMd);
   const others = (site?.footerPages ?? []).filter((p) => p.slug !== slug);

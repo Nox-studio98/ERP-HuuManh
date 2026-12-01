@@ -121,7 +121,7 @@ export function CheckoutPage() {
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
   const hasWeight = cart.some((c) => c.sellByWeight);
 
-  if (!ready) return <Page><Loading /></Page>;
+  if (!ready) return <Page><Loading fill /></Page>;
   if (!cart.length)
     return <Page><Empty title="Giỏ hàng đang trống" actions={<Button label="Xem sản phẩm" variant="primary" href="/san-pham" />} /></Page>;
 

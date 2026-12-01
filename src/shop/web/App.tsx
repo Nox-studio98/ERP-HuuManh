@@ -46,7 +46,7 @@ function Routes(): ReactNode {
   // Catalog, sản phẩm, bài viết, trang tĩnh không cần nhãn dịch của Astryx: bỏ qua I18n cho nhẹ.
   const light = path === "/san-pham" || path.startsWith("/san-pham/") || path.startsWith("/bai-viet/") || path.startsWith("/trang/");
   const routes = <OtherRoutes path={path} />;
-  return <Suspense fallback={<Page><Loading /></Page>}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
+  return <Suspense fallback={<Page><Loading fill /></Page>}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
 }
 
 function OtherRoutes({ path }: { path: string }): ReactNode {
@@ -80,7 +80,7 @@ function ShopApp() {
   return (
     <AuthContext.Provider value={ctx}>
       <ShopFrame>
-        <Suspense fallback={<Page><Loading /></Page>}><Routes /></Suspense>
+        <Suspense fallback={<Page><Loading fill /></Page>}><Routes /></Suspense>
       </ShopFrame>
       <LiveRegion />
     </AuthContext.Provider>
