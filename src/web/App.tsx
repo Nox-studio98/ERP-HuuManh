@@ -9,7 +9,7 @@ import { ROLES } from "./format";
 import { PushToggle } from "./components/PushToggle";
 import { ChangePasswordSheet, CommandPalette, NotificationBell, SearchButtons, ShiftIndicator, UserMenu, useCommandK, type CmdScreen } from "./components/shell";
 import Login, { ChangePassword } from "./screens/Login";
-import { Apple, BadgePercent, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet } from "lucide-react";
+import { Apple, BadgePercent, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, Layers, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet } from "lucide-react";
 import { Badge as AxBadge } from "@astryxdesign/core/Badge";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
@@ -20,7 +20,6 @@ const ShiftClose = lazy(() => import("./screens/ShiftClose"));
 const ShiftHistory = lazy(() => import("./screens/ShiftHistory"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
 const Orders = lazy(() => import("./screens/Orders"));
-const RetailCustomers = lazy(() => import("./screens/RetailCustomers"));
 const Inventory = lazy(() => import("./screens/Inventory"));
 const Products = lazy(() => import("./screens/hh/ProductsAx"));
 const Import = lazy(() => import("./screens/Import"));
@@ -31,7 +30,7 @@ const Reports = lazy(() => import("./screens/Reports"));
 const Approvals = lazy(() => import("./screens/Approvals"));
 const Users = lazy(() => import("./screens/Users"));
 const Settings = lazy(() => import("./screens/Settings"));
-const Customers = lazy(() => import("./screens/b2b/Customers"));
+import { KhachHangRouter, NhomRouter, Redirect } from "./screens/khach-hang";
 const Quotes = lazy(() => import("./screens/b2b/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
 const Delivery = lazy(() => import("./screens/b2b/Delivery"));
@@ -70,14 +69,16 @@ const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
   { path: "/pos", label: "Bán hàng", group: G.retail, pri: 1, perms: ["pos.sell"], icon: <ShoppingCart size={20} />, el: <Pos /> },
   { path: "/orders", label: "Đơn hàng", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
-  { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Customers /> }, // tạm: nhóm khach-hang thay bằng màn gộp
-  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, perms: ["b2b.view"], icon: <User size={20} />, el: <RetailCustomers /> },
+  { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <KhachHangRouter /> },
+  { path: "/customer-groups", label: "Nhóm khách hàng", group: G.cust, perms: ["b2b.view"], icon: <Layers size={20} />, el: <NhomRouter /> },
+  // Lối tắt quen thuộc: chuyển về màn gộp /khach-hang
+  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, perms: ["b2b.view"], icon: <User size={20} />, el: <Redirect kind="retail" /> },
   { path: "/inventory", label: "Kho", group: G.stock, pri: 4, perms: ["inventory.view"], icon: <Boxes size={20} />, el: <Inventory /> },
   { path: "/products", label: "Hàng hoá", group: G.stock, perms: ["inventory.view"], icon: <Apple size={20} />, el: <Products /> },
   { path: "/import", label: "Nhập Excel", group: G.stock, perms: ["products.write", "b2b.write", "inventory.write"], icon: <Upload size={20} />, el: <Import /> },
   { path: "/prices", label: "Giá", group: G.stock, perms: ["prices.view_sell"], icon: <BadgePercent size={20} />, el: <Prices /> },
   { path: "/suppliers", label: "Nhà cung cấp", group: G.stock, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
-  { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Customers /> },
+  { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
   { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
   { path: "/deliveries", label: "Soạn & giao", group: G.b2b, pri: 2, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },

@@ -7,6 +7,12 @@ import { AppError, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { customerDebtStatus } from "../services/debt";
 import { guarded, pageParams } from "../services/http";
+import { WITH, FROM, SORTS, listQuery, customerFilter } from "../services/customer-query";
+import { vnDate } from "../lib/time";
+import { nextRetailCode } from "../lib/codes";
+import { assertGroupFits } from "../services/customer-groups";
+import { retailExtras } from "./retail-customers";
+import { pointsStmts } from "../services/loyalty-points";
 import { assertStmt } from "../services/guard";
 import { getSettingInt } from "../services/settings";
 import { registerApprovalHandler } from "../services/approval-registry";
@@ -98,12 +104,14 @@ async function nextCustomerCode(db: D1Database) {
 const SEL = `SELECT cu.*, g.name AS group_name, u.full_name AS owner_name
                FROM customers cu LEFT JOIN customer_groups g ON g.id = cu.customer_group_id LEFT JOIN users u ON u.id = cu.owner_user_id`;
 
-function shape(r: any, pii: boolean) {
+/** `dv` = người xem có debt.view: thiếu thì KHÔNG trả hạn mức / kỳ hạn / công nợ (N7). */
+function shape(r: any, pii: boolean, dv = true) {
   return {
     id: r.id, code: r.code, type: r.type, name: r.name,
     phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii),
     taxCode: r.tax_code, billingAddress: r.billing_address, note: r.note,
-    customerGroupId: r.customer_group_id, groupName: r.group_name, creditLimit: r.credit_limit, paymentTermsDays: r.payment_terms_days,
+    customerGroupId: r.customer_group_id, groupName: r.group_name,
+    ...(dv ? { creditLimit: r.credit_limit, paymentTermsDays: r.payment_terms_days } : {}),
     ownerUserId: r.owner_user_id, ownerName: r.owner_name, active: !!r.active, version: r.version,
   };
 }
@@ -125,64 +133,179 @@ async function customerDetail(c: Ctx, id: number) {
   const db = c.env.DB;
   const role = c.get("user").role;
   const pii = can(role, "customers.view_pii");
+  const dv = can(role, "debt.view");
   const r = await loadCustomer(db, id);
+  const sp = await db
+    .prepare(`SELECT COALESCE(SUM(CASE WHEN kind = 'sale' THEN total ELSE -total END), 0) AS spend, COALESCE(SUM(CASE WHEN kind = 'sale' THEN 1 ELSE 0 END), 0) AS n, MAX(CASE WHEN kind = 'sale' THEN created_at END) AS last_at FROM orders WHERE customer_id = ? AND status = 'completed'`)
+    .bind(id)
+    .first<{ spend: number; n: number; last_at: string | null }>();
+  const base = {
+    ...shape(r, pii, dv),
+    points: r.points, spend: sp?.spend ?? 0, ordersCount: sp?.n ?? 0, lastPurchaseAt: sp?.last_at ?? null,
+    area: r.area ?? null, anonymized: !!r.anonymized_at, mergedInto: r.merged_into ?? null, groupLocked: !!r.group_locked,
+    marketingConsentAt: pii ? r.marketing_consent_at ?? null : null, marketingConsentSource: pii ? r.marketing_consent_source ?? null : null,
+    ...(dv ? { debt: await customerDebtStatus(db, id) } : {}),
+  };
+  if (r.type === "retail") return { ...base, retail: await retailExtras(c, r) };
   const contacts = (await db.prepare(`SELECT * FROM customer_contacts WHERE customer_id = ? ORDER BY id`).bind(id).all<any>()).results;
   const addresses = (await db.prepare(`SELECT * FROM customer_addresses WHERE customer_id = ? ORDER BY id`).bind(id).all<any>()).results;
   const pl = await db.prepare(`SELECT id FROM price_lists WHERE customer_id = ? AND kind = 'customer' AND active = 1 ORDER BY id LIMIT 1`).bind(id).first<{ id: number }>();
+  const lr = r.linked_retail_id
+    ? await db.prepare(`SELECT id, code, name, points FROM customers WHERE id = ?`).bind(r.linked_retail_id).first<any>()
+    : null;
   return {
-    ...shape(r, pii),
+    ...base,
     contacts: contacts.map((x) => contactShape(x, pii)),
     addresses: addresses.map(addressShape),
-    debt: await customerDebtStatus(db, id),
     priceListId: pl?.id ?? null,
+    linkedRetail: lr ? { id: lr.id, code: lr.code, name: lr.name, points: lr.points } : null,
   };
 }
 
-// ---------------------------------------------------------------- danh sách / chi tiết
-customerRoutes.get("/customer-groups", requirePerm("b2b.view"), async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT id, code, name FROM customer_groups ORDER BY id`).all();
-  return c.json({ items: results });
-});
+// ---------------------------------------------------------------- danh sách / chi tiết (một điểm vào cho khách lẻ + sỉ)
+function listItem(r: any, pii: boolean, dv: boolean, today: string) {
+  const base = {
+    ...shape(r, pii, dv),
+    area: r.area ?? null, points: r.points ?? 0, anonymized: !!r.anonymized_at, merged: !!r.merged_into, groupLocked: !!r.group_locked,
+    spend: r.spend ?? 0, ordersCount: r.orders_count ?? 0, lastPurchaseAt: r.last_purchase_at ?? null, branchCount: r.branch_count ?? 0,
+    birthday: pii ? r.birthday ?? null : r.birthday ? String(r.birthday).slice(-5) : null, linkedRetailId: r.linked_retail_id ?? null,
+  };
+  if (!dv) return base;
+  const bal = r.balance ?? 0;
+  return {
+    ...base,
+    debt: {
+      balance: bal, outstanding: r.outstanding ?? 0, overdueAmount: r.overdue_amount ?? 0, overdueCount: r.overdue_count ?? 0,
+      oldestOverdueDays: r.oldest_due ? Math.max(0, Math.round((Date.parse(today) - Date.parse(r.oldest_due)) / 86400_000)) : 0,
+      overLimit: bal > 0 && bal > (r.credit_limit ?? 0),
+    },
+  };
+}
 
 customerRoutes.get("/customers", requirePerm("b2b.view"), async (c) => {
   const db = c.env.DB;
   const role = c.get("user").role;
   const pii = can(role, "customers.view_pii");
+  const dv = can(role, "debt.view");
   const { limit, cursor } = pageParams(c);
-  const q = c.req.query();
-  const where: string[] = [];
-  const binds: unknown[] = [];
-  if (q.type) (where.push("cu.type = ?"), binds.push(q.type));
-  if (q.ownerUserId) (where.push("cu.owner_user_id = ?"), binds.push(Number(q.ownerUserId)));
-  if (q.q) {
-    const like = `%${q.q}%`;
-    where.push(pii ? "(cu.name LIKE ? OR cu.code LIKE ? OR cu.tax_code LIKE ? OR cu.phone LIKE ?)" : "(cu.name LIKE ? OR cu.code LIKE ? OR cu.tax_code LIKE ?)");
-    binds.push(like, like, like);
-    if (pii) binds.push(like);
-  }
-  if (cursor) (where.push("cu.id < ?"), binds.push(cursor));
-  const rows = (await db.prepare(`${SEL} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY cu.id DESC LIMIT ?`).bind(...binds, limit + 1).all<any>()).results;
+  const q = listQuery.parse(c.req.query());
+  const today = vnDate();
+  const f = customerFilter(q, dv, pii);
+  const where = [...f.where];
+  const binds = [...f.binds];
+  const defaultSort = q.sort === "id_desc";
+  if (defaultSort && cursor) (where.push("cu.id < ?"), binds.push(cursor));
+  const w = where.length ? "WHERE " + where.join(" AND ") : "";
+  const rows = (
+    await db
+      .prepare(
+        `${WITH}
+         SELECT cu.*, g.name AS group_name, u.full_name AS owner_name, COALESCE(sp.spend, 0) AS spend, sp.last_at AS last_purchase_at, COALESCE(sp.n, 0) AS orders_count,
+                d.outstanding, d.balance, d.overdue_amount, d.overdue_count, d.oldest_due,
+                (SELECT COUNT(*) FROM customer_addresses a WHERE a.customer_id = cu.id AND a.active = 1) AS branch_count
+           ${FROM} ${w} ORDER BY ${SORTS[q.sort]} LIMIT ? OFFSET ?`,
+      )
+      .bind(today, ...binds, limit + 1, defaultSort ? 0 : q.offset)
+      .all<any>()
+  ).results;
   const page = rows.slice(0, limit);
-  const items = [];
-  for (const r of page) {
-    const d = await customerDebtStatus(db, r.id);
-    items.push({ ...shape(r, pii), debt: { balance: d.balance, overdueAmount: d.overdueAmount } });
-  }
-  return c.json({ items, nextCursor: rows.length > limit ? page[page.length - 1].id : null });
+  // Tổng hợp trên TOÀN BỘ kết quả lọc (không chỉ trang đã tải) — lọc nặng ở server theo UI-KIT
+  const fb = f.binds;
+  const sum = await db
+    .prepare(
+      `${WITH}
+       SELECT COUNT(*) AS n, COALESCE(SUM(sp.spend), 0) AS spend,
+              COALESCE(SUM(CASE WHEN d.balance > 0 THEN d.balance ELSE 0 END), 0) AS debt,
+              COALESCE(SUM(d.overdue_amount), 0) AS overdue,
+              COALESCE(SUM(CASE WHEN d.overdue_count > 0 THEN 1 ELSE 0 END), 0) AS overdue_customers
+         ${FROM} ${f.where.length ? "WHERE " + f.where.join(" AND ") : ""}`,
+    )
+    .bind(today, ...fb)
+    .first<any>();
+  // Số khách theo loại (cho thẻ Tất cả / Khách lẻ / Khách sỉ) — bỏ điều kiện loại
+  const t = customerFilter(q, dv, pii, true);
+  const types = (
+    await db
+      .prepare(`${WITH} SELECT cu.type AS type, COUNT(*) AS n ${FROM} ${t.where.length ? "WHERE " + t.where.join(" AND ") : ""} GROUP BY cu.type`)
+      .bind(today, ...t.binds)
+      .all<{ type: string; n: number }>()
+  ).results;
+  const byType = { retail: 0, b2b: 0 } as Record<string, number>;
+  for (const x of types) byType[x.type] = x.n;
+  const more = rows.length > limit;
+  return c.json({
+    items: page.map((r) => listItem(r, pii, dv, today)),
+    nextCursor: defaultSort && more ? page[page.length - 1].id : null,
+    nextOffset: !defaultSort && more ? q.offset + limit : null,
+    summary: {
+      count: sum?.n ?? 0, totalSpend: sum?.spend ?? 0, byType: { retail: byType.retail, b2b: byType.b2b, all: byType.retail + byType.b2b },
+      ...(dv ? { totalDebt: sum?.debt ?? 0, totalOverdue: sum?.overdue ?? 0, overdueCustomers: sum?.overdue_customers ?? 0 } : {}),
+    },
+  });
 });
 
 customerRoutes.get("/customers/:id", requirePerm("b2b.view"), async (c) => c.json(await customerDetail(c, Number(c.req.param("id")))));
 
 // ---------------------------------------------------------------- tạo / sửa
+const retailCreateSchema = z.object({
+  type: z.literal("retail"),
+  name: z.string().trim().min(1).max(150),
+  phone: z.string().trim().regex(/^[0-9+ ]{8,15}$/, "Số điện thoại không hợp lệ").nullish(),
+  email: z.string().trim().email().max(120).nullish(),
+  birthday: z.string().trim().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "Ngày sinh dạng YYYY-MM-DD hoặc MM-DD").nullish(),
+  gender: z.enum(["male", "female", "other"]).nullish(),
+  address: z.string().trim().max(300).nullish(),
+  area: z.string().trim().max(60).nullish(),
+  note: z.string().trim().max(500).nullish(),
+  customerGroupId: z.number().int().positive().nullish(),
+  ownerUserId: z.number().int().positive().nullish(),
+  /** NĐ13: ghi nhận khách đồng ý nhận ưu đãi (kèm nguồn). Không gửi = chưa đồng ý. */
+  marketingConsent: z.object({ source: z.enum(["store", "web", "phone", "import"]) }).nullish(),
+});
+
+async function createRetail(c: Ctx, b: z.infer<typeof retailCreateSchema>) {
+  const db = c.env.DB;
+  const phone = b.phone ? b.phone.replace(/\s/g, "") : null;
+  const warnings: Record<string, unknown> = {};
+  if (phone) {
+    const dup = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL ORDER BY id LIMIT 1`).bind(phone).first<any>();
+    if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} (${dup.name})`, { customerId: dup.id, code: dup.code });
+    const b2b = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND type = 'b2b' ORDER BY id LIMIT 1`).bind(phone).first<any>();
+    if (b2b) warnings.sameB2b = { id: b2b.id, code: b2b.code, name: b2b.name }; // cùng người? → liên kết, không gộp (N5)
+  }
+  let groupId = b.customerGroupId ?? null;
+  if (groupId) await assertGroupFits(db, groupId, "retail");
+  else groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
+  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
+  const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
+  const code = await nextRetailCode(db);
+  await guarded(() =>
+    db.batch([
+      db
+        .prepare(
+          `INSERT INTO customers(code, type, name, phone, email, birthday, gender, address, area, note, customer_group_id, owner_user_id, credit_limit, payment_terms_days,
+                                 marketing_consent_at, marketing_consent_source, created_at)
+           VALUES (?, 'retail', ?,?,?,?,?,?,?,?,?,?,?,?, ?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+        )
+        .bind(code, b.name, phone, b.email ?? null, b.birthday ?? null, b.gender ?? null, b.address ?? null, b.area ?? null, b.note ?? null, groupId, b.ownerUserId ?? null, defLimit, defTerms,
+          b.marketingConsent ? new Date().toISOString() : null, b.marketingConsent?.source ?? null),
+      auditStmt(c, { action: "customer.create_retail", entity: "customer", entityId: code, after: { name: b.name, phone, groupId, consent: b.marketingConsent?.source ?? null } }),
+    ]),
+  );
+  const row = await db.prepare(`SELECT id FROM customers WHERE code = ?`).bind(code).first<{ id: number }>();
+  return c.json({ ...(await customerDetail(c, row!.id)), ...(Object.keys(warnings).length ? { warnings } : {}) }, 201);
+}
+
 customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
-  const b = await parse(c, createSchema);
+  const raw = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (raw.type === "retail") return createRetail(c, retailCreateSchema.parse(raw));
+  const b = createSchema.parse(raw);
+  await assertGroupFits(db, b.customerGroupId, "b2b");
   if (b.addresses.length < 1) throw new AppError(422, "address_required", "Khách sỉ phải có ít nhất 1 địa chỉ giao hàng");
   if (!b.contacts.some((x) => x.isReceiver)) throw new AppError(422, "receiver_required", "Khách sỉ phải có ít nhất 1 người nhận hàng");
   for (const a of b.addresses)
     if (a.receiverContactIndex != null && a.receiverContactIndex >= b.contacts.length) throw new AppError(422, "validation_error", "receiverContactIndex vượt quá số liên hệ");
-  const g = await db.prepare(`SELECT id FROM customer_groups WHERE id = ?`).bind(b.customerGroupId).first();
-  if (!g) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
   // A-10: quản lý chỉ tự đặt trong ngưỡng; phần vượt tạo khách với mức trần và gửi yêu cầu duyệt cho chủ
   const th = await creditThresholds(c);
   const overLimit = !th.owner && (b.creditLimit > th.maxLimit || b.paymentTermsDays > th.maxDays);
@@ -260,6 +383,8 @@ const updateSchema = z.object({
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
   ownerUserId: z.number().int().positive().nullish(),
   active: z.boolean().optional(),
+  confirmOpenDocs: z.boolean().optional(),
+  area: z.string().trim().max(60).nullish(),
   creditReason: z.string().trim().min(3).max(300).optional(), // A-10: bắt buộc khi đổi hạn mức / hạn thanh toán
 });
 
@@ -273,6 +398,18 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
   const termsChanged = b.paymentTermsDays !== undefined && b.paymentTermsDays !== cur.payment_terms_days;
   const groupChanged = b.customerGroupId !== undefined && b.customerGroupId !== cur.customer_group_id;
   const user = c.get("user");
+  if (cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không sửa được");
+  if (groupChanged) await assertGroupFits(db, b.customerGroupId!, cur.type);
+  if (b.active === true && !cur.active && cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh, không kích hoạt lại được");
+  if (b.active === false && cur.active && cur.type === "b2b" && !b.confirmOpenDocs) {
+    // edge 14: ngừng khách sỉ còn báo giá mở / đơn lặp đang chạy → phải xác nhận
+    const open = await db
+      .prepare(`SELECT (SELECT COUNT(*) FROM quotes WHERE customer_id = ?1 AND status IN ('draft','pending_approval','sent')) AS quotes, (SELECT COUNT(*) FROM recurring_orders WHERE customer_id = ?1 AND active = 1) AS recurring`)
+      .bind(id)
+      .first<{ quotes: number; recurring: number }>()
+      .catch(() => null);
+    if (open && (open.quotes || open.recurring)) throw new AppError(422, "has_open_b2b_documents", `Khách còn ${open.quotes} báo giá mở và ${open.recurring} đơn lặp đang chạy. Gửi confirmOpenDocs = true để vẫn ngừng`, open);
+  }
   if ((limitChanged || termsChanged || groupChanged) && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi hạn mức, hạn thanh toán hoặc nhóm khách cần quyền duyệt");
   // A-10: đổi hạn mức / hạn thanh toán phải có lý do; quản lý nâng vượt ngưỡng → yêu cầu duyệt của chủ (các thay đổi khác vẫn lưu ngay)
   if ((limitChanged || termsChanged) && !b.creditReason) throw new AppError(422, "credit_reason_required", "Đổi hạn mức hoặc hạn thanh toán cần nhập lý do");
@@ -307,10 +444,10 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
     assertStmt(db, "customer.update", `SELECT version = ? FROM customers WHERE id = ?`, [b.version, id]),
     db
       .prepare(
-        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, version = version + 1
+        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, area=?, group_locked = CASE WHEN ? THEN 1 ELSE group_locked END, version = version + 1
           WHERE id = ? AND version = ?`,
       )
-      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, id, b.version),
+      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area, groupChanged ? 1 : 0, id, b.version),
     // "đổi theo mã khách mới": chỉ chi nhánh có dạng <mã cũ>-CN… được đổi tiền tố; chi nhánh nhập tay mã riêng giữ nguyên
     ...(codeChanged && b.renameBranches
       ? [db.prepare(`UPDATE customer_addresses SET code = ? || substr(code, ?) WHERE customer_id = ? AND code LIKE ? ESCAPE '\\'`).bind(next.code, cur.code.length + 1, id, `${cur.code.replace(/[%_\\]/g, "\\$&")}-CN%`)]
