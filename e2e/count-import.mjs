@@ -94,8 +94,8 @@ try {
 
   step("[PC 1440] Mở phiếu kiểm kê → Nhập kết quả từ Excel/CSV → xem trước (lỗi: thiếu mã lô, mã lạ; lệch; bỏ qua)");
   await go(o.page, "/inventory");
-  await o.page.getByRole("tab", { name: "Chứng từ" }).click();
-  await o.page.getByText(cd.code).first().click();
+  await o.page.locator('[data-tab-value="docs"]').click();
+  await o.page.getByRole("button", { name: cd.code }).first().click();
   await o.page.getByTestId("count-import-open").click();
   const sheet = o.page.getByRole("dialog", { name: new RegExp("Nhập kết quả kiểm kho") });
   await sheet.waitFor();
@@ -128,15 +128,15 @@ try {
   await login(m.page, OWNER.u, OWNER.p);
   const cd2 = await apiPost(m.ctx, "/stock-docs", { type: "count", locationId: 1 });
   await go(m.page, "/inventory");
-  await m.page.getByRole("tab", { name: "Chứng từ" }).click();
-  await m.page.getByText(cd2.code).locator("visible=true").first().click();
+  await m.page.locator('[data-tab-value="docs"]').click();
+  await m.page.getByRole("button", { name: new RegExp(cd2.code) }).first().click();
   await m.page.getByTestId("count-import-open").click();
   const ms = m.page.getByRole("dialog", { name: new RegExp("Nhập kết quả kiểm kho") });
   await ms.getByTestId("ci-file").setInputFiles({ name: "kiem-kho.csv", mimeType: "text/csv", buffer: file });
   await ms.getByText("Sẽ ghi").waitFor();
   await noOverflow(m.page, "xem trước nhập kiểm kho");
   await shot(m.page, "count-import-390-xem-truoc.png");
-  await ms.evaluate((el) => { const b = el.closest(".body"); if (b) b.scrollTop = 99999; });
+  await ms.getByTestId("ci-commit").scrollIntoViewIfNeeded();
   await shot(m.page, "count-import-390-duoi.png");
   await m.ctx.close();
 } catch (e) {

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PORT = 8798, INSPECTOR = 9358;
+const PORT = Number(process.env.E2E_PORT ?? 8798), INSPECTOR = PORT + 1000;
 const BASE = `http://localhost:${PORT}`;
 const PERSIST = ".wrangler/state-set";
 const OWNER = { u: "chu", p: "ChuCuaHang-2026" };

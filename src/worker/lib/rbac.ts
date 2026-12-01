@@ -12,7 +12,7 @@ export const PERMISSIONS = [
   // POS-KV đợt B: ghi nợ khách lẻ vượt ngưỡng không cần duyệt; nhập tay khoản thu khác
   "pos.credit", "pos.other_charge",
   // M2
-  "inventory.view", "inventory.write", "inventory.approve", "products.write",
+  "inventory.view", "inventory.write", "inventory.approve", "products.write", "products.export",
   // M3
   "prices.view_sell", "prices.view_cost", "prices.write", "prices.approve",
   // M6
@@ -44,7 +44,7 @@ export const ROLE_PERMS: Record<Role, ReadonlySet<Permission>> = {
   owner: ALL,
   manager: new Set<Permission>([
     "pos.sell", "pos.void", "pos.return", "pos.shift", "orders.view", "orders.online.manage", "orders.edit", "pos.credit", "pos.other_charge",
-    "inventory.view", "inventory.write", "inventory.approve", "products.write",
+    "inventory.view", "inventory.write", "inventory.approve", "products.write", "products.export",
     "prices.view_sell", "prices.view_cost", "prices.write", "prices.approve",
     "finance.view", "finance.shift_reconcile",
     "reports.view", "customers.view_pii", "approvals.decide", "audit.view", "settings.view",

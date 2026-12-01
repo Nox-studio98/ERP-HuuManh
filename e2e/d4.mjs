@@ -78,7 +78,7 @@ async function erp(method, path, body, expect) {
 const shopApi = async (path, body) => { const r = await fetch(SHOP + "/api" + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Requested-With": "hm-shop" }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const products = async () => (await erp("GET", "/products?limit=200&active=1")).items;
 const toastOk = (page, re) => page.locator(".toast", { hasText: re }).first().waitFor();
-const goErp = async (page, path) => { await page.goto(ERP + path); await page.locator("main, .main").first().waitFor(); };
+const goErp = async (page, path) => { await page.goto(ERP + path); await page.locator("#main").first().waitFor(); };
 
 async function posSaleApi(lines, customerId, voucherCode) {
   const mk = (total) => ({ clientUuid: crypto.randomUUID(), lines, ...(customerId ? { customerId } : {}), ...(voucherCode ? { voucherCode } : {}), payments: [{ method: "cash", amount: total }] });
