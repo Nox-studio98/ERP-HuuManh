@@ -2,7 +2,7 @@
 -- Chỉ thêm cột/bảng; không đổi nghiệp vụ cũ.
 
 -- N2/N3/N4: ghi chú dòng (≤200 ký tự), lý do giảm giá dòng, khối lượng bì đã trừ (milli-kg; qty_milli là khối lượng tịnh)
-ALTER TABLE order_lines ADD COLUMN note TEXT;
+-- order_lines.note: do 0061_b2b_draft_window_discount.sql tạo (cùng kiểu TEXT, dùng chung cho bán lẻ và bán sỉ).
 ALTER TABLE order_lines ADD COLUMN discount_reason TEXT;
 ALTER TABLE order_lines ADD COLUMN tare_milli INTEGER NOT NULL DEFAULT 0 CHECK (tare_milli >= 0);
 
