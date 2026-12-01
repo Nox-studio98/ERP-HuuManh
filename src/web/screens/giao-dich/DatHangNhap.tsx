@@ -24,6 +24,8 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "./catalog";
 import NhanHangPo from "./NhanHangPo";
+import { MessageSheet } from "../../components/MessageSheet";
+import { poMessage } from "../../lib/message-templates";
 import { Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
@@ -165,7 +167,7 @@ export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: 
 }
 
 // ---------------------------------------------------------------- chi tiết PO
-type Mode = "" | "edit" | "respond" | "reject_proposal" | "cancel" | "close" | "receive" | "deposit";
+type Mode = "msg" | "" | "edit" | "respond" | "reject_proposal" | "cancel" | "close" | "receive" | "deposit";
 function PoDetail({ r, reload }: { r: Row; reload: () => void }) {
   const can = useCan();
   const costVisible = can("prices.view_cost");
@@ -212,6 +214,7 @@ function PoDetail({ r, reload }: { r: Row; reload: () => void }) {
         {po.bills.map((b: Row) => <HStack key={b.id} gap={2}><Text size="sm">Hoá đơn mua {b.code} · {vnd(b.total)}</Text><Badge variant={b.provisional ? "warning" : "success"} label={b.provisional ? "Tạm tính" : "Đã chốt"} /></HStack>)}</VStack> : null}
       <VStack gap={1}><Text type="label" weight="semibold">Lịch sử</Text>{po.history.map((h: Row, i: number) => <Text key={i} size="sm" color="secondary">{dmy(h.at)} · {HISTORY[h.action] ?? h.action} · {h.by ?? "Hệ thống"}{h.reason ? ` · ${h.reason}` : ""}</Text>)}</VStack>
       <HStack gap={2} wrap="wrap">
+        <Button label="Gửi tin nhắn" data-testid="msg-open" variant="secondary" size="sm" onClick={() => setMode("msg")} />
         <Button label="PDF" icon={<Icon icon={Printer} />} variant="secondary" size="sm" onClick={() => void downloadFile(`/purchase-orders/${r.id}/pdf`, {}, `${po.code}.pdf`)} />
         {po.status === "draft" && can("purchasing.write") ? <Button label="Sửa nháp" variant="secondary" size="sm" onClick={() => setMode("edit")} /> : null}
         {(po.status === "draft" || po.status === "pending_approval") && canApprove && (po.status === "draft" || can("purchasing.approve_high")) ? <Button label="Duyệt & gửi NCC" icon={<Icon icon={Send} />} variant="primary" size="sm" isLoading={busy === "approve"} onClick={() => void call("approve", { version: po.version }, "Đã duyệt và gửi NCC")} /> : null}
@@ -223,6 +226,7 @@ function PoDetail({ r, reload }: { r: Row; reload: () => void }) {
         {can("purchasing.write") ? <Button label="Sao chép" icon={<Icon icon={Copy} />} variant="ghost" size="sm" onClick={async () => { try { const c = await post(`/purchase-orders/${r.id}/copy`); toast("Đã tạo PO nháp từ bản sao", "ok"); reload(); navigate(`/purchase-orders?open=${c.id}`); } catch { /* toast */ } }} /> : null}
         {["draft", "pending_approval", "sent", "supplier_proposed", "confirmed"].includes(po.status) && (po.status === "draft" ? can("purchasing.write") : canApprove) ? <Button label="Huỷ PO" icon={<Icon icon={X} />} variant="destructive" size="sm" onClick={() => setMode("cancel")} /> : null}
       </HStack>
+      {mode === "msg" ? <MessageSheet open onClose={() => setMode("")} title={`Gửi tin nhắn — ${po.code}`} shareTitle={`Đặt hàng ${po.code}`} toggle={costVisible ? { label: "Kèm giá nhập" } : undefined} build={(shop, on) => poMessage(po, { allowCost: costVisible, withPrice: on, shop })} /> : null}
       {mode === "edit" ? <PoEditor po={po} onClose={() => setMode("")} onSaved={done} /> : null}
       {mode === "respond" ? <RespondDialog po={po} onClose={() => setMode("")} onDone={done} /> : null}
       {mode === "deposit" ? <DepositDialog po={po} deposited={deposited} onClose={() => setMode("")} onDone={done} /> : null}

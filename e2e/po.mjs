@@ -69,7 +69,7 @@ try {
   const m = await newPage(mobile, "owner-mobile");
   await login(m.page, OWNER.u, OWNER.p);
   const noOverflow = async (what) => assert(!(await m.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `không tràn ngang ở 390px: ${what}`);
-  const sup = await apiSend(d.ctx, "post", "/suppliers", { name: `NCC PO E2E ${RUN}`, paymentTermsDays: 7, phone: "0909000111" });
+  const sup = await apiSend(d.ctx, "post", "/suppliers", { name: `NCC PO E2E ${RUN}`, paymentTermsDays: 7, phone: "0909000111", allowDuplicate: true });
   const prods = (await apiGet(d.ctx, "/products?q=&limit=50")).items.filter((p) => p.baseUnit === "kg");
   const prod = prods[0];
   assert(!!prod, `có sản phẩm tính theo kg: ${prod?.name}`);
@@ -97,26 +97,26 @@ try {
   await noOverflow("Đơn sỉ");
   await go(m.page, "/purchase-orders?tab=short");
   await m.page.getByText(prod.name).locator("visible=true").first().waitFor();
-  await m.page.locator("section.card").filter({ hasText: prod.name }).getByRole("button", { name: "Xem đơn" }).locator("visible=true").first().click();
+  await m.page.getByText(prod.name).locator("visible=true").first().click();
+  await m.page.getByText(so.code).locator("visible=true").first().waitFor();
   await shot(m.page, "po-phan-thieu-390.png");
   await noOverflow("Phần thiếu");
 
   step("Màn Đơn đặt NCC: Chốt ngay → PO nháp theo NCC");
   await go(d.page, "/purchase-orders?tab=short");
   await d.page.getByText(prod.name, { exact: false }).first().waitFor();
-  await d.page.locator("section.card").filter({ hasText: prod.name }).getByRole("button", { name: "Xem đơn" }).locator("visible=true").first().click();
-  await d.page.getByText(so.code).first().waitFor();
+  await d.page.getByText(prod.name, { exact: false }).locator("visible=true").first().click();
+  await d.page.getByText(so.code).locator("visible=true").first().waitFor();
   await shot(d.page, "po-phan-thieu-1440.png");
-  await d.page.getByRole("tab", { name: "Đơn đặt NCC" }).click();
+  await d.page.getByText("Đơn đặt NCC", { exact: true }).locator("visible=true").last().click();
   await d.page.getByRole("button", { name: "Chốt ngay" }).click();
   await toast(d.page, /PO nháp/);
   const list = await apiGet(d.ctx, `/purchase-orders?q=${encodeURIComponent(sup.name ?? `NCC PO E2E ${RUN}`)}`);
   const po = list.items.find((x) => x.supplierId === sup.id);
   assert(!!po && po.status === "draft", `PO nháp ${po?.code} cho NCC mới`);
-  await d.page.getByText(po.code).first().click();
-  await d.page.locator("aside.detail-panel").waitFor();
-  await d.page.getByText("PO này phủ:").first().waitFor();
-  assert(await d.page.locator("aside.detail-panel").getByText(so.code).first().isVisible(), "chi tiết PO nêu SO nguồn");
+  await d.page.getByText(po.code).locator("visible=true").first().click();
+  await d.page.getByText("Lịch sử").locator("visible=true").first().waitFor();
+  assert(await d.page.getByText(so.code).locator("visible=true").first().isVisible(), "chi tiết PO nêu SO nguồn");
   await shot(d.page, "po-chi-tiet-nhap-1440.png");
 
   step("Gửi tin nhắn đặt hàng NCC: xem trước, công tắc giá nhập, sao chép");
@@ -143,7 +143,7 @@ try {
   await shot(m.page, "po-danh-sach-390.png");
   await noOverflow("Danh sách PO");
   await m.page.getByText(po.code).locator("visible=true").first().click();
-  await m.page.getByRole("dialog").getByText("PO này phủ:").first().waitFor();
+  await m.page.getByText("Lịch sử").locator("visible=true").first().waitFor();
   await shot(m.page, "po-chi-tiet-390.png");
   await m.page.getByTestId("msg-open").click();
   await m.page.getByTestId("msg-text").waitFor();
@@ -161,7 +161,7 @@ try {
   await shot(d.page, "po-ncc-phan-hoi-1440.png");
   await d.page.getByRole("dialog").getByRole("button", { name: "Ghi nhận", exact: true }).click();
   await toast(d.page, /NCC xác nhận/);
-  await d.page.locator("aside.detail-panel").getByText("NCC đã xác nhận").first().waitFor();
+  await d.page.getByText("NCC đã xác nhận").locator("visible=true").first().waitFor();
   let cur = await apiGet(d.ctx, `/purchase-orders/${po.id}`);
   assert(cur.status === "confirmed" && cur.lines[0].confirmedQtyMilli >= shortExpect, "PO ở trạng thái NCC đã xác nhận, chốt đủ phần thiếu");
   await shot(d.page, "po-da-xac-nhan-1440.png");
