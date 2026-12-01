@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { AppError, conflict } from "../../../worker/lib/errors";
-import { nextCode, nextOnlineCode } from "../../../worker/lib/codes";
+import { nextOnlineCode, nextRetailCode } from "../../../worker/lib/codes";
 import { newTrackingToken } from "../../../worker/services/online-orders";
 import { planReservations, type ReservationPlan } from "../../../worker/services/reservations";
 import { kickJobs } from "../../../worker/services/outbox";
@@ -182,7 +182,7 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
           .bind(...phoneForms)
           .first<{ id: number }>()
       )?.id ?? null;
-  const guestCustomerCode = account || knownGuestId ? null : await nextCode(db, "KL");
+  const guestCustomerCode = account || knownGuestId ? null : await nextRetailCode(db);
   const token = newTrackingToken();
   const groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
   const shipAddress = [addr.addressLine, addr.ward, addr.district, addr.province].filter(Boolean).join(", ");

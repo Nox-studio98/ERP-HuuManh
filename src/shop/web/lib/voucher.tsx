@@ -1,6 +1,14 @@
 import { useState } from "react";
 import type { Quote } from "./api";
 import { money } from "./format";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Ticket } from "lucide-react";
+import { MoneyRow, s } from "../kit";
 import { ss } from "./store";
 
 const KEY = "hm_voucher";
@@ -26,25 +34,25 @@ export const voucherReason = (r?: string) => (r ? REASON[r] ?? "Mã không áp d
 export function VoucherBox({ code, onChange, quote, loading, idSuffix = "" }: { code: string; onChange: (v: string) => void; quote: Quote | null; loading: boolean; idSuffix?: string }) {
   const [txt, setTxt] = useState(code);
   const v = quote?.voucher;
-  const id = "voucher" + idSuffix;
   return (
-    <div className="field" data-testid="voucher-box">
-      <label htmlFor={id}>Mã giảm giá</label>
-      <div style={{ display: "flex", gap: 8 }}>
-        <input id={id} value={txt} onChange={(e) => setTxt(e.target.value.toUpperCase())} placeholder="Nhập mã voucher" autoCapitalize="characters" autoComplete="off" disabled={!!code} style={{ flex: 1, minWidth: 0 }}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!code && txt.trim()) onChange(txt.trim()); } }} />
-        {code ? <button type="button" className="btn ghost" onClick={() => { onChange(""); setTxt(""); }}>Bỏ mã</button> : <button type="button" className="btn" disabled={!txt.trim()} onClick={() => onChange(txt.trim())}>Áp dụng</button>}
-      </div>
-      {code && loading && !v && <p className="hint">Đang kiểm tra mã…</p>}
-      {code && v && v.applied && <p className="hint" style={{ color: "var(--brand-deep)", fontWeight: 600 }} data-testid="voucher-ok">Đã áp dụng mã {v.code}{quote && quote.discount > 0 ? `: giảm ${money(quote.discount)}` : ""}</p>}
-      {code && v && !v.applied && <p className="hint err" role="alert" data-testid="voucher-bad">Mã {v.code} không áp dụng được: {voucherReason(v.reason)}.</p>}
-    </div>
+    <VStack gap={2} data-testid="voucher-box" key={idSuffix}>
+      <HStack gap={2} vAlign="end">
+        <VStack xstyle={s.grow}>
+          <TextInput label="Mã giảm giá" placeholder="Nhập mã voucher" startIcon={<Icon icon={Ticket} />} value={txt} onChange={(x) => setTxt(x.toUpperCase())} isDisabled={!!code} autoCapitalize="characters" autoComplete="off"
+            onEnter={() => { if (!code && txt.trim()) onChange(txt.trim()); }} />
+        </VStack>
+        {code ? <Button label="Bỏ mã" variant="ghost" onClick={() => { onChange(""); setTxt(""); }} /> : <Button label="Áp dụng" variant="secondary" isDisabled={!txt.trim()} onClick={() => onChange(txt.trim())} />}
+      </HStack>
+      {code && loading && !v && <Text type="supporting" size="sm" color="secondary">Đang kiểm tra mã…</Text>}
+      {code && v && v.applied && <Text type="supporting" size="sm" weight="semibold" color="accent" data-testid="voucher-ok">Đã áp dụng mã {v.code}{quote && quote.discount > 0 ? `: giảm ${money(quote.discount)}` : ""}</Text>}
+      {code && v && !v.applied && <Text type="supporting" size="sm" xstyle={s.errorText} role="alert" data-testid="voucher-bad">Mã {v.code} không áp dụng được: {voucherReason(v.reason)}.</Text>}
+    </VStack>
   );
 }
 
-/** Các dòng giảm giá trong bảng tổng (dt/dd). */
+/** Các dòng giảm giá trong bảng tổng. */
 export function DiscountRows({ quote }: { quote: Quote | null }) {
   if (!quote || !(quote.discount > 0)) return null;
   const ds = quote.discounts?.length ? quote.discounts : [{ promotionId: 0, amount: quote.discount, description: "Giảm giá" }];
-  return <>{ds.map((d, i) => <div key={i} data-testid="discount-row"><dt>{d.description || "Khuyến mãi"}</dt><dd style={{ color: "var(--brand-deep)" }}>-{money(d.amount)}</dd></div>)}</>;
+  return <>{ds.map((d, i) => <MoneyRow key={i} testId="discount-row" label={d.description || "Khuyến mãi"} value={`-${money(d.amount)}`} tone="success" />)}</>;
 }

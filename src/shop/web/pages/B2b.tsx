@@ -1,9 +1,25 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, ApiError, errMsg, type Card, type OrderView } from "../lib/api";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Text, Heading } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Link } from "@astryxdesign/core/Link";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Table } from "@astryxdesign/core/Table";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Store, Search } from "lucide-react";
+import { api, ApiError, errMsg, type Card as ProductData, type OrderView } from "../lib/api";
 import { money, parseDec, todayVN, unitName, uuid } from "../lib/format";
-import { Link, usePageMeta } from "../lib/router";
+import { usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
-import { Empty, ErrorBox, Field, Icon, Loading, Notice, useAsync } from "../ui";
+import { Empty, ErrorBox, Loading, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 
 interface Credit { creditLimit: number; balance: number; available: number; overdueAmount: number; overdue: boolean }
 interface B2bAddr { id: number; label: string | null; address: string; isDefault: boolean }
@@ -13,8 +29,8 @@ function LinkRequest() {
   const [f, setF] = useState({ companyName: "", taxCode: "", note: "" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     setErr(null);
     if (!f.companyName.trim()) { setErr("Vui lòng nhập tên công ty / cửa hàng."); return; }
     if (!/^[0-9-]{8,20}$/.test(f.taxCode.trim())) { setErr("Mã số thuế chưa hợp lệ (8–20 chữ số)."); return; }
@@ -23,21 +39,27 @@ function LinkRequest() {
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (
-    <form className="card-box" onSubmit={submit} noValidate>
-      <h2>Đăng ký tài khoản mua sỉ</h2>
-      <p className="muted">Dành cho nhà hàng, quán cà phê, cửa hàng. Gửi thông tin để cửa hàng liên kết tài khoản với hồ sơ khách sỉ và áp bảng giá sỉ.</p>
-      <Field id="b2b-co" label="Tên công ty / cửa hàng">{(p) => <input {...p} autoComplete="organization" value={f.companyName} onChange={(e) => setF({ ...f, companyName: e.target.value })} />}</Field>
-      <Field id="b2b-tax" label="Mã số thuế">{(p) => <input {...p} inputMode="numeric" value={f.taxCode} onChange={(e) => setF({ ...f, taxCode: e.target.value })} />}</Field>
-      <Field id="b2b-note" label="Ghi chú (không bắt buộc)">{(p) => <textarea {...p} rows={2} maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}</Field>
-      {err && <Notice kind="err">{err}</Notice>}
-      <button className="btn lg block" type="submit" disabled={busy}>Gửi yêu cầu</button>
+    <form onSubmit={submit} noValidate>
+      <Card padding={5}>
+        <VStack gap={4}>
+          <VStack gap={1}>
+            <Heading level={2}>Đăng ký tài khoản mua sỉ</Heading>
+            <Text color="secondary">Dành cho nhà hàng, quán ăn, cửa hàng. Gửi thông tin để cửa hàng liên kết tài khoản với hồ sơ khách sỉ và áp bảng giá sỉ.</Text>
+          </VStack>
+          <TextInput label="Tên công ty / cửa hàng" autoComplete="organization" value={f.companyName} onChange={(v) => setF({ ...f, companyName: v })} />
+          <TextInput label="Mã số thuế" inputMode="numeric" value={f.taxCode} onChange={(v) => setF({ ...f, taxCode: v })} />
+          <TextArea label="Ghi chú (không bắt buộc)" rows={2} maxLength={500} value={f.note} onChange={(v) => setF({ ...f, note: v })} />
+          {err && <Notice kind="err">{err}</Notice>}
+          <Button type="submit" label="Gửi yêu cầu" variant="primary" size="lg" width="100%" isLoading={busy} />
+        </VStack>
+      </Card>
     </form>
   );
 }
 
 function QuickOrder() {
   const [q, setQ] = useState("");
-  const cat = useAsync(() => api<{ items: Card[]; nextCursor: string | null; creditStatus: Credit }>(`/b2b/catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`), [q]);
+  const cat = useAsync(() => api<{ items: ProductData[]; nextCursor: string | null; creditStatus: Credit }>(`/b2b/catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`), [q]);
   const addrs = useAsync(() => api<{ items: B2bAddr[] }>("/b2b/addresses"), []);
   const [qty, setQty] = useState<Record<number, string>>({});
   const [addr, setAddr] = useState<number | "">("");
@@ -50,7 +72,7 @@ function QuickOrder() {
   useEffect(() => { if (addr === "" && addrs.data?.items.length) setAddr((addrs.data.items.find((a) => a.isDefault) ?? addrs.data.items[0]).id); }, [addrs.data, addr]);
 
   const lines = useMemo(() => {
-    const out: { c: Card; qty: number }[] = [];
+    const out: { c: ProductData; qty: number }[] = [];
     for (const c of cat.data?.items ?? []) { const v = parseDec(qty[c.id] ?? ""); if (v > 0) out.push({ c, qty: v }); }
     return out;
   }, [cat.data, qty]);
@@ -63,8 +85,8 @@ function QuickOrder() {
   const credit = cat.data?.creditStatus;
   const overLimit = !!credit && credit.creditLimit > 0 && total > Math.max(0, credit.available);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     setErr(null);
     if (!lines.length) { setErr({ msg: "Vui lòng nhập số lượng cho ít nhất một mặt hàng." }); return; }
     if (addr === "") { setErr({ msg: "Vui lòng chọn địa chỉ giao hàng." }); return; }
@@ -80,99 +102,93 @@ function QuickOrder() {
     } finally { setBusy(false); }
   };
 
+  const mobile = useMobile();
   return (
-    <div className="b2b">
+    <VStack gap={5}>
       {credit && (
-        <section className={`card-box credit ${credit.overdue ? "warn" : ""}`} aria-labelledby="h-credit" data-testid="credit">
-          <h2 id="h-credit">Công nợ của bạn</h2>
-          <dl className="credit-grid">
-            <div><dt>Hạn mức</dt><dd>{money(credit.creditLimit)}</dd></div>
-            <div><dt>Dư nợ hiện tại</dt><dd>{money(credit.balance)}</dd></div>
-            <div><dt>Còn có thể đặt</dt><dd className={credit.available <= 0 ? "bad" : "good"}>{money(Math.max(0, credit.available))}</dd></div>
-            {credit.overdue && <div><dt>Quá hạn</dt><dd className="bad">{money(credit.overdueAmount)}</dd></div>}
-          </dl>
-          {credit.overdue && <p className="hint err">Bạn có công nợ quá hạn; đơn mới có thể bị chặn đến khi thanh toán.</p>}
-        </section>
+        <Card variant={credit.overdue ? "orange" : "green"} padding={5} data-testid="credit">
+          <VStack gap={3}>
+            <Heading level={2}>Công nợ của bạn</Heading>
+            <Grid columns={{ minWidth: 180, max: 4 }} gap={4}>
+              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Hạn mức</Text><Text weight="bold" hasTabularNumbers>{money(credit.creditLimit)}</Text></VStack>
+              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Dư nợ hiện tại</Text><Text weight="bold" hasTabularNumbers>{money(credit.balance)}</Text></VStack>
+              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Còn có thể đặt</Text><Text weight="bold" hasTabularNumbers color="accent" xstyle={credit.available <= 0 ? s.errorText : undefined}>{money(Math.max(0, credit.available))}</Text></VStack>
+              {credit.overdue && <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Quá hạn</Text><Text weight="bold" hasTabularNumbers xstyle={s.errorText}>{money(credit.overdueAmount)}</Text></VStack>}
+            </Grid>
+            {credit.overdue && <Text type="supporting" size="sm" xstyle={s.errorText}>Bạn có công nợ quá hạn; đơn mới có thể bị chặn đến khi thanh toán.</Text>}
+          </VStack>
+        </Card>
       )}
-      {done && <Notice kind="ok">Đã tạo đơn <strong>{done.code}</strong> (tổng thanh toán {money(done.total)}{done.vatByLine ? <> = tiền hàng {money(done.subtotal)} + thuế GTGT {money(done.vatAmount ?? 0)}</> : null}). <Link to={`/tai-khoan/don-hang/${encodeURIComponent(done.code)}`}>Xem đơn hàng</Link></Notice>}
+      {done && <Notice kind="ok" title={`Đã tạo đơn ${done.code}`}>{`Tổng thanh toán ${money(done.total)}${done.vatByLine ? ` = tiền hàng ${money(done.subtotal)} + thuế GTGT ${money(done.vatAmount ?? 0)}` : ""}. Xem đơn trong mục Tài khoản › Đơn hàng.`}</Notice>}
       <form onSubmit={submit} noValidate>
-        <div className="b2b-bar">
-          <label className="sr-only" htmlFor="b2b-q">Tìm hàng</label>
-          <input id="b2b-q" type="search" placeholder="Tìm mặt hàng…" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        {cat.loading && !cat.data ? <Loading /> : cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : (
-          <div className="table-wrap">
-            <table className="qo">
-              <caption className="sr-only">Bảng đặt hàng nhanh theo giá sỉ</caption>
-              <thead><tr><th scope="col">Mặt hàng</th><th scope="col" className="r">Giá sỉ</th><th scope="col" className="r">Số lượng</th><th scope="col" className="r">Thành tiền</th></tr></thead>
-              <tbody>
-                {cat.data!.items.map((c) => {
-                  const v = parseDec(qty[c.id] ?? "");
-                  return (
-                    <tr key={c.id}>
-                      <th scope="row"><span className="n">{c.name}</span>{c.origin && <small className="muted">{c.origin}</small>}</th>
-                      <td className="r">{money(c.price)}<small>/{unitName(c.baseUnit)}</small>{(c.vatRateBp ?? 0) > 0 && <small className="muted"> + GTGT {c.vatRateBp! / 100}%</small>}</td>
-                      <td className="r"><input aria-label={`Số lượng ${c.name} (${unitName(c.baseUnit)})`} inputMode="decimal" className="qty-in" value={qty[c.id] ?? ""} onChange={(e) => setQty({ ...qty, [c.id]: e.target.value })} placeholder="0" /></td>
-                      <td className="r">{v > 0 ? money(Math.round(c.price * v)) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {cat.data!.items.length === 0 && <Empty title="Không có mặt hàng phù hợp" />}
-          </div>
-        )}
-        <div className="card-box">
-          <div className="form-grid">
-            <Field id="b2b-addr" label="Địa chỉ giao hàng">
-              {(p) => (
-                <select {...p} value={addr} onChange={(e) => setAddr(e.target.value ? Number(e.target.value) : "")}>
-                  <option value="">Chọn địa chỉ…</option>
-                  {addrs.data?.items.map((a) => <option key={a.id} value={a.id}>{a.label ? `${a.label} — ` : ""}{a.address}</option>)}
-                </select>
-              )}
-            </Field>
-            <Field id="b2b-date" label="Ngày giao">{(p) => <input {...p} type="date" min={todayVN(0)} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-            <div className="full"><Field id="b2b-n" label="Ghi chú">{(p) => <input {...p} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field></div>
-          </div>
-          {addrs.data && addrs.data.items.length === 0 && <Notice kind="warn">Hồ sơ của bạn chưa có địa chỉ giao hàng. Vui lòng liên hệ cửa hàng để bổ sung.</Notice>}
-          {err && <Notice kind="err">{err.msg}</Notice>}
-          {lines.length > 0 && (
-            <dl className="totals" data-testid="b2b-totals">
-              <div><dt>Tổng tiền hàng</dt><dd data-testid="b2b-subtotal">{money(subtotal)}</dd></div>
-              {vatRows.map((v) => <div key={v.bp}><dt>Thuế GTGT {v.bp / 100}%</dt><dd>{money(v.vat)}</dd></div>)}
-              <div className="grand"><dt>Tổng thanh toán</dt><dd data-testid="b2b-total">{money(total)}</dd></div>
-            </dl>
+        <VStack gap={5}>
+          <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 360} />
+          {cat.loading && !cat.data ? <Loading /> : cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : cat.data!.items.length === 0 ? <Empty title="Không có mặt hàng phù hợp" /> : (
+            <Card padding={0}>
+              <Table
+                data={cat.data!.items as any} idKey="id" density="balanced"
+                columns={[
+                  { key: "n", header: "Mặt hàng", renderCell: (c: ProductData) => <VStack gap={0}><Text weight="semibold">{c.name}</Text>{c.origin && <Text type="supporting" size="sm" color="secondary">{c.origin}</Text>}</VStack> },
+                  { key: "p", header: "Giá sỉ", align: "end", renderCell: (c: ProductData) => <VStack gap={0} hAlign="end" align="end"><Text hasTabularNumbers>{money(c.price)} / {unitName(c.baseUnit)}</Text>{(c.vatRateBp ?? 0) > 0 && <Text type="supporting" size="sm" color="secondary">+ GTGT {c.vatRateBp! / 100}%</Text>}</VStack> },
+                  { key: "q", header: "Số lượng", align: "end", width: 130, renderCell: (c: ProductData) => <TextInput label={`Số lượng ${c.name} (${unitName(c.baseUnit)})`} isLabelHidden inputMode="decimal" placeholder="0" value={qty[c.id] ?? ""} onChange={(v) => setQty({ ...qty, [c.id]: v })} /> },
+                  { key: "t", header: "Thành tiền", align: "end", renderCell: (c: ProductData) => { const v = parseDec(qty[c.id] ?? ""); return <Text weight="semibold" hasTabularNumbers>{v > 0 ? money(Math.round(c.price * v)) : "—"}</Text>; } },
+                ] as any}
+              />
+            </Card>
           )}
-          {overLimit && <Notice kind="warn">Tổng thanh toán (đã gồm thuế) {money(total)} vượt phần còn có thể đặt {money(Math.max(0, credit!.available))}. Đơn có thể bị chặn do công nợ.</Notice>}
-          <div className="b2b-foot"><span>{lines.length} mặt hàng · <strong>{money(total)}</strong>{vatTotal > 0 && <small className="muted"> đã gồm thuế</small>}</span><button className="btn lg" type="submit" disabled={busy}>{busy ? "Đang gửi…" : "Đặt hàng sỉ"}</button></div>
-        </div>
+          <Card padding={5}>
+            <VStack gap={4}>
+              <Grid columns={{ minWidth: 240, max: 2 }} gap={4}>
+                <Selector label="Địa chỉ giao hàng" placeholder="Chọn địa chỉ…" value={addr === "" ? undefined : String(addr)} onChange={(v) => setAddr(v ? Number(v) : "")} options={(addrs.data?.items ?? []).map((a) => ({ value: String(a.id), label: `${a.label ? `${a.label} — ` : ""}${a.address}` }))} />
+                <DateInput label="Ngày giao" value={date as any} min={todayVN(0) as any} onChange={(v) => v && setDate(v)} />
+              </Grid>
+              <TextInput label="Ghi chú" value={note} onChange={setNote} />
+              {addrs.data && addrs.data.items.length === 0 && <Notice kind="warn">Hồ sơ của bạn chưa có địa chỉ giao hàng. Vui lòng liên hệ cửa hàng để bổ sung.</Notice>}
+              {err && <Notice kind="err">{err.msg}</Notice>}
+              {lines.length > 0 && (
+                <VStack gap={2} data-testid="b2b-totals">
+                  <MoneyRow label="Tổng tiền hàng" value={money(subtotal)} valueTestId="b2b-subtotal" />
+                  {vatRows.map((v) => <MoneyRow key={v.bp} label={`Thuế GTGT ${v.bp / 100}%`} value={money(v.vat)} />)}
+                  <Divider />
+                  <MoneyRow label="Tổng thanh toán" value={money(total)} strong valueTestId="b2b-total" />
+                </VStack>
+              )}
+              {overLimit && <Notice kind="warn">Tổng thanh toán (đã gồm thuế) {money(total)} vượt phần còn có thể đặt {money(Math.max(0, credit!.available))}. Đơn có thể bị chặn do công nợ.</Notice>}
+              <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                <Text>{lines.length} mặt hàng · <b>{money(total)}</b>{vatTotal > 0 && <Text type="inherit" color="secondary"> đã gồm thuế</Text>}</Text>
+                <Button type="submit" label={busy ? "Đang gửi…" : "Đặt hàng sỉ"} variant="primary" size="lg" isLoading={busy} />
+              </HStack>
+            </VStack>
+          </Card>
+        </VStack>
       </form>
-    </div>
+    </VStack>
   );
 }
 
 export function B2bPage() {
-  usePageMeta("Mua sỉ", "Đặt hàng sỉ trái cây cho nhà hàng, quán cà phê, cửa hàng — giá sỉ, giao đúng ngày, công nợ linh hoạt.");
+  usePageMeta("Mua sỉ", "Đặt hàng sỉ rau củ quả cho nhà hàng, quán ăn, cửa hàng — giá sỉ, giao đúng ngày, công nợ cho khách được duyệt.");
   const { me, ready } = useAuth();
-  if (!ready) return <div className="wrap page"><Loading /></div>;
+  if (!ready) return <Page><Loading fill /></Page>;
   return (
-    <div className="wrap page narrow-lg">
-      <h1>Mua sỉ</h1>
+    <Page width={1000} gap={6}>
+      <Heading level={1}>Mua sỉ</Heading>
       {!me ? (
-        <div className="card-box">
-          <p className="lead-sm"><Icon n="box" size={22} /> Giá sỉ, công nợ và đặt nhanh theo bảng dành cho nhà hàng, quán, cửa hàng.</p>
-          <p>Đăng nhập (hoặc tạo tài khoản) để gửi yêu cầu liên kết khách sỉ.</p>
-          <div className="row-actions"><Link to="/dang-nhap?next=/si" className="btn">Đăng nhập</Link><Link to="/dang-ky?next=/si" className="btn ghost">Tạo tài khoản</Link></div>
-        </div>
+        <Card padding={6}>
+          <VStack gap={4}>
+            <HStack gap={3} vAlign="center"><Icon icon={Store} color="accent" /><Text type="large">Giá sỉ, công nợ và đặt nhanh theo bảng dành cho nhà hàng, quán ăn, cửa hàng.</Text></HStack>
+            <Text color="secondary">Đăng nhập (hoặc tạo tài khoản) để gửi yêu cầu liên kết khách sỉ.</Text>
+            <HStack gap={3} wrap="wrap"><Button label="Đăng nhập" variant="primary" href="/dang-nhap?next=/si" /><Button label="Tạo tài khoản" variant="secondary" href="/dang-ky?next=/si" /></HStack>
+          </VStack>
+        </Card>
       ) : me.kind === "b2b" && me.b2bStatus === "approved" ? <QuickOrder /> : me.b2bStatus === "pending" ? (
         <Notice kind="info">Yêu cầu liên kết khách sỉ của bạn đang chờ cửa hàng duyệt. Chúng tôi sẽ liên hệ khi có kết quả.</Notice>
       ) : (
-        <>
+        <VStack gap={4}>
           {me.b2bStatus === "rejected" && <Notice kind="warn">Yêu cầu trước đó chưa được duyệt. Bạn có thể gửi lại với thông tin chính xác hơn.</Notice>}
           <LinkRequest />
-        </>
+        </VStack>
       )}
-    </div>
+    </Page>
   );
 }

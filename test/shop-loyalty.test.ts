@@ -190,3 +190,23 @@ describe("website: tích điểm khi hoàn tất, hoàn/thu hồi khi huỷ/tr�
     expect((await ledger(r.body.code)).at(-1)).toEqual({ kind: "reverse", points: -5 });
   });
 });
+
+describe("website: lịch sử điểm /api/me/points", () => {
+  it("chỉ trả sổ điểm của chính khách, mới nhất trước; cần đăng nhập; tắt chương trình thì rỗng", async () => {
+    const m = await member(120);
+    const other = await member(900);
+    expect((await call("GET", "/api/me/points")).status).toBe(401);
+    const r = await call("GET", "/api/me/points", undefined, { headers: m.headers });
+    expect(r.status).toBe(200);
+    expect(r.body.balance).toBe(120);
+    expect(r.body.items).toHaveLength(1);
+    expect(r.body.items[0]).toMatchObject({ kind: "adjust", points: 120, note: "seed", orderCode: null });
+    expect(JSON.stringify(r.body)).not.toContain("900");
+    const o = await call("GET", "/api/me/points", undefined, { headers: other.headers });
+    expect(o.body.balance).toBe(900);
+    await setLoyalty("0");
+    const off = await call("GET", "/api/me/points", undefined, { headers: m.headers });
+    await setLoyalty("1");
+    expect(off.body).toEqual({ balance: 0, items: [] });
+  });
+});

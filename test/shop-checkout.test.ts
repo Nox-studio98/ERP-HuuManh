@@ -36,9 +36,20 @@ describe("checkout COD", () => {
     const ol = await db().prepare(`SELECT ordered_qty_milli, qty_milli FROM order_lines WHERE order_id=?`).bind(o.id).first<any>();
     expect(ol).toMatchObject({ ordered_qty_milli: 3000, qty_milli: 3000 });
     const cu = await db().prepare(`SELECT code, type FROM customers WHERE id=?`).bind(o.customer_id).first<any>();
-    expect(cu.code).toMatch(/^KL-/);
+    expect(cu.code).toMatch(/^KL-\d{4}$/);
     expect(cu.type).toBe("retail");
     expect((await jobs(v.code)).map((j: any) => j.type)).toEqual(["notify.order_status", "notify.staff_new_order"]);
+  });
+
+  it("hai khách đặt hàng mới liên tiếp nhận mã KL-nnnn khác nhau", async () => {
+    const a = await call("POST", "/api/checkout", checkoutBody({ address: { ...ADDR, receiverPhone: "0911000001" } }));
+    const b = await call("POST", "/api/checkout", checkoutBody({ address: { ...ADDR, receiverPhone: "0911000002" } }));
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const code = async (oc: string) => (await db().prepare(`SELECT c.code FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.code=?`).bind(oc).first<any>()).code as string;
+    const [ca, cb] = [await code(a.body.code), await code(b.body.code)];
+    expect(ca).toMatch(/^KL-\d{4}$/);
+    expect(cb).toMatch(/^KL-\d{4}$/);
+    expect(ca).not.toBe(cb);
   });
 
   it("is idempotent on clientUuid", async () => {

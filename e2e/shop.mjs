@@ -147,25 +147,41 @@ async function setupData() {
   }
 }
 
+// Astryx Selector/RadioList không phải <select>/<input> thô: chọn bằng vai trò.
+const pickSelect = async (scope, label, text) => {
+  await scope.getByRole("combobox", { name: label, exact: true }).click();
+  const pg = typeof scope.page === "function" ? scope.page() : scope;
+  await pg.getByRole("option", { name: text, exact: true }).click();
+};
+const cartLines = (page) => page.getByRole("list", { name: "Sản phẩm trong giỏ" }).getByRole("listitem");
 const price = async (slug) => (await shopApi("/products/" + slug)).body.price;
 const pickSlot = async (page) => {
-  await page.locator(".slot:not(.off)").first().waitFor();
-  await page.locator(".slot:not(.off)").first().click();
+  const grp = page.getByRole("radiogroup", { name: "Chọn khung giờ" });
+  await grp.waitFor();
+  const slot = grp.locator("input[type=radio]:not([disabled])").first();
+  await slot.waitFor({ state: "attached" });
+  await slot.check({ force: true });
 };
 async function fillGuest(page, o) {
   await page.getByLabel("Họ tên người nhận").fill(o.name);
   await page.getByLabel("Số điện thoại").fill(o.phone);
   await page.getByLabel("Số nhà, tên đường").fill(o.line);
   await page.getByLabel("Phường/xã").fill("Bến Nghé");
-  await page.getByLabel("Quận/huyện", { exact: true }).selectOption(o.district ?? "Quận 1");
+  await pickSelect(page, "Quận/huyện", o.district ?? "Quận 1");
 }
 async function addFromProduct(page, slug, qtyText) {
   await page.goto(SHOP + "/san-pham/" + slug);
   await page.getByRole("heading", { level: 1 }).waitFor();
   if (qtyText) {
-    const input = page.getByRole("group", { name: /^Số lượng/ }).locator("input");
-    await input.fill(qtyText);
-    await input.press("Tab");
+    // bộ chỉnh số lượng bằng nút +/-: bước đặt hiển thị trong nhãn nút ("Tăng 0,5 kg")
+    const target = parseFloat(qtyText.replace(",", "."));
+    const grp = page.getByRole("group", { name: /^Số lượng/ });
+    const shown = async () => parseFloat((await grp.innerText()).replace(/[^\d,]/g, "").replace(",", "."));
+    for (let i = 0; i < 30; i++) {
+      const cur = await shown();
+      if (Math.abs(cur - target) < 0.0005) break;
+      await grp.getByRole("button", { name: cur < target ? /^Tăng/ : /^Giảm/ }).click();
+    }
   }
   await page.getByRole("button", { name: /Thêm (nữa )?vào giỏ/ }).click();
   await page.locator('[role=status][aria-live=polite]').filter({ hasText: /Đã thêm|vào giỏ/ }).first().waitFor({ state: "attached" });
@@ -186,8 +202,8 @@ try {
   const m = await newPage(mobile, "khách");
   page = m.page;
   await page.goto(SHOP + "/");
-  await page.locator(".pcard").first().waitFor();
-  const featured = await page.locator(".pcard").count();
+  await page.locator("[data-testid=product-card]").first().waitFor();
+  const featured = await page.locator("[data-testid=product-card]").count();
   assert(featured >= 1, `trang chủ có ${featured} sản phẩm nổi bật`);
   assert((await page.title()).includes("Rau Huy Hùng"), "tiêu đề trang chứa tên cửa hàng");
   assert((await page.locator('meta[name="description"]').getAttribute("content")).length > 20, "có meta description");
@@ -196,22 +212,24 @@ try {
 
   const d = await newPage(desktop, "khách-desktop");
   await d.page.goto(SHOP + "/");
-  await d.page.locator(".pcard").first().waitFor();
+  await d.page.locator("[data-testid=product-card]").first().waitFor();
   await shot(d.page, "shop-home-d.png");
   await d.ctx.close();
 
   // ================= 2. Tìm kiếm & sắp xếp =================
   step("Tìm kiếm và sắp xếp");
-  await page.getByRole("searchbox", { name: "Tìm trái cây" }).fill("cam");
-  await page.getByRole("searchbox", { name: "Tìm trái cây" }).press("Enter");
-  await page.waitForURL(/\/san-pham\?q=cam/);
-  await page.locator(".pcard h3", { hasText: "Cam" }).first().waitFor();
-  assert((await page.locator(".pcard").count()) >= 1, "tìm “cam” ra kết quả");
+  await page.getByRole("link", { name: "Tìm kiếm" }).first().click(); // điện thoại: biểu tượng kính lúp ở đầu trang
+  const sb = page.getByRole("searchbox", { name: "Tìm trong cửa hàng" });
+  await sb.fill("cam");
+  await sb.press("Enter");
+  await page.waitForURL(/\/san-pham\?.*q=cam/);
+  await page.locator("[data-testid=product-card] [data-testid=product-name]", { hasText: "Cam" }).first().waitFor();
+  assert((await page.locator("[data-testid=product-card]").count()) >= 1, "tìm “cam” ra kết quả");
   await page.goto(SHOP + "/san-pham?sort=price_asc");
-  await page.locator(".pcard").nth(1).waitFor();
-  const prices = (await page.locator(".pcard .price strong").allTextContents()).map(digits);
+  await page.locator("[data-testid=product-card]").nth(1).waitFor();
+  const prices = (await page.locator("[data-testid=product-card] [data-testid=price]").allTextContents()).map(digits);
   assert(prices.every((v, i) => i === 0 || prices[i - 1] <= v), "sắp xếp giá thấp → cao đúng thứ tự");
-  await page.getByRole("button", { name: /^Lọc/ }).click(); // điện thoại: nhóm hàng nằm trong khung lọc
+  await page.getByRole("button", { name: /^Bộ lọc/ }).click(); // điện thoại: nhóm hàng nằm trong khung lọc
   await page.getByRole("dialog", { name: "Bộ lọc" }).getByRole("button", { name: "Trái cây nhập khẩu" }).click();
   await page.waitForURL(/groupId=/);
   assert(page.url().includes("groupId="), "lọc theo nhóm hàng");
@@ -237,9 +255,9 @@ try {
   // ================= 4. Giỏ hàng + phí giao =================
   step("Giỏ hàng: báo giá server, phí giao Quận 1");
   await page.goto(SHOP + "/gio-hang");
-  await page.locator(".line").nth(1).waitFor();
-  assert((await page.locator(".line").count()) === 2, "giỏ có 2 dòng (tải lại vẫn còn)");
-  await page.getByLabel("Giao đến quận/huyện").selectOption("Quận 1");
+  await cartLines(page).nth(1).waitFor();
+  assert((await cartLines(page).count()) === 2, "giỏ có 2 dòng (tải lại vẫn còn)");
+  await pickSelect(page, "Giao đến quận/huyện", "Quận 1");
   const sub = Math.round(pCam * 1.5) + pDua;
   await page.locator('[data-testid=ship-fee]', { hasText: "20.000" }).waitFor();
   assert(digits(await page.locator('[data-testid=ship-fee]').textContent()) === 20000, "phí giao Quận 1 = 20.000 ₫ (khu “Nội thành gần”)");
@@ -252,24 +270,21 @@ try {
   ok("nút +/- đổi 0,5 kg theo stepMilli");
   await page.locator('[data-testid=grand-total]', { hasText: String(sub + 20000).replace(/\B(?=(\d{3})+(?!\d))/g, ".") }).waitFor();
   await noHScroll(page, "giỏ hàng");
-  await page.addStyleTag({ content: ".tabbar{display:none!important}" });
-  await shot(page, "shop-cart.png", { fullPage: true });
+    await shot(page, "shop-cart.png", { fullPage: true });
 
   // ================= 5. Checkout khách vãng lai COD =================
   step("Đặt hàng khách vãng lai, COD, chọn khung giờ");
-  await page.getByRole("button", { name: "Tiến hành đặt hàng" }).click();
+  await page.getByRole("button", { name: /^Tiến hành đặt hàng/ }).click();
   await page.waitForURL(/\/thanh-toan/);
   const phone1 = "0909" + String(Math.floor(100000 + Math.random() * 899999));
-  await page.getByRole("button", { name: "Đặt hàng" }).first().click(); // thử gửi trống → phải báo lỗi
-  await page.getByText("Vui lòng nhập họ tên người nhận").waitFor();
-  assert(await page.getByText("Vui lòng chọn ngày và khung giờ giao").isVisible(), "form trống → báo lỗi từng trường (a11y: aria-invalid)");
+  await page.getByRole("button", { name: /^Đặt hàng/ }).first().click(); // thử gửi trống → phải báo lỗi
+  await page.getByText("Vui lòng nhập họ tên người nhận", { exact: true }).waitFor();
+  assert(await page.getByText("Vui lòng chọn ngày và khung giờ giao", { exact: true }).isVisible(), "form trống → báo lỗi từng trường (a11y: aria-invalid)");
   await fillGuest(page, { name: "Nguyễn Văn An", phone: phone1, line: "12 Nguyễn Huệ" });
   await pickSlot(page);
   await page.getByLabel(/^Email nhận thông báo/).fill(`khach.${RUN}@example.com`);
   await page.locator('[data-testid=ship-fee]', { hasText: "20.000" }).waitFor();
   await noHScroll(page, "thanh toán");
-  await page.locator("#h-slot").evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await page.evaluate(() => window.scrollBy(0, -16));
   await shot(page, "shop-checkout.png");
   await page.getByRole("button", { name: /^Đặt hàng ·/ }).click();
   await page.waitForURL(/\/track\/[^?]+\?placed=1/);
@@ -288,12 +303,12 @@ try {
   allow(404, /\/api\/orders\/track\//, "sai 4 số cuối → 404");
   await t.page.getByLabel("4 số cuối điện thoại").fill("0000");
   await t.page.getByRole("button", { name: "Xem đơn hàng" }).click();
-  await t.page.getByText("Không tìm thấy đơn hàng").waitFor();
+  await t.page.getByText("Không tìm thấy đơn hàng").first().waitFor();
   ok("sai 4 số cuối → không lộ đơn");
   await t.page.getByLabel("4 số cuối điện thoại").fill(phone1.slice(-4));
   await t.page.getByRole("button", { name: "Xem đơn hàng" }).click();
-  await t.page.locator("[data-testid=timeline] li").first().waitFor();
-  assert((await t.page.locator("[data-testid=timeline] li").count()) >= 1, "timeline có sự kiện");
+  await t.page.locator("[data-testid=timeline]").getByText("Đặt hàng thành công").first().waitFor();
+  assert((await t.page.locator("[data-testid=timeline]").getByText(/\d{2}\/\d{2}/).count()) >= 1, "timeline có sự kiện");
   assert((await t.page.getByText("Đặt hàng thành công").count()) >= 1, "sự kiện “Đặt hàng thành công” hiển thị");
   assert(!(await t.page.content()).includes(phone1), "SĐT người nhận được che trên trang");
   await noHScroll(t.page, "theo dõi đơn");
@@ -315,7 +330,7 @@ try {
   await t.page.getByText("Bạn đã đồng ý giá theo khối lượng thực tế").waitFor();
   ok("khách đồng ý → đơn tiếp tục");
   await t.page.reload();
-  await t.page.locator("[data-testid=timeline] li").nth(3).waitFor();
+  await t.page.locator("[data-testid=timeline]").getByText(/Đã xác nhận|Đang soạn|Đã soạn|Đã cân/i).first().waitFor();
   await shot(t.page, "shop-track.png");
   await t.ctx.close();
 
@@ -360,7 +375,7 @@ try {
   await page.getByLabel("Số điện thoại").fill("0912" + String(Math.floor(100000 + Math.random() * 899999)));
   await page.getByLabel("Mật khẩu", { exact: true }).fill("123");
   await page.getByRole("button", { name: "Đăng ký" }).click();
-  await page.getByText("Mật khẩu tối thiểu 8 ký tự").waitFor();
+  await page.getByText("Mật khẩu tối thiểu 8 ký tự", { exact: true }).first().waitFor();
   ok("mật khẩu ngắn bị chặn ở client");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(PW);
   await page.getByRole("button", { name: "Đăng ký" }).click();
@@ -371,23 +386,23 @@ try {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill("sai-mat-khau");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.getByText("Email hoặc mật khẩu không đúng").waitFor();
+  await page.getByText("Email hoặc mật khẩu không đúng").first().waitFor();
   await page.getByLabel("Mật khẩu").fill(PW);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await page.getByRole("heading", { name: /Xin chào, Lê Thu Hà/ }).waitFor();
   ok("đăng nhập thành công (cookie HttpOnly)");
   assert(!(await page.evaluate(() => document.cookie.includes("hm_shop"))), "cookie phiên là HttpOnly (JS không đọc được)");
 
-  await page.getByRole("link", { name: "Địa chỉ" }).click();
+  await page.getByRole("link", { name: /Sổ địa chỉ/ }).or(page.getByRole("tab", { name: /Sổ địa chỉ/ })).first().click();
   await page.getByRole("button", { name: "Thêm địa chỉ" }).click();
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel("Tên gợi nhớ").fill("Nhà");
   await dlg.getByLabel("Họ tên người nhận").fill("Lê Thu Hà");
   await dlg.getByLabel("Số điện thoại").fill("0912345678");
   await dlg.getByLabel("Số nhà, tên đường").fill("88 Điện Biên Phủ");
-  await dlg.getByLabel("Quận/huyện").selectOption("Bình Thạnh");
+  await pickSelect(dlg, "Quận/huyện", "Bình Thạnh");
   await dlg.getByRole("button", { name: "Lưu địa chỉ" }).click();
-  await page.locator("[data-testid=addresses] li", { hasText: "88 Điện Biên Phủ" }).waitFor();
+  await page.locator("[data-testid=addresses]").getByText("88 Điện Biên Phủ").waitFor();
   ok("địa chỉ xuất hiện trong sổ địa chỉ (mặc định)");
   await noHScroll(page, "tài khoản");
 
@@ -402,12 +417,12 @@ try {
   await page.waitForURL(/\/track\/[^?]+\?placed=1/);
   const code3 = (await page.locator("[data-testid=order-code]").textContent()).trim();
   await page.goto(SHOP + "/tai-khoan/don-hang");
-  await page.locator("[data-testid=orders] li", { hasText: code3 }).waitFor();
+  await page.locator("[data-testid=orders]").getByText(code3).first().waitFor();
   ok(`đơn ${code3} có trong lịch sử`);
   await shot(page, "shop-account.png");
-  await page.locator("[data-testid=orders] li", { hasText: code3 }).getByRole("button", { name: "Mua lại" }).click();
+  await page.getByRole("button", { name: `Mua lại đơn ${code3}` }).click();
   await page.waitForURL(/\/gio-hang/);
-  await page.locator(".line").nth(1).waitFor();
+  await cartLines(page).nth(1).waitFor();
   const reCart = JSON.parse(await page.evaluate(() => localStorage.getItem("hm_shop_cart_v1")));
   assert(reCart.length === 2 && reCart.some((c) => c.slug === "cam-my" && c.qtyMilli === 1000), "mua lại: giỏ có đủ 2 mặt hàng với số lượng cũ");
 
@@ -424,9 +439,9 @@ try {
   await erp("POST", "/prices/bulk", { priceListId: 2, items: [{ productId: 6, unitPrice: camAfter }], note: "e2e shop price_changed" });
   allow(409, /\/api\/checkout$/, "giá đã đổi → 409 price_changed");
   await page.getByRole("button", { name: /^Đặt hàng ·/ }).click();
-  const modal = page.getByRole("dialog", { name: "Giá đã thay đổi" });
+  const modal = page.locator("dialog[open]").filter({ hasText: "Giá đã thay đổi" });
   await modal.waitFor();
-  const diffTxt = await modal.locator(".price-diff li").first().textContent();
+  const diffTxt = await modal.getByText(/Cam Mỹ/).locator("xpath=..").first().innerText();
   assert(digits(diffTxt.replace(/Cam Mỹ/, "")) !== 0 && diffTxt.includes("Cam Mỹ"), `hộp thoại hiển thị giá cũ → mới: ${diffTxt.replace(/\s+/g, " ")}`);
   await modal.getByRole("button", { name: "Đồng ý giá mới và đặt hàng" }).click();
   await page.waitForURL(/\/track\/[^?]+\?placed=1/);
@@ -445,10 +460,10 @@ try {
   let dd = page.getByRole("dialog");
   await dd.getByLabel("Mật khẩu").fill("sai-mat-khau");
   await dd.getByRole("button", { name: "Xoá vĩnh viễn" }).click();
-  await dd.getByText("Mật khẩu không đúng").waitFor();
+  await dd.getByText("Mật khẩu không đúng").first().waitFor();
   await dd.getByLabel("Mật khẩu").fill(PW);
   await dd.getByRole("button", { name: "Xoá vĩnh viễn" }).click();
-  await dd.getByText(/còn đơn hàng đang xử lý/).waitFor();
+  await dd.getByText(/còn đơn hàng đang xử lý/).first().waitFor();
   ok("không cho xoá khi còn đơn đang xử lý (409 active_orders)");
   await dd.getByRole("button", { name: "Giữ tài khoản" }).click();
   // huỷ các đơn đang mở của khách
@@ -471,7 +486,7 @@ try {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill(PW);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await page.getByText("Email hoặc mật khẩu không đúng").waitFor();
+  await page.getByText("Email hoặc mật khẩu không đúng").first().waitFor();
   ok("không đăng nhập lại được tài khoản đã xoá");
 
   // ================= 12. PWA =================
