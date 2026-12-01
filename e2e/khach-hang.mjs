@@ -53,7 +53,8 @@ try {
   await go(page, "/khach-hang");
   const sum = (await call("get", "/customers?limit=1")).summary;
   await page.getByRole("button", { name: /^Khách lẻ/ }).first().waitFor();
-  assert((await page.locator("#main").innerText()).includes(String(sum.byType.all)), `thẻ Số khách hiện tổng ${sum.byType.all}`);
+  await page.waitForFunction((n) => document.querySelector("#main")?.innerText.includes("Số khách") && new RegExp("Số khách\\s*" + n).test(document.querySelector("#main").innerText.replace(/\n/g, " ")), sum.byType.all);
+  assert(true, `thẻ Số khách hiện tổng ${sum.byType.all}`);
   await go(page, "/retail-customers");
   await page.waitForURL(/\/khach-hang\?type=retail/);
   assert(true, "/retail-customers chuyển về /khach-hang?type=retail");

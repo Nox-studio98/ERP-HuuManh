@@ -54,7 +54,9 @@ export function Redirect({ kind }: { kind: "retail" | "b2b" | "detail" }) {
   const search = useSearch();
   useEffect(() => {
     const q = new URLSearchParams(search);
-    if (kind === "detail") { const id = path.split("/")[2]; navigate(id ? `/khach-hang/${id}` : "/khach-hang?type=b2b", true); return; }
+    const id = path.split("/")[2];
+    if (id && /^\d+$/.test(id)) { navigate(`/khach-hang/${id}`, true); return; } // /customers/:id, /retail-customers/:id
+    if (kind === "detail") { navigate("/khach-hang?type=b2b", true); return; }
     const open = q.get("open");
     navigate(`/khach-hang?type=${kind}${open ? `&open=${open}` : ""}`, true);
   }, [path, search, kind]);
