@@ -160,6 +160,8 @@ export async function cashFormula(db: D1Database, s: ShiftRow) {
   const deposits = await shiftVoucherSum(db, s, "order_deposit");
   // B1: thu nợ khách lẻ tại quầy (phiếu thu công nợ của người mở ca, vào quỹ của ca = tiền mặt). PA-5: phiếu đảo trừ ngược theo phiếu gốc.
   const debtCollected = await shiftVoucherSum(db, s, "debt_payment", `AND EXISTS (SELECT 1 FROM debt_payments dp WHERE dp.id = v.ref_id AND dp.partner_type = 'customer')`);
+  // N9: thu/chi két trong ca (phiếu ref_type 'shift_cash' của người mở ca)
+  const shiftCash = await shiftVoucherSum(db, s, "shift_cash");
   const voidRef = await db
     .prepare(`SELECT COALESCE(SUM(p.amount),0) AS s FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.refund_shift_id = ? AND p.method = 'cash' AND p.status = 'refunded'`)
     .bind(s.id)
@@ -167,9 +169,9 @@ export async function cashFormula(db: D1Database, s: ShiftRow) {
   // Đơn giao từ quầy (POS-KV B3): tiền mặt khách trả trước nằm trong két ca ngay lúc tạo đơn (đơn chưa hoàn tất vẫn tính); hoàn tiền mặt trừ vào ca chịu hoàn (B-N3)
   const cash = (await deliveryPayments(db, s)).find((d) => d.method === "cash");
   const cashSold = (sales?.sold ?? 0) + (cash?.sold ?? 0), cashRefunded = (sales?.refunded ?? 0) + (cash?.refunded ?? 0), voidRefunds = voidRef?.s ?? 0;
-  const computed = s.opening_cash + cashSold - cashRefunded + deposits + debtCollected - voidRefunds;
+  const computed = s.opening_cash + cashSold - cashRefunded + deposits + debtCollected + shiftCash - voidRefunds;
   // Ca đã chốt: số dự kiến là số ĐÃ LƯU lúc chốt (nguồn sự thật cho phiếu bàn giao in lại)
-  return { opening: s.opening_cash, cashSold, cashRefunded, deposits, debtCollected, voidRefunds, expected: closedAt && s.expected_cash != null ? s.expected_cash : computed };
+  return { opening: s.opening_cash, cashSold, cashRefunded, deposits, debtCollected, shiftCash, voidRefunds, expected: closedAt && s.expected_cash != null ? s.expected_cash : computed };
 }
 
 const SHIFT_COLS = `s.id, s.user_id, s.fund_id, s.opened_at, s.opening_cash, s.closed_at, s.expected_cash, s.counted_cash, s.diff_cash, s.diff_reason, s.status`;

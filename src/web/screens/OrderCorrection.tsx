@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { ApiError, get, items, post } from "../api";
 import { Banner, Button, DecInput, Input, MoneyInput, Select, Spinner, TextArea, useAsync, useDebounced } from "../components/ui";
 import { lineName } from "../components/Receipt";
@@ -101,6 +102,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       {diff > 0 && method === "cash" && <MoneyInput label="Khách đưa (₫)" value={given} onChange={setGiven} hint={change > 0 ? `Thối lại ${money(change)}` : given && given < diff ? `Còn thiếu ${money(diff - given)}` : `Cần thu ${money(diff)}`} />}
       <div className="hint">Giá không được cao hơn giá gốc của dòng. Máy chủ tính lại khi xác nhận; tiền chênh lệch đi qua két của ca đang mở.</div>
       {approval && <Banner tone="info">Cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu #{approval.id}; khi được duyệt, bấm “Xác nhận sửa hoá đơn” lại.</Banner>}
+      {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
       <div className="row"><Button variant="ghost" onClick={onCancel}>Quay lại</Button><Button className="grow" loading={busy} disabled={!valid} data-testid="oc-submit" onClick={submit}>Xác nhận sửa hoá đơn</Button></div>
     </div>
   );

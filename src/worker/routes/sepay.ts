@@ -147,12 +147,14 @@ sepayRoutes.post("/pos/qr-requests", requirePerm("pos.sell"), async (c) => {
 /** Giao diện hỏi ~3 giây/lần; không gọi SePay. Chỉ trả trạng thái + số tiền. */
 sepayRoutes.get("/pos/qr-requests/:id", requirePerm("pos.sell"), async (c) => {
   const row = await c.env.DB
-    .prepare(`SELECT id, amount, status, expires_at, paid_at, user_id FROM pos_qr_requests WHERE id = ?`)
+    .prepare(`SELECT id, amount, status, expires_at, paid_at, user_id, received_amount, manual_by FROM pos_qr_requests WHERE id = ?`)
     .bind(Number(c.req.param("id")))
     .first<any>();
   if (!row || row.user_id !== c.get("user").id) throw notFound("qr_not_found", "Không tìm thấy mã QR");
   const expired = row.status === "pending" && row.expires_at < new Date().toISOString();
-  return c.json({ id: row.id, amount: row.amount, status: expired ? "expired" : row.status, expiresAt: row.expires_at, paidAt: row.paid_at });
+  // N1: 'partial' = đã nhận thiếu (received_amount > 0, QR còn chờ) — thu ngân chọn thu nốt / ghi nợ / huỷ
+  const partial = row.status === "pending" && !expired && row.received_amount > 0;
+  return c.json({ id: row.id, amount: row.amount, status: partial ? "partial" : expired ? "expired" : row.status, expiresAt: row.expires_at, paidAt: row.paid_at, receivedAmount: row.received_amount, shortfall: partial ? row.amount - row.received_amount : 0, manual: !!row.manual_by });
 });
 
 sepayRoutes.post("/pos/qr-requests/:id/cancel", requirePerm("pos.sell"), async (c) => {

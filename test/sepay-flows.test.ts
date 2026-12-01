@@ -128,7 +128,7 @@ describe("SePay: QR tại quầy POS", () => {
     const t1 = tx(a.code, 119000);
     expect((await hook(t1)).body).toEqual({ success: false });
     expect(await event(t1.id)).toMatchObject({ status: "unmatched", reason: "amount_mismatch" });
-    expect((await api("cashier", "GET", `${V}/pos/qr-requests/${a.id}`)).body.status).toBe("pending");
+    expect((await api("cashier", "GET", `${V}/pos/qr-requests/${a.id}`)).body).toMatchObject({ status: "partial", receivedAmount: 119000, shortfall: 1000 }); // N1: nhận thiếu
     await db().prepare(`UPDATE pos_qr_requests SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?`).bind(a.id).run();
     const t2 = tx(a.code, 120000);
     expect((await hook(t2)).body).toEqual({ success: false });

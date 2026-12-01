@@ -1,3 +1,4 @@
+import { PinApprovalPanel } from "../screens/ban-le/PinApproval";
 import { useRef, useState } from "react";
 import { ApiError, get, items, post } from "../api";
 import { Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "./ui";
@@ -79,6 +80,7 @@ export function PosQuickReturnSheet({ customer, onClose, onDone }: { customer?: 
         </Select>
         <div className="totals"><div className="grand"><span>Hoàn lại khách</span><span className="money">{money(total)}</span></div></div>
         {approval && <Banner tone="info">Đã gửi yêu cầu duyệt #{approval.id} cho quản lý. Khi quản lý duyệt xong, bấm “Hoàn tất trả hàng” lại (không đổi hàng/số lượng/giá).</Banner>}
+        {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
       </div>
     </Sheet>
   );
