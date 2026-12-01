@@ -4,15 +4,16 @@
 - #40: làm P2/P4/P5/P6 thành màn riêng đúng concept; thêm dòng Ví điện tử vào hộp thoại thanh toán.
 - #41: viết lại khung Kho + hộp thoại Kiểm kê/Chuyển kho/Huỷ hàng (M15–M18) bằng Astryx ngay trong #41. Xuất file hàng hoá trên điện thoại: chưa làm.
 - #44: hộp thoại dài (trả hàng, hoá đơn đầu vào, mua dịch vụ, form NCC) ở 390px → toàn màn hình + chân dính như phiếu nhập.
+- #44: hộp thoại ngắn (thanh toán, đặt cọc, lý do, loại chi phí, VietQR) giữ hộp thoại thường trên điện thoại.
 - E2E: chạy toàn bộ MỘT lần ở cuối, khi mọi PR xong (một agent, máy không bận).
 - #43: chấp nhận bundle 199,8 kB gzip tính theo phần tải ngay ở index.html; cho phép 2 plugin Vite sửa module nội bộ Astryx 0.7.17 (nâng Astryx phải kiểm lại).
 - Gộp: khi xong hết, không còn gì phải làm. Thứ tự #41 → #42 → #44 → #45 → #40 → #43.
 
 ## Hàng đợi
 1. ~~#43 website~~ xong (fdde899).
-2. #45 sửa E2E gaps2/ux2b-shots; #41 sửa thẻ "Còn bán ≤ 3 ngày", mã hàng xuống dòng, `<div style>`.
+2. ~~#45 sửa E2E gaps2/ux2b-shots; #41 sửa thẻ "Còn bán ≤ 3 ngày", mã hàng xuống dòng, `<div style>`~~ xong (e20e661, d7ad5fc).
 3. #41 Kho Astryx (M15–M18).
-4. #44 hộp thoại 390px toàn màn hình.
+4. ~~#44 hộp thoại 390px toàn màn hình~~ xong (a1464e4).
 5. #40 P2/P4/P5/P6 + Ví điện tử.
 6. Phụ thuộc chéo (ghép thử): tem cân EAN-13 + Dịch vụ không lô ở POS (#40) và đơn sỉ (#45) sau #41; mã KL-nnnn website (#43) sau #42.
 7. Kiểm tra cuối: E2E toàn bộ mỗi nhánh, rồi gộp lần lượt (merge main → tsc/vitest/E2E → CI xanh).
