@@ -1,15 +1,28 @@
-import "./bulk.css";
-import "./bulk-sheet.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Grid } from "@astryxdesign/core/Grid";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { Token } from "@astryxdesign/core/Token";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { ApiError, post } from "../../../api";
-import { Badge, Banner, Button, Card, Input, Sheet, Spinner } from "../../../components/ui";
 import { toast } from "../../../components/toast";
 import { money, unitLabel, uuid } from "../../../format";
+import { navigate } from "../../../router";
 import { useCan } from "../../../store";
-import { Lnk, q3, ymd } from "../kit";
-import { ProductPicker, reloadCatalog, type Prod } from "../../d4/shared";
+import { q3, ymd } from "../kit";
+import { reloadCatalog } from "../../d4/shared";
+import { StatusBadge, FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { QuickProduct, storedUnit } from "./QuickProduct";
-import { UnitFix } from "./ChatMode";
+import { ProductPickDialog, UnitFixAx } from "./AxParts";
 import type { SourceProps } from "./BulkImport";
 import ImageReview from "./ImageReview";
 import type { ImageSession } from "./image-grid";
@@ -63,6 +76,7 @@ const guessStored = (u: string | null) => (u ? storedUnit(u.normalize("NFD").rep
 
 export default function SheetMode({ customerId, deliveryDate, setBar, setStep, openBatch, image }: SheetModeProps) {
   const can = useCan();
+  const nho = useNarrow();
   const canCreate = can("products.write") && can("prices.write");
   const [tsv, setTsv] = useState("");
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -221,7 +235,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
       setAddCol(null);
     } catch (e) { if (!(e instanceof ApiError)) toast("Không thêm được chi nhánh", "error"); }
   };
-  const pickProduct = (line: number, p: Prod) => {
+  const pickProduct = (line: number, p: { id: number; name: string }) => {
     const row = parsed!.rows.find((r) => r.line === line)!;
     void assign(row, p.id, p.name, true);
   };
@@ -279,22 +293,23 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   }, [done, parsed, model, submitting, creditBlockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---------- giao diện ----------
+  // ---------- giao diện (Astryx) ----------
   if (done) return <Result done={done} parsed={parsed} onOpen={openBatch} onAgain={() => { if (image) return image.onRetake(); setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
 
   const paste = (
-    <Card title="Dán bảng khách gửi">
-      <div className="stack bs-paste">
-        <p className="hint" style={{ margin: 0 }}>Mở file Excel / Google Sheets của khách, chọn cả vùng ô (gồm dòng tiêu đề), copy rồi dán vào đây. Hàng = mặt hàng, cột = chi nhánh; ô trống là không đặt.</p>
-        <textarea aria-label="Bảng dán từ Excel" value={tsv} onChange={(e) => setTsv(e.target.value)} placeholder={"TÊN NVL\tĐVT GỌI HÀNG\tTỔNG SL\tXã Đàn\tLáng Hạ\nBắp cải trắng\tkg\t4\t3.\t1."} />
-        <div className="row wrap"><Button loading={parsing} onClick={() => void readSheet()}>Đọc bảng</Button>{parsed && <Button variant="ghost" onClick={() => setTsv("")}>Xoá ô dán</Button>}</div>
-      </div>
+    <Card padding={4}>
+      <VStack gap={3} data-testid="bs-paste">
+        <Heading level={5}>Dán bảng khách gửi</Heading>
+        <Text type="supporting" size="sm">Mở file Excel / Google Sheets của khách, chọn cả vùng ô (gồm dòng tiêu đề), copy rồi dán vào đây. Hàng = mặt hàng, cột = chi nhánh; ô trống là không đặt.</Text>
+        <TextArea label="Bảng dán từ Excel" rows={8} value={tsv} onChange={setTsv} placeholder={"TÊN NVL\tĐVT GỌI HÀNG\tTỔNG SL\tXã Đàn\tLáng Hạ\nBắp cải trắng\tkg\t4\t3.\t1."} />
+        <HStack gap={2} wrap="wrap"><Button label="Đọc bảng" variant="primary" isLoading={parsing} onClick={() => void readSheet()} />{parsed && <Button label="Xoá ô dán" variant="ghost" onClick={() => setTsv("")} />}</HStack>
+      </VStack>
     </Card>
   );
   if (image && (!parsed || !model)) {
     return parseFailed
-      ? <Card title="Không dựng được bảng từ ảnh"><div className="stack"><Banner tone="danger">Bảng đọc từ ảnh không dùng được (xem thông báo lỗi ở trên). Hãy đọc lại ảnh khác hoặc dùng “Dán từ Excel”.</Banner><div><Button onClick={image.onRetake}>Đọc ảnh khác</Button></div></div></Card>
-      : <Card title="Đang dựng bảng…"><Spinner /></Card>;
+      ? <Card padding={4}><VStack gap={3}><Heading level={5}>Không dựng được bảng từ ảnh</Heading><Banner status="error" title="Bảng đọc từ ảnh không dùng được (xem thông báo lỗi ở trên). Hãy đọc lại ảnh khác hoặc dùng “Dán từ Excel”." /><HStack><Button label="Đọc ảnh khác" onClick={image.onRetake} /></HStack></VStack></Card>
+      : <Card padding={4}><Text type="supporting">Đang dựng bảng…</Text></Card>;
   }
   if (!parsed || !model) return paste;
 
@@ -309,65 +324,64 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
     const taken = new Set(Object.entries(choice).filter(([k, v]) => Number(k) !== c.index && typeof v === "number").map(([, v]) => v as number));
     return parsed.addresses.filter((a) => a.id === mine || !taken.has(a.id));
   };
+  const colBad = (c: SheetColumn) => choice[c.index] == null || model.dupCols.includes(c);
   const colSelect = (c: SheetColumn) => (
-    <select className={"bs-sel" + (choice[c.index] == null || model.dupCols.includes(c) ? " warn" : "")} aria-label={`Chi nhánh giao cho cột ${c.header}`} value={choice[c.index] == null ? "" : String(choice[c.index])} onChange={(e) => setCol(c, e.target.value)}>
-      <option value="">— Chọn chi nhánh —</option>
-      {optsFor(c).map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-      <option value="new">+ Thêm chi nhánh mới…</option>
-      <option value="skip">Bỏ cột này</option>
-    </select>
+    <Selector label={`Chi nhánh giao cho cột ${c.header}`} isLabelHidden size="sm" value={choice[c.index] == null ? "" : String(choice[c.index])} onChange={(v: string) => setCol(c, v)} status={colBad(c) ? { type: "warning", message: "Chưa hợp lệ" } : undefined}
+      placeholder="— Chọn chi nhánh —" options={[...optsFor(c).map((a) => ({ value: String(a.id), label: a.label })), { value: "new", label: "+ Thêm chi nhánh mới…" }, { value: "skip", label: "Bỏ cột này" }]} />
   );
   const shownCols = model.cols.filter((c) => choice[c.index] !== "skip");
   const orderOf = (c: SheetColumn) => model.orders.find((o) => o.col.index === c.index);
-  const todo: ReactNode[] = [];
+  const link = (label: string, onClick: () => void) => <Button label={label} variant="ghost" size="sm" onClick={onClick} />;
+  type Todo = { key: string; info?: boolean; node: ReactNode };
+  const todo: Todo[] = [];
   model.imgRows.forEach((r) => {
     const open = parsed.columns.filter((c) => cellOpen(r, c, parsed.columns));
-    todo.push(<div key={"v" + r.line}><i>!</i><span><b>{r.name}</b>: {open.length > 1 ? `${open.length} ô` : open[0] ? `ô “${open[0].header}”` : "dòng"} cần xem{r.declaredTotal != null && r.totalMismatch ? ` — TỔNG ${q3(r.declaredTotal)}, cộng các ô được ${q3(r.sum)}` : ""}. <button className="bs-linkbtn" onClick={() => open[0] && openReview(r, open[0])}>Xem ảnh</button></span></div>);
+    todo.push({ key: "v" + r.line, node: <HStack gap={1} wrap="wrap" align="center"><Text><Text weight="semibold">{r.name}</Text>: {open.length > 1 ? `${open.length} ô` : open[0] ? `ô “${open[0].header}”` : "dòng"} cần xem{r.declaredTotal != null && r.totalMismatch ? ` — TỔNG ${q3(r.declaredTotal)}, cộng các ô được ${q3(r.sum)}` : ""}.</Text>{open[0] && link("Xem ô", () => openReview(r, open[0]))}</HStack> });
   });
-  model.unmapped.forEach((c) => todo.push(<div key={"u" + c.index}><i>!</i><span>Cột <b>“{c.header}”</b> chưa ghép chi nhánh — chọn chi nhánh, thêm mới hoặc bỏ cột.</span></div>));
-  model.dupCols.forEach((c) => todo.push(<div key={"d" + c.index}><i>!</i><span>Cột <b>“{c.header}”</b> trùng chi nhánh với một cột khác — mỗi chi nhánh chỉ một đơn.</span></div>));
-  model.unlinked.slice(0, 6).forEach((r) => todo.push(<div key={"p" + r.line}><i>!</i><span>Chọn sản phẩm cho <b>“{r.name}”</b>. <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>Chọn</button></span></div>));
-  if (model.unlinked.length > 6) todo.push(<div key="pm" className="n"><i>…</i><span>và {model.unlinked.length - 6} mặt hàng khác chưa chọn sản phẩm</span></div>);
-  model.unitIssues.forEach((r) => todo.push(<div key={"i" + r.line}><i>!</i><span><b>{prod[r.line].name}</b>: {prod[r.line].issue}</span></div>));
-  model.noPrice.forEach((r) => todo.push(<div key={"n" + r.line}><i>!</i><span><b>{prod[r.line].name}</b> chưa có giá bán cho khách này.</span></div>));
-  parsed.rows.filter((r) => r.totalMismatch && !(image && model.imgRows.includes(r))).slice(0, 5).forEach((r) => todo.push(<div key={"t" + r.line} className="i"><i>ⓘ</i><span><b>{r.name}</b>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</span></div>));
-  if (totalBad > 5) todo.push(<div key="tm" className="i"><i>ⓘ</i><span>và {totalBad - 5} hàng lệch TỔNG khác</span></div>);
-  parsed.warnings.filter((w) => ["bad_cell", "negative_cell", "no_name", "header_guess", "duplicate_column"].includes(w.kind)).slice(0, 4).forEach((w, i) => todo.push(<div key={"w" + i} className="i"><i>ⓘ</i><span>{w.message}</span></div>));
-  parsed.droppedEmptyColumns.forEach((h) => todo.push(<div key={"e" + h} className="i"><i>ⓘ</i><span>Cột “{h}” trống cả cột — đã bỏ qua.</span></div>));
-  model.skipped.forEach((c) => todo.push(<div key={"s" + c.index} className="i"><i>ⓘ</i><span>Cột “{c.header}” đã bỏ — không tạo đơn. <button className="bs-linkbtn" onClick={() => setChoice((m) => ({ ...m, [c.index]: null }))}>Hoàn tác</button></span></div>));
-  parsed.columns.filter((c) => c.status === "guess" && choice[c.index] === c.addressId).forEach((c) => todo.push(<div key={"g" + c.index} className="i"><i>ⓘ</i><span>Cột “{c.header}” tự ghép với <b>{c.addressLabel}</b> (đoán theo tên) — kiểm tra lại.</span></div>));
+  model.unmapped.forEach((c) => todo.push({ key: "u" + c.index, node: <Text>Cột <Text weight="semibold">“{c.header}”</Text> chưa ghép chi nhánh — chọn chi nhánh, thêm mới hoặc bỏ cột.</Text> }));
+  model.dupCols.forEach((c) => todo.push({ key: "d" + c.index, node: <Text>Cột <Text weight="semibold">“{c.header}”</Text> trùng chi nhánh với một cột khác — mỗi chi nhánh chỉ một đơn.</Text> }));
+  model.unlinked.slice(0, 6).forEach((r) => todo.push({ key: "p" + r.line, node: <HStack gap={1} wrap="wrap" align="center"><Text>Chọn sản phẩm cho <Text weight="semibold">“{r.name}”</Text>.</Text>{link("Chọn", () => setPickLine(r.line))}</HStack> }));
+  if (model.unlinked.length > 6) todo.push({ key: "pm", info: true, node: <Text>… và {model.unlinked.length - 6} mặt hàng khác chưa chọn sản phẩm</Text> });
+  model.unitIssues.forEach((r) => todo.push({ key: "i" + r.line, node: <Text><Text weight="semibold">{prod[r.line].name}</Text>: {prod[r.line].issue}</Text> }));
+  model.noPrice.forEach((r) => todo.push({ key: "n" + r.line, node: <Text><Text weight="semibold">{prod[r.line].name}</Text> chưa có giá bán cho khách này.</Text> }));
+  parsed.rows.filter((r) => r.totalMismatch && !(image && model.imgRows.includes(r))).slice(0, 5).forEach((r) => todo.push({ key: "t" + r.line, info: true, node: <Text><Text weight="semibold">{r.name}</Text>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</Text> }));
+  if (totalBad > 5) todo.push({ key: "tm", info: true, node: <Text>… và {totalBad - 5} hàng lệch TỔNG khác</Text> });
+  parsed.warnings.filter((w) => ["bad_cell", "negative_cell", "no_name", "header_guess", "duplicate_column"].includes(w.kind)).slice(0, 4).forEach((w, i) => todo.push({ key: "w" + i, info: true, node: <Text>{w.message}</Text> }));
+  parsed.droppedEmptyColumns.forEach((h) => todo.push({ key: "e" + h, info: true, node: <Text>Cột “{h}” trống cả cột — đã bỏ qua.</Text> }));
+  model.skipped.forEach((c) => todo.push({ key: "s" + c.index, info: true, node: <HStack gap={1} wrap="wrap" align="center"><Text>Cột “{c.header}” đã bỏ — không tạo đơn.</Text>{link("Hoàn tác", () => setChoice((m) => ({ ...m, [c.index]: null })))}</HStack> }));
+  parsed.columns.filter((c) => c.status === "guess" && choice[c.index] === c.addressId).forEach((c) => todo.push({ key: "g" + c.index, info: true, node: <Text>Cột “{c.header}” tự ghép với <Text weight="semibold">{c.addressLabel}</Text> (đoán theo tên) — kiểm tra lại.</Text> }));
 
   /** Hàng chưa có sản phẩm: gợi ý (choose) / chọn / tạo nhanh — cùng luồng với chế độ tin nhắn. */
   const unresolved = (r: SheetRow) => {
     const m = matches[r.line];
     const choose = m?.status === "choose";
     return (
-      <>
-        {choose && <div className="bk-chips">{m.candidates.map((c) => <button key={c.productId} className="bk-chip" onClick={() => void assign(r, c.productId, c.name, true)}>{c.name}</button>)}</div>}
-        <span className="alias">
-          {!choose && <Badge tone="danger">Chưa có SP</Badge>}{" "}
-          <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>{choose ? "Tìm khác…" : "Chọn sản phẩm"}</button>
-          {canCreate && <> · <button className="bs-linkbtn" onClick={() => setQuickLine(r.line)}>Tạo nhanh</button></>}
-        </span>
-      </>
+      <VStack gap={1} data-testid="bs-unresolved">
+        {choose && <HStack gap={1} wrap="wrap" data-testid="bs-choices">{m.candidates.map((c) => <Button key={c.productId} size="sm" label={c.name} onClick={() => void assign(r, c.productId, c.name, true)} />)}</HStack>}
+        <HStack gap={1} wrap="wrap" align="center">
+          {!choose && <Badge variant="error" label="Chưa có SP" />}
+          {link(choose ? "Tìm khác…" : "Chọn sản phẩm", () => setPickLine(r.line))}
+          {canCreate && link("Tạo nhanh", () => setQuickLine(r.line))}
+        </HStack>
+      </VStack>
     );
   };
-  const unitFix = (r: SheetRow) => { const p = prod[r.line]; return p?.issue ? <div className="alias" style={{ color: "var(--warn)" }}>{p.chatUnit ? <UnitFix text={p.issue} unitText={p.unitText ?? r.unit ?? ""} baseUnit={p.baseUnit} canUnit={can("products.write")} onAdd={(f) => void addUnit(r, f)} /> : p.issue}</div> : null; };
+  const unitFix = (r: SheetRow) => { const p = prod[r.line]; return p?.issue ? (p.chatUnit ? <UnitFixAx text={p.issue} unitText={p.unitText ?? r.unit ?? ""} baseUnit={p.baseUnit} canUnit={can("products.write")} onAdd={(f) => void addUnit(r, f)} /> : <Text size="xsm" weight="semibold">{p.issue}</Text>) : null; };
   const prodCell = (r: SheetRow) => {
     const p = prod[r.line]; const m = matches[r.line];
-    if (!p) return <><b style={{ color: "var(--muted)" }}>{r.name}</b>{unresolved(r)}</>;
+    if (!p) return <VStack gap={1}><Text type="supporting" weight="semibold">{r.name}</Text>{unresolved(r)}</VStack>;
     return (
-      <>
-        <b>{p.name}{m?.status === "guess" && !picked[r.line] && <> <span className="bk-tag" title={m.reason}>đoán</span></>}</b>
-        <span className="alias">“{r.name}”{m?.via === "customer_alias" && !picked[r.line] ? " · tên riêng của khách" : ""} · <button className="bs-linkbtn" onClick={() => setPickLine(r.line)}>đổi</button></span>
+      <VStack gap={0}>
+        <HStack gap={1} align="center" wrap="wrap"><Text weight="semibold">{p.name}</Text>{m?.status === "guess" && !picked[r.line] && <Badge variant="warning" label="đoán" />}</HStack>
+        <HStack gap={1} align="center" wrap="wrap"><Text type="supporting" size="xsm">“{r.name}”{m?.via === "customer_alias" && !picked[r.line] ? " · tên riêng của khách" : ""}</Text>{link("đổi", () => setPickLine(r.line))}</HStack>
         {unitFix(r)}
-      </>
+      </VStack>
     );
   };
   /** ĐVT hiển thị: khi quy đổi (lạng → kg) thì giữ ĐVT khách ghi vì số trong ô là theo đơn vị đó. */
   const unitText = (r: SheetRow) => { const p = prod[r.line]; return !p?.unit ? r.unit ?? "" : p.mult !== 1 ? r.unit ?? "" : unitLabel(p.unit); };
-  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <>{unitText(r) || "—"}{p.unit && p.mult !== 1 && <span className="alias" title={`Quy ra ${unitLabel(p.unit)}`}>→ {unitLabel(p.unit)} (×{String(p.mult).replace(".", ",")})</span>}</> : <>{r.unit ?? "—"}</>; };
-  const colMoney = (o?: { amount: number; priced: boolean }) => (o ? (o.priced ? money(o.amount) : <span className="muted" title="Còn dòng chưa có giá / chưa chọn sản phẩm">≥ {money(o.amount)}</span>) : "—");
+  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <VStack gap={0}><Text>{unitText(r) || "—"}</Text>{p.unit && p.mult !== 1 && <Text type="supporting" size="xsm">→ {unitLabel(p.unit)} (×{String(p.mult).replace(".", ",")})</Text>}</VStack> : <Text>{r.unit ?? "—"}</Text>; };
+  const colMoney = (o?: { amount: number; priced: boolean }) => (o ? (o.priced ? money(o.amount) : `≥ ${money(o.amount)}`) : "—");
   const imgStat = (() => {
     const st = { ok: 0, review: 0 };
     if (!image) return st;
@@ -379,143 +393,160 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
     }
     return st;
   })();
-  const openReview = (r: SheetRow, c: SheetColumn) => setReviewKey({ line: r.line, col: c.index });
+  function openReview(r: SheetRow, c: SheetColumn) { setReviewKey({ line: r.line, col: c.index }); }
   /** Ô có hiện trong danh sách theo chi nhánh (điện thoại): có số, hoặc là ô cần xem chưa có số. */
   const shows = (r: SheetRow, c: SheetColumn) => r.cells[model.ci(c)] != null || cellOpen(r, c, parsed.columns);
   const nOk = parsed.rows.filter((r) => model.hasQty(r) && prod[r.line]).length;
   const nChoose = model.unlinked.filter((r) => matches[r.line]?.status === "choose").length;
   const activeMob = model.cols.find((c) => c.index === mobCol) ?? model.cols[0];
+  const reviewBtn = (r: SheetRow, c: SheetColumn, v: number | null, tail?: string) => {
+    const m = metaOf(r.line, c.index);
+    return <Button size="sm" variant="primary" label={`Cần xem: ${r.name}, ${c.header}`} onClick={() => openReview(r, c)} data-cell="review" tooltip={m?.prefilled ? "Máy điền sẵn theo cột TỔNG — cần bạn xác nhận" : undefined}>{v == null ? "?" : q3(v)}{tail ?? ""}</Button>;
+  };
+
+  const grid = (
+    <VStack gap={2} data-testid="bs-desk">
+      <Table density="compact" dividers="grid" textOverflow="wrap">
+        <TableHeader><TableRow>
+          <TableHeaderCell>Mặt hàng</TableHeaderCell><TableHeaderCell>ĐVT</TableHeaderCell><TableHeaderCell>TỔNG khách</TableHeaderCell>
+          {shownCols.map((c) => <TableHeaderCell key={c.index}><VStack gap={1} data-testid="bs-col" data-warn={colBad(c) ? "1" : "0"}><Text weight="semibold" size="sm">{c.header}</Text>{colSelect(c)}</VStack></TableHeaderCell>)}
+        </TableRow></TableHeader>
+        <TableBody>
+          {parsed.rows.map((r) => (
+            <TableRow key={r.line}>
+              <TableCell><VStack gap={0} data-testid="bs-row" data-need={!prod[r.line] && model.hasQty(r) ? "1" : "0"}>{prodCell(r)}</VStack></TableCell>
+              <TableCell>{unitCell(r)}</TableCell>
+              <TableCell>{r.declaredTotal == null ? <Text type="supporting">—</Text> : <HStack gap={1} align="center" data-testid="bs-total" data-bad={r.totalMismatch ? "1" : "0"}><Text hasTabularNumbers weight="semibold">{q3(r.declaredTotal)}</Text>{r.totalMismatch && <Badge variant="error" label={`≠ ${q3(r.sum)}`} />}</HStack>}</TableCell>
+              {shownCols.map((c) => {
+                const v = r.cells[model.ci(c)];
+                const rev = !!metaOf(r.line, c.index) && cellOpen(r, c, parsed.columns);
+                return <TableCell key={c.index}>{rev ? reviewBtn(r, c, v) : v == null ? <Text type="supporting">—</Text> : <Text hasTabularNumbers>{q3(v)}</Text>}</TableCell>;
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
+        <TableFooter><TableRow>
+          <TableCell><Text weight="semibold">Tiền hàng / chi nhánh</Text></TableCell><TableCell>{""}</TableCell><TableCell>{""}</TableCell>
+          {shownCols.map((c) => <TableCell key={c.index}><Text hasTabularNumbers weight="semibold" data-testid="bs-foot">{colMoney(orderOf(c))}</Text></TableCell>)}
+        </TableRow></TableFooter>
+      </Table>
+      <Text type="supporting" size="xsm">Số khách ghi · cột/hàng cần xử lý được đánh dấu · TỔNG khách ghi không khớp các cột hiện huy hiệu đỏ{image ? " · nút xanh = cần xem, so với ảnh rồi xác nhận hoặc sửa (kể cả ô máy điền theo TỔNG)" : ""}.</Text>
+    </VStack>
+  );
+
+  const mob = (
+    <VStack gap={3} data-testid="bs-mob">
+      <HStack gap={1} wrap="wrap" role="group" aria-label="Chọn chi nhánh" data-testid="bs-chips">
+        {shownCols.map((c) => (
+          <Button key={c.index} size="sm" label={`${c.header} · ${parsed.rows.filter((r) => shows(r, c)).length}`} variant={activeMob?.index === c.index ? "primary" : "secondary"} aria-pressed={activeMob?.index === c.index} data-warn={colBad(c) ? "1" : "0"} onClick={() => setMobCol(c.index)} />
+        ))}
+      </HStack>
+      {activeMob && choice[activeMob.index] !== "skip" && (
+        <VStack gap={3}>
+          {colSelect({ ...activeMob })}
+          <VStack gap={2}>
+            {parsed.rows.filter((r) => shows(r, activeMob)).map((r) => {
+              const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number | null;
+              const m = metaOf(r.line, activeMob.index); const rev = !!m && cellOpen(r, activeMob, parsed.columns); const pr = p?.unit ? prices[ckey(p.id, p.unit)] : undefined;
+              return (
+                <Card key={r.line} padding={3} variant={p && !p.issue ? "default" : "muted"}>
+                  <HStack justify="between" align="start" gap={3}>
+                    <VStack gap={0}>
+                      <Text weight="semibold">{p ? p.name : r.name}</Text>
+                      {p ? <Text type="supporting" size="xsm">“{r.name}”{matches[r.line]?.status === "guess" && !picked[r.line] ? " · đoán" : ""}{r.totalMismatch ? " · TỔNG lệch" : ""}{rev && m?.prefilled ? " · điền theo TỔNG, cần xác nhận" : ""}</Text> : unresolved(r)}
+                      {p && unitFix(r)}
+                    </VStack>
+                    <VStack gap={0} align="end">
+                      {rev ? reviewBtn(r, activeMob, v, ` ${unitText(r)}`) : <Text weight="semibold" hasTabularNumbers>{q3(v)} {unitText(r)}</Text>}
+                      {!rev && pr?.unitPrice != null && p && v != null && <Text type="supporting" size="xsm" hasTabularNumbers>{money(lineAmt(pr.unitPrice, r3(v * p.mult), pr.factorMilli))}</Text>}
+                    </VStack>
+                  </HStack>
+                </Card>
+              );
+            })}
+            {!parsed.rows.some((r) => shows(r, activeMob)) && <Text type="supporting">Chi nhánh này không có hàng.</Text>}
+          </VStack>
+          <HStack justify="between"><Text weight="semibold">Tiền hàng chi nhánh</Text><Text weight="semibold" hasTabularNumbers>{colMoney(orderOf(activeMob))}</Text></HStack>
+        </VStack>
+      )}
+    </VStack>
+  );
 
   return (
-    <div className="bs">
-      <Card title={image ? "Bảng đọc từ ảnh" : "Bảng khách gửi"} actions={image ? <Button variant="ghost" size="sm" onClick={image.onRetake}>Đọc ảnh khác</Button> : <Button variant="ghost" size="sm" onClick={() => { setParsed(null); }}>Dán lại</Button>}>
-        <div className="bs-badges">
-          <Badge tone="ok">{parsed.rows.length} mặt hàng</Badge><Badge tone="info">{parsed.columns.length} cột chi nhánh</Badge>
-          {model.unmapped.length > 0 && <Badge tone="warn">{model.unmapped.length} cột chưa ghép</Badge>}
-          {totalBad > 0 && <Badge tone="danger">{totalBad} hàng lệch TỔNG</Badge>}
-          {image && <>
-            <Badge tone="ok">{imgStat.ok} ô đọc chắc</Badge>
-            {model.imgRows.length > 0 ? <Badge tone="warn">{imgStat.review} ô cần xem · {model.imgRows.length} dòng</Badge> : <Badge tone="ok">Không còn ô cần xem</Badge>}
-          </>}
-          {matching ? <Badge tone="info">Đang khớp tên hàng…</Badge> : <>
-            {nOk > 0 && <Badge tone="ok">{nOk} hàng đã khớp sản phẩm</Badge>}
-            {nChoose > 0 && <Badge tone="warn">{nChoose} hàng cần chọn loại</Badge>}
-            {model.unlinked.length - nChoose > 0 && <Badge tone="danger">{model.unlinked.length - nChoose} hàng chưa có SP</Badge>}
-          </>}
-          <span className="hint">Khách: <b>{parsed.customer.name}</b> · giao {ymd(deliveryDate)}</span>
-        </div>
-        <label className="row" style={{ gap: 8, minHeight: 36, marginTop: "var(--s-2)" }}><input type="checkbox" style={{ width: 20, height: 20 }} checked={rememberAlias} onChange={(e) => setRememberAlias(e.target.checked)} /><span className="small">Nhớ cho khách này — tên hàng bạn chọn/tạo hôm nay lần sau tự khớp</span></label>
+    <VStack gap={4} data-testid="bs">
+      <Card padding={3}>
+        <VStack gap={3}>
+          <HStack justify="between" align="center" wrap="wrap" gap={2}>
+            <Heading level={5}>{image ? "Bảng đọc từ ảnh" : "Bảng khách gửi"}</Heading>
+            {image ? <Button label="Đọc ảnh khác" variant="ghost" size="sm" onClick={image.onRetake} /> : <Button label="Dán lại" variant="ghost" size="sm" onClick={() => { setParsed(null); }} />}
+          </HStack>
+          <HStack gap={1} wrap="wrap" align="center">
+            <Badge variant="success" label={`${parsed.rows.length} mặt hàng`} /><Badge variant="info" label={`${parsed.columns.length} cột chi nhánh`} />
+            {model.unmapped.length > 0 && <Badge variant="warning" label={`${model.unmapped.length} cột chưa ghép`} />}
+            {totalBad > 0 && <Badge variant="error" label={`${totalBad} hàng lệch TỔNG`} />}
+            {image && <>
+              <Badge variant="success" label={`${imgStat.ok} ô đọc chắc`} />
+              {model.imgRows.length > 0 ? <Badge variant="warning" label={`${imgStat.review} ô cần xem · ${model.imgRows.length} dòng`} /> : <Badge variant="success" label="Không còn ô cần xem" />}
+            </>}
+            {matching ? <Badge variant="info" label="Đang khớp tên hàng…" /> : <>
+              {nOk > 0 && <Badge variant="success" label={`${nOk} hàng đã khớp sản phẩm`} />}
+              {nChoose > 0 && <Badge variant="warning" label={`${nChoose} hàng cần chọn loại`} />}
+              {model.unlinked.length - nChoose > 0 && <Badge variant="error" label={`${model.unlinked.length - nChoose} hàng chưa có SP`} />}
+            </>}
+            <Text type="supporting" size="xsm">Khách: <Text weight="semibold">{parsed.customer.name}</Text> · giao {ymd(deliveryDate)}</Text>
+          </HStack>
+          <CheckboxInput label="Nhớ cho khách này — tên hàng bạn chọn/tạo hôm nay lần sau tự khớp" value={rememberAlias} onChange={(v: boolean) => setRememberAlias(v)} />
+        </VStack>
       </Card>
 
-      <div className="bs-layout">
-        <div className="stack min0">
-          <Card title="Hàng × chi nhánh">
-            {/* máy tính: lưới như file khách */}
-            <div className="bs-desk">
-              <div className="bs-gridwrap">
-                <table className="bs-g">
-                  <thead><tr>
-                    <th className="c1">Mặt hàng</th><th style={{ textAlign: "left" }}>ĐVT</th><th>TỔNG khách</th>
-                    {shownCols.map((c) => <th key={c.index} className={"br" + (choice[c.index] == null || model.dupCols.includes(c) ? " warn" : "")}><div className="bs-th"><span>{c.header}</span>{colSelect(c)}</div></th>)}
-                  </tr></thead>
-                  <tbody>
-                    {parsed.rows.map((r) => (
-                      <tr key={r.line} className={!prod[r.line] && model.hasQty(r) ? "need" : ""}>
-                        <td className="c1">{prodCell(r)}</td>
-                        <td className="unit">{unitCell(r)}</td>
-                        <td className={"tot " + (r.declaredTotal == null ? "" : r.totalMismatch ? "bad" : "ok")}>{r.declaredTotal == null ? "—" : <>{q3(r.declaredTotal)}{r.totalMismatch && <span className="small"> ≠ {q3(r.sum)}</span>}</>}</td>
-                        {shownCols.map((c) => {
-                          const v = r.cells[model.ci(c)];
-                          const m = metaOf(r.line, c.index);
-                          const rev = !!m && cellOpen(r, c, parsed.columns);
-                          const cls = (v == null && !rev ? "e" : "") + (rev ? " st-review" : "");
-                          return (
-                            <td key={c.index} className={cls.trim()} title={rev && m?.prefilled ? "Máy điền sẵn theo cột TỔNG — cần bạn xác nhận" : undefined}>
-                              {rev ? <button className="bs-cellbtn" aria-label={`Cần xem: ${r.name}, ${c.header}`} onClick={() => openReview(r, c)}>{v == null ? "?" : q3(v)}</button> : v == null ? "—" : q3(v)}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot><tr><td className="c1">Tiền hàng / chi nhánh</td><td></td><td></td>{shownCols.map((c) => <td key={c.index}>{colMoney(orderOf(c))}</td>)}</tr></tfoot>
-                </table>
-              </div>
-              <div className="bs-legend">
-                <span><i style={{ background: "var(--surface)" }}></i>Số khách ghi</span>
-                <span><i style={{ background: "var(--warn-soft)" }}></i>Cột / hàng cần xử lý</span>
-                <span><i style={{ background: "var(--danger-soft)" }}></i>TỔNG khách ghi không khớp các cột</span>
-                {image && <><span><i className="bs-lg-rev"></i>Cần xem — so với ảnh, xác nhận hoặc sửa (kể cả ô máy điền theo TỔNG)</span></>}
-              </div>
-            </div>
-
-            {/* điện thoại: xem theo từng chi nhánh */}
-            <div className="bs-mob">
-              <div className="bs-chips" role="tablist" aria-label="Chọn chi nhánh">
-                {shownCols.map((c) => { const o = orderOf(c); return (
-                  <button key={c.index} role="tab" aria-pressed={activeMob?.index === c.index} className={choice[c.index] == null || model.dupCols.includes(c) ? "warn" : ""} onClick={() => setMobCol(c.index)}>
-                    {c.header}<em>{parsed.rows.filter((r) => shows(r, c)).length}</em>
-                  </button>
-                ); })}
-              </div>
-              {activeMob && choice[activeMob.index] !== "skip" && (
-                <div className="stack" style={{ marginTop: "var(--s-3)" }}>
-                  <label className="field"><span className="lbl">Giao tới chi nhánh</span>{colSelect(activeMob)}</label>
-                  <div className="bs-ml">
-                    {parsed.rows.filter((r) => shows(r, activeMob)).map((r) => {
-                      const p = prod[r.line]; const v = r.cells[model.ci(activeMob)] as number | null;
-                      const m = metaOf(r.line, activeMob.index); const rev = !!m && cellOpen(r, activeMob, parsed.columns); const pr = p?.unit ? prices[ckey(p.id, p.unit)] : undefined;
-                      return (
-                        <div key={r.line} className={(p && !p.issue ? "" : "w") + (rev ? " rev" : "")}>
-                          <span className="nm"><b>{p ? p.name : r.name}</b>{p ? <span className="small muted">“{r.name}”{matches[r.line]?.status === "guess" && !picked[r.line] ? " · đoán" : ""}{r.totalMismatch ? " · TỔNG lệch" : ""}{rev && m?.prefilled ? " · điền theo TỔNG, cần xác nhận" : ""}</span> : unresolved(r)}{unitFix(r)}</span>
-                          <span className="qty">{rev
-                            ? <button className="bs-cellbtn mob" aria-label={`Cần xem: ${r.name}`} onClick={() => openReview(r, activeMob)}><span>{v == null ? "?" : q3(v)} {unitText(r)}</span><small>Cần xem</small></button>
-                            : <><b>{q3(v)} {unitText(r)}</b>{pr?.unitPrice != null && p && v != null && <span className="small muted" style={{ display: "block" }}>{money(lineAmt(pr.unitPrice, r3(v * p.mult), pr.factorMilli))}</span>}</>}</span>
-                        </div>
-                      );
-                    })}
-                    {!parsed.rows.some((r) => shows(r, activeMob)) && <p className="hint">Chi nhánh này không có hàng.</p>}
-                  </div>
-                  <div className="bs-kv t"><span>Tiền hàng chi nhánh</span><span className="num">{colMoney(orderOf(activeMob))}</span></div>
-                </div>
-              )}
-            </div>
-          </Card>
-        </div>
-
-        <aside className="stack min0">
-          <Card title={todo.length ? `Cần xử lý (${model.blocking > 0 ? model.blocking : todo.length})` : "Cần xử lý"}>
-            {todo.length ? <div className="bs-todo">{todo}</div> : <p className="hint" style={{ margin: 0 }}>Không có việc nào — bảng đã sẵn sàng để tạo đơn.</p>}
-          </Card>
-          <Card title="Hạn mức công nợ" actions={<Badge tone={blocked ? "danger" : "ok"}>{cr.overdueCount > 0 ? "Có nợ quá hạn" : over ? "Vượt hạn mức" : "Trong hạn mức"}</Badge>}>
-            <div className="bs-kv"><span className="muted">Nợ hiện tại</span><span className="num">{money(cr.balance)}</span></div>
-            {cr.openOrders > 0 && <div className="bs-kv"><span className="muted">Đơn đang mở chưa xuất hoá đơn</span><span className="num">{money(cr.openOrders)}</span></div>}
-            <div className="bs-kv"><span className="muted">Lô này ({model.orders.length} đơn)</span><span className="num">+ {money(model.total)}</span></div>
-            <div className={"bs-meter" + (over ? " over" : "")}><i style={{ width: pct + "%" }} /></div>
-            <div className="bs-kv t"><span>Sau lô / hạn mức</span><span className="num">{money(after)} / {money(cr.creditLimit)}</span></div>
-            <p className="hint" style={{ margin: "6px 0 0" }}>{blocked ? "Cả lô sẽ chờ chủ cửa hàng duyệt, chưa giữ hàng." : "Kiểm trên tổng cả lô — vượt thì cả lô chờ chủ duyệt."}</p>
-          </Card>
-          <Card title={`Sẽ tạo ${model.orders.length} đơn`} actions={<span className="hint">mỗi chi nhánh 1 đơn</span>}>
-            <div className="bs-brl">
-              {model.orders.map((o) => <div key={o.col.index}><span>{parsed.addresses.find((a) => a.id === o.addressId)?.label}</span><span className="num">{o.lineCount} mặt hàng · {colMoney(o)}</span></div>)}
-              {!model.orders.length && <p className="hint" style={{ margin: 0 }}>Chưa chi nhánh nào có hàng.</p>}
-            </div>
-          </Card>
-        </aside>
-      </div>
-
-      {image && (
-        <Card title="Ảnh khách gửi" actions={<Button variant="ghost" size="sm" aria-expanded={showImg} onClick={() => setShowImg(!showImg)}>{showImg ? "Thu gọn" : "Xem ảnh"}</Button>}>
-          <div className="hint" style={{ marginBottom: showImg ? "var(--s-2)" : 0 }}>Đọc xong trong {image.seconds} giây · hôm nay đã đọc {image.usedToday}/{image.dailyLimit} ảnh · ảnh chỉ nằm trên máy này, không được lưu.</div>
-          {showImg && (
-            <div className={"bi-thumb" + (bigImg ? " big" : "")}>
-              <img src={image.src} alt="Ảnh bảng khách gửi" />
-              <button className="bs-linkbtn bi-zoom" onClick={() => setBigImg(!bigImg)}>{bigImg ? "Thu nhỏ" : "Phóng to"}</button>
-            </div>
-          )}
-          {image.warnings.length > 0 && <div className="bs-todo" style={{ marginTop: "var(--s-2)" }}>{image.warnings.slice(0, 3).map((w, i) => <div key={i} className="i"><i>ⓘ</i><span>{w}</span></div>)}</div>}
+      {todo.length > 0 && (
+        <Card padding={3} variant={model.blocking > 0 ? "orange" : "muted"}>
+          <VStack gap={2} data-testid="bs-todo">
+            <Heading level={6}>Cần xử lý ({model.blocking > 0 ? model.blocking : todo.length})</Heading>
+            {todo.map((t) => <HStack key={t.key} gap={2} align="start"><Badge variant={t.info ? "neutral" : "warning"} label={t.info ? "Lưu ý" : "Cần làm"} />{t.node}</HStack>)}
+          </VStack>
         </Card>
       )}
+
+      <Card padding={3}>
+        <VStack gap={3}><Heading level={5}>Hàng × chi nhánh</Heading>{nho ? mob : grid}</VStack>
+      </Card>
+
+      <Grid columns={{ minWidth: 300, repeat: "fit" }} gap={3}>
+        <Card padding={3}>
+          <VStack gap={2}>
+            <HStack justify="between" align="center" gap={2}><Heading level={6}>Hạn mức công nợ</Heading><Badge variant={blocked ? "error" : "success"} label={cr.overdueCount > 0 ? "Có nợ quá hạn" : over ? "Vượt hạn mức" : "Trong hạn mức"} /></HStack>
+            <HStack justify="between"><Text type="supporting">Nợ hiện tại</Text><Text hasTabularNumbers>{money(cr.balance)}</Text></HStack>
+            {cr.openOrders > 0 && <HStack justify="between"><Text type="supporting">Đơn đang mở chưa xuất hoá đơn</Text><Text hasTabularNumbers>{money(cr.openOrders)}</Text></HStack>}
+            <HStack justify="between"><Text type="supporting">Lô này ({model.orders.length} đơn)</Text><Text hasTabularNumbers>+ {money(model.total)}</Text></HStack>
+            <ProgressBar label="Hạn mức đã dùng" isLabelHidden value={pct} variant={over ? "error" : pct > 85 ? "warning" : "success"} />
+            <HStack justify="between"><Text weight="semibold">Sau lô / hạn mức</Text><Text weight="semibold" hasTabularNumbers>{money(after)} / {money(cr.creditLimit)}</Text></HStack>
+            <Text type="supporting" size="xsm">{blocked ? "Cả lô sẽ chờ chủ cửa hàng duyệt, chưa giữ hàng." : "Kiểm trên tổng cả lô — vượt thì cả lô chờ chủ duyệt."}</Text>
+          </VStack>
+        </Card>
+        <Card padding={3}>
+          <VStack gap={2} data-testid="bs-brl">
+            <HStack justify="between" align="center" gap={2}><Heading level={6}>Sẽ tạo {model.orders.length} đơn</Heading><Text type="supporting" size="xsm">mỗi chi nhánh 1 đơn</Text></HStack>
+            {model.orders.map((o) => <HStack key={o.col.index} justify="between" gap={2}><Text>{parsed.addresses.find((a) => a.id === o.addressId)?.label}</Text><Text hasTabularNumbers>{o.lineCount} mặt hàng · {colMoney(o)}</Text></HStack>)}
+            {!model.orders.length && <Text type="supporting">Chưa chi nhánh nào có hàng.</Text>}
+          </VStack>
+        </Card>
+        {image && (
+          <Card padding={3}>
+            <VStack gap={2}>
+              <HStack justify="between" align="center" gap={2}><Heading level={6}>Ảnh khách gửi</Heading><Button label={showImg ? "Thu gọn" : "Xem ảnh"} variant="ghost" size="sm" aria-expanded={showImg} onClick={() => setShowImg(!showImg)} /></HStack>
+              <Text type="supporting" size="xsm">Đọc xong trong {image.seconds} giây · hôm nay đã đọc {image.usedToday}/{image.dailyLimit} ảnh · ảnh chỉ nằm trên máy này, không được lưu.</Text>
+              {showImg && (
+                <VStack gap={1}>
+                  <img src={image.src} alt="Ảnh bảng khách gửi" width={bigImg ? 900 : 360} />
+                  <Button label={bigImg ? "Thu nhỏ" : "Phóng to"} variant="ghost" size="sm" onClick={() => setBigImg(!bigImg)} />
+                </VStack>
+              )}
+              {image.warnings.slice(0, 3).map((w, i) => <Text key={i} type="supporting" size="xsm">{w}</Text>)}
+            </VStack>
+          </Card>
+        )}
+      </Grid>
 
       {image && reviewKey && (() => {
         const row = parsed.rows.find((r) => r.line === reviewKey.line);
@@ -533,49 +564,64 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
         );
       })()}
 
-      <ProductPicker open={pickLine != null} onClose={() => setPickLine(null)} title={`Chọn sản phẩm cho “${parsed.rows.find((r) => r.line === pickLine)?.name ?? ""}”`}
+      <ProductPickDialog open={pickLine != null} onClose={() => setPickLine(null)} title={`Chọn sản phẩm cho “${parsed.rows.find((r) => r.line === pickLine)?.name ?? ""}”`}
         onPick={(p) => { if (pickLine != null) pickProduct(pickLine, p); setPickLine(null); }} />
-      <Sheet open={quickLine != null} onClose={() => setQuickLine(null)} title={`Tạo sản phẩm “${parsed.rows.find((r) => r.line === quickLine)?.name ?? ""}”`}>
-        {quickLine != null && (() => {
-          const row = parsed.rows.find((r) => r.line === quickLine)!;
-          return <QuickProduct initialName={row.name} initialUnit={guessStored(row.unit)} customerId={customerId} onCancel={() => setQuickLine(null)}
-            onCreated={async (np) => { setQuickLine(null); reloadCatalog(); await assign(row, np.id, np.name, true); }} />;
-        })()}
-      </Sheet>
+      {quickLine != null && (() => {
+        const row = parsed.rows.find((r) => r.line === quickLine)!;
+        return (
+          <FormDialog title={`Tạo sản phẩm “${row.name}”`} onClose={() => setQuickLine(null)} width={520} footer={<HStack justify="end"><Button label="Đóng" variant="ghost" onClick={() => setQuickLine(null)} /></HStack>}>
+            <QuickProduct initialName={row.name} initialUnit={guessStored(row.unit)} customerId={customerId} onCancel={() => setQuickLine(null)}
+              onCreated={async (np) => { setQuickLine(null); reloadCatalog(); await assign(row, np.id, np.name, true); }} />
+          </FormDialog>
+        );
+      })()}
 
-      <Sheet open={!!addCol} onClose={() => setAddCol(null)} title="Thêm chi nhánh cho khách"
-        footer={<><Button variant="ghost" onClick={() => setAddCol(null)}>Đóng</Button><Button disabled={!addCol || addCol.label.trim().length < 1 || addCol.address.trim().length < 3} onClick={saveBranch}>Thêm chi nhánh</Button></>}>
-        {addCol && <div className="stack">
-          <Input label="Tên chi nhánh" value={addCol.label} onChange={(e) => setAddCol({ ...addCol, label: e.target.value })} />
-          <Input label="Địa chỉ giao" value={addCol.address} placeholder="Số nhà, đường, quận…" onChange={(e) => setAddCol({ ...addCol, address: e.target.value })} autoFocus />
-          <p className="hint">Tạo địa chỉ giao mới cho khách; cột “{addCol.col.header}” sẽ được nhớ cho lần sau.</p>
-        </div>}
-      </Sheet>
+      {addCol && (
+        <FormDialog title="Thêm chi nhánh cho khách" onClose={() => setAddCol(null)} width={480}
+          footer={<HStack gap={2} justify="end"><Button label="Đóng" variant="ghost" onClick={() => setAddCol(null)} /><Button label="Thêm chi nhánh" variant="primary" isDisabled={addCol.label.trim().length < 1 || addCol.address.trim().length < 3} onClick={saveBranch} /></HStack>}>
+          <VStack gap={3}>
+            <TextInput label="Tên chi nhánh" value={addCol.label} onChange={(v) => setAddCol({ ...addCol, label: v })} />
+            <TextInput label="Địa chỉ giao" value={addCol.address} placeholder="Số nhà, đường, quận…" onChange={(v) => setAddCol({ ...addCol, address: v })} hasAutoFocus />
+            <Text type="supporting" size="sm">Tạo địa chỉ giao mới cho khách; cột “{addCol.col.header}” sẽ được nhớ cho lần sau.</Text>
+          </VStack>
+        </FormDialog>
+      )}
 
-      <Sheet open={!!dup} onClose={() => setDup(null)} title="Đã có lô đơn cho ngày này"
-        footer={<><Button variant="ghost" onClick={() => setDup(null)}>Đóng</Button><Button loading={submitting} onClick={() => submit(true)}>Vẫn tạo lô mới</Button></>}>
-        <div className="stack">
-          <p style={{ margin: 0 }}>Khách này đã có lô đơn giao ngày {ymd(deliveryDate)}. Có thể bạn đang dán lại cùng một bảng.</p>
-          {(dup ?? []).map((b: any) => <div key={b.id} className="card flat row between"><span><b>{b.id}</b> <span className="muted small">{b.orderCount} đơn · {money(b.total)}</span></span>{openBatch ? <Button size="sm" variant="ghost" onClick={() => openBatch(b.id)}>Xem lô</Button> : <Lnk to={`/b2b-orders/bulk?tab=batches&open=${b.id}`}>Xem lô</Lnk>}</div>)}
-        </div>
-      </Sheet>
-    </div>
+      {dup && (
+        <FormDialog title="Đã có lô đơn cho ngày này" onClose={() => setDup(null)} width={520}
+          footer={<HStack gap={2} justify="end"><Button label="Đóng" variant="ghost" onClick={() => setDup(null)} /><Button label="Vẫn tạo lô mới" variant="primary" isLoading={submitting} onClick={() => submit(true)} /></HStack>}>
+          <VStack gap={3}>
+            <Text>Khách này đã có lô đơn giao ngày {ymd(deliveryDate)}. Có thể bạn đang dán lại cùng một bảng.</Text>
+            {dup.map((b: any) => (
+              <Card key={b.id} padding={3}><HStack justify="between" align="center" gap={2}><Text><Text weight="semibold">{b.id}</Text> <Text type="supporting" size="sm">{b.orderCount} đơn · {money(b.total)}</Text></Text>
+                <Button size="sm" variant="ghost" label="Xem lô" onClick={() => (openBatch ? openBatch(b.id) : navigate(`/b2b-orders/bulk?tab=batches&open=${b.id}`))} /></HStack></Card>
+            ))}
+          </VStack>
+        </FormDialog>
+      )}
+    </VStack>
   );
 }
 
 function Result({ done, parsed, onAgain, onOpen }: { done: Created; parsed: Parsed | null; onAgain: () => void; onOpen?: (id: string) => void }) {
   const label = (id: number) => parsed?.addresses.find((a) => a.id === id)?.label ?? `#${id}`;
   return (
-    <Card title={done.creditBlocked ? "Lô đã tạo — chờ chủ duyệt hạn mức" : `Đã tạo ${done.orders.length} đơn sỉ`}>
-      <div className="bs-result">
+    <Card padding={4}>
+      <VStack gap={3} data-testid="bs-result">
+        <Heading level={4}>{done.creditBlocked ? "Lô đã tạo — chờ chủ duyệt hạn mức" : `Đã tạo ${done.orders.length} đơn sỉ`}</Heading>
         {done.creditBlocked
-          ? <Banner tone="info">Tổng lô {money(done.total)} vượt hạn mức công nợ. Các đơn ở trạng thái “Mới”, chưa giữ hàng. Sau khi chủ cửa hàng duyệt (Duyệt › yêu cầu #{done.approvalId}), mở lô và bấm “Giữ hàng cả lô”.</Banner>
-          : <Banner tone="info">Mã lô <b>{done.batchId}</b> · tổng {money(done.total)}. Hàng đã được giữ theo FEFO; phần thiếu (nếu có) đã vào PO tự động.</Banner>}
-        <div className="bs-detail-orders">
-          {done.orders.map((o) => <div key={o.id}><span><Lnk to={`/b2b-orders/${o.id}`}><b>{o.code}</b></Lnk> <span className="muted small">{label(o.addressId)}</span></span><span className="row"><Badge tone={o.status === "confirmed" ? "ok" : "warn"}>{o.status === "confirmed" ? "Đã giữ hàng" : "Mới"}</Badge><span className="num">{money(o.total)}</span></span></div>)}
-        </div>
-        <div className="row wrap"><Button variant="soft" onClick={onAgain}>Nhập bảng khác</Button>{onOpen ? <Button variant="ghost" onClick={() => onOpen(done.batchId)}>Xem lô {done.batchId}</Button> : <Lnk to={`/b2b-orders/bulk?tab=batches&open=${done.batchId}`} className="btn ghost">Xem lô đã nhập</Lnk>}</div>
-      </div>
+          ? <Banner status="info" title={`Tổng lô ${money(done.total)} vượt hạn mức công nợ`} description={`Các đơn ở trạng thái “Mới”, chưa giữ hàng. Sau khi chủ cửa hàng duyệt (Duyệt › yêu cầu #${done.approvalId}), mở lô và bấm “Giữ hàng cả lô”.`} />
+          : <Banner status="info" title={`Mã lô ${done.batchId} · tổng ${money(done.total)}`} description="Hàng đã được giữ theo FEFO; phần thiếu (nếu có) đã vào PO tự động." />}
+        <VStack gap={2}>
+          {done.orders.map((o) => (
+            <Card key={o.id} padding={3}><HStack justify="between" align="center" gap={2} wrap="wrap">
+              <HStack gap={2} align="center"><Button label={o.code} variant="ghost" size="sm" onClick={() => navigate(`/b2b-orders/${o.id}`)} /><Text type="supporting" size="sm">{label(o.addressId)}</Text></HStack>
+              <HStack gap={2} align="center"><Badge variant={o.status === "confirmed" ? "success" : "warning"} label={o.status === "confirmed" ? "Đã giữ hàng" : "Mới"} /><Text hasTabularNumbers>{money(o.total)}</Text></HStack>
+            </HStack></Card>
+          ))}
+        </VStack>
+        <HStack gap={2} wrap="wrap"><Button label="Nhập bảng khác" onClick={onAgain} />{onOpen ? <Button label={`Xem lô ${done.batchId}`} variant="ghost" onClick={() => onOpen(done.batchId)} /> : <Button label="Xem lô đã nhập" variant="ghost" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${done.batchId}`)} />}</HStack>
+      </VStack>
     </Card>
   );
 }

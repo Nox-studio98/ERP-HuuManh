@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Card } from "@astryxdesign/core/Card";
 import { get, items } from "../../../api";
 import { q3 } from "../kit";
@@ -12,7 +13,7 @@ import { FormDialog, HStack, VStack } from "../../donsi/kit";
 import type { ProductLite } from "../kit";
 
 /** Hộp thoại chọn hàng hoá (tìm theo tên/mã). `open` false thì không dựng. */
-export function ProductPickDialog({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (p: ProductLite) => void }) {
+export function ProductPickDialog({ open, onClose, onPick, title = "Chọn hàng hoá" }: { open: boolean; onClose: () => void; onPick: (p: ProductLite) => void; title?: string }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);
   const [rows, setRows] = useState<ProductLite[] | null>(null);
@@ -24,7 +25,7 @@ export function ProductPickDialog({ open, onClose, onPick }: { open: boolean; on
   }, [dq, open]);
   if (!open) return null;
   return (
-    <FormDialog title="Chọn hàng hoá" onClose={onClose} width={520} footer={<HStack justify="end"><Button label="Đóng" variant="ghost" onClick={onClose} /></HStack>}>
+    <FormDialog title={title} onClose={onClose} width={520} footer={<HStack justify="end"><Button label="Đóng" variant="ghost" onClick={onClose} /></HStack>}>
       <VStack gap={2}>
         <TextInput label="Tìm hàng" startIcon="search" hasClear value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" hasAutoFocus />
         {rows === null ? <Text type="supporting">Đang tải…</Text> : rows.map((p) => (
@@ -50,5 +51,21 @@ export function ReasonDialog({ title, label = "Lý do", confirm, danger, onClose
         onClick={async () => { setBusy(true); try { await onSubmit(reason.trim()); } catch { /* đã báo lỗi */ } finally { setBusy(false); } }} /></HStack>}>
       <VStack gap={3}>{children}<TextInput label={label} value={reason} onChange={setReason} hasAutoFocus /></VStack>
     </FormDialog>
+  );
+}
+
+/** Gợi ý thêm đơn vị khi ĐVT khách ghi chưa quy đổi được (1 <đơn vị> = ? <đơn vị chính>). */
+export function UnitFixAx({ text, unitText, baseUnit, canUnit, onAdd }: { text: string; unitText: string; baseUnit: string; canUnit: boolean; onAdd: (f: number) => void }) {
+  const [v, setV] = useState<number | null>(null);
+  return (
+    <VStack gap={1}>
+      <Text size="xsm" weight="semibold">{text}</Text>
+      {canUnit ? (
+        <HStack gap={2} wrap="wrap" align="end">
+          <NumberInput label={`1 ${unitText} = ? ${unitLabel(baseUnit)}`} value={v ?? undefined} onChange={(x: number | null) => setV(x)} min={0} step={0.1} width={160} />
+          <Button size="sm" label="Thêm đơn vị" isDisabled={!(Number(v) > 0)} onClick={() => onAdd(Number(v))} />
+        </HStack>
+      ) : <Text type="supporting" size="xsm">Nhờ quản lý thêm đơn vị, hoặc bỏ dòng / chọn sản phẩm khác.</Text>}
+    </VStack>
   );
 }
