@@ -24,3 +24,8 @@
 - Sửa CSS: chữ trắng trên nút chính Astryx (app.css không còn đè màu).
 - Không chạy E2E (chủ quyết bỏ).
 - Việc của chủ: tạo release v1.2.0 trên GitHub, duyệt deploy-production, kiểm production.
+
+## Đợt hoàn thiện (1/12/2026 tối)
+- #48 đã gộp: hoàn tiền trả hàng sỉ trong một batch; chiết khấu gửi MISA sau công tắc `einvoice.misa_send_discount` (mặc định tắt — chủ bật sau khi MISA xác nhận tên trường).
+- Đang: E2E toàn bộ trên main (nhánh claude/e2e-main); Bán sỉ hoàn thiện (nhánh claude/don-si-hoan-thien).
+- Hàng đợi: Giao dịch & NCC (nhập dòng phiếu nhập từ Excel/ảnh); Website (danh mục ~240 kB, CLS 0,11, preload font, seed demo lẫn trái cây).
