@@ -31,7 +31,7 @@ const OldDebts = lazy(() => import("../b2b/DebtsOld"));
 /** Công nợ: Phải thu của công ty mẹ theo chi nhánh + thu nợ QR (giao diện mới); các tab khác (phải trả, phiếu thu/chi, nhắc nợ, điều chỉnh, số dư đầu kỳ) giữ màn cũ. */
 export default function Debts() {
   const sp = new URLSearchParams(useSearch());
-  const [view, setView] = useState(sp.get("view") === "khac" || (sp.get("statement") ?? "").startsWith("supplier") ? "khac" : "thu");
+  const [view, setView] = useState(sp.get("view") === "khac" || sp.get("statement") ? "khac" : "thu");
   if (view === "khac") return (
     <VStack gap={2}>
       <HStack padding={3}><SegmentedControl label="Loại công nợ" value={view} onChange={(v) => { setView(v); setQuery({ view: v === "khac" ? "khac" : undefined }); }} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label="Phải trả, phiếu thu/chi, nhắc nợ, điều chỉnh" /></SegmentedControl></HStack>

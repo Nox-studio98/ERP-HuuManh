@@ -96,6 +96,13 @@ export default function BulkImport() {
     try { setCustomer(await get(`/customers/${c.id}`)); } catch { setCustomer(null); }
   };
   useEffect(() => { setBar(null); setStep(1); }, [source, tab]);
+  // Vào từ màn tạo đơn: điền sẵn khách, ngày giao, nguồn (?customerId=&date=&src=chat|image|sheet)
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const d = q.get("date"); if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    const sr = q.get("src"); if (sr && SOURCES.some((x) => x.id === sr)) setSource(sr as SourceId);
+    const cid = Number(q.get("customerId")); if (cid) pickCustomer({ id: cid, name: "" });
+  }, []); // eslint-disable-line
 
   const addrs = (customer?.addresses ?? []).filter((a: any) => a.active);
   const addrId = addr || String(addrs.find((a: any) => a.isDefault)?.id ?? addrs[0]?.id ?? "");

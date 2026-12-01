@@ -119,6 +119,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
 
   const addProduct = async (p: ProductLite, qty = 0) => {
     const g = await lineFor(p, { groupId: cust?.customerGroupId, customerId: cust?.id }, { qty });
+    if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested; // hàng chưa có bảng giá: dùng giá gợi ý từ giá nhập
     setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, { ...g, disc: 0, note: "" }] } : x)));
   };
   const dat = (i: number, p: Partial<FLine>) => set({ lines: t.lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
@@ -264,7 +265,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
             <Card key={r.l.key} padding={3}><VStack gap={2}>
               <HStack justify="between"><Text weight="semibold">{r.l.product.name}</Text><IconButton label="Xoá" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(r.i)} /></HStack>
               <Text type="supporting" size="xsm">{vnd(gridPrice(r.l))}/{unitLabel(r.l.unit)} · thuế {VAT_OPTIONS.find((o) => o.v === r.l.vatRateBp)?.label}</Text>
-              <HStack gap={2} align="end"><NumberInput label={`Số lượng (${unitLabel(r.l.unit)})`} size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={150} /><Text hasTabularNumbers weight="semibold">{vnd(lineNet(r.l))}</Text></HStack>
+              <HStack gap={2} align="end"><NumberInput label="Số lượng" size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={150} /><Text hasTabularNumbers weight="semibold">{vnd(lineNet(r.l))}</Text></HStack>
             </VStack></Card>))}</VStack>
         ) : <Table<R> data={rows as R[]} columns={cols} idKey="i" density="compact" emptyState={<Text>Chưa có hàng. Gõ mã hoặc tên hàng ở ô trên.</Text>} />}
         <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
@@ -284,16 +285,20 @@ function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () =
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);
   const [sel, setSel] = useState<string[]>([]);
+  const known = useRef(new Map<string, ProductLite>()); // nhớ hàng đã thấy để chọn xuyên qua nhiều lần tìm
   const r = useAsync(() => (open ? get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((x) => items<ProductLite>(x)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dq, open]);
-  useEffect(() => { if (open) { setSel([]); setQ(""); } }, [open]);
+  useEffect(() => { if (open) { setSel([]); setQ(""); known.current.clear(); } }, [open]);
+  (r.data ?? []).forEach((p) => known.current.set(String(p.id), p));
+  const shown = new Map((r.data ?? []).map((p) => [String(p.id), p] as const));
+  for (const k of sel) if (!shown.has(k) && known.current.has(k)) shown.set(k, known.current.get(k)!);
   const noi = (
     <VStack gap={3}>
       <Heading level={4}>Chọn hàng cho đơn</Heading>
       <TextInput label="Tìm hàng" isLabelHidden startIcon="search" value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" width="100%" />
       <CheckboxList label="Hàng" isLabelHidden value={sel} onChange={setSel}>
-        {(r.data ?? []).map((p) => <CheckboxListItem key={p.id} value={String(p.id)} label={`${p.name}${p.sku ? " · " + p.sku : ""}${have.has(p.id) ? " (đã có trong đơn)" : ""}`} />)}
+        {[...shown.values()].map((p) => <CheckboxListItem key={p.id} value={String(p.id)} label={`${p.name}${p.sku ? " · " + p.sku : ""}${have.has(p.id) ? " (đã có trong đơn)" : ""}`} />)}
       </CheckboxList>
-      <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label={`Thêm ${sel.length} hàng`} variant="primary" isDisabled={!sel.length} onClick={() => { onAdd((r.data ?? []).filter((p) => sel.includes(String(p.id)))); onClose(); }} /></HStack>
+      <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label={`Thêm ${sel.length} hàng`} variant="primary" isDisabled={!sel.length} onClick={() => { onAdd(sel.map((k) => known.current.get(k)!).filter(Boolean)); onClose(); }} /></HStack>
     </VStack>
   );
   return nho ? <BottomSheet isOpen={open} onOpenChange={(o) => !o && onClose()} label="Chọn hàng" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
