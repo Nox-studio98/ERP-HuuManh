@@ -101,6 +101,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "remind.days_before_due", group: "Công nợ", label: "Nhắc nợ trước hạn", help: "Nhắc khách sỉ trước ngày đến hạn bao nhiêu ngày.", type: "int", unit: "ngày", min: 0, max: 60 },
   { key: "einvoice.provider", group: "Công nợ", label: "Nhà cung cấp hoá đơn điện tử", help: "fake = chạy thử; misa chỉ chọn được khi đã cấu hình kết nối MISA (secrets). Có thể đổi thêm ở màn Tích hợp.", type: "enum", options: o(["fake", "Chạy thử (fake)"], ["misa", "MISA"]) },
   { key: "einvoice.auto_issue_b2b", group: "Công nợ", label: "Tự phát hành hoá đơn điện tử khi xuất hoá đơn sỉ", help: "Bật: phát hành HĐĐT tự động cho hoá đơn B2B.", type: "bool" },
+  { key: "einvoice.misa_send_discount", group: "Công nợ", label: "Gửi chiết khấu dòng/đơn sang MISA", help: "Gửi chiết khấu dòng/đơn sang MISA (DiscountRate, DiscountAmount, AmountAfterDiscount, TotalSaleAmount, TotalDiscountAmount). Chỉ bật khi đã xác nhận với MISA đúng tên trường. Tắt: gửi như cũ (Amount = số sau chiết khấu, không có trường chiết khấu).", type: "bool" },
 
   // ===== Online/website =====
   { key: "online.weight_tolerance_bp", group: "Online/website", label: "Dung sai lệch cân đơn online", help: "Lệch cân trong mức này thì tự chấp nhận; vượt thì khách phải xác nhận lại.", type: "bp", min: 0, max: 10000 },

@@ -45,6 +45,7 @@ export function headerVatRateName(inv: EInvoiceDoc) {
 
 /** Ánh xạ hoá đơn nội bộ → JSON kiểu meInvoice. [Cần xác nhận với tài liệu MISA] toàn bộ tên trường. */
 export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reason?: string) {
+  const totalDiscount = inv.lines.reduce((s, l) => s + (l.discount ?? 0), 0);
   return {
     RefID: inv.code, // khoá idempotency phía MISA (số nội bộ) — [Cần xác nhận với tài liệu MISA]
     InvoiceDate: ymd(inv.issueDate), // [Cần xác nhận với tài liệu MISA]
@@ -56,7 +57,9 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
     BuyerTaxCode: inv.buyerTaxCode ?? "",
     BuyerAddress: inv.buyerAddress ?? "",
     BuyerEmail: inv.buyerEmail ?? "",
-    TotalAmountWithoutVAT: inv.subtotal,
+    TotalAmountWithoutVAT: inv.subtotal, // tổng thành tiền SAU chiết khấu, trước thuế (= subtotal của hoá đơn ERP)
+    // Chiết khấu (chỉ khi hoá đơn có chiết khấu — hoá đơn không chiết khấu giữ nguyên payload cũ). [Cần xác nhận với tài liệu MISA]
+    ...(totalDiscount !== 0 ? { TotalSaleAmount: inv.subtotal + totalDiscount, TotalDiscountAmount: totalDiscount } : {}),
     VATRateName: headerVatRateName(inv), // [Cần xác nhận với tài liệu MISA] (KCT / 0% / 5% / 8% / 10% / nhiều mức)
     TotalVATAmount: inv.vatAmount,
     TotalAmount: inv.total,
@@ -76,7 +79,12 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
       UnitName: l.unit,
       Quantity: l.qtyMilli / 1000,
       UnitPrice: l.unitPrice,
-      Amount: l.amount,
+      // Dòng có chiết khấu: Amount = tiền hàng TRƯỚC chiết khấu (= Quantity × UnitPrice), AmountAfterDiscount = sau chiết khấu (cơ sở tính thuế).
+      // Chiết khấu cả đơn đã được ERP chia vào từng dòng nên cũng hiện ở DiscountAmount của dòng. Dòng không chiết khấu: như cũ. [Cần xác nhận với tài liệu MISA]
+      Amount: l.discount ? l.amount + l.discount : l.amount,
+      ...(l.discount
+        ? { DiscountRate: Math.round((l.discount * 10000) / (l.amount + l.discount)) / 100, DiscountAmount: l.discount, AmountAfterDiscount: l.amount }
+        : {}),
       VATRateName: l.vatRateBp != null ? vatName(l.vatRateBp) : vatName(inv.vatRateBp),
       VATAmount: l.vatAmount != null ? l.vatAmount : inv.subtotal ? Math.round((l.amount * inv.vatAmount) / inv.subtotal) : 0,
     })),

@@ -4,7 +4,9 @@ export interface EInvoiceLine {
   unit: string;
   qtyMilli: number; // milli đơn vị `unit`
   unitPrice: number; // VND / đơn vị chính (theo bảng invoice_lines)
-  amount: number; // thành tiền (có thể âm với hoá đơn điều chỉnh giảm)
+  amount: number; // thành tiền SAU chiết khấu (có thể âm với hoá đơn điều chỉnh giảm); thuế tính trên số này
+  /** Chiết khấu của dòng (VND, cùng dấu với `amount`; gồm cả phần chiết khấu cả đơn đã chia vào dòng). Bỏ trống / 0 = không chiết khấu. Tiền hàng trước chiết khấu = amount + discount. */
+  discount?: number;
   /** Hoá đơn tính thuế theo dòng: thuế suất (bp, -1 = KCT) và tiền thuế của dòng. Bỏ trống = suy từ thuế suất cấp hoá đơn. */
   vatRateBp?: number;
   vatAmount?: number;

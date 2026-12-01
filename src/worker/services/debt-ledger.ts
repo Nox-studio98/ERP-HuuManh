@@ -155,6 +155,13 @@ export interface PaymentInput {
   idempotencyKey?: string | null;
   /** Câu lệnh thêm vào CÙNG batch (vd. SePay: gắn sự kiện giao dịch); chỉ dùng cho phiếu ghi ngay (không chờ duyệt). */
   extra?: D1PreparedStatement[];
+  /**
+   * Câu lệnh chạy ĐẦU batch, cùng một giao dịch với phiếu chi (vd. trả hàng sỉ: phiếu trả + hoá đơn điều chỉnh rồi mới chi hoàn tiền).
+   * Kèm `pendingCredit` = số dư có sẽ phát sinh từ các câu lệnh đó, để kiểm "hoàn ≤ số dư có" trước khi chúng được ghi;
+   * chốt chặn SQL trong batch (đặt SAU `before`) vẫn kiểm lại với số liệu thật.
+   */
+  before?: D1PreparedStatement[];
+  pendingCredit?: number;
 }
 
 export async function paymentResult(db: D1Database, paymentId: number) {
@@ -196,7 +203,7 @@ export async function createPayment(c: Ctx, input: PaymentInput) {
   if (refundToCustomer) {
     if (input.allocations?.length) throw new AppError(422, "allocation_invalid", "Hoàn tiền dư có cho khách không gạch vào hoá đơn");
     const credit = await customerInvoiceCredit(db, input.partnerId);
-    if (input.amount > credit) throw new AppError(422, "refund_exceeds_credit", `Số hoàn vượt số dư có của khách (${credit}đ)`, { credit });
+    if (input.amount > credit + (input.pendingCredit ?? 0)) throw new AppError(422, "refund_exceeds_credit", `Số hoàn vượt số dư có của khách (${credit}đ)`, { credit });
   }
   const docs = refundToCustomer ? [] : await openDocs(db, input.partnerType, input.partnerId, true);
   const plan = refundToCustomer
@@ -215,6 +222,7 @@ export async function createPayment(c: Ctx, input: PaymentInput) {
   if (gate.needApproval) {
     if (input.bankTxnId) throw new AppError(422, "approval_required", "Khoản chi vượt ngưỡng duyệt không gắn trực tiếp giao dịch ngân hàng được");
     await db.batch([
+      ...(input.before ?? []),
       ...(input.idempotencyKey ? [onceStmt(db, "debt.payment", input.idempotencyKey)] : []),
       ...creditGuard,
       db
@@ -240,6 +248,7 @@ export async function createPayment(c: Ctx, input: PaymentInput) {
 
   const vCode = await nextCode(db, input.direction === "in" ? PREFIX.cashIn : PREFIX.cashOut);
   const stmts: D1PreparedStatement[] = [
+    ...(input.before ?? []),
     // Chốt chặn đồng thời (audit #5): khoá idempotency + giao dịch ngân hàng phải còn 'unmatched'. Gạch vượt nợ do trigger 0008 chặn → rollback cả batch (không còn phiếu mồ côi).
     ...(input.idempotencyKey ? [onceStmt(db, "debt.payment", input.idempotencyKey)] : []),
     ...(input.bankTxnId ? [assertStmt(db, "bank.match", `SELECT status = 'unmatched' FROM bank_transactions WHERE id = ?`, [input.bankTxnId])] : []),
