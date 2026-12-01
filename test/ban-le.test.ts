@@ -325,3 +325,20 @@ describe("P4: sắp xếp hoá đơn", () => {
     expect(next.items[0].id).toBeGreaterThan(asc.items[1].id);
   });
 });
+
+describe("Ví điện tử trên POS", () => {
+  it("thanh toán một phần bằng ví: ghi payment vào quỹ ví (không phải quỹ tiền mặt), thấy trong tổng kết ca; tiền thừa chỉ từ tiền mặt", async () => {
+    await db().prepare(`INSERT OR IGNORE INTO funds(id, store_id, code, name, type) VALUES (918, 1, 'VI-TEST', 'Ví điện tử thử', 'ewallet')`).run();
+    await db().prepare(`UPDATE funds SET active = 0 WHERE type = 'ewallet' AND id <> 918`).run();
+    const o = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), lines: [line(1)], payments: [{ method: "cash", amount: 40000 }, { method: "ewallet", amount: 60000 }] });
+    expect(o.status).toBe(201);
+    const pays = (await db().prepare(`SELECT method, amount, fund_id FROM payments WHERE order_id = ? ORDER BY id`).bind(o.body.id).all()).results as any[];
+    expect(pays.find((p) => p.method === "ewallet")).toMatchObject({ amount: 60000, fund_id: 918 });
+    expect(pays.find((p) => p.method === "cash")!.fund_id).not.toBe(918);
+    const sum = await api("cashier", "GET", `${V}/shifts/${cashierShift}/summary`);
+    expect(sum.body.byPayment.find((r: any) => r.method === "ewallet")?.net).toBeGreaterThanOrEqual(60000);
+    // thanh toán ví vượt tổng: máy chủ từ chối (chỉ tiền mặt được thừa)
+    const over = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), lines: [line(1)], payments: [{ method: "ewallet", amount: 150000 }] });
+    expect(over.status).toBe(422);
+  });
+});

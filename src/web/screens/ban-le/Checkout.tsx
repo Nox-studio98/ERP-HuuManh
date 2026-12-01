@@ -1,7 +1,7 @@
 // M5/M6: hộp thoại thanh toán nhiều phương thức (Astryx) — bảng phương thức cố định, gợi ý mệnh giá, tiền thừa,
 // khuyến mãi tự động / voucher / đổi điểm (xem trước ở máy chủ), ghi nợ, VietQR chờ tự xác nhận. Nghiệp vụ giữ nguyên bản CheckoutSheet cũ.
 import { useEffect, useRef, useState } from "react";
-import { Banknote, CreditCard, Gift, Landmark, QrCode } from "lucide-react";
+import { Banknote, CreditCard, Gift, Landmark, QrCode, Wallet } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -34,6 +34,7 @@ const ROWS: { m: string; label: string; icon: typeof Banknote }[] = [
   { m: "qr", label: "QR", icon: QrCode },
   { m: "transfer", label: "Chuyển khoản", icon: Landmark },
   { m: "card", label: "Thẻ", icon: CreditCard },
+  { m: "ewallet", label: "Ví điện tử", icon: Wallet },
 ];
 
 function Row({ k, v, strong, tone, testid }: { k: string; v: string; strong?: boolean; tone?: "accent" | "danger"; testid?: string }) {
