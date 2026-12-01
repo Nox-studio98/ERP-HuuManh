@@ -32,7 +32,7 @@ const Approvals = lazy(() => import("./screens/Approvals"));
 const Users = lazy(() => import("./screens/Users"));
 const Settings = lazy(() => import("./screens/Settings"));
 const Customers = lazy(() => import("./screens/b2b/Customers"));
-const Quotes = lazy(() => import("./screens/b2b/Quotes"));
+const Quotes = lazy(() => import("./screens/donsi/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
 const MessageTemplates = lazy(() => import("./screens/donsi/Zalo").then((m) => ({ default: m.MessageTemplates })));
 const Delivery = lazy(() => import("./screens/donsi/Delivery"));

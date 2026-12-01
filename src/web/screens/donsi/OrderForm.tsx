@@ -29,11 +29,12 @@ import { toast } from "../../components/toast";
 import { useAsync, useDebounced } from "../../components/ui";
 import { gridAmount, gridPrice, gridTotals, lineFor, VAT_OPTIONS, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
+import Nguon from "./Nguon";
 import { HStack, VStack, Tien, Trang, useNarrow, vnd } from "./kit";
 
 type FLine = GridLine & { disc: number; note: string };
 type Tab = {
-  key: string; orderId?: number; status?: string; customerId: string; addressId: string; date: string; window: string; note: string; discount: number; discountReason: string; lines: FLine[]; uuid: string;
+  key: string; orderId?: number; status?: string; customerId: string; addressId: string; date: string; window: string; quoteId?: number; note: string; discount: number; discountReason: string; lines: FLine[]; uuid: string;
 };
 const newTab = (over: Partial<Tab> = {}): Tab => ({ key: Math.random().toString(36).slice(2, 8), customerId: "", addressId: "", date: todayVN(1), window: "", note: "", discount: 0, discountReason: "", lines: [], uuid: uuid(), ...over });
 
@@ -63,6 +64,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const [tim, setTim] = useState("");
   const dtim = useDebounced(tim, 200);
   const [picker, setPicker] = useState(false);
+  const [nguon, setNguon] = useState(false);
   const [busy, setBusy] = useState(false);
   const [block, setBlock] = useState<any>(null);
   const [err, setErr] = useState("");
@@ -134,7 +136,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
     return "";
   };
   const body = () => ({
-    customerId: Number(t.customerId), addressId: Number(t.addressId), deliveryDate: t.date, deliveryWindow: t.window || undefined, note: t.note || undefined,
+    customerId: Number(t.customerId), addressId: Number(t.addressId), deliveryDate: t.date, ...(t.quoteId ? { quoteId: t.quoteId } : {}), deliveryWindow: t.window || undefined, note: t.note || undefined,
     lines: t.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
     ...(t.discount > 0 ? { orderDiscount: t.discount } : {}), ...(t.discountReason ? { discountReason: t.discountReason } : {}),
   });
@@ -258,7 +260,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         )}
         <HStack gap={2} wrap="wrap">
           <Button label="Nhập từ ảnh · Zalo · Excel" size="sm" icon={<ImageUp size={16} />} onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)} />
-          <Button label="Từ báo giá" size="sm" icon={<FileText size={16} />} onClick={() => navigate(`/quotes${t.customerId ? `?customerId=${t.customerId}` : ""}`)} />
+          <Button label="Từ báo giá · sao chép · đơn lặp" size="sm" icon={<FileText size={16} />} onClick={() => setNguon(true)} />
         </HStack>
         {nho ? (
           <VStack gap={2}>{rows.map((r) => (
@@ -275,6 +277,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         </Grid>
       </VStack>
       <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={async (ps) => { for (const p of ps) await addProduct(p); }} />
+      {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: [...t.lines, ...ls.map((l) => ({ ...l, disc: 0, note: "" }))], ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
       <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
     </Trang>
   );
