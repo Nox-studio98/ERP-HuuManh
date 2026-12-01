@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Table, pixel, proportional, useTableSelection, useTableSelectionState, useTableSortable, useTableSortableState, useTableRowExpansion, TableSelectionToolbar } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
@@ -15,12 +15,14 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
-import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList } from "lucide-react";
-import { get, items, put } from "../../api";
+import { Popover } from "@astryxdesign/core/Popover";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge } from "lucide-react";
+import { get, items, post, put } from "../../api";
 import { downloadCsv } from "../../csv";
 import { fmtDay, todayVN } from "../../format";
 import { navigate } from "../../router";
-import { useCan } from "../../store";
+import { useAuth, useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
 import { useAsync } from "../../components/ui";
@@ -29,6 +31,14 @@ import { ZaloSheet } from "./Zalo";
 
 type Row = Record<string, unknown> & { id: number };
 const COT: [string, string][] = [["code", "Mã đơn"], ["customer", "Khách / Chi nhánh"], ["day", "Ngày giao"], ["window", "Khung giờ"], ["status", "Trạng thái"], ["total", "Tổng tiền"], ["paid", "Đã thu"], ["os", "Còn nợ"]];
+const COT_MAC_DINH = COT.map((c) => c[0]).filter((k) => k !== "window");
+const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bộ nhớ bị chặn */ } };
+/** Cột đã chọn nhớ theo người dùng (và theo thiết bị): khoá có id người dùng. */
+const docCot = (key: string): string[] => {
+  try { const v = JSON.parse(lsGet(key) ?? "") as unknown; if (Array.isArray(v)) { const ok = v.filter((k): k is string => COT.some((c) => c[0] === k)); if (ok.length) return ok; } } catch { /* dùng mặc định */ }
+  return COT_MAC_DINH;
+};
 const monthStart = () => todayVN().slice(0, 8) + "01";
 const PERIODS: Record<string, () => { from?: string; to?: string }> = {
   month: () => ({ from: monthStart(), to: todayVN() }), week: () => ({ from: todayVN(-6), to: todayVN() }), today: () => ({ from: todayVN(), to: todayVN() }), all: () => ({}),
@@ -84,7 +94,12 @@ export default function OrderList() {
   const [win, setWin] = useState("");
   const [q, setQ] = useState("");
   const [gom, setGom] = useState("phang");
-  const [cot, setCot] = useState(COT.map((c) => c[0]).filter((k) => k !== "window"));
+  const auth = useAuth();
+  const cotKey = `donsi_cols_${auth.user?.id ?? 0}`;
+  const [cot, setCot] = useState<string[]>(() => docCot(cotKey));
+  useEffect(() => { lsSet(cotKey, JSON.stringify(cot)); }, [cot, cotKey]);
+  const [gopMo, setGopMo] = useState(false);
+  const [gopBusy, setGopBusy] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mo, setMo] = useState<Set<string>>(new Set());
   const [zalo, setZalo] = useState<number | null>(null);
@@ -130,6 +145,25 @@ export default function OrderList() {
     for (const r of chon) { try { await put(`/b2b/orders/${r.id}`, { deliveryDate: ngayMoi }); n++; } catch { /* đơn đã giao/huỷ không đổi được */ } }
     toast(`Đã đổi ngày giao ${n}/${chon.length} đơn`, n ? "ok" : "error"); setNgay(false); setSel(new Set()); list.reload?.();
   };
+  /** Điều kiện gộp kiểm ngay ở máy (server kiểm lại): ≥2 đơn, cùng khách + chi nhánh + ngày giao + trạng thái chưa soạn. */
+  const gopLoi = (() => {
+    if (chon.length < 2) return "Chọn ít nhất 2 đơn để gộp";
+    const f: any = chon[0];
+    if (chon.some((r: any) => !["draft", "new", "confirmed"].includes(r.status))) return "Chỉ gộp đơn nháp, mới hoặc đã xác nhận (chưa soạn)";
+    if (chon.some((r: any) => r.status !== f.status)) return "Các đơn phải cùng trạng thái";
+    if (chon.some((r: any) => r.customerId !== f.customerId)) return "Các đơn phải cùng khách";
+    if (chon.some((r: any) => r.addressId !== f.addressId)) return "Các đơn phải cùng chi nhánh giao";
+    if (chon.some((r: any) => r.deliveryDate !== f.deliveryDate)) return "Các đơn phải cùng ngày giao";
+    if (chon.some((r: any) => r.awaitingStock)) return "Có đơn đang chờ hàng về, xử lý phần thiếu trước";
+    return "";
+  })();
+  const gop = async () => {
+    setGopBusy(true);
+    try {
+      const m: any = await post("/b2b/orders/merge", { orderIds: chon.map((r) => Number(r.id)) });
+      toast(`Đã gộp ${chon.length} đơn thành ${m.code}`, "ok"); setGopMo(false); setSel(new Set()); navigate(`/b2b-orders/${m.id}`);
+    } catch { /* api đã hiện lỗi */ } finally { setGopBusy(false); }
+  };
   const xuat = () => downloadCsv("don-si", ["Mã đơn", "Khách", "Chi nhánh", "Ngày giao", "Khung giờ", "Trạng thái", "Tổng tiền", "Đã thu", "Còn nợ"],
     (chon.length ? chon : rows).map((r: any) => [r.code, r.customerName, r.addressLabel, r.deliveryDate, r.deliveryWindow ?? "", ORDER_TT[r.status]?.label ?? r.status, r.total, r.paid ?? "", r.outstanding ?? ""]));
 
@@ -152,7 +186,18 @@ export default function OrderList() {
 
   const actions = (
     <HStack gap={2} wrap="wrap">
-      {!nho && <DropdownMenu button={{ label: "Chọn cột", icon: <Settings2 size={16} /> }} items={COT.map(([k, t]) => ({ label: t, hasCloseOnSelect: false, endContent: <Text type="supporting">{cot.includes(k) ? "Hiện" : "Ẩn"}</Text>, onClick: () => setCot((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k])) }))} />}
+      {!nho && (
+        <Popover placement="below" alignment="end" width={240} label="Chọn cột hiển thị" content={
+          <VStack gap={2}>
+            <Text weight="semibold">Cột hiển thị</Text>
+            <CheckboxList label="Cột" isLabelHidden value={cot} onChange={setCot} density="compact">
+              {COT.map(([k, t]) => <CheckboxListItem key={k} value={k} label={t} />)}
+            </CheckboxList>
+            <HStack justify="between" align="center"><Text type="supporting" size="xsm">Nhớ theo tài khoản này.</Text><Button label="Mặc định" variant="ghost" size="sm" onClick={() => setCot(COT_MAC_DINH)} /></HStack>
+          </VStack>}>
+          <Button label="Cột" icon={<Icon icon={Columns3} />} />
+        </Popover>
+      )}
       {can("b2b.write") && <DropdownMenu button={{ label: "Nhập hàng loạt", icon: <ImageUp size={16} /> }} items={[
         { label: "Từ ảnh bảng đặt hàng (AI đọc)", icon: <ImageUp size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=image") },
         { label: "Từ tin nhắn Zalo", icon: <MessageSquareText size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=chat") },
@@ -217,6 +262,7 @@ export default function OrderList() {
                   <Button label="Soạn hàng" size="sm" icon={<ListChecks size={16} />} onClick={() => navigate("/deliveries")} />
                   <Button label="Phiếu soạn gộp" size="sm" icon={<ClipboardList size={16} />} onClick={() => navigate(`/deliveries?tab=gop&date=${(chon[0] as any)?.deliveryDate ?? todayVN(1)}`)} />
                   <Button label="Gửi Zalo" size="sm" icon={<Send size={16} />} onClick={() => chon[0] && setZalo(chon[0].id)} />
+                  {can("b2b.write") && <Button label="Gộp đơn" size="sm" icon={<Merge size={16} />} isDisabled={chon.length < 2} onClick={() => setGopMo(true)} />}
                   <Button label="Đổi ngày giao" size="sm" icon={<CalendarClock size={16} />} onClick={() => setNgay(true)} />
                   <Button label="Xuất file" size="sm" icon={<Download size={16} />} onClick={xuat} />
                 </HStack>} />
@@ -226,6 +272,19 @@ export default function OrderList() {
         </VStack>
       </Gate>
       {zalo != null && <ZaloSheet orderId={zalo} onClose={() => setZalo(null)} />}
+      <Dialog isOpen={gopMo} onOpenChange={setGopMo} width={460}>
+        <VStack gap={3}>
+          <Text weight="semibold">Gộp {chon.length} đơn thành một</Text>
+          {gopLoi ? <Text type="supporting">{gopLoi}.</Text> : (
+            <VStack gap={2}>
+              <Text>{(chon[0] as any)?.customerName} · {(chon[0] as any)?.addressLabel} · giao {fmtDay(String((chon[0] as any)?.deliveryDate))}</Text>
+              <Text type="supporting" size="sm">Dòng cùng hàng, cùng giá được cộng số lượng; khác giá giữ dòng riêng. Giữ tồn chuyển sang đơn gộp; các đơn nguồn chuyển sang Đã huỷ kèm liên kết tới đơn gộp.</Text>
+              <Text weight="semibold">Tổng {vnd(chon.reduce((a, r: any) => a + (r.total ?? 0), 0))} ({chon.map((r) => String(r.code)).join(", ")})</Text>
+            </VStack>
+          )}
+          <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={() => setGopMo(false)} /><Button label="Gộp đơn" variant="primary" isDisabled={!!gopLoi} isLoading={gopBusy} onClick={gop} /></HStack>
+        </VStack>
+      </Dialog>
       <Dialog isOpen={ngay} onOpenChange={setNgay} width={420}>
         <VStack gap={3}>
           <Text weight="semibold">Đổi ngày giao {chon.length} đơn</Text>
