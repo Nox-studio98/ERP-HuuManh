@@ -12,6 +12,13 @@ Tài liệu cho tài khoản/phiên Claude Code mới tiếp quản phần đang
 - **Gộp:** chủ sẽ gộp tất cả một lần khi mọi PR xong. Không gộp lẻ. Mỗi PR để nháp tới khi xong.
 - **Nhịp làm:** chủ muốn chạy **tối đa 2 agent con cùng lúc**.
 
+## 1b. Chia việc giữa hai tài khoản (chủ chốt 1/12)
+
+- **Tài khoản mới làm ngay: #40 (Bán lẻ) và #45 (Bán sỉ).** Chỉ sửa trên hai nhánh `claude/kv-ban-le` và `claude/kv-don-si`, worktree riêng, cổng 9621–9639 và 9641–9659. Bắt đầu: `git fetch origin && git checkout <nhánh>` (commit cuối là WIP), `npm ci --legacy-peer-deps`, `npx tsc --noEmit` rồi làm tiếp mục 3.1 / 3.6.
+- **Tài khoản cũ làm xong và gộp: #39 → #41 → #42 → #44 → #43 → #46** (theo thứ tự). Tài khoản mới KHÔNG sửa các nhánh này.
+- Khi `main` đã có các PR trên: trên #40/#45 chạy `git merge origin/main`, giải xung đột (thường ở `src/web/App.tsx` menu, `settings-registry.ts`, `e2e/*.mjs`), chạy lại `tsc`, `vitest` toàn bộ, E2E liên quan; lưu ý quy tắc biên lãi 8% (#41) và hàng Dịch vụ không lô (#41) có thể làm vỡ test/luồng của #40/#45.
+- Khi xong: để PR nháp, báo chủ; chủ gộp.
+
 ## 2. Tình trạng từng PR (lúc bàn giao)
 
 | PR | Nhánh | Nhóm | Server | Giao diện | Còn lại chính |
