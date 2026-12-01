@@ -78,4 +78,26 @@ if (ONLY.includes("p2")) {
     await p.getByRole("button", { name: "Xong", exact: true }).click();
   });
 }
+if (ONLY.includes("p4") || ONLY.includes("p5")) {
+  await mkOrder(s.ctx, 2, "chọn quả to"); await mkOrder(s.ctx, 1); const last = await mkOrder(s.ctx, 3);
+  await go(p, "/orders");
+  await tryDo("P4", async () => {
+    await p.getByTestId("m-orders-list").waitFor();
+    await snap(p, "p4-hoa-don-390");
+    await p.getByRole("button", { name: /^Tổng / }).click(); await snap(p, "p4-thong-tin-hien-thi-390"); await esc(p);
+  });
+  await tryDo("P5", async () => {
+    await p.getByTestId("m-orders-list").getByRole("button").first().click();
+    await p.getByTestId("m-order").waitFor();
+    await snap(p, "p5-chi-tiet-390");
+    await p.getByTestId("m-order-menu").getByRole("button").click(); await snap(p, "p5-menu-390"); await esc(p);
+    await p.getByTestId("m-order-share").click(); await p.getByTestId("m-share-sheet").waitFor(); await snap(p, "p5-chia-se-zalo-390"); await esc(p);
+  });
+  await tryDo("ảnh hoá đơn", async () => {
+    await p.getByTestId("m-order-share").click(); await p.getByTestId("m-share-sheet").waitFor();
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.getByText("Tải ảnh hoá đơn").click()]);
+    await dl.saveAs(join(OUT, "p5-anh-hoa-don.png")); console.log("  ảnh p5-anh-hoa-don");
+  });
+  void last;
+}
 await browser.close();

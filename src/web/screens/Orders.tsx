@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ApiError, api, get, items, post } from "../api";
 import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Select, Sheet, Spinner, TextArea, useAsync, type Col } from "../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, useWide, rangeOf, useColumnPrefs, usePagedList, type DateRange } from "../components/list";
@@ -15,12 +15,21 @@ import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./ban-le/OrderExtras";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
+import { MobileOrderView } from "./ban-le/MobileOrderView";
+import { MScreen, useMobile } from "./ban-le/mobile-kit";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
 const STATUS_OPTS = [...Object.entries(ORDER_STATUS).filter(([k]) => k !== "draft").map(([v, label]) => ({ v, label })), { v: "returns", label: "Phiếu trả hàng" }];
 const sp = () => new URLSearchParams(location.search);
 
+const MobileOrders = lazy(() => import("./ban-le/MobileOrders")); // điện thoại (P4): chỉ tải khi cần
+/** ≤ 768px: danh sách + chi tiết là màn riêng (P4/P5); rộng hơn: giữ màn máy tính. Cùng API, bộ lọc và hành động. */
 export default function Orders() {
+  const mobile = useMobile();
+  return mobile ? <Suspense fallback={<Spinner />}><MobileOrders /></Suspense> : <OrdersDesktop />;
+}
+
+function OrdersDesktop() {
   const can = useCan();
   const wide = useWide();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
@@ -135,7 +144,7 @@ export default function Orders() {
   );
 }
 /** Danh sách người bán để lọc: dùng /pos/sellers nếu có quyền bán, không thì danh sách người đã lập đơn. */
-function useSellers() {
+export function useSellers() {
   const can = useCan();
   const r = useAsync(() => get(can("pos.sell") ? "/pos/sellers" : "/orders/cashiers", undefined, { silent: true }).then((x) => items<{ id: number; name: string }>(x)).catch(() => []), []);
   return r.data;
@@ -144,27 +153,51 @@ function useSellers() {
 const fmtDay = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const fmtDayShort = (iso: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit" }).format(new Date(iso));
 
-function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline?: boolean; id: number; onClose: () => void; onChanged: () => void; onOpen: (id: number) => void }) {
+export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline?: boolean; id: number; onClose: () => void; onChanged: () => void; onOpen: (id: number) => void }) {
   const can = useCan();
+  const mobile = useMobile(); // ≤ 768px: phần xem là màn riêng (P5); các biểu mẫu và hành động dùng chung với máy tính
   const o = useAsync(() => get(`/orders/${id}`), [id]);
   const pmap = useUnitMap();
   const [mode, setMode] = useState<"view" | "return" | "exchange" | "correct" | "receipt" | "meta">("view");
   const [voidOpen, setVoidOpen] = useState(false);
   const [tab, setTab] = useState<OrderTab>("info");
   const d = o.data && pmap ? withShown(o.data, pmap) : o.data;
+  const done = () => { onChanged(); o.reload(); setMode("view"); };
+  /** Biểu mẫu của các chế độ ngoài "view" (dùng chung máy tính và điện thoại). */
+  const form = !d || !pmap ? null : mode === "receipt" ? (
+    <div className="stack"><Receipt order={d} />{!mobile && <Button variant="ghost" onClick={() => setMode("view")}>← Quay lại</Button>}</div>
+  ) : mode === "meta" ? (
+    <MetaForm order={d} onCancel={() => setMode("view")} onDone={done} />
+  ) : mode === "return" ? (
+    <ReturnForm order={d} onCancel={() => setMode("view")} onDone={done} />
+  ) : mode === "exchange" ? (
+    <ExchangeForm order={d} onCancel={() => setMode("view")} onDone={done} />
+  ) : mode === "correct" ? (
+    <CorrectionForm order={d} onCancel={() => setMode("view")} onDone={(r: any) => { done(); if (r?.sale?.id) onOpen(r.sale.id); }} />
+  ) : null;
+  const voidDlg = d ? <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} /> : null;
+  if (mobile) {
+    if (!d || !pmap) return <MScreen title="Đơn hàng" onBack={onClose} backLabel="Về danh sách hoá đơn"><Spinner /></MScreen>;
+    if (form) return <MScreen title={MODE_TITLE[mode] ?? "Đơn hàng"} subtitle={d.code} onBack={() => setMode("view")} backLabel="Quay lại hoá đơn">{form}</MScreen>;
+    const returnable = can("pos.return") && d.kind !== "return" && d.status !== "cancelled";
+    return (
+      <>
+        <MobileOrderView d={d} tab={tab} onTab={setTab} onBack={onClose} onOpen={onOpen} actions={{
+          onReceipt: () => { o.reload(); setMode("receipt"); },
+          onCopy: can("pos.sell") && d.kind === "sale" && d.channel === "pos" ? () => copyToPos(d) : undefined,
+          onMeta: can("orders.edit") && d.kind === "sale" ? () => setMode("meta") : undefined,
+          onReturn: returnable ? () => setMode("return") : undefined,
+          onExchange: can("pos.return") && can("pos.sell") && d.kind !== "return" && d.status === "completed" && d.channel === "pos" ? () => setMode("exchange") : undefined,
+          onCorrect: can("orders.edit") && can("pos.sell") && can("pos.return") && d.kind === "sale" && d.status === "completed" && d.channel === "pos" && d.correction?.role !== "replaced" ? () => setMode("correct") : undefined,
+          onVoid: can("pos.void") && d.kind !== "return" && d.status !== "cancelled" ? () => setVoidOpen(true) : undefined,
+        }} />
+        {voidDlg}
+      </>
+    );
+  }
   return (
     <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
-      {o.loading || !d || !pmap ? <Spinner /> : mode === "receipt" ? (
-        <div className="stack"><Receipt order={d} /><Button variant="ghost" onClick={() => setMode("view")}>← Quay lại</Button></div>
-      ) : mode === "meta" ? (
-        <MetaForm order={d} onCancel={() => setMode("view")} onDone={() => { onChanged(); o.reload(); setMode("view"); }} />
-      ) : mode === "return" ? (
-        <ReturnForm order={d} onCancel={() => setMode("view")} onDone={() => { onChanged(); o.reload(); setMode("view"); }} />
-      ) : mode === "exchange" ? (
-        <ExchangeForm order={d} onCancel={() => setMode("view")} onDone={() => { onChanged(); o.reload(); setMode("view"); }} />
-      ) : mode === "correct" ? (
-        <CorrectionForm order={d} onCancel={() => setMode("view")} onDone={(r: any) => { onChanged(); o.reload(); setMode("view"); if (r?.sale?.id) onOpen(r.sale.id); }} />
-      ) : (
+      {o.loading || !d || !pmap ? <Spinner /> : form ?? (
         <div className="stack">
           <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
           <OrderTabsBar d={d} tab={tab} onChange={setTab} />
@@ -202,10 +235,12 @@ function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline?: bool
           </div>
         </div>
       )}
-      {d && <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} />}
+      {voidDlg}
     </DetailPanel>
   );
 }
+
+const MODE_TITLE: Record<string, string> = { receipt: "In lại hoá đơn", meta: "Sửa thông tin", return: "Trả hàng", exchange: "Đổi hàng", correct: "Điều chỉnh hoá đơn" };
 
 /** A5: đưa hàng của đơn sang một tab mới ở màn POS (hợp đồng với màn POS: sessionStorage["hm_pos_copy"]). */
 function copyToPos(d: any) {
