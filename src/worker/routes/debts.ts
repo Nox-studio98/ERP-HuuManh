@@ -17,6 +17,7 @@ import { linkBankToSepay, sepayCandidates } from "../services/sepay-ledger";
 import { assertStmt } from "../services/guard";
 import { getSettingInt } from "../services/settings";
 import { guarded, parseBody } from "../services/http";
+import { debtByBranch } from "./debt-collect";
 import {
   allocStmt, camel, categoryId, createPayment, normDate, openDocs, parseAmount, parseCsv, partnerInfo, paymentResult,
   planExplicit, planOldestFirst, toCsv, voucherStmt, type PartnerType,
@@ -71,6 +72,16 @@ async function unappliedMap(db: D1Database, side: "receivable" | "payable") {
     .bind(pt, side === "receivable" ? "in" : "out")
     .all<{ pid: number; u: number }>();
   for (const r of pay.results) m.set(r.pid, (m.get(r.pid) ?? 0) + r.u);
+  if (side === "payable") {
+    // dư có NCC từ trả hàng sau khi đã thanh toán (chế độ "trừ nợ lần sau")
+    const adj = await db
+      .prepare(
+        `SELECT d.partner_id pid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) u
+           FROM debt_adjustments d WHERE d.partner_type = 'supplier' AND d.type = 'return_credit' AND d.status = 'posted' GROUP BY d.partner_id`,
+      )
+      .all<{ pid: number; u: number }>();
+    for (const r of adj.results) if (r.u > 0) m.set(r.pid, (m.get(r.pid) ?? 0) + r.u);
+  }
   if (side === "receivable") {
     const adj = await db
       .prepare(
@@ -695,6 +706,17 @@ debtRoutes.get("/debts/statements/:partnerType/:partnerId", requirePerm("debt.vi
       ["", "Số dư cuối kỳ", "", "", "", closing],
     ]);
     return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="sao-ke-${partner.code}.csv"`, "cache-control": "no-store" } });
+  }
+  if (pt === "customer" && c.req.query("groupBy") === "branch") {
+    // N5: mỗi dòng ghi chi nhánh (hoá đơn: chi nhánh giao; phiếu thu: chi nhánh của từng hoá đơn được gạch) + dư nợ từng chi nhánh
+    const invBranch = new Map<string, { addressId: number | null; code: string | null }>();
+    const ir = (await db.prepare(`SELECT i.code AS icode, COALESCE(i.address_id, o.address_id) AS aid, a.code AS acode FROM invoices i LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses a ON a.id = COALESCE(i.address_id, o.address_id) WHERE i.customer_id = ?`).bind(pid).all<any>()).results;
+    for (const r of ir) invBranch.set(r.icode, { addressId: r.aid ?? null, code: r.acode ?? null });
+    const payBranches = new Map<string, { addressId: number | null; code: string | null; amount: number }[]>();
+    const pr = (await db.prepare(`SELECT p.code AS pcode, COALESCE(i.address_id, o.address_id) AS aid, a.code AS acode, SUM(x.amount) AS amt FROM debt_allocations x JOIN debt_payments p ON p.id = x.payment_id JOIN invoices i ON i.id = x.invoice_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses a ON a.id = COALESCE(i.address_id, o.address_id) WHERE p.partner_type = 'customer' AND p.partner_id = ? AND p.status = 'posted' GROUP BY p.code, aid`).bind(pid).all<any>()).results;
+    for (const r of pr) payBranches.set(r.pcode, [...(payBranches.get(r.pcode) ?? []), { addressId: r.aid ?? null, code: r.acode ?? null, amount: r.amt }]);
+    const withBranch = lines.map((l) => ({ ...l, branch: l.docType === "invoice" || l.docType === "invoice_adjustment" ? invBranch.get(l.docCode) ?? null : undefined, branches: payBranches.get(l.docCode) }));
+    return c.json({ partnerType: pt, partnerId: pid, partnerName: partner.name, from, to, opening, lines: withBranch, closing, byBranch: await debtByBranch(db, pid) });
   }
   return c.json({ partnerType: pt, partnerId: pid, partnerName: partner.name, from, to, opening, lines, closing });
 });

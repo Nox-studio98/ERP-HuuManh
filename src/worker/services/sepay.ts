@@ -17,7 +17,7 @@ import { AppError } from "../lib/errors";
 import { timingSafeEqual } from "../lib/crypto";
 import { assertStmt } from "./guard";
 import { bankFundId, markOrderPaid } from "./online-payments";
-import { createPayment } from "./debt-ledger";
+import { createPayment, openDocs, planOldestFirst, type AllocInput, type OpenDoc } from "./debt-ledger";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 import { sysAuditStmt } from "./sysaudit";
 import { holdInStmts, holdOutStmts, NO_LEDGER_REASONS, ignoreCategory, incomeStmt } from "./sepay-ledger";
@@ -224,7 +224,11 @@ async function decide(env: Env, ev: EventRow): Promise<Outcome> {
 
   if (WEB_CODE_RE.test(code)) return decideWeb(env, ev, code, cfg);
   const pc = await db.prepare(`SELECT kind, ref_id FROM pay_codes WHERE code = ?`).bind(code).first<{ kind: "b2b" | "pos"; ref_id: number }>();
-  if (!pc) return park("unmatched", "unknown_code");
+  if (!pc) {
+    const cr = await db.prepare(`SELECT * FROM debt_collect_requests WHERE code = ?`).bind(code).first<CollectRow>();
+    if (cr) return decideCollect(env, ev, code, cr, cfg);
+    return park("unmatched", "unknown_code");
+  }
   return pc.kind === "b2b" ? decideB2b(env, ev, code, pc.ref_id, cfg) : decidePos(env, ev, code, pc.ref_id, cfg);
 }
 
@@ -299,6 +303,58 @@ async function payInvoice(c: Ctx, ev: EventRow, inv: { id: number; customer_id: 
     allocations: alloc > 0 ? [{ invoiceId: inv.id, amount: alloc }] : undefined,
     extra: finalize,
   });
+}
+
+// ---- thu nợ QR theo tổng (nhiều hoá đơn, nhiều chi nhánh của một khách)
+export interface CollectRow {
+  id: number; code: string; customer_id: number; mode: "oldest" | "selected"; address_id: number | null; items_json: string | null; amount: number;
+  status: "pending" | "paid" | "expired" | "cancelled"; expires_at: string;
+}
+
+/**
+ * Các hoá đơn mà yêu cầu thu được phép gạch, theo thứ tự cũ nhất trước, kèm trần gạch của từng hoá đơn (selected: số đã chọn).
+ * Tính lúc tiền về (còn nợ có thể đã đổi từ lúc tạo QR).
+ */
+export async function collectTargets(db: D1Database, r: Pick<CollectRow, "customer_id" | "mode" | "address_id" | "items_json">): Promise<OpenDoc[]> {
+  let docs = await openDocs(db, "customer", r.customer_id);
+  if (r.mode === "selected") {
+    const cap = new Map<number, number>((JSON.parse(r.items_json ?? "[]") as { invoiceId: number; amount: number }[]).map((x) => [x.invoiceId, x.amount]));
+    docs = docs.filter((d) => cap.has(d.id)).map((d) => ({ ...d, outstanding: Math.min(d.outstanding, cap.get(d.id)!) }));
+  } else if (r.address_id != null) {
+    const ids = new Set((await db.prepare(`SELECT i.id FROM invoices i LEFT JOIN orders o ON o.id = i.order_id WHERE i.customer_id = ? AND COALESCE(i.address_id, o.address_id) = ?`).bind(r.customer_id, r.address_id).all<{ id: number }>()).results.map((x) => x.id));
+    docs = docs.filter((d) => ids.has(d.id));
+  }
+  return docs;
+}
+
+async function decideCollect(env: Env, ev: EventRow, code: string, r: CollectRow, cfg: Cfg): Promise<Outcome> {
+  if (!cfg.flow.b2b) return park("unmatched", "flow_disabled");
+  const db = env.DB;
+  const ref = { kind: "b2b" as const, refId: r.id, refCode: code };
+  if (r.status === "paid") return park("refund_pending", "already_paid", ref);
+  if (r.status === "cancelled") return park("refund_pending", "qr_cancelled", ref);
+  if (r.status === "expired" || (ev.txn_at && ev.txn_at > r.expires_at)) return park("refund_pending", "qr_expired", ref);
+  const targets = await collectTargets(db, r);
+  const plan = planOldestFirst(targets, ev.amount);
+  if (!plan.allocs.length) return park("refund_pending", "already_paid", ref); // các hoá đơn đã được thu ở nơi khác
+  return {
+    act: "pay", kind: "b2b", refId: r.id, refCode: code,
+    run: async (finalize) => {
+      const c = systemCtx(env);
+      const alloc: AllocInput[] = plan.allocs.map((a) => ({ invoiceId: a.doc.id, amount: a.amount }));
+      await createPayment(c, {
+        direction: "in", partnerType: "customer", partnerId: r.customer_id, fundId: await bankFundId(db), amount: ev.amount, method: "transfer",
+        ref: `SEPAY:${ev.sepay_id ?? ev.api_id}`, note: `SePay: thu nợ theo mã ${code}${ev.amount < r.amount ? ` (thiếu ${r.amount - ev.amount}đ)` : ev.amount > r.amount ? ` (dư ${ev.amount - r.amount}đ → số dư có)` : ""}`,
+        allocations: alloc,
+        extra: [
+          assertStmt(db, "sepay.collect", `SELECT status = 'pending' FROM debt_collect_requests WHERE id = ?`, [r.id]),
+          db.prepare(`UPDATE debt_collect_requests SET status = 'paid', event_id = ?, paid_amount = ?, paid_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), payment_id = (SELECT MAX(id) FROM debt_payments WHERE ref = ? AND partner_id = ?) WHERE id = ? AND status = 'pending'`)
+            .bind(ev.id, ev.amount, `SEPAY:${ev.sepay_id ?? ev.api_id}`, r.customer_id, r.id),
+          ...finalize,
+        ],
+      });
+    },
+  };
 }
 
 // ---- QR tại quầy POS

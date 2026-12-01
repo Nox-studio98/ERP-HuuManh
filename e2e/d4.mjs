@@ -78,7 +78,7 @@ async function erp(method, path, body, expect) {
 const shopApi = async (path, body) => { const r = await fetch(SHOP + "/api" + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Requested-With": "hm-shop" }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const products = async () => (await erp("GET", "/products?limit=200&active=1")).items;
 const toastOk = (page, re) => page.locator(".toast", { hasText: re }).first().waitFor();
-const goErp = async (page, path) => { await page.goto(ERP + path); await page.locator("main, .main").first().waitFor(); };
+const goErp = async (page, path) => { await page.goto(ERP + path); await page.locator("#main").first().waitFor(); };
 
 async function posSaleApi(lines, customerId, voucherCode) {
   const mk = (total) => ({ clientUuid: crypto.randomUUID(), lines, ...(customerId ? { customerId } : {}), ...(voucherCode ? { voucherCode } : {}), payments: [{ method: "cash", amount: total }] });
@@ -342,17 +342,19 @@ try {
   // ================= 7. Gợi ý đặt hàng =================
   step("Gợi ý đặt hàng → tạo phiếu nhập nháp");
   await goErp(pg, "/purchasing");
-  await pg.getByLabel("Chọn Cherry Mỹ").waitFor();
-  const row = pg.locator("tr", { hasText: "Cherry Mỹ" }).first();
-  assert(/\d/.test(await row.innerText()), "Cherry Mỹ có trong gợi ý (đã bán 4 kg, tồn 1 kg)");
-  await pg.getByLabel("Chọn Cherry Mỹ").check();
+  // Máy tính: hộp tick có nhãn ẩn "Chọn <tên>" trong bảng; điện thoại: thẻ có hộp tick nhãn "<tên>"
+  const pickCherry = pg.getByRole("checkbox", { name: /^(Chọn )?Cherry Mỹ$/ }).first();
+  await pickCherry.waitFor();
+  assert(await pg.getByText("Cherry Mỹ").first().isVisible(), "Cherry Mỹ có trong gợi ý (đã bán 4 kg, tồn 1 kg)");
+  await pickCherry.check();
   await pg.getByRole("button", { name: "Tạo phiếu nhập nháp" }).first().click();
-  await pg.getByText(/Đã tạo phiếu nhập nháp/).first().waitFor();
-  const rc = (await pg.locator(".banner b").first().innerText()).trim();
-  assert(/^PN/i.test(rc) || rc.length > 3, `phiếu nháp ${rc}`);
+  const made = pg.getByText(/Đã tạo phiếu nhập nháp PN/).first();
+  await made.waitFor();
+  const rc = (await made.innerText()).match(/PN-[\w-]+/)?.[0] ?? "";
+  assert(rc.length > 3, `phiếu nháp ${rc}`);
   await noHScroll(pg, "Gợi ý đặt hàng");
-  await pg.getByRole("button", { name: "Mở trong Kho" }).click();
-  await pg.waitForURL(/\/inventory/);
+  await pg.getByRole("button", { name: "Mở Nhập hàng" }).click();
+  await pg.waitForURL(/\/nhap-hang/);
   const docs = (await erp("GET", "/stock-docs?type=receipt&limit=10")).items ?? [];
   assert(docs.some((d) => d.code === rc && d.status === "draft"), `phiếu ${rc} ở trạng thái nháp trong Kho (API)`);
 

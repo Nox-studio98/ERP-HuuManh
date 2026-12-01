@@ -55,7 +55,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
-    return <EmptyState isCompact title="Khách chưa có nợ" description="Công ty mẹ không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders?new=${c.id}`)} /> : undefined} />;
+    return <EmptyState isCompact title="Khách chưa có nợ" description="Công ty mẹ không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${c.id}`)} /> : undefined} />;
   const brRows = branch ? [
     ...branch.branches.map((b: any) => ({ key: String(b.addressId), code: b.code, label: b.label, invoices: b.invoices, outstanding: b.outstanding, overdue: b.overdue, total: false })),
     ...(branch.unassigned && (branch.unassigned.outstanding || branch.unassigned.invoices) ? [{ key: "un", code: "Chưa gán chi nhánh", label: "Đơn cũ chưa có địa chỉ giao", invoices: branch.unassigned.invoices, outstanding: branch.unassigned.outstanding, overdue: branch.unassigned.overdue, total: false }] : []),
@@ -184,7 +184,7 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
         sub={`${c.code}${c.taxCode ? ` · MST ${c.taxCode}` : ""}`}
         actions={<>
           {can("b2b.write") ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
-          {can("b2b.write") ? <Button label="Tạo đơn" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders?new=${id}`)} /> : null}
+          {can("b2b.write") ? <Button label="Tạo đơn" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
           {canDebt && can("debt.write") ? <Button label="Thu tiền" size="sm" variant="primary" icon={<Icon icon={HandCoins} />} isDisabled={used <= 0} onClick={() => open("thu")} /> : null}
           {can("b2b.write") ? <Button label="Sửa" size="sm" icon={<Icon icon={Pencil} />} onClick={() => open("sua")} /> : null}
           {can("b2b.write") ? <Button label={c.active ? "Ngừng" : "Kích hoạt"} size="sm" variant="ghost" icon={<Icon icon={c.active ? Ban : RotateCcw} />} onClick={() => open("active")} /> : null}
@@ -350,7 +350,7 @@ export function SiTomTat({ id, onClose }: { id: number; onClose: () => void }) {
       ) : <Banner status="info" title="Bạn chưa có quyền xem công nợ" collapsible={false} />}
       <HStack gap={2}>
         {canDebt && can("debt.write") ? <Button label="Thu tiền" variant="primary" size="sm" isDisabled={used <= 0} onClick={() => navigate(`/khach-hang/${id}?tab=debt`)} /> : null}
-        {can("b2b.write") ? <Button label="Tạo đơn" size="sm" onClick={() => navigate(`/b2b-orders?new=${id}`)} /> : null}
+        {can("b2b.write") ? <Button label="Tạo đơn" size="sm" onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
       </HStack>
     </VStack>
   );

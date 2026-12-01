@@ -13,6 +13,7 @@ import { assertStmt, onceStmt } from "../services/guard";
 import { assertPeriodOpen } from "../services/period";
 import { freeLotReservations, swapBadReservations } from "../services/reservations";
 import { sysAuditStmt } from "../services/sysaudit";
+import { planReceiptPurchase, type PurchaseWarning } from "../services/purchase-post";
 import { enqueueJobStmt, kickJobs } from "../services/outbox";
 import { addVnRange, deviceIdOf, getSetting, guarded, isExpired, pageParams, parseBody, unitFactor } from "../services/http";
 
@@ -32,23 +33,27 @@ function normDate(s: string): string {
 
 const docSel = `SELECT d.*, u.full_name AS created_by_name FROM stock_docs d LEFT JOIN users u ON u.id = d.created_by`;
 
-function docShape(d: any) {
+export function docShape(d: any) {
   return {
     id: d.id, code: d.code, type: d.type, status: d.status, storeId: d.store_id,
     locationId: d.location_id, toLocationId: d.to_location_id, supplierId: d.supplier_id, supplierRef: d.supplier_ref,
     reason: d.reason, note: d.note, totalAmount: d.total_amount, createdBy: d.created_by, createdByName: d.created_by_name,
     createdAt: d.created_at, approvedBy: d.approved_by, postedAt: d.posted_at, version: d.version, vatAmount: d.vat_amount ?? 0,
     lockLots: !!d.lock_lots, transferStatus: d.transfer_status ?? null, receivedAt: d.received_at ?? null,
+    discountAmount: d.discount_amount ?? 0, invoiceDate: d.invoice_date ?? null, payNowAmount: d.pay_now_amount ?? 0, payNowMethod: d.pay_now_method ?? null,
+    payNowFundId: d.pay_now_fund_id ?? null, payReconStatus: d.pay_recon_status ?? "none", dupRefReason: d.dup_ref_reason ?? null, costAmount: d.cost_amount ?? 0,
+    sourceDocId: d.source_doc_id ?? null,
+    mergedInto: d.merged_into ?? null, copiedFrom: d.copied_from ?? null,
   };
 }
 
-async function loadDoc(db: D1Database, id: number) {
+export async function loadDoc(db: D1Database, id: number) {
   const d = await db.prepare(`${docSel} WHERE d.id = ?`).bind(id).first<any>();
   if (!d) throw notFound("not_found", "Không tìm thấy chứng từ");
   return d;
 }
 
-async function loadLines(db: D1Database, docId: number, role: Role) {
+export async function loadLines(db: D1Database, docId: number, role: Role) {
   const { results } = await db
     .prepare(
       `SELECT l.*, p.name AS product_name, p.sku, lot.lot_code
@@ -65,11 +70,12 @@ async function loadLines(db: D1Database, docId: number, role: Role) {
     // B-02: kiểm kê — tồn hệ thống tại thời điểm đếm (snapshot); chênh lệch khi ghi sổ = số đếm − snapshot
     systemQtyMilli: l.lot_id != null && l.doc_qty_milli != null ? l.doc_qty_milli : null,
     receivedQtyMilli: l.received_qty_milli ?? null, receivedLotId: l.received_lot_id ?? null, lostReason: l.lost_reason ?? null,
-    expiresAt: l.expires_at, reason: l.reason, ...(cost ? { unitCost: l.unit_cost } : {}),
+    expiresAt: l.expires_at, reason: l.reason, discount: l.discount ?? 0, vatRateBp: l.vat_rate_bp ?? null, vatAmount: l.vat_amount ?? 0,
+    ...(cost ? { unitCost: l.unit_cost, amount: l.amount ?? null, landedUnitCost: l.landed_unit_cost ?? null } : {}),
   }));
 }
 
-async function requireDraft(db: D1Database, id: number) {
+export async function requireDraft(db: D1Database, id: number) {
   const d = await loadDoc(db, id);
   if (d.status !== "draft") throw conflict("doc_not_draft", "Chứng từ không còn ở trạng thái nháp");
   return d;
@@ -112,7 +118,8 @@ inventoryRoutes.get("/stock-docs", requirePerm("inventory.view"), async (c) => {
 
 inventoryRoutes.get("/stock-docs/:id", requirePerm("inventory.view"), async (c) => {
   const d = await loadDoc(c.env.DB, Number(c.req.param("id")));
-  return c.json({ ...docShape(d), lines: await loadLines(c.env.DB, d.id, c.get("user").role) });
+  const { results: att } = await c.env.DB.prepare(`SELECT id, content_type AS contentType, size, created_by AS createdBy, created_at AS createdAt FROM stock_doc_attachments WHERE doc_id = ? ORDER BY id`).bind(d.id).all();
+  return c.json({ ...docShape(d), lines: await loadLines(c.env.DB, d.id, c.get("user").role), attachments: att });
 });
 
 const createDocBody = z.object({
@@ -141,8 +148,9 @@ inventoryRoutes.post("/stock-docs", requirePerm("inventory.write"), async (c) =>
     throw new AppError(422, "validation_error", "Xuất dùng nội bộ phải ghi rõ lý do / mục đích sử dụng", { fields: { reason: "Nhập lý do / mục đích (ít nhất 3 ký tự)" } });
   }
   if (b.type === "receipt" && b.supplierId) {
-    const s = await db.prepare(`SELECT id FROM suppliers WHERE id = ?`).bind(b.supplierId).first();
+    const s = await db.prepare(`SELECT id, active FROM suppliers WHERE id = ?`).bind(b.supplierId).first<any>();
     if (!s) throw new AppError(422, "invalid_supplier", "Nhà cung cấp không tồn tại");
+    if (!s.active) throw new AppError(422, "supplier_inactive", "Nhà cung cấp đã ngừng giao dịch, không lập phiếu nhập mới được", { supplierId: b.supplierId });
   }
   const code = await nextCode(db, PREFIX[b.type]);
   const u = c.get("user");
@@ -169,6 +177,8 @@ const receiptLine = z.object({
   docQty: z.number().min(0).max(1_000_000).optional(),
   unitCost: z.number().min(0).max(10_000_000_000),
   expiresAt: z.string().optional(),
+  discount: z.number().int().min(0).max(10_000_000_000).optional(), // DX-2: giảm giá dòng (VND)
+  vatRateBp: z.number().int().min(0).max(3000).nullish(),            // DX-10: thuế suất VAT đầu vào của dòng
 });
 const lotLine = z.object({
   lotId: z.number().int().positive(),
@@ -200,15 +210,17 @@ inventoryRoutes.post("/stock-docs/:id/lines", requirePerm("inventory.write"), as
 
   if (type === "receipt") {
     const b = await parseBody(c, receiptLine);
-    const p = await db.prepare(`SELECT id, active, merged_into FROM products WHERE id = ?`).bind(b.productId).first<any>();
+    const p = await db.prepare(`SELECT id, active, merged_into, kind FROM products WHERE id = ?`).bind(b.productId).first<any>();
     if (!p || !p.active || p.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng không tồn tại hoặc đã ngừng kinh doanh");
+    if (p.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho");
     const f = await unitFactor(db, b.productId, b.unit);
     const qty = toMilli(b.qty, f);
     const docQty = b.docQty != null ? toMilli(b.docQty, f) : qty;
     const unitCost = Math.round((b.unitCost * 1000) / f);
     lineSql = db
-      .prepare(`INSERT INTO stock_doc_lines(doc_id, product_id, unit, doc_qty_milli, qty_milli, unit_cost, expires_at, amount) VALUES (?,?,?,?,?,?,?,?)`)
-      .bind(doc.id, b.productId, b.unit, docQty, qty, unitCost, b.expiresAt ? normDate(b.expiresAt) : null, Math.round(b.qty * b.unitCost));
+      .prepare(`INSERT INTO stock_doc_lines(doc_id, product_id, unit, doc_qty_milli, qty_milli, unit_cost, expires_at, amount, discount, vat_rate_bp) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .bind(doc.id, b.productId, b.unit, docQty, qty, unitCost, b.expiresAt ? normDate(b.expiresAt) : null, Math.round(b.qty * b.unitCost), b.discount ?? 0, b.vatRateBp ?? null);
+    if ((b.discount ?? 0) > Math.round(b.qty * b.unitCost)) throw new AppError(422, "discount_exceeds_line", "Giảm giá dòng lớn hơn thành tiền của dòng");
   } else if (type === "internal_use") {
     // Xuất dùng nội bộ: chọn đích danh lô (lotId) hoặc chỉ nêu mặt hàng + số lượng để hệ thống chọn lô theo FEFO (hết hạn trước xuất trước)
     const b = await parseBody(c, internalUseLine);
@@ -370,6 +382,8 @@ interface Plan {
   warnings: { code: string; lotId: number; lotCode: string; snapshotMilli: number; currentMilli: number; deltaMilli: number }[];
   /** B-18: phiếu nhập — giá trị lô (đơn giá/đv chính làm tròn × SL) trừ tổng hoá đơn mua; ≠ 0 khi quy đổi thùng→kg làm tròn. Ghi vào nhật ký để đối chiếu. */
   roundingDiff: number;
+  /** Cảnh báo giá của phiếu nhập (DX-7): lệch giá nhập, biên lãi thấp, giá vốn 0 — không chặn ghi sổ. */
+  purchaseWarnings: PurchaseWarning[];
 }
 
 /**
@@ -394,6 +408,7 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
   const db = c.env.DB;
   const u = c.get("user");
   const type = doc.type as DocType;
+  if (doc.merged_into != null) throw conflict("doc_merged", "Phiếu này đã được gộp sang phiếu khác, hãy xử lý phiếu gộp", { mergedInto: doc.merged_into });
   const { results: lines } = await db.prepare(`SELECT * FROM stock_doc_lines WHERE doc_id = ? ORDER BY id`).bind(doc.id).all<any>();
   if (!lines.length) throw new AppError(422, "empty_doc", "Chứng từ chưa có dòng nào");
   const now = new Date().toISOString();
@@ -403,6 +418,8 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
   const variances: Plan["variances"] = [];
   const warnings: Plan["warnings"] = [];
   let lotValue = 0;
+  let landedTotal = 0;
+  let purchaseWarnings: PurchaseWarning[] = [];
   const creator = await db.prepare(`SELECT role FROM users WHERE id = ?`).bind(doc.created_by).first<{ role: Role }>();
   const creatorCanApprove = !!creator && can(creator.role, "inventory.approve");
   const val = (cost: number, qty: number) => Math.round((cost * Math.abs(qty)) / 1000);
@@ -414,12 +431,18 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
   if (type === "receipt") {
     for (const l of lines) {
       if (l.qty_milli <= 0) throw new AppError(422, "zero_qty", "Có dòng chưa nhập số lượng thực nhận", { lineId: l.id });
-      const prod = await db.prepare(`SELECT shelf_life_days, active, merged_into FROM products WHERE id = ?`).bind(l.product_id).first<any>();
+    }
+    // Giảm giá, chi phí nhập, VAT, hạn trả, trả NCC ngay, chặn trùng số HĐ — xem services/purchase-post.ts
+    const pp = await planReceiptPurchase(c, doc, lines);
+    purchaseWarnings = pp.warnings;
+    for (const l of lines) {
+      const prod = await db.prepare(`SELECT shelf_life_days, active, merged_into, kind FROM products WHERE id = ?`).bind(l.product_id).first<any>();
+      if (prod?.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho", { lineId: l.id, productId: l.product_id });
       if (!prod || !prod.active || prod.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng đã ngừng kinh doanh hoặc đã gộp sang mã khác, không nhận hàng được", { lineId: l.id, productId: l.product_id, mergedInto: prod?.merged_into ?? null });
       const expires = l.expires_at ?? (prod?.shelf_life_days ? new Date(Date.now() + prod.shelf_life_days * 86400_000).toISOString() : null);
       const tmp = `TMP-${crypto.randomUUID()}`;
-      lotValue += val(l.unit_cost, l.qty_milli);
-      total += l.amount ?? val(l.unit_cost, l.qty_milli); // thành tiền theo đơn giá chứng từ, làm tròn một lần (audit #13)
+      const lotCost = pp.unitCostByLine.get(l.id) ?? l.unit_cost; // đã gồm giảm giá + chi phí nhập phân bổ
+      lotValue += val(lotCost, l.qty_milli);
       if (l.doc_qty_milli != null && l.doc_qty_milli !== l.qty_milli) variances.push({ lineId: l.id, productId: l.product_id, docQtyMilli: l.doc_qty_milli, qtyMilli: l.qty_milli });
       stmts.push(
         db
@@ -427,7 +450,7 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
             `INSERT INTO lots(lot_code, product_id, location_id, supplier_id, receipt_doc_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli)
              VALUES (?,?,?,?,?,?,?,?,?,?)`,
           )
-          .bind(tmp, l.product_id, doc.location_id, doc.supplier_id, doc.id, now, expires, l.unit_cost, l.qty_milli, l.qty_milli),
+          .bind(tmp, l.product_id, doc.location_id, doc.supplier_id, doc.id, now, expires, lotCost, l.qty_milli, l.qty_milli),
         db
           .prepare(
             `INSERT INTO stock_moves(lot_id, product_id, qty_delta_milli, unit_cost, move_type, ref_type, ref_id, user_id)
@@ -438,22 +461,9 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
         db.prepare(`UPDATE lots SET lot_code = 'HML' || substr('00000000' || id, -8) WHERE lot_code = ?`).bind(tmp),
       );
     }
-    // M5: phiếu nhập có NCC → sinh hoá đơn mua (phải trả) trong cùng batch; không có supplier_ref → tạm tính (EC-30)
-    if (doc.supplier_id && total > 0) {
-      const sup = await db.prepare(`SELECT payment_terms_days d FROM suppliers WHERE id = ?`).bind(doc.supplier_id).first<{ d: number | null }>();
-      const issue = vnDate();
-      const ref = typeof doc.supplier_ref === "string" ? doc.supplier_ref.trim() : "";
-      const vat = doc.vat_amount ?? 0;
-      if (vat > total) throw new AppError(422, "vat_exceeds_total", "VAT đầu vào không được lớn hơn tổng tiền phiếu nhập", { vatAmount: vat, total });
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO supplier_bills(code, supplier_id, stock_doc_id, supplier_ref, is_provisional, issue_date, due_date, total, created_by, vat_amount)
-             VALUES (?,?,?,?,?,?,?,?,?,?)`,
-          )
-          .bind(await nextCode(db, "CNP"), doc.supplier_id, doc.id, ref || null, ref ? 0 : 1, issue, addDays(issue, sup?.d ?? 0), total, doc.created_by, vat),
-      );
-    }
+    stmts.push(...pp.stmts);
+    total = pp.total;
+    landedTotal = pp.landedTotal;
   } else if (type === "count") {
     const countDiffMax = await getSetting(db, "approval.count_diff_vnd", 1_000_000);
     let diffValue = 0;
@@ -506,6 +516,16 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
     // B-03: vượt phần khả dụng nhưng còn trong tồn → thử chuyển phần giữ của đơn sang lô khác trước khi báo lỗi
     for (const [lotId, out] of outPerLot) lots.set(lotId, await ensureAvailable(db, lotId, out));
     if (type === "waste") {
+      // N17: huỷ giá trị lớn hoặc huỷ lô cách ly phải có ảnh chứng từ
+      const photoMin = await getSetting(db, "waste.photo_required_vnd", 500_000);
+      if (photoMin > 0) {
+        const wasteValue = lines.reduce((sum, l) => sum + val(lots.get(l.lot_id)!.unit_cost, l.qty_milli), 0);
+        const quarantined = lines.some((l) => lots.get(l.lot_id)!.status === "quarantine");
+        if (wasteValue >= photoMin || quarantined) {
+          const att = await db.prepare(`SELECT COUNT(*) n FROM stock_doc_attachments WHERE doc_id = ?`).bind(doc.id).first<{ n: number }>();
+          if (!att?.n) throw new AppError(422, "photo_required", quarantined && wasteValue < photoMin ? "Huỷ lô đang cách ly cần đính kèm ảnh chứng từ" : `Phiếu huỷ giá trị ${wasteValue}đ (từ ${photoMin}đ) cần đính kèm ảnh chứng từ`, { wasteValue, threshold: photoMin, quarantined });
+        }
+      }
       const pct = await getSetting(db, "approval.waste_pct_bp", 500);
       for (const [lotId, out] of outPerLot) {
         const lot = lots.get(lotId)!;
@@ -544,7 +564,7 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
   }
   void u;
   void approvedBy;
-  return { stmts, total, approvalReason, variances, warnings, roundingDiff: type === "receipt" ? lotValue - total : 0 };
+  return { stmts, total, approvalReason, variances, warnings, purchaseWarnings, roundingDiff: type === "receipt" ? lotValue - landedTotal : 0 };
 }
 
 function postedStmts(c: Ctx, doc: any, plan: Plan, approvedBy: number | null) {
@@ -581,11 +601,11 @@ inventoryRoutes.post("/stock-docs/:id/post", requirePerm("inventory.write"), asy
     ]));
     const ap = await db.prepare(`SELECT id FROM approvals WHERE ref_type='stock_doc' AND ref_id=? AND status='pending' ORDER BY id DESC LIMIT 1`).bind(String(id)).first<any>();
     const d = await loadDoc(db, id);
-    return c.json({ ...docShape(d), status: "pending_approval", approvalId: ap?.id ?? null, approvalReason: plan.approvalReason, warnings: plan.warnings });
+    return c.json({ ...docShape(d), status: "pending_approval", approvalId: ap?.id ?? null, approvalReason: plan.approvalReason, warnings: plan.warnings, purchaseWarnings: plan.purchaseWarnings });
   }
   await guarded(() => db.batch(postedStmts(c, doc, plan, doc.created_by === u.id ? null : u.id)));
   const d = await loadDoc(db, id);
-  return c.json({ ...docShape(d), variances: plan.variances, warnings: plan.warnings, roundingDiff: plan.roundingDiff, lines: await loadLines(db, id, u.role) });
+  return c.json({ ...docShape(d), variances: plan.variances, warnings: plan.warnings, purchaseWarnings: plan.purchaseWarnings, roundingDiff: plan.roundingDiff, lines: await loadLines(db, id, u.role) });
 });
 
 /**
@@ -789,19 +809,21 @@ const lotShape = (l: any, seeCost: boolean) => ({
   supplierId: l.supplier_id, receiptDocId: l.receipt_doc_id, receivedAt: l.received_at, expiresAt: l.expires_at,
   qtyInMilli: l.qty_in_milli, qtyOnHandMilli: l.qty_on_hand_milli, qtyReservedMilli: l.qty_reserved_milli,
   status: l.status, quarantineReason: l.quarantine_reason ?? null, quarantinedAt: l.quarantined_at ?? null, expired: isExpired(l), ...(seeCost ? { unitCost: l.unit_cost } : {}),
+  ...(l.wasted_milli != null ? { wastedMilli: l.wasted_milli, wastePctBp: l.qty_in_milli > 0 ? Math.round((l.wasted_milli * 10000) / l.qty_in_milli) : 0 } : {}),
 });
 
 inventoryRoutes.get("/stock/lots", requirePerm("inventory.view"), async (c) => {
-  const { productId, status, includeEmpty } = c.req.query();
+  const { productId, status, includeEmpty, supplierId } = c.req.query();
   const where: string[] = [];
   const binds: unknown[] = [];
   if (productId) (where.push("l.product_id = ?"), binds.push(Number(productId)));
+  if (supplierId) (where.push("l.supplier_id = ?"), binds.push(Number(supplierId))); // trả nhanh hàng NCC (nhóm Giao dịch)
   if (status) (where.push("l.status = ?"), binds.push(status));
   if (includeEmpty !== "1") where.push("l.qty_on_hand_milli > 0");
   const { limit, cursor } = pageParams(c);
   if (cursor) (where.push("l.id > ?"), binds.push(cursor));
   const { results } = await c.env.DB
-    .prepare(`SELECT l.*, p.name AS product_name FROM lots l JOIN products p ON p.id = l.product_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY l.id LIMIT ?`)
+    .prepare(`SELECT l.*, p.name AS product_name, (SELECT COALESCE(-SUM(m.qty_delta_milli),0) FROM stock_moves m WHERE m.lot_id = l.id AND m.move_type = 'waste') AS wasted_milli FROM lots l JOIN products p ON p.id = l.product_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY l.id LIMIT ?`)
     .bind(...binds, limit + 1)
     .all<any>();
   const seeCost = can(c.get("user").role, "prices.view_cost");
@@ -820,7 +842,9 @@ inventoryRoutes.get("/stock/card", requirePerm("inventory.view"), async (c) => {
   const opening = await db.prepare(`SELECT COALESCE(SUM(qty_delta_milli),0) q FROM stock_moves WHERE product_id IN ${fam} AND at < ?2`).bind(pid, fromUtc).first<{ q: number }>();
   const { results } = await db
     .prepare(
-      `SELECT m.*, l.lot_code FROM stock_moves m JOIN lots l ON l.id = m.lot_id
+      `SELECT m.*, l.lot_code,
+              CASE m.ref_type WHEN 'stock_doc' THEN (SELECT code FROM stock_docs WHERE id = m.ref_id) WHEN 'order' THEN (SELECT code FROM orders WHERE id = m.ref_id) END AS ref_code
+         FROM stock_moves m JOIN lots l ON l.id = m.lot_id
         WHERE m.product_id IN ${fam} AND m.at >= ?2 AND m.at < ?3 ORDER BY m.id`,
     )
     .bind(pid, fromUtc, toUtc)
@@ -830,7 +854,7 @@ inventoryRoutes.get("/stock/card", requirePerm("inventory.view"), async (c) => {
   const moves = results.map((m) => {
     bal += m.qty_delta_milli;
     return {
-      id: m.id, at: m.at, lotId: m.lot_id, lotCode: m.lot_code, moveType: m.move_type, refType: m.ref_type, refId: m.ref_id,
+      id: m.id, at: m.at, lotId: m.lot_id, lotCode: m.lot_code, moveType: m.move_type, refType: m.ref_type, refId: m.ref_id, refCode: m.ref_code ?? null,
       qtyDeltaMilli: m.qty_delta_milli, balanceMilli: bal, userId: m.user_id, ...(seeCost ? { unitCost: m.unit_cost } : {}),
     };
   });

@@ -9,3 +9,6 @@
 
 # Cảnh báo nhầm đã kiểm tra (PR #32): dòng khai báo tham số "b2b.suggest_margin_bp" (% lãi gợi ý giá sỉ) trong settings-registry, không phải bí mật.
 9cdaff7f2618570e6a1b0e312004ff1cbba6766c:src/worker/services/settings-registry.ts:generic-api-key:62
+39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:104
+39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:105
+39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:106

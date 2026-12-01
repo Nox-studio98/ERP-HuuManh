@@ -151,7 +151,10 @@ export async function supplierDebtStatus(db: D1Database, supplierId: number, tod
               (SELECT COUNT(*) FROM b WHERE os > 0 AND due_date < ?2) AS overdue_count,
               COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.partner_type='supplier' AND p.partner_id=?1 AND p.direction='out' AND p.status='posted'), 0)
               - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x JOIN debt_payments p ON p.id = x.payment_id
-                           WHERE p.partner_type='supplier' AND p.partner_id=?1 AND p.status='posted'), 0) AS unapplied`,
+                           WHERE p.partner_type='supplier' AND p.partner_id=?1 AND p.status='posted'), 0)
+              -- dư có NCC từ trả hàng sau khi đã thanh toán (chế độ "trừ nợ lần sau"): phần phiếu điều chỉnh chưa gạch vào hoá đơn
+              + COALESCE((SELECT SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0))
+                            FROM debt_adjustments d WHERE d.partner_type = 'supplier' AND d.partner_id = ?1 AND d.type = 'return_credit' AND d.status = 'posted'), 0) AS unapplied`,
     )
     .bind(supplierId, today)
     .first<{ outstanding: number; overdue_amount: number; overdue_count: number; unapplied: number }>();

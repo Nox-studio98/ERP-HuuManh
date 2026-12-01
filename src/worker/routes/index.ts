@@ -1,7 +1,9 @@
 import type { Hono } from "hono";
 import type { AppBindings } from "../env";
 import { productRoutes } from "./products";
+import { productExtRoutes } from "./products-ext";
 import { inventoryRoutes } from "./inventory";
+import { inventoryExtRoutes } from "./inventory-ext";
 import { priceRoutes } from "./prices";
 import { posRoutes } from "./pos";
 import { posCreditRoutes } from "./pos-credit";
@@ -30,10 +32,18 @@ import { payrollRoutes } from "./payroll";
 import { competitorRoutes } from "./competitors";
 import { purchasingRoutes } from "./purchasing";
 import { purchaseReturnRoutes } from "./purchase-returns";
+import { purchaseReceiptRoutes } from "./purchase-receipts";
+import { purchaseReportRoutes } from "./purchase-reports";
+import { supplierExtRoutes } from "./suppliers-ext";
+import { servicePurchaseRoutes } from "./service-purchases";
+import { purchaseInvoiceRoutes } from "./purchase-invoices";
+import { poExtraRoutes } from "./po-extras";
 import { promotionRoutes } from "./promotions";
 import { financeExtraRoutes } from "./finance-extra";
 import { dashboardRoutes } from "./dashboard";
 import { sepayRoutes } from "./sepay";
+import { debtCollectRoutes } from "./debt-collect";
+import { b2bExtraRoutes } from "./b2b-extra";
 import { purchaseOrderRoutes } from "./purchase-orders";
 import { supplierPortalRoutes } from "./supplier-portal";
 import { shiftReportRoutes } from "./shift-report";
@@ -52,7 +62,9 @@ import { shopInfoRoutes } from "./shop-info";
  * (mỗi file tự khai báo đường dẫn đầy đủ như trong docs/API.md, ví dụ "/products", "/stock-docs").
  */
 export function registerModuleRoutes(v1: Hono<AppBindings>) {
+  v1.route("/", productExtRoutes); // trước productRoutes: /products/summary, /products/export… đứng trước /products/:id
   v1.route("/", productRoutes);
+  v1.route("/", inventoryExtRoutes); // trước inventoryRoutes: /stock-docs/merge-count đứng trước các đường /stock-docs/:id
   v1.route("/", inventoryRoutes);
   v1.route("/", priceRoutes);
   v1.route("/", posRoutes);
@@ -80,10 +92,18 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", competitorRoutes);
   v1.route("/", purchasingRoutes);
   v1.route("/", purchaseReturnRoutes);
+  v1.route("/", purchaseReceiptRoutes);
+  v1.route("/", purchaseReportRoutes);
+  v1.route("/", supplierExtRoutes);
+  v1.route("/", servicePurchaseRoutes);
+  v1.route("/", purchaseInvoiceRoutes);
+  v1.route("/", poExtraRoutes);
   v1.route("/", promotionRoutes);
   v1.route("/", financeExtraRoutes);
   v1.route("/", dashboardRoutes);
   v1.route("/", sepayRoutes);
+  v1.route("/", debtCollectRoutes);
+  v1.route("/", b2bExtraRoutes);
   v1.route("/", purchaseOrderRoutes);
   v1.route("/", supplierPortalRoutes);
   v1.route("/", shiftReportRoutes);

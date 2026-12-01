@@ -785,6 +785,26 @@ export async function receivePo(db: D1Database, c: Ctx, poId: number, input: Rec
         )
         .bind(billCode, po.supplier_id, docCode, ref, ref ? 0 : 1, issue, addDays(issue, sup?.d ?? 0), total, user.id, vat, `Theo ${po.code}`),
     );
+  // DX-13: tiền đặt cọc của PO (phiếu chi trả trước chưa gạch) tự gạch vào hoá đơn mua vừa tạo
+  if (billCode) {
+    let left = total;
+    const deps = (
+      await db
+        .prepare(
+          `SELECT p.id, p.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.payment_id = p.id), 0) AS remaining
+             FROM po_deposits d JOIN debt_payments p ON p.id = d.payment_id WHERE d.po_id = ? AND p.status = 'posted' ORDER BY d.id`,
+        )
+        .bind(poId)
+        .all<{ id: number; remaining: number }>()
+    ).results;
+    for (const d of deps) {
+      if (left <= 0) break;
+      const take = Math.min(d.remaining, left);
+      if (take <= 0) continue;
+      stmts.push(db.prepare(`INSERT INTO debt_allocations(payment_id, adjustment_id, invoice_id, bill_id, amount) VALUES (?, NULL, NULL, (SELECT id FROM supplier_bills WHERE code = ?), ?)`).bind(d.id, billCode, take));
+      left -= take;
+    }
+  }
   stmts.push(
     db.prepare(`UPDATE purchase_orders SET status = ?, version = version + 1${complete ? ", closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')" : ""} WHERE id = ? AND status IN ('confirmed','partially_received') AND version = ?`).bind(newStatus, poId, po.version),
     audit(db, { type: "staff", userId: user.id, c }, {
