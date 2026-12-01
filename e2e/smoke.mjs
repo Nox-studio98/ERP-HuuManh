@@ -213,15 +213,13 @@ try {
   await c.page.getByRole("button", { name: /^Thanh toán/ }).click();
   const sheet = c.page.getByRole("dialog", { name: "Thanh toán" });
   await sheet.getByLabel("Số tiền (Tiền mặt)").fill("300000");
-  await sheet.getByRole("button", { name: "+ Chia thanh toán" }).click();
-  await sheet.getByLabel(/Số tiền \(QR\)/).waitFor();
-  assert(parseVnd(await sheet.getByLabel(/Số tiền \(QR\)/).inputValue()) === total - 300000, "dòng QR tự điền phần còn thiếu");
+  await sheet.getByRole("button", { name: "Điền thiếu" }).first().click(); // bảng phương thức cố định: điền phần còn thiếu vào dòng đầu có nút (QR)
+  assert(parseVnd(await sheet.getByLabel(/Số tiền \(QR\)/).inputValue()) === total - 300000, "dòng QR được điền phần còn thiếu");
   // khách đưa thêm tiền mặt 50.000 → tiền thừa 50.000
   await sheet.getByLabel("Số tiền (Tiền mặt)").fill("350000");
   await sheet.getByText("Tiền thừa trả khách").waitFor();
-  const changeTxt = await sheet.locator(".totals div", { hasText: "Tiền thừa trả khách" }).innerText();
+  const changeTxt = await sheet.getByText("Tiền thừa trả khách").locator("xpath=..").innerText();
   assert(parseVnd(changeTxt) === 50000, "UI hiển thị tiền thừa 50.000");
-  await sheet.locator(".body").evaluate((e) => (e.scrollTop = 0));
   await shot(c.page, "pos-thanh-toan-m.png");
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
   const rcpt = c.page.getByRole("dialog", { name: "Hoá đơn" });

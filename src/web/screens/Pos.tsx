@@ -8,12 +8,12 @@ import { METHODS, fmtDate, fmtDateTime, fmtTime, money, qtyText, unitLabel, uuid
 import { enqueue, useQueue, syncQueue } from "../offline";
 import { navigate, setQuery } from "../router";
 import { createScanDetector, loadScannerSettings, saveScannerSettings, type ScannerSettings } from "../scanner";
-import { QrImage } from "../components/QrImage";
-import { QrManualDialog, QrPartialPanel } from "./ban-le/QrExtras";
-import { PinApprovalPanel } from "./ban-le/PinApproval";
+import { CheckoutDialog, type Charge, type Cust, type Preview } from "./ban-le/Checkout";
+import { QuickAddDialog } from "./ban-le/QuickAdd";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { Switch } from "@astryxdesign/core/Switch";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { WeighDialog } from "./ban-le/WeighDialog";
 import { DiscountDialog } from "./ban-le/DiscountDialog";
 import { PosDeliverySheet } from "../components/PosDeliverySheet";
@@ -29,10 +29,8 @@ const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.uni
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
 type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
-type Cust = { id: number; name: string; phone?: string | null };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
-type Charge = { key: string; chargeTypeId?: number; name: string; amount: number };
 type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[] };
 const MAX_TABS = 10;
 const TABS_KEY = "hm_pos_tabs";
@@ -101,7 +99,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
               </div>
             )}
           </Card>
-          <Card title="Phím tắt khi bán hàng">
+          <Card title="Phím tắt khi bán hàng" className="kbd-card">
             <div className="kbd-list"><span><kbd>F2</kbd> Tìm sản phẩm</span><span><kbd>F3</kbd> Hoá đơn mới</span><span><kbd>Ctrl</kbd>+<kbd>1…9</kbd> Chuyển hoá đơn</span><span><kbd>F4</kbd> Quét mã</span><span><kbd>F6</kbd> Nhập nhanh</span><span><kbd>F8</kbd> Giảm giá đơn</span><span><kbd>F9</kbd> Thanh toán</span><span><kbd>F10</kbd> Giao hàng</span><span><kbd>Esc</kbd> Đóng hộp thoại</span></div>
           </Card>
         </div>
@@ -151,6 +149,7 @@ function Sell({ shift }: { shift: any }) {
   const [weighing, setWeighing] = useState<{ p: Product; unit?: string } | null>(null);
   const [asking, setAsking] = useState<{ p: Product; unit?: string } | null>(null);
   const [checkout, setCheckout] = useState(false);
+  const [quickAdd, setQuickAdd] = useState(false), [cartPromo, setCartPromo] = useState<Preview | null>(null);
   const [delivery, setDelivery] = useState(false); // B3: bán giao hàng tại quầy
   const [receipt, setReceipt] = useState<{ order: any; names: Record<number, string> } | null>(null);
   const [settings, setSettings] = useState(false);
@@ -189,7 +188,7 @@ function Sell({ shift }: { shift: any }) {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (document.querySelector(".sheet-back")) return;
+      if (document.querySelector(".sheet-back, dialog[open]")) return;
       if (e.key === "F2") { e.preventDefault(); (document.querySelector("[data-pos-search]") as HTMLInputElement | null)?.focus(); }
       else if (e.key === "F3") { e.preventDefault(); keyApi.current.addTab(); }
       else if (e.key === "F4") { e.preventDefault(); setScan(true); }
@@ -270,7 +269,7 @@ function Sell({ shift }: { shift: any }) {
     const det = createScanDetector();
     const k = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-      if (document.querySelector(".sheet-back")) { det.reset(); return; } // đang mở hộp thoại: không chen vào
+      if (document.querySelector(".sheet-back, dialog[open]")) { det.reset(); return; } // đang mở hộp thoại: không chen vào
       const sc = det.push({ key: e.key, t: e.timeStamp });
       if (!sc) return;
       // Máy quét gõ vào ô đang focus → xoá phần vừa bị gõ vào ô rồi xử lý như quét
@@ -338,6 +337,23 @@ function Sell({ shift }: { shift: any }) {
     priceSnapshot: [...new Map(shown.map((l) => [l.product.id, { productId: l.product.id, unitPrice: priceOf(l.product) }])).values()].filter((x) => x.unitPrice > 0),
   });
 
+  // M4: khuyến mãi tự động hiện ngay trong giỏ (xem trước ở máy chủ, đơn thật tính lại khi thanh toán). Lỗi/mất mạng → không hiện, không chặn bán.
+  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount]), customer?.id ?? 0]);
+  useEffect(() => {
+    if (!lines.length) { setCartPromo(null); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: payloadBase().lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}) }, { silent: true });
+        if (live) setCartPromo(r);
+      } catch { if (live) setCartPromo(null); }
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [promoKey]); // eslint-disable-line
+  const promoRows = (cartPromo?.discounts ?? []).filter((d) => d.voucherId == null);
+  const promoSum = promoRows.reduce((s, d) => s + d.amount, 0);
+  const shownTotal = Math.max(0, total - promoSum);
+
   return (
     <div className={"pos" + (view === "cart" ? " show-cart" : "")}>
       <div className="pos-tabs" role="tablist" aria-label="Hoá đơn đang lập" data-testid="pos-tabs">
@@ -355,10 +371,13 @@ function Sell({ shift }: { shift: any }) {
       <div className="pos-products stack">
         <div className="row pos-searchrow">
           <div className="grow"><Input label="Tìm sản phẩm" type="search" data-pos-search value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tên hoặc mã…  (F2)" /></div>
-          <Button variant="soft" style={{ alignSelf: "flex-end" }} onClick={() => setScan(true)}>Quét mã<span className="kbd-hint"> F4</span></Button>
-          <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-debt-btn" title="Thu nợ khách lẻ" onClick={() => setDebtSheet(true)}>Thu nợ</Button>
-          {can("pos.return") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-return-btn" title="Khách trả hàng không có hoá đơn" onClick={() => setQuickReturn(true)}>Trả hàng nhanh</Button>}
-          <Button variant="ghost" style={{ alignSelf: "flex-end" }} aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
+          <div className="row pos-actions">
+            <Button variant="soft" style={{ alignSelf: "flex-end" }} onClick={() => setScan(true)}>Quét mã<span className="kbd-hint"> F4</span></Button>
+            {can("products.write") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
+            <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-debt-btn" title="Thu nợ khách lẻ" onClick={() => setDebtSheet(true)}>Thu nợ</Button>
+            {can("pos.return") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-return-btn" title="Khách trả hàng không có hoá đơn" onClick={() => setQuickReturn(true)}>Trả hàng nhanh</Button>}
+            <Button variant="ghost" style={{ alignSelf: "flex-end" }} aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
+          </div>
         </div>
         <div className="pos-filter">
           {!!groups.data?.length && (
@@ -367,8 +386,13 @@ function Sell({ shift }: { shift: any }) {
               {groups.data.map((g) => <button key={g.id} className="chip" aria-pressed={groupId === g.id} onClick={() => setGroupId(g.id)}>{g.name}</button>)}
             </div>
           )}
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
-          <Segmented value={pview} onChange={chooseView} fit options={[{ v: "list", label: "Bán nhanh (danh sách)" }, { v: "grid", label: "Bán thường (lưới ảnh)" }]} />
+          <div className="pos-filter-end">
+            <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
+            <SegmentedControl label="Chế độ bán" size="sm" value={pview} onChange={(v) => chooseView(v as "list" | "grid")}>
+              <SegmentedControlItem value="list" label="Bán nhanh" />
+              <SegmentedControlItem value="grid" label="Bán thường" />
+            </SegmentedControl>
+          </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
         {prods.loading ? <Spinner /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
@@ -416,16 +440,16 @@ function Sell({ shift }: { shift: any }) {
                           <select className="input" style={{ width: 90 }} aria-label="Đơn vị" value={l.unit} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit: e.target.value } : x)))}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
                         ) : <span className="muted">{unitLabel(l.unit)}</span>}
                       </div>
-                      <div className="row" style={{ justifyContent: "flex-end" }}>
+                      <div className="row cart-ctl">
                         <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
                         <Button size="sm" variant="ghost" aria-label={`Giảm % ${l.product.name}`} data-testid="pos-disc-pct" onClick={() => setDiscKey(l.key)}>%</Button>
                         {l.product.sellByWeight && <Button size="sm" variant="ghost" aria-label={`Cân ${l.product.name}`} data-testid="pos-weigh" onClick={() => setWeighKey(l.key)}>Cân</Button>}
+                        <Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button>
                         {tare.data?.enabled && l.product.sellByWeight && (
                           <select className="input" style={{ width: 120 }} aria-label={`Trừ bì ${l.product.name}`} value={l.tareId ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, tareId: e.target.value ? Number(e.target.value) : undefined } : x)))}>
                             <option value="">Không trừ bì</option>{tare.data.items.map((t: any) => <option key={t.id} value={t.id}>{t.name} −{t.tareMilli}g</option>)}
                           </select>)}
                         <input className="input" style={{ width: 130, minHeight: 36 }} maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="Ghi chú (chọn quả to…)" value={l.note ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, note: e.target.value } : x)))} />
-                        <Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button>
                       </div>
                     </div>
                   );
@@ -453,10 +477,11 @@ function Sell({ shift }: { shift: any }) {
                   {charges.map((ch) => (
                     <div key={ch.key} data-testid="pos-charge-row"><span className="muted">{ch.name} <button className="link-btn" aria-label={`Bỏ ${ch.name}`} onClick={() => setCharges((cs) => cs.filter((x) => x.key !== ch.key))} style={{ background: "none", border: 0, cursor: "pointer", color: "var(--muted)", padding: "0 4px" }}>✕</button></span><span className="money">+{money(ch.amount)}</span></div>
                   ))}
-                  <div className="grand"><span>Tổng</span><span className="money">{money(total)}</span></div>
+                  {promoRows.map((d, i) => <div key={i} data-testid="pos-cart-promo" style={{ color: "var(--accent)" }}><span>🎁 {d.description}</span><span className="money">-{money(d.amount)}</span></div>)}
+                  <div className="grand"><span>Tổng</span><span className="money">{money(shownTotal)}</span></div>
                 </div>
                 <div className="pos-paybar stack">
-                  <Button size="lg" block disabled={total <= 0} onClick={() => setCheckout(true)}>Thanh toán {money(total)}<span className="kbd-hint"> F9</span></Button>
+                  <Button size="lg" block disabled={total <= 0} onClick={() => setCheckout(true)}>Thanh toán {money(shownTotal)}<span className="kbd-hint"> F9</span></Button>
                   <Button block variant="soft" data-testid="pos-delivery" disabled={count <= 0} onClick={() => setDelivery(true)}>Giao hàng</Button>
                 </div>
               </div>
@@ -499,12 +524,13 @@ function Sell({ shift }: { shift: any }) {
       {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
       {weighing && <WeightSheet p={weighing.p} unit={weighing.unit ?? weighing.p.baseUnit} onClose={() => setWeighing(null)} onAdd={(n) => { add(weighing.p, weighing.unit, n); setWeighing(null); }} />}
       {checkout && (
-        <CheckoutSheet total={total} charges={charges} payloadBase={payloadBase} customer={customer} onClose={() => setCheckout(false)} noteValue={note} onNote={setNote}
+        <CheckoutDialog total={total} charges={charges} payloadBase={payloadBase} customer={customer} onClose={() => setCheckout(false)} noteValue={note} onNote={setNote}
           onDone={(order, change) => { setCheckout(false); setReceipt({ order: { ...withShown(order, new Map(lines.map((l) => [l.product.id, l.product]))), change }, names }); finishTab(tab.id); setView("products"); }}
           onQueued={() => { setCheckout(false); finishTab(tab.id); setView("products"); toast("Mất mạng — đã lưu đơn, sẽ đồng bộ sau", "info"); }} />
       )}
       {delivery && <PosDeliverySheet lines={lines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
       {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
+      <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={q} initialTab="hang" onCustomer={() => {}} onProduct={() => { prods.reload(); setQ(""); }} />
       {debtSheet && <PosDebtSheet onClose={() => setDebtSheet(false)} />}
       {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
       {pickCustomer && <CustomerSheet onClose={() => setPickCustomer(false)} onPick={(c) => { setCustomer(c); setPickCustomer(false); }} />}
@@ -578,7 +604,7 @@ function ProductThumb({ p }: { p: Product }) {
   const [bad, setBad] = useState(false);
   const hue = (p.id * 47) % 360;
   if (p.imageUrl && !bad) return <img className="pimg" src={p.imageUrl} alt="" loading="lazy" onError={() => setBad(true)} />;
-  return <span className="pimg ph" aria-hidden style={{ background: `hsl(${hue} 55% 88%)`, color: `hsl(${hue} 45% 28%)` }}>{(p.name.trim()[0] ?? "?").toUpperCase()}</span>;
+  return <span className="pimg ph" aria-hidden style={{ background: `hsl(${hue} 55% 88%)`, color: `hsl(${hue} 45% 28%)` }}><b>{(p.name.trim()[0] ?? "?").toUpperCase()}</b><i>Ảnh minh hoạ</i></span>;
 }
 
 /** Hỏi số lượng sau khi quét (chế độ “Hỏi số lượng”). */
@@ -609,66 +635,8 @@ function WeightSheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; on
   );
 }
 
-type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
-type Pay = { method: string; amount: number; qr?: QrState };
-
-/** QR tại quầy (SePay): tạo mã theo đơn, hỏi backend ~3 giây/lần (không gọi SePay), báo đã nhận tiền. */
-function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrState; onChange: (q: QrState | undefined) => void; onSettled: (received: number, shortfall: number) => void }) {
-  const [busy, setBusy] = useState(false), [manual, setManual] = useState(false);
-  const stale = !!qr && qr.amount !== amount;
-  const cur = useRef(qr); cur.current = qr;
-  useEffect(() => {
-    if (!qr || (qr.status !== "pending" && qr.status !== "partial")) return;
-    let live = true;
-    const tick = async () => {
-      if (document.hidden) return;
-      try {
-        const r = await get(`/pos/qr-requests/${qr.id}`, undefined, { silent: true });
-        if (live && cur.current?.id === qr.id && (r.status !== cur.current.status || r.receivedAmount !== cur.current.receivedAmount)) { onChange({ ...cur.current, status: r.status, receivedAmount: r.receivedAmount }); if (r.status === "paid") toast(`Đã nhận ${money(r.amount)} qua QR`, "ok"); }
-      } catch { /* mất mạng: thử lại lần sau */ }
-    };
-    const t = setInterval(tick, 3000);
-    return () => { live = false; clearInterval(t); };
-  }, [qr?.id, qr?.status]); // eslint-disable-line
-  const create = async () => {
-    setBusy(true);
-    try {
-      const r = await post("/pos/qr-requests", { amount });
-      onChange({ id: r.id, code: r.code, payload: r.qrPayload, amount: r.amount, status: "pending", expiresAt: r.expiresAt });
-    } catch { /* api đã báo lỗi */ } finally { setBusy(false); }
-  };
-  if (!qr || stale || qr.status === "expired" || qr.status === "cancelled")
-    return (
-      <div className="stack" style={{ marginTop: 8 }} data-testid="pos-qr-start">
-        {stale && <div className="hint">Số tiền đã đổi — cần tạo lại mã QR.</div>}
-        {qr && !stale && <div className="hint err">Mã QR đã hết hạn.</div>}
-        <Button variant="soft" block loading={busy} disabled={amount <= 0} onClick={create}>{qr ? "Tạo mã QR mới" : "Hiện mã VietQR"}</Button>
-      </div>
-    );
-  if (qr.status === "paid" || qr.status === "used")
-    return (
-      <div className="qr-wait paid" role="status" data-testid="pos-qr-paid" style={{ marginTop: 8 }}>
-        <b>Đã nhận {money(qr.amount)}</b>
-        <span className="small muted">Mã {qr.code} · bấm “Hoàn tất” để lập đơn</span>
-      </div>
-    );
-  if (qr.status === "partial")
-    return <div style={{ marginTop: 8 }}><QrPartialPanel id={qr.id} amount={qr.amount} received={qr.receivedAmount ?? 0} onSettled={onSettled} onCancelled={() => onChange(undefined)} /></div>;
-  return (
-    <div className="qr-wait" style={{ marginTop: 8 }} data-testid="pos-qr-wait">
-      <QrImage value={qr.payload} size={200} label={`Mã VietQR ${money(qr.amount)}`} />
-      <b className="num" data-testid="pos-qr-code">{qr.code}</b>
-      <span className="small muted">Khách quét mã và giữ nguyên nội dung · đang chờ tiền về…</span>
-      <Button size="sm" variant="ghost" onClick={() => { void post(`/pos/qr-requests/${qr.id}/cancel`, {}, { silent: true }).catch(() => {}); onChange(undefined); }}>Huỷ mã</Button>
-      <Button size="sm" variant="ghost" onClick={() => setManual(true)}>SePay chậm? Xác nhận thủ công</Button>
-      <QrManualDialog qrId={qr.id} amount={qr.amount} isOpen={manual} setOpen={setManual} onConfirmed={() => onChange({ ...qr, status: "paid" })} />
-    </div>
-  );
-}
-type Preview = { discounts: { promotionId: number; voucherId: number | null; amount: number; description: string }[]; discount: number; pointsRedeemed: number; pointsAmount: number; rejected: { code: string; reason: string }[] };
-
 function CustomerSheet({ onClose, onPick }: { onClose: () => void; onPick: (c: Cust) => void }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(""), [quick, setQuick] = useState(false);
   const dq = useDebounced(q);
   const res = useAsync(async () => {
     if (dq.trim().length < 2) return { list: [] as any[], denied: false };
@@ -682,221 +650,10 @@ function CustomerSheet({ onClose, onPick }: { onClose: () => void; onPick: (c: C
         {res.data?.denied && <div className="banner">Tài khoản này không có quyền tra cứu khách — nhờ quản lý gắn khách.</div>}
         {res.loading ? <Spinner /> : res.data?.list.map((c) => <button key={c.id} className="dt-card" onClick={() => onPick({ id: c.id, name: c.name, phone: c.phone })}><div className="ttl">{c.name}</div><div className="small muted">{c.code}{c.phone ? " · " + c.phone : ""}</div></button>)}
         {!res.loading && dq.trim().length >= 2 && !res.data?.denied && !res.data?.list.length && <div className="muted">Không tìm thấy khách.</div>}
-        <QuickCustomer seed={q} onCreated={onPick} />
+        <Button variant="ghost" data-testid="pos-quick-customer" onClick={() => setQuick(true)}>+ Khách mới</Button>
+        <QuickAddDialog isOpen={quick} setOpen={setQuick} seed={q} initialTab="khach" onCustomer={onPick} onProduct={() => {}} />
       </div>
     </Sheet>
   );
 }
 
-/** Tạo nhanh khách lẻ tại quầy để tích điểm (tên + SĐT); SĐT đã có → dùng khách cũ. */
-function QuickCustomer({ seed, onCreated }: { seed: string; onCreated: (c: Cust) => void }) {
-  const [open, setOpen] = useState(false);
-  const isPhone = /^[0-9+ ]{8,15}$/.test(seed.trim());
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [busy, setBusy] = useState(false);
-  if (!open) return <Button variant="ghost" onClick={() => { setOpen(true); if (isPhone) setPhone(seed.trim()); else setName(seed.trim()); }}>+ Khách mới</Button>;
-  return (
-    <div className="stack" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-      <Input label="Tên khách" value={name} onChange={(e) => setName(e.target.value)} />
-      <Input label="Số điện thoại" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <Button disabled={busy || !name.trim()} onClick={async () => {
-        setBusy(true);
-        try {
-          const r: any = await post("/pos/customers", { name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}) });
-          onCreated({ id: r.id, name: r.name, phone: r.phone });
-        } finally { setBusy(false); }
-      }}>Lưu và gắn khách</Button>
-    </div>
-  );
-}
-
-function CheckoutSheet({ total: localTotal, charges, payloadBase, customer, onClose, onDone, onQueued, noteValue, onNote }: { total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [approval, setApproval] = useState<{ id: number; message: string } | null>(null);
-  const [stockErr, setStockErr] = useState("");
-  const [needReason, setNeedReason] = useState(false); // A-29: người tự duyệt phải ghi lý do
-  const [overrideReason, setOverrideReason] = useState("");
-  // Đợt 4: khuyến mãi tự động, voucher, đổi điểm — engine tính ở máy chủ (xem trước), đơn thật tính lại trong cùng giao dịch
-  const [voucherIn, setVoucherIn] = useState("");
-  const [voucher, setVoucher] = useState("");
-  const [redeem, setRedeem] = useState(0);
-  const [prev, setPrev] = useState<Preview | null>(null);
-  const [promoErr, setPromoErr] = useState("");
-  const [serverTotal, setServerTotal] = useState<number | null>(null);
-  const loy = useAsync(() => (customer ? get(`/customers/${customer.id}/loyalty`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customer?.id]);
-  const lbody = payloadBase();
-  const lkey = JSON.stringify([lbody.lines, customer?.id, voucher, redeem]);
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}) }, { silent: true });
-        if (live) { setPrev(r); setPromoErr(""); setServerTotal(null); }
-      } catch (e) {
-        if (!live) return;
-        setPrev(null);
-        if (e instanceof ApiError && e.code === "redeem_too_high") { setPromoErr(`Chỉ đổi tối đa ${e.details?.maxPoints ?? 0} điểm cho đơn này.`); setRedeem(Math.max(0, e.details?.maxPoints ?? 0)); }
-        else if (e instanceof ApiError && e.code === "points_insufficient") { setPromoErr("Khách không đủ điểm để đổi."); setRedeem(0); }
-        else if (e instanceof ApiError && e.code !== "network") setPromoErr(e.message);
-      }
-    })();
-    return () => { live = false; };
-  }, [lkey]); // eslint-disable-line
-  const voucherDiscount = prev?.discounts.find((d) => d.voucherId != null);
-  const voucherApplied = !!voucher && !!voucherDiscount;
-  const voucherRejected = voucher && prev && !voucherApplied ? prev.rejected.find((r) => r.reason !== "not_best_promotion") ?? prev.rejected[0] : undefined;
-  const promoOnly = (prev?.discounts ?? []).filter((d) => d.voucherId == null);
-  const total = serverTotal ?? Math.max(0, localTotal - (prev?.discount ?? 0));
-  const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
-  // B1: bán nợ khách lẻ — chỉ khi bật ở cài đặt, có khách lẻ (SĐT), có mạng (không kiểm được hạn mức khi offline)
-  const cc = useAsync(() => get("/pos/credit-config", undefined, { silent: true }).catch(() => null), []);
-  const online = navigator.onLine;
-  const debts = useAsync(() => (cc.data?.enabled && customer && online ? get(`/pos/customers/${customer.id}/debts`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customer?.id, !!cc.data?.enabled, online]);
-  const creditCard = !!(cc.data?.enabled && customer && online && debts.data);
-  const [credit, setCredit] = useState(0);
-  const avail = debts.data?.available ?? 0;
-
-  const sepay = useAsync(() => get("/pos/sepay-config", undefined, { silent: true }).catch(() => null), []);
-  const sepayPos = !!(sepay.data?.enabled && sepay.data?.flow?.pos) && navigator.onLine;
-  const [pays, setPays] = useState<Pay[]>([{ method: "cash", amount: total }]);
-  const [active, setActive] = useState(0);
-  const creditAmt = creditCard ? Math.min(credit, total) : 0;
-  useEffect(() => { setPays((ps) => (ps.length === 1 ? [{ ...ps[0], amount: Math.max(0, total - creditAmt) }] : ps)); }, [total, creditAmt]);
-  const paid = pays.reduce((s, p) => s + p.amount, 0);
-  const cash = pays.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
-  const need = total - creditAmt; // phần phải thu ngay
-  const over = paid - need, remaining = need - paid;
-  const change = over > 0 ? over : 0;
-  const qrPending = sepayPos && pays.some((p) => p.amount > 0 && p.method === "qr" && !(p.qr && p.qr.status === "paid" && p.qr.amount === p.amount));
-  const limit = debts.data?.customer?.creditLimit ?? 0;
-  const creditOk = creditAmt === 0 || (limit > 0 && over === 0 && !!customer); // vượt hạn mức → máy chủ trả approval_required, quản lý duyệt
-  const valid = paid >= need && (over === 0 || cash >= over) && pays.every((p) => p.amount > 0 || (creditAmt > 0 && p.amount === 0)) && !qrPending && creditOk;
-  const setAmt = (i: number, n: number) => setPays((ps) => ps.map((p, j) => (j === i ? { ...p, amount: n } : p)));
-  const quickBase = Math.max(0, total - creditAmt);
-  const quick = Array.from(new Set([quickBase, ...[50000, 100000, 200000, 500000].map((s) => Math.ceil(quickBase / s) * s)])).filter((v) => v > 0 && v >= quickBase).slice(0, 4);
-  const pointVal = loy.data?.pointValueVnd ?? 0;
-  const maxByBalance = loy.data?.points ?? 0;
-
-  const submit = async () => {
-    setBusy(true); setStockErr(""); setPromoErr("");
-    const soldAt = new Date().toISOString(); // A-09: thời điểm bán gốc (dùng khi đơn phải xếp hàng offline)
-    const payload = { ...payloadBase(), ...(overrideReason.trim().length >= 3 ? { overrideReason: overrideReason.trim() } : {}), ...(voucherApplied ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}), ...(approval ? { approvalId: approval.id } : {}), ...(noteValue ? { note: noteValue } : {}), payments: pays.filter((p) => p.amount > 0).map((p) => ({ method: p.method, amount: p.amount, ...(sepayPos && p.method === "qr" && p.qr ? { qrRequestId: p.qr.id } : {}) })), ...(creditAmt > 0 ? { credit: { amount: creditAmt } } : {}) };
-    try {
-      const order = await post("/pos/orders", payload, { silent: true });
-      toast("Thanh toán thành công", "ok");
-      onDone(order, order.change ?? change);
-    } catch (e) {
-      if (e instanceof ApiError) {
-        if (e.code === "network" && creditAmt > 0) toast("Mất mạng — đơn ghi nợ không lưu offline được (không kiểm được hạn mức). Thu đủ tiền hoặc thử lại khi có mạng.", "error");
-        else if (e.code === "network") { await enqueue({ ...payload, soldAt }); onQueued(); }
-        else if (e.code === "credit_limit_exceeded") { setPromoErr(e.message + (e.details?.available != null ? ` Còn được nợ ${money(e.details.available)}.` : "")); debts.reload(); }
-        else if (e.code === "credit_disabled" || e.code === "credit_needs_customer" || e.code === "credit_mismatch") { setPromoErr(e.message); cc.reload(); }
-        else if (e.code === "override_reason_required") { setNeedReason(true); toast("Cần nhập lý do trước khi tự duyệt đơn này", "error"); }
-        else if (e.code === "approval_required") setApproval({ id: e.details?.approvalId, message: e.message });
-        else if (e.code === "insufficient_stock") setStockErr(`${e.message}${e.details?.productName ? " — " + e.details.productName : ""}`);
-        else if (e.code === "voucher_exhausted") { setPromoErr("Voucher đã hết lượt sử dụng — đã bỏ voucher khỏi đơn."); setVoucher(""); setVoucherIn(""); }
-        else if (e.code === "voucher_invalid") { setPromoErr(`Voucher không áp dụng được: ${reasonText(e.details?.reason ?? "")}.`); setVoucher(""); }
-        else if (e.code === "points_insufficient") { setPromoErr("Khách không đủ điểm để đổi — đã bỏ phần đổi điểm."); setRedeem(0); loy.reload(); }
-        else if (e.code === "redeem_too_high") { setPromoErr(`Số điểm đổi vượt mức cho phép (tối đa ${e.details?.maxPoints ?? 0} điểm).`); setRedeem(Math.max(0, e.details?.maxPoints ?? 0)); }
-        else if (e.code === "payment_mismatch" && e.details?.total != null) { setServerTotal(e.details.total); setPromoErr(`Tổng tiền thực tế là ${money(e.details.total)} — đã cập nhật, kiểm tra lại thanh toán.`); setPays([{ method: "cash", amount: e.details.total }]); }
-        else toast(e.message, "error");
-      }
-    } finally { setBusy(false); }
-  };
-  return (
-    <Sheet open onClose={onClose} title="Thanh toán" footer={<Button block size="lg" loading={busy} disabled={!valid} onClick={submit}>{approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · {money(total)}</Button>}>
-      <div className="stack">
-        <div className="totals">
-          {((prev?.discount ?? 0) > 0 || chargesTotal > 0) && <div><span className="muted">Tiền hàng</span><span className="money">{money(localTotal - chargesTotal)}</span></div>}
-          {promoOnly.map((d, i) => <div key={i} data-testid="pos-discount"><span>{d.description}</span><span className="money">-{money(d.amount)}</span></div>)}
-          {voucherDiscount && <div data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="money">-{money(voucherDiscount.amount)}</span></div>}
-          {(prev?.pointsAmount ?? 0) > 0 && <div data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="money">-{money(prev!.pointsAmount)}</span></div>}
-          {charges.map((ch) => <div key={ch.key} data-testid="pos-charge-row"><span>{ch.name}</span><span className="money">+{money(ch.amount)}</span></div>)}
-          <div className="grand" style={(prev?.discount ?? 0) > 0 || chargesTotal > 0 ? undefined : { borderTop: 0, marginTop: 0 }}><span>Cần thanh toán</span><span className="money" data-testid="pos-total">{money(total)}</span></div>
-        </div>
-        <div className="card flat" style={{ padding: 12 }}>
-          <div className="row" style={{ alignItems: "flex-end" }}>
-            <div className="grow"><Input label="Mã voucher" value={voucherIn} onChange={(e) => setVoucherIn(e.target.value.toUpperCase())} placeholder="Nhập mã giảm giá" autoCapitalize="characters" /></div>
-            {voucher ? <Button variant="ghost" onClick={() => { setVoucher(""); setVoucherIn(""); }}>Bỏ</Button> : <Button variant="soft" disabled={!voucherIn.trim()} onClick={() => setVoucher(voucherIn.trim())}>Áp dụng</Button>}
-          </div>
-          {voucherApplied && <div className="small" style={{ color: "var(--accent)", marginTop: 6 }}>Đã áp dụng voucher {voucher}.</div>}
-          {voucherRejected && <div className="small err" role="alert" style={{ marginTop: 6 }}>Voucher {voucher} không áp dụng: {reasonText(voucherRejected.reason)}.</div>}
-          {customer && loy.data?.enabled && (
-            <div className="stack" style={{ marginTop: 10 }}>
-              <div className="row between"><span>Điểm của {customer.name}</span><b data-testid="pos-points">{(loy.data.points ?? 0).toLocaleString("vi-VN")} điểm</b></div>
-              {maxByBalance > 0 && (
-                <div className="row" style={{ alignItems: "flex-end" }}>
-                  <div className="grow"><Input label={`Đổi điểm (1 điểm = ${money(pointVal)})`} type="number" min={0} max={maxByBalance} value={redeem || ""} onChange={(e) => setRedeem(Math.max(0, Math.min(maxByBalance, Math.floor(Number(e.target.value) || 0))))} /></div>
-                  <Button variant="soft" onClick={() => setRedeem(Math.min(maxByBalance, Math.floor((Math.max(0, localTotal - chargesTotal - (promoOnly.reduce((s, d) => s + d.amount, 0) + (voucherDiscount?.amount ?? 0))) * 0.5) / (pointVal || 1))))}>Tối đa</Button>
-                </div>)}
-            </div>
-          )}
-          {customer && loy.data && !loy.data.enabled && <div className="hint" style={{ marginTop: 6 }}>Chương trình tích điểm đang tắt.</div>}
-          {!customer && <div className="hint" style={{ marginTop: 6 }}>Gắn khách hàng ở giỏ hàng để tích / đổi điểm.</div>}
-        </div>
-        {promoErr && <Banner tone="danger">{promoErr}</Banner>}
-        {approval && (
-          <div className="banner" role="alert">
-            <b>Cần quản lý duyệt</b>
-            <div className="small">{approval.message} Mã yêu cầu duyệt: <b>#{approval.id ?? "?"}</b>. Báo quản lý duyệt trong mục “Duyệt”, sau đó bấm <b>Thử lại</b>.</div>
-            {approval.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
-          </div>
-        )}
-        {needReason && (
-          <div className="banner" role="alert">
-            <div className="small"><b>Đơn bán dưới giá vốn hoặc giảm giá vượt ngưỡng.</b> Bạn có quyền tự duyệt nhưng phải ghi lý do (lưu vào nhật ký).</div>
-            <TextArea label="Lý do (bắt buộc)" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
-          </div>
-        )}
-        {stockErr && <Banner tone="danger">{stockErr}. Hãy giảm số lượng hoặc bỏ mặt hàng.</Banner>}
-        {creditCard && (
-          <div className="card flat stack" style={{ padding: 12 }} data-testid="pos-credit">
-            <div><b>Ghi nợ</b><div className="small muted">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}</div></div>
-            <MoneyInput label="Ghi nợ (₫)" value={credit} onChange={(n) => setCredit(Math.max(0, Math.min(total, n)))} />
-            <div className="chips">
-              <button className="chip" data-testid="pos-credit-all" onClick={() => setCredit(total)}>Nợ toàn bộ</button>
-              {paid < need && <button className="chip" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>}
-              {credit > 0 && <button className="chip" onClick={() => setCredit(0)}>Bỏ ghi nợ</button>}
-            </div>
-            {debts.data.outstanding > 0 && <div className="small muted">Khách đang nợ {money(debts.data.outstanding)}.</div>}
-            {credit > 0 && limit <= 0 && <div className="err small" role="alert">Khách chưa được đặt hạn mức nợ — nhờ quản lý đặt ở màn Khách lẻ.</div>}
-            {credit > avail && limit > 0 && <div className="hint" role="alert">Vượt hạn mức nợ (còn được nợ {money(avail)}) — cần quản lý duyệt.</div>}
-            {credit > (cc.data?.approvalVnd ?? Infinity) && !cc.data?.canOverride && <div className="hint">Ghi nợ trên {money(cc.data.approvalVnd)} cần quản lý duyệt.</div>}
-          </div>
-        )}
-        {pays.map((p, i) => (
-          <div key={i} className="card flat" style={{ padding: 12, outline: active === i ? "2px solid var(--accent)" : undefined }} onClick={() => setActive(i)}>
-            <div className="row">
-              <div className="chips pay-methods grow" role="radiogroup" aria-label="Hình thức thanh toán">
-                {[["cash", "Tiền mặt"], ["transfer", "Chuyển khoản"], ["qr", "QR"], ["card", "Thẻ"]].map(([m, l]) => (
-                  <button key={m} className="chip" role="radio" aria-checked={p.method === m} aria-pressed={p.method === m} onClick={() => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: m } : x)))}>{l}</button>
-                ))}
-              </div>
-              {pays.length > 1 && <Button size="sm" variant="ghost" aria-label="Bỏ dòng thanh toán" onClick={() => { setPays((ps) => ps.filter((_, j) => j !== i)); setActive(0); }}>✕</Button>}
-            </div>
-            <div style={{ marginTop: 8 }}><MoneyInput label={`Số tiền (${METHODS[p.method]})`} value={p.amount} onChange={(n) => setAmt(i, n)} /></div>
-            {p.method === "qr" && sepayPos && <QrLine amount={p.amount} qr={p.qr} onChange={(q) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, qr: q } : x)))}
-              onSettled={(rec, short) => setPays((ps) => [...ps.map((x, j) => (j === i ? { ...x, amount: rec, qr: x.qr ? { ...x.qr, status: "paid" as const, amount: rec } : x.qr } : x)), ...(short > 0 && ps.length < 3 ? [{ method: "cash", amount: short }] : [])])} />}
-            {active === i && p.method === "cash" && (
-              <div className="stack" style={{ marginTop: 8 }}>
-                <div className="chips">{quick.map((v) => <button key={v} className="chip" onClick={() => setAmt(i, v)}>{money(v)}</button>)}</div>
-                <NumberPad value={p.amount} onChange={(n) => setAmt(i, n)} />
-              </div>
-            )}
-          </div>
-        ))}
-        {pays.length < 3 && <Button variant="ghost" onClick={() => { setPays((ps) => [...ps, { method: ps.some((p) => p.method === "qr") ? "transfer" : "qr", amount: Math.max(0, remaining) }]); setActive(pays.length); }}>+ Chia thanh toán</Button>}
-        <div className="totals">
-          {creditAmt > 0 && <div data-testid="pos-credit-row"><span className="muted">Ghi nợ</span><span className="money">{money(creditAmt)}</span></div>}
-          <div><span className="muted">Đã nhận</span><span className="money">{money(paid)}</span></div>
-          {remaining > 0 && <div style={{ color: "var(--danger)" }}><span>Còn thiếu</span><span className="money">{money(remaining)}</span></div>}
-          {over > 0 && <div style={{ color: valid ? "var(--accent)" : "var(--danger)", fontWeight: 700 }}><span>Tiền thừa trả khách</span><span className="money">{money(over)}</span></div>}
-          {over > 0 && cash < over && <div className="err">Chỉ tiền mặt mới được thừa.</div>}
-          {qrPending && <div className="err" data-testid="pos-qr-needed">Chờ báo “Đã nhận tiền” của mã QR trước khi hoàn tất.</div>}
-        </div>
-        <TextArea label="Ghi chú đơn (không bắt buộc)" value={noteValue} onChange={(e) => onNote(e.target.value)} />
-      </div>
-    </Sheet>
-  );
-}
