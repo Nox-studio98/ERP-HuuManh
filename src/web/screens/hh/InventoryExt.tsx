@@ -16,8 +16,11 @@ import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Switch } from "@astryxdesign/core/Switch";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Camera, CheckCircle2, Search, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, Search, ShieldAlert, Tag, Trash2 } from "lucide-react";
 import { ApiError, del, get, items, post } from "../../api";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
@@ -39,6 +42,7 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
   const [days, setDays] = useState("5"), [q, setQ] = useState("");
   const [d, setD] = useState<any>(null), [err, setErr] = useState(false), [rev, setRev] = useState(0);
   const [sel, setSel] = useState<Set<any>>(new Set()), [busy, setBusy] = useState(false);
+  const [dlg, setDlg] = useState<"quarantine" | "clearance" | null>(null);
   useEffect(() => {
     setD(null); setErr(false); setSel(new Set());
     const t = setTimeout(() => get("/stock/expiry", { days, q: q.trim() || undefined }, { silent: true }).then(setD).catch(() => setErr(true)), 250);
@@ -48,7 +52,9 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
   const rows: any[] = d?.items ?? [];
   const { selectionConfig } = useTableSelectionState({ data: rows, idKey: "lotId", selectedKeys: sel, setSelectedKeys: setSel });
   const selection = useTableSelection<any>({ ...selectionConfig, getRowLabel: (l: any) => l.lotCode });
-  const picked = rows.filter((l) => sel.has(l.lotId) || sel.has(String(l.lotId)));
+  const picked = rows.filter((l) => sel.has(l.lotId) || sel.has(String(l.lotId)) || sel.has(Number(l.lotId)));
+  const pickedActive = picked.filter((l) => l.status === "active");
+  const promoOk = can("promotions.write");
   /** Lập phiếu huỷ nháp cho các lô (mỗi vị trí một phiếu), lý do hết hạn / dập, số lượng = toàn bộ tồn; mở phiếu đầu tiên để xem ảnh và ghi sổ. */
   const makeWaste = async (lots: any[]) => {
     if (!lots.length) return;
@@ -87,6 +93,8 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
           {picked.length && !narrow ? (
             <HStack gap={2} vAlign="center" wrap="wrap"><Text weight="semibold">{`Đã chọn ${picked.length} lô`}</Text>
               <Button size="sm" variant="destructive" icon={<Icon icon={Trash2} />} label="Lập phiếu huỷ" isLoading={busy} onClick={() => makeWaste(picked)} />
+              <Button size="sm" icon={<Icon icon={ShieldAlert} />} label="Cách ly" isDisabled={!pickedActive.length} onClick={() => setDlg("quarantine")} />
+              {promoOk ? <Button size="sm" icon={<Icon icon={Tag} />} label="Tạo khuyến mãi xả" isDisabled={!pickedActive.length} onClick={() => setDlg("clearance")} /> : null}
               <Button size="sm" variant="ghost" label="Bỏ chọn" onClick={() => setSel(new Set())} /></HStack>
           ) : null}
           {narrow ? (
@@ -109,7 +117,76 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
             ]} />
           )}
         </>)}
+      {dlg === "quarantine" ? <BulkQuarantineDialog lots={pickedActive} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setRev((x) => x + 1); }} /> : null}
+      {dlg === "clearance" ? <ClearanceDialog lots={pickedActive} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setRev((x) => x + 1); }} /> : null}
     </VStack>
+  );
+}
+
+/** M14. Cách ly nhiều lô: gọi tuần tự API cách ly từng lô (mỗi lô một batch kèm audit và lý do), báo số lô thành công / lỗi. */
+function BulkQuarantineDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
+  const ok = reason.trim().length >= 3;
+  const run = async () => {
+    setBusy(true);
+    let done = 0, swapped = 0; const failed: string[] = [];
+    for (const l of lots) {
+      try { const r: any = await post(`/lots/${l.lotId}/quarantine`, { reason: reason.trim() }, { silent: true }); done++; swapped += r.swappedOrders ?? 0; } catch (e) { failed.push(`${l.lotCode}: ${e instanceof ApiError ? e.message : "lỗi"}`); }
+    }
+    setBusy(false);
+    if (done) toast(`Đã cách ly ${done} lô${swapped ? `, chuyển giữ hàng của ${swapped} đơn sang lô khác` : ""}`, "ok");
+    if (failed.length) toast(`${failed.length} lô không cách ly được — ${failed[0]}`, "error");
+    onDone();
+  };
+  return (
+    <Modal onClose={onClose} width={480} title={`Cách ly ${lots.length} lô`}
+      footer={<><Button label="Bỏ qua" onClick={onClose} /><Button variant="destructive" label="Cách ly" isLoading={busy} isDisabled={!ok} onClick={run} /></>}>
+      <Text type="supporting">Lô cách ly không bán và không xuất được; phần giữ cho đơn hàng sẽ chuyển sang lô tốt khác. Chỉ người có quyền duyệt kho mới nhả được.</Text>
+      <List hasDividers>{lots.slice(0, 6).map((l) => <ListItem key={l.lotId} itemKey={String(l.lotId)} label={l.productName} description={<Text type="supporting" size="sm">{`${l.lotCode} · còn ${nf(l.qtyOnHandMilli / 1000)}`}</Text>} />)}</List>
+      {lots.length > 6 ? <Text type="supporting" size="sm">{`và ${lots.length - 6} lô khác`}</Text> : null}
+      <TextInput label="Lý do cách ly" value={reason} onChange={setReason} placeholder="Ví dụ: dập nát, nghi hỏng" isRequired description="Ít nhất 3 ký tự" />
+    </Modal>
+  );
+}
+
+/** M14. Khuyến mãi xả cho các mặt hàng của lô đã chọn: tạo nháp qua /promotions/clearance rồi gửi duyệt; server chặn giá ≤ vốn / dưới biên tối thiểu. */
+function ClearanceDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () => void; onDone: () => void }) {
+  const can = useCan();
+  const earliest = lots.map((l) => l.expiresAt as string | null).filter((x): x is string => !!x).sort()[0] ?? null;
+  const defEnd = earliest ? earliest.slice(0, 10) : undefined;
+  const [pct, setPct] = useState<number | undefined>(20), [end, setEnd] = useState<string | undefined>(defEnd);
+  const [override, setOverride] = useState(false), [reason, setReason] = useState("");
+  const [blocked, setBlocked] = useState<any[] | null>(null), [msg, setMsg] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const products = new Set(lots.map((l) => l.productId)).size;
+  const canOverride = can("prices.approve"), costOk = can("prices.view_cost");
+  const valid = !!pct && pct >= 1 && pct <= 90 && (!override || reason.trim().length >= 3);
+  const run = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const body: any = { lotIds: lots.map((l) => l.lotId), pctBp: Math.round((pct ?? 0) * 100), ...(end && end !== defEnd ? { endsAt: end } : {}), ...(override ? { overrideMargin: true, reason: reason.trim() } : {}) };
+      const p: any = await post("/promotions/clearance", body, { silent: true });
+      const s: any = await post(`/promotions/${p.id}/submit`, {}, { silent: true });
+      toast(s.status === "active" ? `Đã bật ${p.code}: giảm ${pct}% cho ${products} mặt hàng` : `Đã tạo ${p.code}, chờ quản lý duyệt`, "ok");
+      onDone();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "below_min_margin") { setBlocked(e.details?.items ?? []); setMsg(e.message); } else setMsg(e instanceof ApiError ? e.message : "Không tạo được khuyến mãi");
+    } finally { setBusy(false); }
+  };
+  return (
+    <Modal onClose={onClose} width={520} title="Tạo khuyến mãi xả" subtitle={`${products} mặt hàng từ ${lots.length} lô đã chọn`}
+      footer={<><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Tạo khuyến mãi" isLoading={busy} isDisabled={!valid} onClick={run} /></>}>
+      <HStack gap={3} wrap="wrap" vAlign="start">
+        <NumberInput label="Giảm giá (%)" value={pct} onChange={(v: number | undefined) => { setPct(v); setBlocked(null); setMsg(null); }} min={1} max={90} width={160} />
+        <DateInput label="Hết hạn khuyến mãi" value={end as never} onChange={(v) => setEnd(v as string | undefined)} min={todayVN() as never} />
+      </HStack>
+      <Text type="supporting" size="sm">{earliest ? `Mặc định hết hạn theo HSD sớm nhất của lô chọn (${fmtDate(earliest)}). Khuyến mãi áp dụng tại quầy và online, gửi duyệt ngay sau khi tạo.` : "Các lô không có HSD, hãy chọn ngày hết hạn khuyến mãi."}</Text>
+      {msg ? <Banner status="error" title={msg} container="section" collapsible={false}
+        description={blocked?.length ? blocked.slice(0, 5).map((b) => `${b.name}: giá sau giảm ${vnd(b.priceAfter)}${costOk && b.avgCost != null ? `, vốn ${vnd(b.avgCost)}` : ""}`).join(" · ") : undefined} /> : null}
+      {blocked && canOverride ? (<>
+        <Switch label="Vẫn tạo, bỏ qua biên lãi tối thiểu" value={override} onChange={setOverride} />
+        {override ? <TextInput label="Lý do bỏ qua" value={reason} onChange={setReason} placeholder="Ví dụ: xả hết trong ngày" isRequired /> : null}
+      </>) : blocked ? <Text type="supporting" size="sm">Giảm ít hơn, hoặc nhờ người có quyền duyệt giá tạo khuyến mãi này.</Text> : null}
+    </Modal>
   );
 }
 
