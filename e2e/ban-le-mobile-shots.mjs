@@ -1,0 +1,81 @@
+// Ảnh màn điện thoại nhóm Bán lẻ (P2 giỏ, P4 danh sách hoá đơn, P5 chi tiết + chia sẻ, P6 mở/đóng ca) + thanh toán có Ví điện tử + PIN duyệt.
+//   npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/bl-m1 9621
+//   BASE=http://localhost:9621 PERSIST=.wrangler/bl-m1 OUT=/đường/dẫn node e2e/ban-le-mobile-shots.mjs
+// ONLY=p2,p4,... chỉ chụp một số phần. Ảnh 390×844 (DPR 2), riêng thanh toán Ví điện tử thêm 1440×900.
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const BASE = process.env.BASE ?? "http://localhost:9621";
+const OUT = process.env.OUT ?? "docs/screenshots/ban-le";
+const ONLY = (process.env.ONLY ?? "p2,p4,p5,p6,pay").split(",");
+const OWNER = { u: "chu", p: process.env.OWNER_PASS ?? "ChuCuaHang-2026" };
+const PW = "MatKhau-Moi-2026";
+mkdirSync(OUT, { recursive: true });
+const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
+const browser = await chromium.launch();
+const base = { serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
+const desktop = { ...base, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+const mobile = { ...base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const send = async (ctx, method, p, data) => { const r = await ctx.request.fetch(BASE + "/api/v1" + p, { method, headers: hdr, data }); if (!r.ok()) throw new Error(`${method} ${p} ${r.status()} ${await r.text()}`); return r.json(); };
+async function login(page, u, p) {
+  await page.goto(BASE + "/");
+  await page.getByLabel("Tên đăng nhập").fill(u); await page.getByLabel("Mật khẩu").fill(p);
+  await page.getByRole("button", { name: "Đăng nhập" }).click(); await page.locator("#main").waitFor();
+}
+async function session(opts, u, p) { const ctx = await browser.newContext(opts); const page = await ctx.newPage(); page.setDefaultTimeout(10000); await login(page, u, p); return { ctx, page }; }
+const snap = async (page, name) => { await page.waitForTimeout(700); await page.screenshot({ path: join(OUT, name + ".png") }); console.log("  ảnh", name); };
+const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
+let cur = null;
+const tryDo = async (what, fn) => { try { await fn(); } catch (e) { console.log("  (lỗi)", what, String(e.message).split("\n")[0]); if (cur) await cur.screenshot({ path: join(OUT, "loi-" + what.replace(/\W+/g, "-") + ".png") }).catch(() => {}); } };
+const esc = (page) => page.keyboard.press("Escape");
+
+// ---------- chuẩn bị (tài khoản chủ qua API): tồn kho, cài đặt, PIN, thu ngân
+const o = await session(desktop, OWNER.u, OWNER.p);
+const have = await send(o.ctx, "GET", "/stock/lots?productId=1").catch(() => null);
+if (process.env.SETUP === "1") {
+  const doc = await send(o.ctx, "POST", "/stock-docs", { type: "receipt", locationId: 1 });
+  const exp = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+  for (const [productId, unit, qty, unitCost] of [[1, "kg", 200, 100000], [5, "kg", 200, 60000], [10, "trai", 200, 80000], [9, "trai", 100, 50000], [12, "trai", 100, 40000], [25, "hop", 50, 300000], [27, "hop", 50, 40000]]) await send(o.ctx, "POST", `/stock-docs/${doc.id}/lines`, { productId, unit, qty, unitCost, expiresAt: exp });
+  await send(o.ctx, "POST", `/stock-docs/${doc.id}/post`);
+  await send(o.ctx, "PUT", "/settings", { settings: { "pos.tare_enabled": 1, "sepay.enabled": 1, "payment.bank_account": "0123456789", "payment.bank_account_name": "HUU MANH", "payment.bank_bin": "970436" } }).catch((e) => console.log("settings", e.message));
+  await send(o.ctx, "PUT", "/approval-pin", { pin: "246810", password: OWNER.p }).catch((e) => console.log("pin", e.message));
+}
+void have;
+const mk = async (u, name) => { await send(o.ctx, "POST", "/users", { username: u, fullName: name, role: "cashier", tempPassword: PW }).catch(() => {}); const c = await browser.newContext(); await c.request.post(BASE + "/api/auth/login", { headers: hdr, data: { username: u, password: PW } }); await c.request.post(BASE + "/api/auth/change-password", { headers: hdr, data: { current: PW, next: PW + "x" } }).catch(() => {}); await c.close(); return PW + "x"; };
+const pwA = await mk("thungan3", "Thu ngân Mai");
+const mkOrder = (ctx, qty = 2, note) => send(ctx, "POST", "/pos/orders", { clientUuid: "ms-" + Math.random().toString(36).slice(2), lines: [{ productId: 10, unit: "trai", qty, ...(note ? { note } : {}) }, { productId: 1, unit: "kg", qty: 1.25 }], payments: [{ method: "cash", amount: 5_000_000 }] }).catch((e) => { console.log("order", e.message); return null; });
+const WEIGH = "Táo Envy";
+
+// ---------- P6: mở ca (thu ngân chưa có ca) rồi P2 giỏ
+const s = await session(mobile, "thungan3", pwA); const p = s.page; cur = p;
+await go(p, "/pos");
+if (ONLY.includes("p6")) await tryDo("P6 mở ca", async () => {
+  await p.getByTestId("m-open-shift").waitFor();
+  await snap(p, "p6-mo-ca-390");
+  await p.getByRole("button", { name: "Đếm theo mệnh giá" }).click().catch(() => {});
+});
+await tryDo("mở ca", async () => {
+  await p.getByRole("button", { name: "Mở ca", exact: true }).waitFor();
+  await p.getByLabel(/Tiền đầu ca/).first().fill("500000").catch(() => {});
+  await p.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await p.getByLabel("Tìm sản phẩm").waitFor();
+});
+if (ONLY.includes("p2")) {
+  await tryDo("P2", async () => {
+    await p.getByLabel("Tìm sản phẩm").waitFor();
+    await p.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
+    await p.locator(`button.ptile[aria-label="Thêm ${WEIGH}"]`).click();
+    await p.getByRole("button", { name: "1,5 kg" }).first().click();
+    await p.getByRole("button", { name: /^Thêm 1,5 kg/ }).click();
+    await p.getByRole("button", { name: /^Xem giỏ/ }).click();
+    await p.getByTestId("m-cart").waitFor();
+    await snap(p, "p2-gio-hang-390");
+    await p.getByTestId("m-cart-lines").getByText("Táo Envy").click();
+    await p.getByTestId("m-line-editor").waitFor();
+    if (process.env.DOM) console.log(await p.evaluate(() => [...document.querySelectorAll("[role=dialog],dialog,[class*=bottom-sheet],[class*=BottomSheet],[data-bottom-sheet],[aria-modal]")].map((n) => n.tagName + " role=" + n.getAttribute("role") + " modal=" + n.getAttribute("aria-modal") + " open=" + n.hasAttribute("open") + " cls=" + String(n.className).slice(0, 60) + " " + [...n.attributes].map((a) => a.name).join(",")).join("\n")));
+    await snap(p, "p2-sua-dong-390");
+    await p.getByRole("button", { name: "Xong", exact: true }).click();
+  });
+}
+await browser.close();
