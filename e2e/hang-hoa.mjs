@@ -47,7 +47,7 @@ const api = async (method, path, body) => {
 };
 const must = async (method, path, body) => { const r = await api(method, path, body); if (r.status >= 300) throw new Error(`${method} ${path} → ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
 const go = async (path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
-const goProducts = async () => { await go("/products"); await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG); await page.waitForTimeout(600); };
+const goProducts = async () => { await go("/products"); await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG); await page.getByText(/Hiển thị \d+ hàng/).waitFor(); await page.waitForTimeout(500); };
 const shot = async (name, p = page) => {
   if (!SHOTS) return;
   await p.locator(".toast").first().waitFor({ state: "detached", timeout: 7000 }).catch(() => {});
@@ -121,9 +121,10 @@ try {
   assert(await page.getByText("Khoai tây").count() === 0, "KPI 'Dưới tồn tối thiểu' lọc đúng (Bí đỏ 3 kg)");
   await page.getByRole("button", { name: "Xoá lọc" }).first().click();
   await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG);
+  await page.getByText(/Hiển thị \d+ hàng/).waitFor(); await page.waitForTimeout(500);
 
   step("Xem nhanh một hàng: 4 tab (Thông tin / Tồn kho / Lô – HSD / Thẻ kho)");
-  await page.getByText("Rau muống").first().click();
+  await page.getByRole("button", { name: "Rau muống", exact: true }).click();
   await page.getByText("Mã vạch", { exact: true }).waitFor();
   ok("panel xem nhanh mở, tab Thông tin");
   await shot("m2-xem-nhanh-thong-tin-1440");
@@ -148,13 +149,18 @@ try {
   await toastOk(/Đã lưu dịch vụ/);
   const sv = (await api("GET", `/products?q=${encodeURIComponent("Phí giao hàng " + RUN)}`)).body.items[0];
   assert(sv && sv.kind === "service" && sv.price === 15000, "dịch vụ được tạo kèm giá bán 15.000");
-  await page.getByText(`Phí giao hàng ${RUN}`).first().waitFor();
+  await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(`Phí giao hàng ${RUN}`);
+  await page.getByRole("button", { name: `Phí giao hàng ${RUN}`, exact: true }).click();
   await page.getByRole("button", { name: "Thêm thao tác" }).click();
   await page.getByRole("menuitem", { name: "Ngừng bán" }).click();
   await shot("m6-ngung-ban-1440");
   await page.getByRole("button", { name: "Ngừng bán", exact: true }).last().click();
   await toastOk(/Đã ngừng bán/);
   assert((await api("GET", `/products/${sv.id}`)).body.active === false, "dịch vụ đã ngừng bán");
+  await must("POST", `/products/${sv.id}/activate`);
+  await go("/products");
+  await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(`Phí giao hàng ${RUN}`);
+  await page.getByRole("button", { name: `Phí giao hàng ${RUN}`, exact: true }).click();
   await page.getByRole("button", { name: "Thêm thao tác" }).click();
   await page.getByRole("menuitem", { name: "Xoá" }).click();
   await page.getByRole("button", { name: "Xoá hàng" }).click();
@@ -169,7 +175,7 @@ try {
   await page.getByText("Đã chọn 2 hàng").waitFor();
   await shot("m7-chon-nhieu-1440");
   await page.getByRole("button", { name: "Đổi nhóm" }).click();
-  await page.getByRole("combobox", { name: "Nhóm hàng mới" }).click().catch(() => {});
+  await page.locator("button[aria-haspopup=listbox]").last().click();
   await page.getByRole("option", { name: new RegExp(`Rau ăn lá ${RUN}$`) }).first().click();
   await page.getByRole("button", { name: "Đổi nhóm", exact: true }).last().click();
   await toastOk(/Đã đổi nhóm/);
@@ -199,7 +205,7 @@ try {
   await page.keyboard.press("Escape");
 
   step("Phân tích một hàng + kế hoạch đặt NCC");
-  await page.getByText("Rau muống").first().click();
+  await page.getByRole("button", { name: "Rau muống", exact: true }).click();
   await page.getByRole("button", { name: "Phân tích" }).click();
   await page.getByText("Số lượng bán theo ngày").waitFor();
   await shot("m11-phan-tich-1440");
@@ -215,7 +221,7 @@ try {
   await tab("compare").click();
   await page.getByText("Giá vốn BQ").first().waitFor();
   await shot("m12-so-sanh-1440");
-  await page.getByRole("button", { name: /Giá ≤ giá vốn/ }).click();
+  await page.getByText("Giá ≤ giá vốn", { exact: true }).click();
   await page.getByText(/Không có giá nào chạm vốn|Rau|Cà/).first().waitFor();
   ok("tab So sánh + rà soát giá ≤ vốn");
   await tab("lists").click();

@@ -71,7 +71,7 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
       else {
         const r: any = await post("/products", body, { silent: true });
         id = r.id;
-        if (service && f.price) await post("/prices/bulk", { priceListId: (await get("/price-lists").then((x) => items<any>(x).find((l) => l.kind === "base" && l.active)))?.id, items: [{ productId: id, unitPrice: f.price }], note: "Giá dịch vụ khi tạo" }, { silent: true }).catch(() => toast("Đã tạo dịch vụ nhưng chưa đặt được giá — vào Giá để đặt", "info"));
+        if (service && f.price) await post("/prices/bulk", { priceListId: (await get("/price-lists").then((x) => items<any>(x).find((l) => l.kind === "base" && l.active && (l.channel === "all" || l.channel === "pos"))))?.id, items: [{ productId: id, unitPrice: f.price }], note: "Giá dịch vụ khi tạo" }, { silent: true }).catch(() => toast("Đã tạo dịch vụ nhưng chưa đặt được giá — vào Giá để đặt", "info"));
       }
       toast(service ? "Đã lưu dịch vụ" : "Đã lưu hàng hoá", "ok");
       onSaved(id);

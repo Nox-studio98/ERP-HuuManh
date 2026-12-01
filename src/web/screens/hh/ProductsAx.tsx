@@ -123,7 +123,8 @@ export default function ProductsAx() {
   const { selectionConfig } = useTableSelectionState({ data, idKey: "id", selectedKeys: sel as Set<any>, setSelectedKeys: setSel as any });
   const selectionPlugin = useTableSelection<Product>({ ...selectionConfig, getRowLabel: (p: Product) => p.name });
   const sortPlugin = useTableSortable<Product>({ sort, onSortChange: setSort as never, allowUnsortedState: true });
-  const selRows = rows.filter((r) => sel.has(r.id));
+  const selIds = [...sel].map(Number);
+  const selRows = rows.filter((r) => sel.has(r.id) || sel.has(String(r.id) as never));
   const lowOf = (p: Product) => p.kind !== "service" && (p.minStockMilli ?? 0) > 0 && (p.availableMilli ?? 0) < (p.minStockMilli ?? 0);
 
   const showCol = (k: string) => cols.includes(k) && (!open || ["stock", "days", "price"].includes(k));
@@ -229,12 +230,12 @@ export default function ProductsAx() {
         </HStack>
         <HStack gap={2} wrap="wrap">
           {can("products.write") ? <Button size="sm" label="Đổi nhóm" icon={<Icon icon={FolderInput} />} onClick={() => setDlg({ kind: "bulkGroup" })} /> : null}
-          {can("prices.write") ? <Button size="sm" label="Đặt giá" icon={<Icon icon={Tag} />} onClick={() => navigate(`/prices?ids=${[...sel].join(",")}`)} /> : null}
+          {can("prices.write") ? <Button size="sm" label="Đặt giá" icon={<Icon icon={Tag} />} onClick={() => navigate(`/prices?ids=${selIds.join(",")}`)} /> : null}
           <Button size="sm" label="In tem" icon={<Icon icon={Printer} />} isDisabled={selRows.some((r) => r.kind === "service")} onClick={() => setDlg({ kind: "label" })} />
           {can("purchasing.view") ? <Button size="sm" label="Tạo đơn đặt NCC" icon={<Icon icon={ShoppingBasket} />} onClick={() => setDlg({ kind: "poPlan" })} /> : null}
           {can("products.export") ? <Button size="sm" label="Xuất file" icon={<Icon icon={Download} />} onClick={() => setDlg({ kind: "export" })} /> : null}
           {can("products.write") ? <Button size="sm" label="Ngừng bán" icon={<Icon icon={Ban} />} onClick={async () => {
-            try { const r: any = await post("/products/bulk", { action: "deactivate", ids: [...sel] }, { silent: true }); toast(`Đã ngừng bán ${r.updated} hàng`, "ok"); reload(); } catch (e) { toast(e instanceof ApiError ? e.message : "Không thực hiện được", "error"); }
+            try { const r: any = await post("/products/bulk", { action: "deactivate", ids: selIds }, { silent: true }); toast(`Đã ngừng bán ${r.updated} hàng`, "ok"); reload(); } catch (e) { toast(e instanceof ApiError ? e.message : "Không thực hiện được", "error"); }
           }} /> : null}
           <Button size="sm" variant="ghost" label="Bỏ chọn" onClick={() => setSel(new Set())} />
         </HStack>
@@ -349,11 +350,11 @@ export default function ProductsAx() {
       {d?.kind === "toggle" && d.p ? <StatusDialog p={d.p} mode="toggle" onClose={() => setDlg(null)} onDone={done} /> : null}
       {d?.kind === "delete" && d.p ? <StatusDialog p={d.p} mode="delete" onClose={() => setDlg(null)} onDone={() => { setOpenId(null); done(); }} onSwitch={() => setDlg({ kind: "toggle", p: d.p })} /> : null}
       {d?.kind === "merge" && d.p ? <MergeDialog p={d.p} onClose={() => setDlg(null)} onDone={() => { setOpenId(null); done(); }} /> : null}
-      {d?.kind === "bulkGroup" ? <BulkGroupDialog ids={[...sel]} groups={groups} onClose={() => setDlg(null)} onDone={done} /> : null}
+      {d?.kind === "bulkGroup" ? <BulkGroupDialog ids={selIds} groups={groups} onClose={() => setDlg(null)} onDone={done} /> : null}
       {d?.kind === "label" ? <LabelDialog products={d.p ? [d.p] : selRows} onClose={() => setDlg(null)} /> : null}
-      {d?.kind === "export" ? <ExportDialog selected={[...sel]} filter={query} onClose={() => setDlg(null)} /> : null}
+      {d?.kind === "export" ? <ExportDialog selected={selIds} filter={query} onClose={() => setDlg(null)} /> : null}
       {d?.kind === "analysis" && d.p ? <AnalysisDialog p={d.p} onClose={() => setDlg(null)} /> : null}
-      {d?.kind === "poPlan" ? <PoPlanDialog ids={[...sel]} onClose={() => setDlg(null)} /> : null}
+      {d?.kind === "poPlan" ? <PoPlanDialog ids={selIds} onClose={() => setDlg(null)} /> : null}
     </>
   );
 }
