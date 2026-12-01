@@ -60,13 +60,15 @@ const useOwners = () => {
   return useLoad(async () => { try { const r: any = await getUsers(); return ((r.items ?? []) as any[]).map((u) => ({ value: String(u.id), label: u.id === me ? `${u.fullName} (tôi)` : u.fullName })); } catch { return []; } }, [me]);
 };
 
+const HONORIFICS = [{ value: "", label: "Quý khách (mặc định)" }, { value: "anh", label: "Anh" }, { value: "chị", label: "Chị" }, { value: "cô", label: "Cô" }, { value: "chú", label: "Chú" }, { value: "bác", label: "Bác" }, { value: "anh/chị", label: "Anh/chị" }];
+
 export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", onCreated }: OpenDlg & { initialType?: "retail" | "b2b"; onCreated: (c: any) => void }) {
   const can = useCan();
   const groups = useLoad(async () => (await getGroups()).items, []);
   const owners = useOwners();
   const [type, setType] = useState<"retail" | "b2b">(initialType);
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" });
   const [branches, setBranches] = useState<BranchRow[]>([newBranch()]);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   useEffect(() => { if (isOpen) { setType(initialType); } }, [isOpen, initialType]);
@@ -74,14 +76,14 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
   const blocked = !!dup && (type === "retail" ? dup.type === "retail" : dup.reason === "tax_code" && false);
   const opts = (groups.data ?? []).filter((g) => g.appliesTo === "all" || g.appliesTo === type).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = f.name.trim() && (type === "retail" ? true : f.groupId && branches.every((b) => b.address.trim().length >= 3 && b.recvName.trim()) && f.billing.trim().length >= 0);
-  const reset = () => { setF({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "" }); setBranches([newBranch()]); };
+  const reset = () => { setF({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" }); setBranches([newBranch()]); };
   const save = async (again: boolean) => {
     setBusy(true);
     try {
       const body: any = type === "retail"
         ? { type: "retail", name: f.name.trim(), phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, birthday: f.birthday || undefined, gender: f.gender || undefined, area: f.area || undefined, address: f.address.trim() || undefined, note: f.note.trim() || undefined, customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined }
         : {
-            type: "b2b", ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}), name: f.name.trim(), taxCode: f.taxCode.trim() || undefined, phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, billingAddress: f.billing.trim() || undefined, note: f.note.trim() || undefined,
+            type: "b2b", ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}), name: f.name.trim(), taxCode: f.taxCode.trim() || undefined, phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, billingAddress: f.billing.trim() || undefined, honorific: f.honorific || undefined, note: f.note.trim() || undefined,
             customerGroupId: Number(f.groupId), ownerUserId: f.owner ? Number(f.owner) : undefined, creditLimit: f.limit, paymentTermsDays: f.terms, creditReason: f.reason.trim() || undefined,
             contacts: branches.map((b) => ({ name: b.recvName.trim(), phone: b.recvPhone.trim() || undefined, role: "Nhận hàng", isReceiver: true })),
             addresses: branches.map((b, i) => ({ ...(b.code.trim() ? { code: b.code.trim().toUpperCase() } : {}), label: b.label.trim() || `Chi nhánh ${i + 1}`, address: b.address.trim(), receiverContactIndex: i, isDefault: i === 0 })),
@@ -126,6 +128,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
             <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
             <TextInput label="Email nhận hoá đơn" type="email" value={f.email} onChange={(v) => set({ email: v })} />
             <Selector label="Nhóm giá" isRequired value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder="Chọn nhóm" options={opts} />
+            <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} description="Dùng cho biến {xung_ho} trong mẫu tin Zalo." />
             {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
             <NumberInput label="Hạn mức nợ chung" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} units="₫" min={0} step={1000000} formatValue={(v) => v.toLocaleString("vi-VN")} description="Áp dụng cho toàn bộ chi nhánh." />
             <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
@@ -161,7 +164,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
   const retail = c.type === "retail";
   const r = c.retail ?? {};
   const can = useCan();
-  const [f, setF] = useState({ code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: r.birthday ?? c.birthday ?? "", gender: r.gender ?? c.gender ?? "", address: r.address ?? c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "" });
+  const [f, setF] = useState({ code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: r.birthday ?? c.birthday ?? "", gender: r.gender ?? c.gender ?? "", address: r.address ?? c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" });
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const dup = useDuplicate(f.phone, retail ? "" : f.taxCode, c.type, c.id);
@@ -176,7 +179,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         if (f.consent !== !!c.marketingConsentAt) body.marketingConsent = f.consent ? { source: "store" } : null;
         await api(`/retail-customers/${c.id}`, { method: "PATCH", body });
       } else {
-        const body: any = { version: c.version, name: f.name.trim(), phone: f.phone.trim() || null, email: f.email.trim() || null, taxCode: f.taxCode.trim() || null, billingAddress: f.billing.trim() || null, note: f.note.trim() || null };
+        const body: any = { version: c.version, name: f.name.trim(), phone: f.phone.trim() || null, email: f.email.trim() || null, taxCode: f.taxCode.trim() || null, billingAddress: f.billing.trim() || null, honorific: f.honorific || null, note: f.note.trim() || null };
         if (f.groupId && Number(f.groupId) !== c.customerGroupId) body.customerGroupId = Number(f.groupId);
         if ((f.owner || "") !== (c.ownerUserId ? String(c.ownerUserId) : "")) body.ownerUserId = f.owner ? Number(f.owner) : null;
         if (f.code.trim().toUpperCase() !== c.code) Object.assign(body, { code: f.code.trim().toUpperCase(), renameBranches: f.renameBranches });
@@ -197,6 +200,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         {retail ? <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" /> : null}
         {retail ? <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={[{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }]} /> : null}
         <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
+        {retail ? null : <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />}
         {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
       </Grid>
       {retail ? <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} /> : <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />}

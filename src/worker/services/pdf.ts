@@ -302,7 +302,8 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
       `Ngày lập: ${fmtDate(i.issue_date)}   Hạn thanh toán: ${fmtDate(i.due_date)}`,
       ...(i.einvoice_no ? [`HĐĐT: ${i.einvoice_series ?? ""} ${i.einvoice_no}${i.einvoice_lookup_code ? `   Mã tra cứu: ${i.einvoice_lookup_code}` : ""}`] : ["(Bản thể hiện nội bộ, không thay thế hoá đơn điện tử)"]),
     ],
-    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : []), ...(i.branch_label ? [`Giao tại: ${i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}`] : [])],
+    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : []), ...(i.branch_label ? [`Giao tại: ${i.print_title ? i.print_title + " — " : i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}`] : [])],
+    printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
     lines,
     totals: [
       ["Cộng tiền hàng", i.subtotal],

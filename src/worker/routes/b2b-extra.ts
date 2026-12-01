@@ -6,7 +6,7 @@ import { vnDate } from "../lib/time";
 import { checkCredit, customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { z } from "zod";
 import { ensurePayCode, sepayConfig } from "../services/sepay";
-import { renderTemplate, TEMPLATE_DEFS, TEMPLATE_VARS, unknownVars } from "../services/message-templates";
+import { renderTemplate, honorificOf, TEMPLATE_DEFS, TEMPLATE_VARS, unknownVars } from "../services/message-templates";
 import { debtByBranch } from "./debt-collect";
 import { likeOf, parseBody } from "../services/http";
 import { auditStmt } from "../lib/audit";
@@ -131,7 +131,7 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
   const window = c.req.query("window") || null;
   const { results } = await db
     .prepare(
-      `SELECT o.id AS order_id, o.code AS order_code, o.delivery_window, o.status, cu.name AS customer_name, a.id AS address_id, a.code AS branch_code, a.label AS branch_label,
+      `SELECT o.id AS order_id, o.code AS order_code, o.delivery_window, o.status, cu.name AS customer_name, a.id AS address_id, a.code AS branch_code, a.label AS branch_label, a.print_title, a.print_note,
               ol.id AS line_id, ol.product_id, ol.qty_milli, ol.note, p.name AS product_name, p.base_unit
          FROM orders o JOIN order_lines ol ON ol.order_id = o.id JOIN products p ON p.id = ol.product_id
          LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
@@ -155,7 +155,7 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
     g.totalMilli += r.qty_milli;
     if (r.delivery_window && (!g.earliestWindow || r.delivery_window < g.earliestWindow)) g.earliestWindow = r.delivery_window;
     g.orders.push({
-      orderId: r.order_id, orderCode: r.order_code, status: r.status, customerName: r.customer_name, addressId: r.address_id, branchCode: r.branch_code, branchLabel: r.branch_label,
+      orderId: r.order_id, orderCode: r.order_code, status: r.status, customerName: r.customer_name, addressId: r.address_id, branchCode: r.branch_code, branchLabel: r.branch_label, printTitle: r.print_title ?? null, printNote: r.print_note ?? null,
       deliveryWindow: r.delivery_window, qtyMilli: r.qty_milli, note: r.note ?? null,
       lots: lots.filter((x) => x.order_line_id === r.line_id).map((x) => ({ lotCode: x.lot_code, expiresAt: x.expires_at, qtyMilli: x.qty_milli })),
     });
@@ -207,7 +207,7 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
   const text = b.text ?? (await templateText(db, def.key, def.text));
   const bad = unknownVars(text);
   if (bad.length) throw new AppError(422, "unknown_template_var", `Biến không hợp lệ: ${bad.map((x) => `{${x}}`).join(", ")}`, { vars: bad });
-  const vars: Record<string, string | number | null> = { xung_ho: "anh/chị" };
+  const vars: Record<string, string | number | null> = { xung_ho: honorificOf(null) };
   const st = (k: string) => db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(k).first<{ value: string }>().then((r) => r?.value ?? "");
   vars.cua_hang = (await st("shop.name")) || "Rau Huy Hùng";
   vars.hotline = await st("shop.hotline");
@@ -228,9 +228,9 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
     Object.assign(vars, { ma_don: o.code, ngay_giao: dmy(o.delivery_date), khung_gio: o.delivery_window ?? "", chi_nhanh: o.label ?? "", ...(vars.tong ? {} : { tong: vnd(o.total) }) });
   }
   if (customerId) {
-    const cu = await db.prepare(`SELECT name FROM customers WHERE id = ?`).bind(customerId).first<{ name: string }>();
+    const cu = await db.prepare(`SELECT name, honorific FROM customers WHERE id = ?`).bind(customerId).first<{ name: string; honorific: string | null }>();
     const s = await customerDebtStatus(db, customerId);
-    Object.assign(vars, { ten_khach: cu?.name ?? "", no_con_lai: vnd(Math.max(0, s.balance)), han_muc: vnd(s.creditLimit) });
+    Object.assign(vars, { ten_khach: cu?.name ?? "", xung_ho: honorificOf(cu?.honorific), no_con_lai: vnd(Math.max(0, s.balance)), han_muc: vnd(s.creditLimit) });
     if (!vars.so_tien) vars.so_tien = vnd(Math.max(0, s.overdueAmount || s.outstanding));
   }
   if (b.amount) vars.so_tien = vnd(b.amount);

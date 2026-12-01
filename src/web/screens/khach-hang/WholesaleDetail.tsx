@@ -230,6 +230,7 @@ export function SiDetail({ id, initialTab = "info" }: { id: number; initialTab?:
               <MetadataListItem label="Email">{c.email ?? "—"}</MetadataListItem>
               <MetadataListItem label="Nhóm giá">{c.groupName ?? "—"}</MetadataListItem>
               <MetadataListItem label="Người phụ trách">{c.ownerName ?? "—"}</MetadataListItem>
+              <MetadataListItem label="Ngôn xưng">{c.honorific ?? "Quý khách"}</MetadataListItem>
               {canDebt ? <MetadataListItem label="Hạn mức / kỳ hạn">{`${vnd(limit)} · ${c.paymentTermsDays} ngày`}</MetadataListItem> : null}
               {c.note ? <MetadataListItem label="Ghi chú">{c.note}</MetadataListItem> : null}
             </MetadataList>
