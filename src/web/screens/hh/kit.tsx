@@ -44,11 +44,11 @@ export function dayBadge(days: number | null | undefined) {
   return <Dot variant={days <= 3 ? "error" : days <= 7 ? "warning" : "success"} label={label} />;
 }
 
-export function Stat({ label, value, hint, tone = "neutral", isActive, onClick }: {
-  label: string; value: string; hint?: string; tone?: "neutral" | "error" | "warning" | "success"; isActive?: boolean; onClick?: () => void;
+export function Stat({ label, value, hint, tone = "neutral", isActive, onClick, w = 168 }: {
+  w?: number; label: string; value: string; hint?: string; tone?: "neutral" | "error" | "warning" | "success"; isActive?: boolean; onClick?: () => void;
 }) {
   return (
-    <ClickableCard label={`${label}: ${value}`} onClick={onClick} padding={3} variant={isActive ? "green" : "default"} width={168}>
+    <ClickableCard label={`${label}: ${value}`} onClick={onClick} padding={3} variant={isActive ? "green" : "default"} width={w}>
       <VStack gap={0.5}>
         <HStack gap={1.5} vAlign="center">{tone !== "neutral" ? <StatusDot variant={tone} label={label} /> : null}<Text type="supporting">{label}</Text></HStack>
         <Heading level={3}>{value}</Heading>

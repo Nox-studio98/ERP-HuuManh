@@ -102,9 +102,9 @@ export function StatusDialog({ p, mode, onClose, onDone, onSwitch }: { p: Produc
         {!blocked ? <Button variant={mode === "delete" ? "destructive" : "primary"} label={mode === "delete" ? "Xoá hàng" : off ? "Ngừng bán" : "Cho bán lại"} isLoading={busy} isDisabled={!imp} onClick={run} /> : null}</>}>
       {!imp ? <Skeleton height={80} index={0} /> : (<>
         <StatRow>
-          <Stat label="Tồn kho" value={qty(imp.onHandMilli, p.baseUnit)} tone={imp.onHandMilli > 0 ? "warning" : "neutral"} hint={`${imp.lotCount} lô`} />
-          <Stat label="Đang giữ" value={qty(imp.reservedMilli, p.baseUnit)} hint={`${imp.openOrderCount} đơn mở`} />
-          <Stat label="Trên website" value={imp.publishedOnline ? "Đang hiện" : "Không"} />
+          <Stat w={132} label="Tồn kho" value={qty(imp.onHandMilli, p.baseUnit)} tone={imp.onHandMilli > 0 ? "warning" : "neutral"} hint={`${imp.lotCount} lô`} />
+          <Stat w={132} label="Đang giữ" value={qty(imp.reservedMilli, p.baseUnit)} hint={`${imp.openOrderCount} đơn mở`} />
+          <Stat w={132} label="Trên website" value={imp.publishedOnline ? "Đang hiện" : "Không"} />
         </StatRow>
         {mode === "toggle" && off ? <>
           {imp.onHandMilli > 0 || imp.reservedMilli > 0 ? <Banner status="warning" title="Hàng còn tồn hoặc còn đơn giữ" description="Hàng đã giữ vẫn được giao. Ngừng bán sẽ ẩn khỏi POS, báo giá và website; lô, thẻ kho và báo cáo giữ nguyên." container="section" collapsible={false} /> : <Banner status="info" title="Ngừng bán không xoá dữ liệu" description="Ẩn khỏi POS, báo giá, đơn sỉ mới và website; lịch sử và báo cáo giữ nguyên. Cho bán lại bất cứ lúc nào." container="section" collapsible={false} />}
@@ -261,11 +261,11 @@ export function AnalysisDialog({ p, onClose }: { p: Product; onClose: () => void
       <SegmentedControl label="Khoảng thời gian" value={days} onChange={setDays}><SegmentedControlItem value="7" label="7 ngày" /><SegmentedControlItem value="30" label="30 ngày" /><SegmentedControlItem value="90" label="90 ngày" /></SegmentedControl>
       {err ? <Banner status="error" title="Không tải được số liệu" container="section" collapsible={false} /> : !d ? <Skeleton height={160} index={0} /> : d.orders === 0 && !d.waste.qtyMilli ? <EmptyState isCompact title="Chưa có giao dịch trong kỳ" description="Chọn khoảng thời gian dài hơn." /> : (<>
         <StatRow>
-          <Stat label="Doanh thu" value={vnd(d.revenue)} />
-          <Stat label="Số lượng bán" value={qty(d.qtyMilli, p.baseUnit)} hint={`${d.orders} đơn`} />
-          {d.cost != null ? <Stat label="Giá vốn" value={vnd(d.cost)} /> : null}
-          {d.grossProfit != null ? <Stat label="Lãi gộp" value={vnd(d.grossProfit)} tone={d.grossProfit < 0 ? "error" : "success"} /> : null}
-          <Stat label="Hao hụt" value={qty(d.waste.qtyMilli, p.baseUnit)} tone={d.waste.qtyMilli ? "warning" : "neutral"} hint={d.waste.value != null ? vnd(d.waste.value) : undefined} />
+          <Stat w={132} label="Doanh thu" value={vnd(d.revenue)} />
+          <Stat w={132} label="Số lượng bán" value={qty(d.qtyMilli, p.baseUnit)} hint={`${d.orders} đơn`} />
+          {d.cost != null ? <Stat w={132} label="Giá vốn" value={vnd(d.cost)} /> : null}
+          {d.grossProfit != null ? <Stat w={132} label="Lãi gộp" value={vnd(d.grossProfit)} tone={d.grossProfit < 0 ? "error" : "success"} /> : null}
+          <Stat w={132} label="Hao hụt" value={qty(d.waste.qtyMilli, p.baseUnit)} tone={d.waste.qtyMilli ? "warning" : "neutral"} hint={d.waste.value != null ? vnd(d.waste.value) : undefined} />
         </StatRow>
         <VStack gap={1}>
           <Heading level={4}>Số lượng bán theo ngày</Heading>
