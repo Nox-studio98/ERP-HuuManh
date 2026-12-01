@@ -96,8 +96,8 @@ for (const tag of want) {
     await click(/Phiếu thu/); await shot("dlg-phieu-thu"); await close();
     await click(/Phiếu chi/); await shot("dlg-phieu-chi"); await close();
   });
-  await step("inventory-xuat", async () => { await go("/inventory"); await click("Xuất dùng nội bộ"); await shot("dlg-xuat-noi-bo"); await close(); });
-  await step("inventory-nhap", async () => { await go("/inventory"); await click(/Nhập kho|Nhập hàng/); await shot("dlg-nhap-kho"); await close(); });
+  await step("inventory-xuat", async () => { await go("/inventory"); await click("Lập phiếu"); await page.getByRole("menuitem", { name: "Xuất dùng nội bộ" }).click(); await page.waitForTimeout(500); await shot("dlg-xuat-noi-bo"); await close(); });
+  await step("inventory-nhap", async () => { await go("/inventory"); await click("Nhập hàng"); await shot("dlg-nhap-kho"); await close(); });
   await step("import", async () => { await go("/import"); await shot("dlg-import-0"); });
   await step("orders-bulk", async () => {
     await go("/orders"); await click("Chọn nhiều");

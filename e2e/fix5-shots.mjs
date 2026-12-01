@@ -46,9 +46,9 @@ for (const tag of want) {
 
   await section("tra-hang-ncc", async () => {
     await go("/inventory");
-    await page.getByRole("tab", { name: "Chứng từ" }).or(page.getByText("Chứng từ", { exact: true })).first().click();
+    await page.locator('[data-tab-value="docs"]').click();
     await page.waitForTimeout(600);
-    await page.locator("tr.click:visible, button.dt-card:visible, tbody tr:visible").first().click();
+    await page.getByText(/PN-\d{8}-\d{4}/).first().click();
     await page.getByRole("button", { name: "Trả hàng NCC" }).click();
     await shot("tra-hang-ncc");
   });

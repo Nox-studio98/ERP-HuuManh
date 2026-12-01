@@ -91,7 +91,8 @@ describe("price lists & bulk", () => {
     await testEnv.DB.prepare(
       `INSERT INTO lots(lot_code, product_id, location_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES ('HML-G4',?,1,?,?,40000,1000,1000)`,
     ).bind(pid, exp, exp).run();
-    const r = await api("manager", "POST", `${V}/prices/bulk`, { priceListId: 1, items: [{ productId: pid, unitPrice: 35000 }] });
+    // N11: giá dưới vốn bị chặn theo biên tối thiểu → người có quyền duyệt bỏ qua kèm lý do thì vẫn ghi + cờ belowCost
+    const r = await api("manager", "POST", `${V}/prices/bulk`, { priceListId: 1, items: [{ productId: pid, unitPrice: 35000 }], overrideMargin: true, note: "xả hàng" });
     expect(r.body.belowCost).toEqual([pid]);
     const sug = await api("manager", "GET", `${V}/prices/suggested`);
     const item = sug.body.items.find((i: any) => i.productId === pid);

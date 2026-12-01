@@ -20,10 +20,21 @@ interface LotRow {
 export const LOT_NOT_LOCKED_SQL = `NOT EXISTS (SELECT 1 FROM stock_docs cd WHERE cd.type = 'count' AND cd.lock_lots = 1
           AND cd.status IN ('draft','pending_approval') AND cd.location_id = l.location_id)`;
 
+/** Số lượng "vô hạn" tượng trưng cho hàng Dịch vụ (không có tồn kho). */
+export const SERVICE_AVAILABLE_MILLI = 1_000_000_000;
+
+/** N5: mặt hàng loại Dịch vụ (kind='service') — không phân bổ lô, không tạo thẻ kho. */
+export async function isService(db: D1Database, productId: number) {
+  const r = await db.prepare(`SELECT 1 AS x FROM products WHERE id = ? AND kind = 'service'`).bind(productId).first();
+  return !!r;
+}
+
 /**
  * Tồn khả dụng = tồn thực − đã giữ, chỉ tính lô active, chưa hết hạn, ở vị trí bán được (M1 quy tắc, M2-06).
  */
 export async function availableQty(db: D1Database, productId: number, storeId: number, at = new Date().toISOString()) {
+  // N5: hàng loại Dịch vụ không có tồn kho → luôn đủ để bán
+  if (await isService(db, productId)) return SERVICE_AVAILABLE_MILLI;
   const r = await db
     .prepare(
       `SELECT COALESCE(SUM(l.qty_on_hand_milli - l.qty_reserved_milli), 0) AS q
@@ -69,6 +80,7 @@ export async function allocateFefoPartial(
   storeId: number,
   opts: { at?: string; excludeLotIds?: number[] } = {},
 ): Promise<{ alloc: LotAllocation[]; missingMilli: number }> {
+  if (await isService(db, productId)) return { alloc: [], missingMilli: 0 };
   const at = opts.at ?? new Date().toISOString();
   const ex = opts.excludeLotIds ?? [];
   const { results } = await db

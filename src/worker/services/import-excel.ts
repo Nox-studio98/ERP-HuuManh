@@ -6,6 +6,7 @@ import { auditStmt } from "../lib/audit";
 import { vnDay } from "../lib/time";
 import { getSettingInt } from "./settings";
 import { onceStmt } from "./guard";
+import { normName } from "./name-match";
 import { nextBranchCode } from "./branch-code";
 import { looksLikeFormula, normHeader, type ParsedSheet } from "./import-parse";
 
@@ -28,12 +29,14 @@ export interface PreviewRow {
   warnings: string[];
   changes: string[];
   fields: Record<string, string>;
+  /** N13: hàng mới có tên chuẩn hoá trùng một hàng đã có / dòng khác trong file (khác mã) → cảnh báo "Có thể trùng", không chặn */
+  possibleDuplicate?: { sku: string; name: string; source: "db" | "file" };
 }
 export interface Analysis {
   rows: PreviewRow[];
   ignoredColumns: string[];
   /** Ghi các dòng hợp lệ; mode quyết định dòng trùng mã (skip: bỏ qua; update: cập nhật). Trả về số liệu + statement. */
-  build(mode: ImportMode, ctx: { fileHash: string; filename: string }): { stmts: D1PreparedStatement[]; created: number; updated: number; skipped: number };
+  build(mode: ImportMode, ctx: { fileHash: string; filename: string; overwrite?: Set<string> }): { stmts: D1PreparedStatement[]; created: number; updated: number; skipped: number };
 }
 export interface KindDef {
   kind: ImportKind;
@@ -152,7 +155,13 @@ async function analyzeProducts(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   const { idx, ignored, missing } = mapColumns(PRODUCT_COLS, sheet);
   if (missing.length) throw new ImportFileError(missingColumnsError(missing));
   const existing = new Map<string, any>();
-  for (const p of (await db.prepare(`SELECT id, sku, name, base_unit, barcode, group_id, sell_by_weight FROM products`).all<any>()).results) existing.set(lc(p.sku), p);
+  const nameOwner = new Map<string, { sku: string; name: string }>(); // N13: tên chuẩn hoá → hàng đã có
+  for (const p of (await db.prepare(`SELECT id, sku, name, base_unit, barcode, group_id, sell_by_weight FROM products WHERE merged_into IS NULL`).all<any>()).results) {
+    existing.set(lc(p.sku), p);
+    const k = normName(p.name);
+    if (k && !nameOwner.has(k)) nameOwner.set(k, { sku: p.sku, name: p.name });
+  }
+  const fileNames = new Map<string, { sku: string; name: string }>();
   const barcodeOwner = new Map<string, string>();
   for (const r of (await db.prepare(`SELECT p.sku, p.barcode AS b FROM products p WHERE p.barcode IS NOT NULL UNION ALL SELECT p.sku, u.barcode FROM product_units u JOIN products p ON p.id = u.product_id WHERE u.barcode IS NOT NULL`).all<any>()).results) barcodeOwner.set(r.b, lc(r.sku));
   const groups = new Map<string, string>();
@@ -240,6 +249,17 @@ async function analyzeProducts(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
     const minStock = parseDecimal(f.minStock);
     if (minStock === undefined) errors.push("Tồn tối thiểu phải là số không âm");
     const ex = existing.get(skuKey) ?? null;
+    if (!ex && f.name && !errors.length) {
+      const nk = normName(f.name);
+      const dupDb = nk ? nameOwner.get(nk) : undefined;
+      const dupFile = nk ? fileNames.get(nk) : undefined;
+      const dup = dupDb ? { ...dupDb, source: "db" as const } : dupFile && lc(dupFile.sku) !== skuKey ? { ...dupFile, source: "file" as const } : null;
+      if (dup) {
+        row.possibleDuplicate = dup;
+        warnings.push(`Có thể trùng với "${dup.name}" (mã ${dup.sku}) — tên chỉ khác dấu/hoa thường. Kiểm tra trước khi tạo để tránh hàng đôi`);
+      }
+      if (nk && !fileNames.has(nk)) fileNames.set(nk, { sku: f.sku, name: f.name });
+    }
     if (ex) {
       row.status = "exists";
       if (f.baseUnit && lc(f.baseUnit) !== lc(ex.base_unit)) errors.push(`Đơn vị chính khác hàng đã có ("${ex.base_unit}") — không đổi được qua nhập Excel`);
@@ -292,14 +312,17 @@ async function analyzeProducts(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           );
         } else {
           updated++;
-          const sets = ["name = ?", "version = version + 1", "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"];
-          const binds: unknown[] = [it.name];
-          if (it.group) { sets.push(`group_id = ${groupSql}`); binds.push(...gb); }
-          if (it.row.fields.byWeight !== "") { sets.push("sell_by_weight = ?"); binds.push(it.byWeight ? 1 : 0); }
-          if (it.barcode) { sets.push("barcode = ?"); binds.push(it.barcode); }
-          if (it.origin) { sets.push("origin = ?"); binds.push(it.origin); }
-          if (it.shelfLife != null) { sets.push("shelf_life_days = ?"); binds.push(it.shelfLife); }
-          if (it.minStockMilli != null) { sets.push("min_stock_milli = ?"); binds.push(it.minStockMilli); }
+          // N13: chọn cột được ghi đè (mặc định mọi cột có dữ liệu trong file, như trước); không có tuỳ chọn tồn / giá vốn
+          const ow = (k: string) => !ctx.overwrite || ctx.overwrite.has(k);
+          const sets = ["version = version + 1", "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"];
+          const binds: unknown[] = [];
+          if (ow("name")) { sets.push("name = ?"); binds.push(it.name); }
+          if (it.group && ow("group")) { sets.push(`group_id = ${groupSql}`); binds.push(...gb); }
+          if (it.row.fields.byWeight !== "" && ow("byWeight")) { sets.push("sell_by_weight = ?"); binds.push(it.byWeight ? 1 : 0); }
+          if (it.barcode && ow("barcode")) { sets.push("barcode = ?"); binds.push(it.barcode); }
+          if (it.origin && ow("origin")) { sets.push("origin = ?"); binds.push(it.origin); }
+          if (it.shelfLife != null && ow("shelfLife")) { sets.push("shelf_life_days = ?"); binds.push(it.shelfLife); }
+          if (it.minStockMilli != null && ow("minStock")) { sets.push("min_stock_milli = ?"); binds.push(it.minStockMilli); }
           body.push(db.prepare(`UPDATE products SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, it.existing.id));
         }
         // B-N4: hàng đã có → dùng mã đúng như trong DB (so khớp không phân biệt hoa/thường, nhưng products.sku phân biệt)
@@ -311,7 +334,7 @@ async function analyzeProducts(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
               .bind(u.unit, u.factorMilli, u.barcode, dbSku),
           );
         }
-        if (baseList && it.price != null && (!it.existing || it.priceChanged)) {
+        if (baseList && it.price != null && (!it.existing || (it.priceChanged && (!ctx.overwrite || ctx.overwrite.has("price"))))) {
           const pid = `(SELECT id FROM products WHERE sku = ?)`;
           if (canApprovePrice) {
             body.push(

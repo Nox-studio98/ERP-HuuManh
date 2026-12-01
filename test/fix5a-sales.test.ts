@@ -139,8 +139,8 @@ describe("A-23 / B-24: đổi giá hàng loạt đóng giá hẹn tương lai", 
     const pl = (await api("manager", "POST", `${V}/price-lists`, { name: "KM A23", channel: "pos", kind: "promo", priority: 5 })).body;
     const d10 = new Date(Date.now() + 10 * 86400_000).toISOString();
     const d5 = new Date(Date.now() + 5 * 86400_000).toISOString();
-    expect((await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.id, effectiveFrom: d10, items: [{ productId: 1, unitPrice: 60000 }] })).status).toBe(201);
-    expect((await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.id, effectiveFrom: d5, items: [{ productId: 1, unitPrice: 55000 }] })).status).toBe(201);
+    expect((await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.id, effectiveFrom: d10, items: [{ productId: 1, unitPrice: 60000 }], overrideMargin: true, note: "test giá hẹn" })).status).toBe(201);
+    expect((await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.id, effectiveFrom: d5, items: [{ productId: 1, unitPrice: 55000 }], overrideMargin: true, note: "test giá hẹn" })).status).toBe(201);
     const at = (days: number) => new Date(Date.now() + days * 86400_000).toISOString();
     expect((await resolvePrice(db(), 1, { channel: "pos", at: at(7) })).unitPrice).toBe(55000);
     expect((await resolvePrice(db(), 1, { channel: "pos", at: at(12) })).unitPrice).toBe(55000);
