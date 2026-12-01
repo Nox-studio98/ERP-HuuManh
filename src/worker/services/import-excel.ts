@@ -15,7 +15,7 @@ import { looksLikeFormula, normHeader, type ParsedSheet } from "./import-parse";
  * Hai bước: analyze() chỉ ĐỌC + kiểm từng dòng (xem trước) → build() trả các statement để ghi trong MỘT db.batch (kèm audit).
  * Không đụng tồn kho (tồn đầu kỳ nhập qua phiếu nhập).
  */
-export type ImportKind = "products" | "customers" | "suppliers";
+export type ImportKind = "products" | "customers" | "retail_customers" | "suppliers";
 export type ImportMode = "skip" | "update";
 type Ctx = Context<AppBindings>;
 
@@ -499,6 +499,134 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   };
 }
 
+
+// ---------------------------------------------------------------- KHÁCH LẺ (N8)
+const RETAIL_COLS: ColDef[] = [
+  { key: "code", header: "Mã khách", aliases: ["Mã KH", "Mã"], example: ["", ""], hint: "Để trống: hệ thống tự sinh KL-xxxx. Trùng mã khách lẻ đã có → hỏi cập nhật." },
+  { key: "name", header: "Tên khách", aliases: ["Tên", "Tên khách hàng"], required: true, example: ["Nguyễn Thị Hương", "Trần Quốc Bảo"], hint: "Bắt buộc." },
+  { key: "phone", header: "SĐT", aliases: ["Số điện thoại", "Điện thoại"], example: ["0901234567", "0912345678"], hint: "Trùng SĐT khách lẻ đang hoạt động = khách đã có (hỏi cập nhật). Trùng SĐT khách sỉ: vẫn tạo khách lẻ riêng, kèm cảnh báo." },
+  { key: "email", header: "Email", example: ["", ""], hint: "Tuỳ chọn." },
+  { key: "birthday", header: "Ngày sinh", aliases: ["Sinh nhật"], example: ["1990-05-12", "03-21"], hint: "YYYY-MM-DD hoặc MM-DD (khách không nhớ năm)." },
+  { key: "gender", header: "Giới tính", example: ["Nữ", "Nam"], hint: "Nam / Nữ / Khác (tuỳ chọn)." },
+  { key: "address", header: "Địa chỉ", example: ["12 Tràng Tiền, Hoàn Kiếm", ""], hint: "Tuỳ chọn." },
+  { key: "area", header: "Khu vực", aliases: ["Quận"], example: ["Hoàn Kiếm", ""], hint: "Quận/huyện, tuỳ chọn." },
+  { key: "group", header: "Nhóm khách", aliases: ["Nhóm"], example: ["Khách lẻ", ""], hint: "Tên hoặc mã nhóm áp dụng cho khách lẻ; trống = nhóm mặc định." },
+  { key: "points", header: "Điểm đầu kỳ", aliases: ["Điểm"], example: ["842", "0"], hint: "Chỉ áp cho khách mới; ghi bút toán điều chỉnh \"Nhập đầu kỳ\" vào sổ điểm." },
+  { key: "consent", header: "Đồng ý nhận ưu đãi", example: ["Có", ""], hint: "Có / Không. Chỉ ghi \"Có\" khi khách đã đồng ý (NĐ13)." },
+  { key: "note", header: "Ghi chú", example: ["", ""], hint: "Tuỳ chọn." },
+];
+
+async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
+  const db = c.env.DB;
+  const user = c.get("user");
+  const { idx, ignored, missing } = mapColumns(RETAIL_COLS, sheet);
+  if (missing.length) throw new ImportFileError(missingColumnsError(missing));
+  const byCode = new Map<string, any>();
+  const byPhone = new Map<string, any>();
+  const b2bPhone = new Map<string, any>();
+  const takenCodes = new Set<string>();
+  for (const r of (await db.prepare(`SELECT id, code, type, name, phone, active, merged_into FROM customers`).all<any>()).results) {
+    byCode.set(r.code.toLowerCase(), r); takenCodes.add(r.code.toLowerCase());
+    const ph = r.phone ? r.phone.replace(/\D/g, "") : "";
+    if (ph && r.type === "retail" && r.active && !r.merged_into) byPhone.set(ph, r);
+    if (ph && r.type === "b2b") b2bPhone.set(ph, r);
+  }
+  const groups = new Map<string, { id: number; applies: string }>();
+  for (const g of (await db.prepare(`SELECT id, code, name, applies_to FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), { id: g.id, applies: g.applies_to }); groups.set(lc(g.code), { id: g.id, applies: g.applies_to }); }
+  const defGroup = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
+  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
+  const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
+  const rows: PreviewRow[] = [];
+  interface RItem { code: string | null; f: Record<string, string>; groupId: number | null; points: number; consent: boolean; gender: string | null; phone: string | null; existing: any | null; row: PreviewRow }
+  const items: RItem[] = [];
+  const seen = new Map<string, number>();
+  for (const raw of sheet.rows) {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    const f = readRow(sheet, RETAIL_COLS, idx, raw, errors);
+    const row: PreviewRow = { line: raw.line, status: "create", key: f.code || f.phone, label: f.name, errors, warnings, changes: [], fields: f };
+    rows.push(row);
+    textMax(errors, "Tên khách", f.name, 150, true);
+    textMax(errors, "Mã khách", f.code, 30);
+    textMax(errors, "Email", f.email, 120);
+    textMax(errors, "Địa chỉ", f.address, 300);
+    textMax(errors, "Khu vực", f.area, 60);
+    textMax(errors, "Ghi chú", f.note, 500);
+    const phone = f.phone ? f.phone.replace(/[\s.-]/g, "") : "";
+    if (phone && !/^[0-9+]{8,15}$/.test(phone)) errors.push("SĐT không hợp lệ (8–15 chữ số)");
+    if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) errors.push("Email không hợp lệ");
+    if (f.birthday && !/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f.birthday)) errors.push("Ngày sinh phải dạng YYYY-MM-DD hoặc MM-DD");
+    let gender: string | null = null;
+    if (f.gender) { const g = normHeader(f.gender); gender = ["nam", "male", "m"].includes(g) ? "male" : ["nu", "female", "f"].includes(g) ? "female" : ["khac", "other"].includes(g) ? "other" : null; if (!gender) errors.push("Giới tính phải là Nam / Nữ / Khác"); }
+    let groupId = defGroup;
+    if (f.group) { const g = groups.get(lc(f.group)); if (!g) errors.push(`Nhóm khách "${f.group}" không tồn tại`); else if (g.applies !== "all" && g.applies !== "retail") errors.push(`Nhóm "${f.group}" không áp dụng cho khách lẻ`); else groupId = g.id; }
+    const pts = f.points ? intIn(f.points, 0, 100_000_000) : 0;
+    if (pts === undefined) errors.push("Điểm đầu kỳ phải là số nguyên không âm");
+    const consent = f.consent ? parseBool(f.consent) : false;
+    if (consent === undefined) errors.push("Đồng ý nhận ưu đãi phải là Có / Không");
+    const exCode = f.code ? byCode.get(f.code.toLowerCase()) : undefined;
+    if (exCode && exCode.type !== "retail") errors.push(`Mã ${f.code} đang là khách sỉ, không cập nhật được qua file khách lẻ`);
+    const ex = exCode?.type === "retail" ? exCode : !f.code && phone ? byPhone.get(phone.replace(/\D/g, "")) : undefined;
+    if (ex?.merged_into) errors.push(`Khách ${ex.code} đã được gộp vào hồ sơ khác`);
+    const key = ex ? "id:" + ex.id : f.code ? "c:" + f.code.toLowerCase() : phone ? "p:" + phone.replace(/\D/g, "") : "";
+    if (key) { if (seen.has(key)) errors.push(`Trùng khách với dòng ${seen.get(key)} trong file`); else seen.set(key, raw.line); }
+    if (!ex && f.code && !errors.length && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(f.code)) errors.push("Mã khách chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới");
+    if (ex) {
+      row.status = "exists"; row.key = ex.code;
+      if (f.name && nfc(ex.name) !== f.name) row.changes.push(`Tên: ${ex.name} → ${f.name}`);
+      if (pts) warnings.push("Điểm đầu kỳ chỉ áp cho khách mới — bỏ qua với khách đã có");
+    } else if (phone && b2bPhone.has(phone.replace(/\D/g, ""))) {
+      warnings.push(`SĐT trùng khách sỉ ${b2bPhone.get(phone.replace(/\D/g, "")).code} — vẫn tạo khách lẻ riêng, hãy Liên kết sau nếu cùng một người`);
+    }
+    if (pts && !errors.length && !can(user.role, "loyalty.adjust")) errors.push("Nhập điểm đầu kỳ cần quyền điều chỉnh điểm");
+    items.push({ code: ex ? ex.code : f.code || null, f, groupId, points: pts ?? 0, consent: !!consent, gender, phone: phone || null, existing: ex ?? null, row });
+  }
+  const gen = await nextCodes(db, "KL", "-", (n) => `KL-${String(n).padStart(4, "0")}`, takenCodes);
+  for (const it of items) if (!it.existing && !it.row.errors.length && !it.code) it.code = gen.next();
+  for (const it of items) if (!it.existing && it.code) it.row.key = it.code;
+  return {
+    rows,
+    ignoredColumns: ignored,
+    build(mode, ctx) {
+      const stmts: D1PreparedStatement[] = [onceStmt(db, "import.retail_customers", `${ctx.fileHash}:${mode}`)];
+      let created = 0, updated = 0, skipped = 0;
+      for (const it of items) {
+        if (it.row.errors.length) continue;
+        const f = it.f;
+        if (it.existing && mode === "skip") { skipped++; continue; }
+        if (!it.existing) {
+          created++;
+          stmts.push(
+            db
+              .prepare(
+                `INSERT INTO customers(code, type, name, phone, email, birthday, gender, address, area, note, customer_group_id, credit_limit, payment_terms_days, marketing_consent_at, marketing_consent_source, created_at)
+                 VALUES (?,'retail',?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+              )
+              .bind(it.code, f.name, it.phone, f.email || null, f.birthday || null, it.gender, f.address || null, f.area || null, f.note || null, it.groupId, defLimit, defTerms, it.consent ? new Date().toISOString() : null, it.consent ? "import" : null),
+          );
+          if (it.points > 0)
+            stmts.push(
+              db.prepare(`INSERT INTO loyalty_ledger(customer_id, order_id, kind, points, note, created_by) VALUES ((SELECT id FROM customers WHERE code = ?), NULL, 'adjust', ?, 'Nhập đầu kỳ', ?)`).bind(it.code, it.points, user.id),
+              db.prepare(`UPDATE customers SET points = points + ? WHERE code = ?`).bind(it.points, it.code),
+            );
+        } else {
+          updated++;
+          const sets = ["name = ?", "version = version + 1"];
+          const binds: unknown[] = [f.name];
+          const opt = (col: string, v: string | null) => { if (v) { sets.push(`${col} = ?`); binds.push(v); } };
+          opt("phone", it.phone); opt("email", f.email); opt("birthday", f.birthday); opt("gender", it.gender); opt("address", f.address); opt("area", f.area); opt("note", f.note);
+          if (f.group && it.groupId) { sets.push("customer_group_id = ?", "group_locked = 1"); binds.push(it.groupId); }
+          if (it.consent && !it.existing.marketing_consent_at) { sets.push("marketing_consent_at = ?", "marketing_consent_source = 'import'"); binds.push(new Date().toISOString()); }
+          stmts.push(db.prepare(`UPDATE customers SET ${sets.join(", ")} WHERE id = ? AND anonymized_at IS NULL`).bind(...binds, it.existing.id));
+        }
+      }
+      if (created) stmts.push(seqStmt(db, "KL", "-", gen.seq));
+      stmts.push(auditStmt(c, { action: "import.retail_customers", entity: "import", entityId: ctx.filename, after: { mode, fileHash: ctx.fileHash, created, updated, skipped, errors: rows.filter((r) => r.errors.length).length } }));
+      return { stmts, created, updated, skipped };
+    },
+  };
+}
+
 // ---------------------------------------------------------------- NHÀ CUNG CẤP
 const SUPPLIER_COLS: ColDef[] = [
   { key: "code", header: "Mã NCC", aliases: ["Mã nhà cung cấp", "Mã"], example: ["", ""], hint: "Để trống: hệ thống tự sinh. Trùng mã (hoặc trùng tên khi để trống mã) → hỏi cập nhật." },
@@ -590,6 +718,14 @@ export const IMPORT_KINDS: Record<ImportKind, KindDef> = {
     notes: [
       "Khách sỉ mới bắt buộc có Nhóm khách và Địa chỉ giao hàng; người nhận mặc định là chính khách.",
       "Hạn mức nợ / hạn thanh toán: chỉ chủ đặt được vượt ngưỡng cho phép và đổi cho khách đã có.",
+    ],
+  },
+  retail_customers: {
+    kind: "retail_customers", title: "Khách lẻ", perm: "b2b.write", columns: RETAIL_COLS, analyze: analyzeRetail,
+    notes: [
+      "Mỗi dòng là một khách lẻ. Trùng SĐT với khách lẻ đang hoạt động được coi là khách đã có (bỏ qua hoặc cập nhật).",
+      "Điểm đầu kỳ chỉ áp cho khách mới, ghi vào sổ điểm bằng bút toán \"Nhập đầu kỳ\"; cần quyền điều chỉnh điểm.",
+      "Tối đa 1.000 dòng mỗi lần; tải lại cùng một file sẽ bị chặn, không tạo khách trùng.",
     ],
   },
   suppliers: {

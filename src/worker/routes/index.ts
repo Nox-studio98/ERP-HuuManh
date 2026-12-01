@@ -14,6 +14,8 @@ import { adminRoutes } from "./admin";
 // Đợt 2
 import { customerRoutes } from "./customers";
 import { retailCustomerRoutes } from "./retail-customers";
+import { customerGroupRoutes } from "./customer-groups";
+import { customerToolRoutes } from "./customer-tools";
 import { quoteRoutes } from "./quotes";
 import { b2bRoutes } from "./b2b";
 import { bulkImportRoutes } from "./bulk-import";
@@ -69,8 +71,10 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", financeRoutes);
   v1.route("/", reportRoutes);
   v1.route("/", adminRoutes);
+  v1.route("/", customerToolRoutes); // trước customerRoutes: /customers/export, /customers/duplicates… không bị /customers/:id bắt
   v1.route("/", customerRoutes);
   v1.route("/", retailCustomerRoutes);
+  v1.route("/", customerGroupRoutes);
   v1.route("/", quoteRoutes);
   v1.route("/", b2bRoutes);
   v1.route("/", bulkImportRoutes);

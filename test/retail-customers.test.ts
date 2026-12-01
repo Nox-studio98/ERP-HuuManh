@@ -181,7 +181,8 @@ describe("khách sỉ không đổi", () => {
     // /customers không lọc type theo mặc định nhưng khách lẻ phải truy cập được ở route cũ như trước (hành vi không đổi)
     expect(r.body.items.find((x: any) => x.id === 9704).type).toBe("b2b");
     expect(retail.results.length).toBeGreaterThan(0);
-    expect((await api("owner", "POST", "/api/v1/customers", { name: "X", type: "retail", customerGroupId: 1, creditLimit: 0, paymentTermsDays: 0, contacts: [], addresses: [] })).status).toBe(422);
+    // Một điểm vào: POST /customers nhận cả type "retail" (không cần địa chỉ giao / liên hệ); thiếu SĐT hợp lệ vẫn bị chặn
+    expect((await api("owner", "POST", "/api/v1/customers", { name: "X", type: "retail", phone: "abc" })).status).toBe(422);
   });
 });
 

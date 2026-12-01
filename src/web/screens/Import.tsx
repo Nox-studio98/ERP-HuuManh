@@ -12,10 +12,11 @@ import { VStack as AxVStack } from "@astryxdesign/core/Stack";
 
 const OVERWRITE_COLS: [string, string][] = [["name", "Tên hàng"], ["group", "Nhóm hàng"], ["byWeight", "Bán theo cân"], ["barcode", "Mã vạch"], ["origin", "Xuất xứ"], ["shelfLife", "Hạn dùng"], ["minStock", "Tồn tối thiểu"], ["price", "Giá bán chung"]];
 
-type Kind = "products" | "customers" | "suppliers";
+type Kind = "products" | "customers" | "retail_customers" | "suppliers";
 const KINDS: { v: Kind; label: string; perm: string; noun: string; to: string; toLabel: string }[] = [
   { v: "products", label: "Hàng hoá", perm: "products.write", noun: "mặt hàng", to: "/products", toLabel: "Xem hàng hoá" },
-  { v: "customers", label: "Khách sỉ", perm: "b2b.write", noun: "khách sỉ", to: "/customers", toLabel: "Xem khách sỉ" },
+  { v: "customers", label: "Khách sỉ", perm: "b2b.write", noun: "khách sỉ", to: "/khach-hang?type=b2b", toLabel: "Xem khách sỉ" },
+  { v: "retail_customers", label: "Khách lẻ", perm: "b2b.write", noun: "khách lẻ", to: "/khach-hang?type=retail", toLabel: "Xem khách lẻ" },
   { v: "suppliers", label: "Nhà cung cấp", perm: "inventory.write", noun: "nhà cung cấp", to: "/suppliers", toLabel: "Xem nhà cung cấp" },
 ];
 type Row = { possibleDuplicate?: { sku: string; name: string; source: string }; line: number; status: "create" | "exists" | "error" | "merged"; key: string; label: string; errors: string[]; warnings: string[]; changes: string[] };
