@@ -898,6 +898,7 @@ b2bRoutes.post("/b2b/recurring/:id/generate", requirePerm("b2b.write"), async (c
   const r = await db.prepare(`SELECT * FROM recurring_orders WHERE id = ?`).bind(rid).first<any>();
   if (!r) throw notFound("recurring_not_found", "Không tìm thấy mẫu đơn lặp");
   if (!r.active) throw conflict("recurring_inactive", "Mẫu đơn lặp đang tắt");
+  if (await db.prepare(`SELECT 1 FROM recurring_order_skips WHERE recurring_id = ? AND skip_date = ?`).bind(rid, b.deliveryDate).first()) throw conflict("recurring_skipped", "Ngày này đã được đánh dấu bỏ qua; bỏ đánh dấu trước khi tạo đơn");
   const res = await createAndConfirm(c, {
     customerId: r.customer_id, addressId: r.address_id, deliveryDate: b.deliveryDate, lines: JSON.parse(r.lines_json),
     clientUuid: `recurring:${rid}:${b.deliveryDate}`, recurringTemplateId: rid,
