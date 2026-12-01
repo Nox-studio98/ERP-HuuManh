@@ -261,7 +261,7 @@ try {
   await o.page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("TAO-ENVY");
   await o.page.getByText("TAO-ENVY", { exact: false }).first().click();
   await o.page.getByRole("button", { name: "Sửa", exact: true }).click();
-  await o.page.getByRole("tab", { name: "Bán online" }).click();
+  await o.page.getByRole("dialog").last().getByText("Bán online", { exact: true }).first().click();
   const po = o.page.getByTestId("product-online");
   await po.getByLabel("Hiển thị trên website (công khai)").check();
   await po.getByLabel("Mô tả (markdown)").fill("# Táo Envy\n\n- Giòn ngọt\n- **Nhập khẩu** New Zealand\n\n<script>alert(1)</script> [Xem thêm](/p/tao-envy)");
