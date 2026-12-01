@@ -1,0 +1,13 @@
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const BASE="http://localhost:9681";
+const b=await chromium.launch(); const ctx=await b.newContext({viewport:{width:1440,height:900},locale:"vi-VN"}); const page=await ctx.newPage();
+await page.goto(BASE+"/"); 
+await page.getByLabel(/Tên đăng nhập|Tài khoản/i).fill("chu").catch(()=>{});
+await page.locator("input[type=password]").fill("ChuCuaHang-2026");
+await page.locator("input").first().fill("chu");
+await page.keyboard.press("Enter"); await page.waitForTimeout(1500);
+await page.goto(BASE+"/purchase-orders"); await page.waitForTimeout(1500);
+await page.getByText(/^PO-2026/).first().click(); await page.waitForTimeout(1500);
+await page.screenshot({path:"/home/user/wt-giao-dich/.shots-gd/dbg.png"});
+await b.close();
