@@ -29,3 +29,5 @@
 - #48 đã gộp: hoàn tiền trả hàng sỉ trong một batch; chiết khấu gửi MISA sau công tắc `einvoice.misa_send_discount` (mặc định tắt — chủ bật sau khi MISA xác nhận tên trường).
 - Đang: E2E toàn bộ trên main (nhánh claude/e2e-main); Bán sỉ hoàn thiện (nhánh claude/don-si-hoan-thien).
 - Hàng đợi: Giao dịch & NCC (nhập dòng phiếu nhập từ Excel/ảnh); Website (danh mục ~240 kB, CLS 0,11, preload font, seed demo lẫn trái cây).
+- Chủ thêm (1/12 tối): làm nốt Bán lẻ (gợi ý mua thêm đạt KM + chọn KM thủ công; thêm nhanh khách đủ trường; QR nhận thiếu lần hai → khoản chờ gán tay; P3 thanh toán điện thoại màn riêng; còn nợ từng HĐ trên danh sách điện thoại), Hàng hoá (đối chiếu 59 biến thể concept; cách ly/KM xả hàng loạt trên điện thoại; KM xả chọn kênh), Khách hàng (nhóm tự động chạy ngay khi đơn hoàn tất).
+- Thứ tự hàng đợi: Bán sỉ (đang) → GD&NCC → Website → Bán lẻ → Hàng hoá → Khách hàng. Tối đa 2 agent.
