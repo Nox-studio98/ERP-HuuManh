@@ -49,10 +49,10 @@ export function RetailDetail({ id, inPanel = false, initialTab = "orders", onClo
   const reload = () => { r.reload(); onChanged?.(); };
   const orders: any[] = x.orders ?? [];
   const orderCols: TableColumn<any>[] = [
-    { key: "code", header: "Mã đơn", width: pixel(124), renderCell: (o: any) => <Text weight="medium">{o.code}</Text> },
-    { key: "date", header: "Ngày", width: pixel(dense ? 108 : 150), renderCell: (o: any) => <Text maxLines={1}>{dense ? ymd(o.createdAt) : fmtDateTime(o.createdAt)}</Text> },
+    { key: "code", header: "Mã đơn", width: pixel(dense ? 84 : 124), renderCell: (o: any) => <Text weight="medium">{o.code}</Text> },
+    { key: "date", header: "Ngày", width: pixel(dense ? 112 : 150), renderCell: (o: any) => <Text maxLines={1}>{dense ? ymd(o.createdAt) : fmtDateTime(o.createdAt)}</Text> },
     ...(dense ? [] : [{ key: "channel", header: "Kênh", width: pixel(100), renderCell: (o: any) => <Text>{CHANNELS[o.channel] ?? o.channel}</Text> } as TableColumn<any>]),
-    { key: "total", header: "Tổng tiền", align: "end", width: pixel(112), renderCell: (o: any) => <Text hasTabularNumbers>{o.kind === "return" ? "-" : ""}{vnd(o.total)}</Text> },
+    { key: "total", header: "Tổng tiền", align: "end", width: pixel(dense ? 124 : 112), renderCell: (o: any) => <Text hasTabularNumbers>{o.kind === "return" ? "-" : ""}{vnd(o.total)}</Text> },
     ...(compact ? [] : [{ key: "status", header: "Trạng thái", width: pixel(120), renderCell: (o: any) => <Badge label={o.kind === "return" ? "Trả hàng" : ORDER_STATUS[o.status] ?? o.status} variant={o.status === "completed" ? "success" : "warning"} /> } as TableColumn<any>]),
   ];
   return (
@@ -92,7 +92,7 @@ export function RetailDetail({ id, inPanel = false, initialTab = "orders", onClo
       <KpiRow>
         <Kpi label="Tổng bán" value={vnd(c.spend ?? x.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
         <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString("vi-VN")} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
-        {canDebt ? <Kpi label="Công nợ" value={vnd(debt.balance)} sub={owes ? `Hạn mức ${vnd(c.creditLimit ?? 0)}, ${c.paymentTermsDays ?? 0} ngày` : c.creditLimit ? `Hạn mức ${vnd(c.creditLimit)}` : "Chưa cho nợ"} tone={owes ? "warning" : undefined} /> : null}
+        {canDebt ? <Kpi label="Công nợ" value={vnd(debt.balance)} sub={owes ? `Hạn mức ${vnd(c.creditLimit ?? 0)}` : c.creditLimit ? `Hạn mức ${vnd(c.creditLimit)}` : "Chưa cho nợ"} tone={owes ? "warning" : undefined} /> : null}
         <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} sub={c.lastPurchaseAt ? "" : "Chưa có đơn"} />
       </KpiRow>
       <TabList value={tab} onChange={setTab} hasDivider size="sm">
