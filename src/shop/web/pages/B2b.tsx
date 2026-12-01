@@ -18,7 +18,8 @@ import { api, ApiError, errMsg, type Card as ProductData, type OrderView } from 
 import { money, parseDec, todayVN, unitName, uuid } from "../lib/format";
 import { usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
-import { Empty, ErrorBox, Loading, MoneyRow, Notice, Page, s, useAsync, useMobile } from "../kit";
+import { Empty, ErrorBox, Loading, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 
 interface Credit { creditLimit: number; balance: number; available: number; overdueAmount: number; overdue: boolean }
 interface B2bAddr { id: number; label: string | null; address: string; isDefault: boolean }

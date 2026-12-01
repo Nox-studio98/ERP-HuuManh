@@ -15,12 +15,12 @@ import { reorder } from "../lib/reorder";
 import { announce, cartActions, useAuth } from "../lib/store";
 import { Img, SectionHead, s, useMobile } from "../kit";
 
-function BannerSlide({ b, first }: { b: HomeData["banners"][number]; first: boolean }) {
+function BannerSlide({ b, first, wide = false }: { b: HomeData["banners"][number]; first: boolean; wide?: boolean }) {
   const mobile = useMobile();
   return (
-    <ClickableCard label={b.title} href={b.linkUrl ?? undefined} padding={0} xstyle={s.slide}>
+    <ClickableCard label={b.title} href={b.linkUrl ?? undefined} padding={0} xstyle={wide ? s.slideWide : s.slide}>
       <VStack gap={0}>
-        {b.imageUrl ? <Img src={b.imageUrl} alt="" ratio={mobile ? 16 / 9 : 3} eager={first} /> : null}
+        {b.imageUrl ? <Img src={b.imageUrl} alt="" ratio={mobile ? 16 / 9 : wide ? 4 : 3} eager={first} /> : null}
         <VStack gap={2} padding={5}><Heading level={2}>{b.title}</Heading>{b.linkUrl && <Text color="accent" weight="semibold">Mua ngay</Text>}</VStack>
       </VStack>
     </ClickableCard>
@@ -28,6 +28,8 @@ function BannerSlide({ b, first }: { b: HomeData["banners"][number]; first: bool
 }
 
 export function BannerCarousel({ banners }: { banners: HomeData["banners"] }) {
+  // Một banner: trải đủ bề ngang, không để thẻ hẹp lẻ loi bên trái.
+  if (banners.length === 1) return <BannerSlide b={banners[0]} first wide />;
   return (
     <Carousel aria-label="Ưu đãi nổi bật" gap={4} hasSnap>
       {banners.map((b, k) => <BannerSlide key={b.id} b={b} first={k === 0} />)}

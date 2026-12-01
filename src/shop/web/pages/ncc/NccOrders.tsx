@@ -21,7 +21,8 @@ import { fmtDate, fmtDateTime, money, num, parseDec, todayVN } from "../../lib/f
 import { nccApi, qtyKg, STATUS_LABEL, type NccLine, type NccOrder, type NccOrderDetail } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
 import { announce } from "../../lib/store";
-import { Empty, ErrorBox, Loading, MoneyRow, Notice, s, useAsync, useMobile } from "../../kit";
+import { Empty, ErrorBox, Loading, MoneyRow, s, useAsync, useMobile } from "../../kit";
+import { Notice } from "../../kit-more";
 import { DateField, ResponsiveTable } from "../../kit-table";
 
 const TONE: Record<string, "warning" | "info" | "success" | "error" | "neutral"> = { sent: "warning", supplier_proposed: "info", confirmed: "info", partially_received: "info", received: "success", rejected: "error", cancelled: "error", closed: "neutral" };

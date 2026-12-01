@@ -16,7 +16,7 @@ import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { Center } from "@astryxdesign/core/Center";
 import { Section } from "@astryxdesign/core/Section";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Search, ShoppingBasket, UserRound, MapPin, Truck, Phone, Mail, Leaf, QrCode, Banknote, Plus, Minus, Check, Copy, TriangleAlert, Clock, Info, CircleCheck } from "lucide-react";
+import { Search, ShoppingBasket, UserRound, MapPin, Truck, Phone, Mail, Leaf, QrCode, Banknote, Clock, TriangleAlert } from "lucide-react";
 import { ApiError, errMsg, type Card as ProductData } from "./lib/api";
 import { money, num, unitName } from "./lib/format";
 import { navigate, useLocation, useQuery } from "./lib/router";
@@ -73,21 +73,6 @@ export function Empty({ title, children, actions }: { title: string; children?: 
 }
 
 /** Thông báo trong trang: info / warn / err / ok (nhẹ, không dùng Banner của Astryx để giữ bundle nhỏ). */
-export function Notice({ kind = "info", title, children }: { kind?: "info" | "warn" | "err" | "ok"; title?: ReactNode; children?: ReactNode }) {
-  const v = ({ info: "blue", warn: "yellow", err: "red", ok: "green" } as const)[kind];
-  const ic = ({ info: Info, warn: TriangleAlert, err: TriangleAlert, ok: CircleCheck } as const)[kind];
-  return (
-    <Card variant={v} padding={4} role={kind === "err" ? "alert" : "status"}>
-      <HStack gap={3} vAlign="start">
-        <Icon icon={ic} />
-        <VStack gap={0.5}>
-          {title && <Text weight="semibold">{title}</Text>}
-          {children && <Text>{children}</Text>}
-        </VStack>
-      </HStack>
-    </Card>
-  );
-}
 
 /* ---------- ảnh sản phẩm ---------- */
 export function Img({ src, alt, ratio = 1, eager }: { src: string | null | undefined; alt: string; ratio?: number; eager?: boolean }) {
@@ -142,17 +127,6 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
 }
 
 /* ---------- số lượng ---------- */
-export function Stepper({ item, onChange, allowRemove, size = "md" }: { allowRemove?: boolean; size?: "sm" | "md"; item: Pick<CartItem, "name" | "unit" | "qtyMilli" | "factorMilli" | "stepMilli">; onChange: (qtyMilli: number) => void }) {
-  const step = stepInUnit(item);
-  const u = unitName(item.unit);
-  return (
-    <HStack gap={1} vAlign="center" role="group" aria-label={`Số lượng ${item.name}`}>
-      <Button label={allowRemove && item.qtyMilli - step <= 0 ? `Bỏ ${item.name} khỏi giỏ` : `Giảm ${num(step / 1000)} ${u}`} variant="secondary" size={size} isIconOnly icon={<Icon icon={Minus} />} onClick={() => onChange(item.qtyMilli - step)} />
-      <Text weight="semibold" hasTabularNumbers justify="center" xstyle={s.qty}>{num(item.qtyMilli / 1000)} {u}</Text>
-      <Button label={`Tăng ${num(step / 1000)} ${u}`} variant="secondary" size={size} isIconOnly icon={<Icon icon={Plus} />} onClick={() => onChange(item.qtyMilli + step)} />
-    </HStack>
-  );
-}
 
 /** Một dòng "nhãn … số tiền" căn thẳng cột số. */
 export function MoneyRow({ label, value, strong = false, tone, testId, valueTestId }: { label: ReactNode; value: ReactNode; strong?: boolean; tone?: "success"; testId?: string; valueTestId?: string }) {
@@ -176,28 +150,6 @@ export function SectionHead({ title, sub, href, action = "Xem tất cả" }: { t
   );
 }
 
-export function CopyButton({ text, what, label }: { text: string; what: string; label?: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <Button
-      label={`Sao chép ${what}`}
-      variant="secondary"
-      size="sm"
-      icon={<Icon icon={done ? Check : Copy} />}
-      onClick={async () => {
-        try { await navigator.clipboard.writeText(text); } catch {
-          const t = document.createElement("textarea");
-          t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
-          document.body.appendChild(t); t.select();
-          try { document.execCommand("copy"); } catch { /* bỏ qua */ }
-          t.remove();
-        }
-        setDone(true);
-        setTimeout(() => setDone(false), 1800);
-      }}
-    >{done ? "Đã chép" : label ?? "Chép"}</Button>
-  );
-}
 
 export function Crumbs({ items }: { items: { label: string; href?: string }[] }) {
   return (

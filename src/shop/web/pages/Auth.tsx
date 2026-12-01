@@ -15,7 +15,8 @@ import { api, errMsg, type Me } from "../lib/api";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
-import { Loading, Notice, Page, s, useMobile } from "../kit";
+import { Loading, Page, s, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 
 function BrandPanel() {
   return (

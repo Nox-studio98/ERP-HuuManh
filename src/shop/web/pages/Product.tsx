@@ -18,7 +18,8 @@ import { useSite } from "../lib/site";
 import { Content } from "../lib/content";
 import { navigate, usePageMeta } from "../lib/router";
 import { cartActions, stepInUnit, unitPriceOf, useCart, itemFromCard } from "../lib/store";
-import { Crumbs, Empty, ErrorBox, Img, Loading, Page, ProductCard, SectionHead, Stepper, s, useAsync, useMobile } from "../kit";
+import { Crumbs, Empty, ErrorBox, Img, Loading, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
+import { Stepper } from "../kit-more";
 
 function Gallery({ images, name }: { images: string[]; name: string }) {
   const [i, setI] = useState(0);

@@ -12,7 +12,8 @@ import { api, type Card, type Home } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { useSite } from "../lib/site";
-import { s, Crumbs, Empty, ErrorBox, Loading, Notice, Page, ProductCard, useAsync, useMobile } from "../kit";
+import { s, Crumbs, Empty, ErrorBox, Loading, Page, ProductCard, useAsync, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 
 const FilterSheet = lazy(() => import("./FilterSheet"));
 

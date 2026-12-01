@@ -18,7 +18,8 @@ import { navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, estLine, prefs, ss, unitPriceOf, useCart, useDistrict } from "../lib/store";
 import { cartSubtotalEst, useDelivery, useQuote } from "../lib/quote";
 import { DiscountRows, VoucherBox, useVoucher } from "../lib/voucher";
-import { Crumbs, Img, MoneyRow, Notice, Page, Stepper, s, useMobile } from "../kit";
+import { Crumbs, Img, MoneyRow, Page, s, useMobile } from "../kit";
+import { Notice, Stepper } from "../kit-more";
 
 export function DistrictSelect({ value, onChange, label = "Giao đến quận/huyện" }: { value: string; onChange: (v: string) => void; label?: string }) {
   const list = useDistricts();

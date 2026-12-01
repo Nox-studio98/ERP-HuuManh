@@ -22,7 +22,8 @@ import { fmtDate, fmtDateTime, money, num, unitName } from "../lib/format";
 import { QrCode } from "../lib/qr";
 import { useQuery, usePageMeta } from "../lib/router";
 import { announce, ss, useAuth } from "../lib/store";
-import { CopyButton, Crumbs, ErrorBox, Img, Loading, MoneyRow, Notice, Page, s, useMobile } from "../kit";
+import { Crumbs, ErrorBox, Img, Loading, MoneyRow, Page, s, useMobile } from "../kit";
+import { CopyButton, Notice } from "../kit-more";
 
 const FINAL = ["completed", "cancelled", "returned"];
 const STATUS_BADGE: Record<string, "success" | "warning" | "error" | "info"> = { completed: "success", cancelled: "error", returned: "error", delivery_failed: "error", awaiting_payment: "warning", shipping: "info" };

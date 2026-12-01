@@ -22,7 +22,8 @@ import { fmtDateTime, money, num } from "../lib/format";
 import { match, navigate, usePageMeta } from "../lib/router";
 import { announce, LOGGED_FLAG, ls, useAuth } from "../lib/store";
 import { reorder } from "../lib/reorder";
-import { Crumbs, Empty, ErrorBox, Loading, Notice, Page, s, useAsync, useMobile } from "../kit";
+import { Crumbs, Empty, ErrorBox, Loading, Page, s, useAsync, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 import { MyOrderPage } from "./Track";
 
 const STATUS_BADGE: Record<string, "success" | "warning" | "error" | "info" | "neutral"> = { completed: "success", cancelled: "neutral", returned: "neutral", delivery_failed: "error", awaiting_payment: "warning", shipping: "info" };

@@ -15,7 +15,8 @@ import { fmtDateTime } from "../../lib/format";
 import { nccApi, useNcc } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
 import { announce } from "../../lib/store";
-import { ErrorBox, Loading, Notice, useAsync, useMobile } from "../../kit";
+import { ErrorBox, Loading, useAsync, useMobile } from "../../kit";
+import { Notice } from "../../kit-more";
 
 interface U { id: number; fullName: string; email: string; phone: string | null; status: "invited" | "active" | "locked"; lastLoginAt: string | null; isMe: boolean }
 const U_LABEL = { invited: "Chưa đặt mật khẩu", active: "Đang hoạt động", locked: "Tạm khoá" };

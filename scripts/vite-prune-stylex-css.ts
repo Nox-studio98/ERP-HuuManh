@@ -51,8 +51,10 @@ export function pruneStylexCss(): Plugin {
       for (const f of Object.values(bundle)) {
         if (f.type !== "asset" || !f.fileName.endsWith(".css")) continue;
         const root = postcss.parse(String(f.source));
-        // owner: luật -> tên chunk tải trễ (hoặc null = CSS chính)
-        const owner = new Map<postcss.Rule, string | null>();
+        // Website chỉ có giao diện sáng: bỏ nhánh prefers-color-scheme: dark.
+        root.walkAtRules("media", (a) => { if (/prefers-color-scheme:\s*dark/.test(a.params) && !/prefers-color-scheme:\s*light/.test(a.params)) a.remove(); });
+        // owner: luật -> các chunk tải trễ cần nó (null = CSS chính); luật dùng ở nhiều chunk được lặp ở từng chunk
+        const owner = new Map<postcss.Rule, Set<string> | null>();
         root.walkRules((rule) => {
           const p = rule.parent;
           if (p && p.type === "atrule" && /keyframes$/i.test((p as postcss.AtRule).name)) return;
@@ -61,19 +63,19 @@ export function pruneStylexCss(): Plugin {
           if (keep.length !== rule.selectors.length) rule.selectors = keep;
           const need = [...new Set(keep.flatMap(hashClasses))].filter((c) => !eagerTok.has(c));
           if (!need.length) { owner.set(rule, null); return; }
-          let target: string | null = null;
-          for (const [name, t] of lazyTok) if (need.every((c) => t.has(c))) { target = name; break; }
-          owner.set(rule, target ?? [...lazyTok].find(([, t]) => t.has(need[0]))![0]);
+          const targets = new Set<string>();
+          for (const [name, t] of lazyTok) if (need.every((c) => t.has(c))) targets.add(name);
+          if (!targets.size) targets.add([...lazyTok].find(([, t]) => t.has(need[0]))![0]);
+          owner.set(rule, targets);
         });
         dropEmpty(root);
-        const names = new Set([...owner.values()].filter((x): x is string => !!x));
+        const names = new Set([...owner.values()].flatMap((x) => (x ? [...x] : [])));
         for (const name of names) {
           const part = root.clone() as postcss.Root;
-          const mine = new Set<string>();
           // Giữ luật của chunk này: so khớp theo thứ tự duyệt giữa root và bản sao.
           const orig: postcss.Rule[] = []; root.walkRules((r) => orig.push(r));
           let i = 0;
-          part.walkRules((r) => { const o = orig[i++]; if (owner.get(o) !== name) r.remove(); else mine.add("1"); });
+          part.walkRules((r) => { const o = orig[i++]; if (!owner.get(o)?.has(name)) r.remove(); });
           // Luật ngoài khối @layer/@media của chunk (biến, keyframes) không cần lặp lại.
           part.walkAtRules((a) => { if (/keyframes|property/.test(a.name)) a.remove(); });
           dropEmpty(part);

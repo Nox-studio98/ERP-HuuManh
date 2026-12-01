@@ -27,7 +27,8 @@ import { navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, prefs, ss, unitPriceOf, useAuth, useCart } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
 import { brandName, useSite } from "../lib/site";
-import { Crumbs, Empty, Img, Loading, MoneyRow, Notice, Page, s, useMobile } from "../kit";
+import { Crumbs, Empty, Img, Loading, MoneyRow, Page, s, useMobile } from "../kit";
+import { Notice } from "../kit-more";
 import { DiscountRows, VoucherBox, useVoucher, voucherReason, voucherStore } from "../lib/voucher";
 
 const PAY = [
