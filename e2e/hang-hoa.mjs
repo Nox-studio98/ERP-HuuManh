@@ -237,7 +237,7 @@ try {
 
   step("Kho: Lô – HSD, Hao hụt, gộp phiếu kiểm kê, ảnh chứng từ huỷ");
   await go("/inventory");
-  await tab("expiry").click();
+  await page.getByRole("tab", { name: "Lô – HSD" }).click();
   await page.getByText("Còn ≤ 2 ngày").waitFor();
   await page.getByText(/HML\d+/).first().waitFor();
   await shot("m14-lo-hsd-1440");
@@ -262,16 +262,15 @@ try {
   await go(`/inventory?open=${wd.id}`);
   await page.getByText("Ảnh chứng từ").waitFor();
   await shot("m18-xuat-huy-1440");
+  allow(422, /stock-docs\/\d+\/post$/);
   await page.getByRole("button", { name: "Ghi sổ" }).click();
   await page.locator(".toast").filter({ hasText: /ảnh chứng từ/ }).first().waitFor();
   ok("ghi sổ huỷ giá trị lớn bị chặn đến khi có ảnh");
-  allow(422, /stock-docs\/\d+\/post$/);
   await page.locator('input[type="file"]').first().setInputFiles({ name: "huy.png", mimeType: "image/png", buffer: png });
   await page.locator('img[alt="Ảnh chứng từ"]').first().waitFor();
   ok("ảnh chứng từ đã đính kèm");
-  await tab("waste").count();
   await go("/inventory");
-  await tab("waste").click();
+  await page.getByRole("tab", { name: "Hao hụt" }).click();
   await page.getByText(/Chưa có hao hụt trong kỳ|Tổng hao hụt/).first().waitFor();
   await shot("m18-bao-cao-hao-hut-1440");
 
