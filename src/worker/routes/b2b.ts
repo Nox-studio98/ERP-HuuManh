@@ -8,7 +8,7 @@ import { auditStmt } from "../lib/audit";
 import { lineAmount } from "../lib/money";
 import { nextCode, PREFIX } from "../lib/codes";
 import { vnDate, parseDayRange } from "../lib/time";
-import { INVOICE_OUTSTANDING_SQL, customerInvoiceCredit } from "../services/debt";
+import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { categoryId, createPayment, voucherStmt } from "../services/debt-ledger";
 import { bankFundId } from "../services/online-payments";
 import { releaseOrderStmts, consumeForDeliveryStmts } from "../services/reservations";
@@ -734,15 +734,30 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
     }
   }
   const refundMode = b.refund?.mode ?? "debt";
-  if (refundMode === "cash" || refundMode === "transfer") {
-    // chỉ hoàn tiền khi trả hàng làm khách dư có (đã trả đủ hoá đơn): phần hoàn = phần vượt còn nợ của hoá đơn gốc
-    const os = (await db.prepare(`SELECT ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.id = ?`).bind(orig.id).first<{ os: number }>())?.os ?? 0;
-    const est = retLines.reduce((sum, x) => sum + x.amount + vatAmountOf(x.amount, x.l.vat_rate_bp ?? 0), 0);
-    if (est - Math.max(os, 0) <= 0) throw new AppError(422, "no_credit_to_refund", "Hoá đơn còn nợ nên trả hàng chỉ trừ vào công nợ, không có tiền để hoàn", { outstanding: os });
-  }
+  const wantsRefund = refundMode === "cash" || refundMode === "transfer";
+  // Hoàn tiền cash/transfer: chi quỹ cần đúng quyền như POST /debts/payments (debt.write)
+  if (wantsRefund && !can(user.role, "debt.write")) throw forbidden("refund_forbidden", "Hoàn tiền cho khách cần quyền chi công nợ");
+  // Còn nợ của hoá đơn gốc TRƯỚC khi trả: phần còn nợ được trừ trước, chỉ phần vượt mới là tiền hoàn (chốt lại bằng assertStmt trong batch)
+  const osBefore = wantsRefund ? ((await db.prepare(`SELECT ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.id = ?`).bind(orig.id).first<{ os: number }>())?.os ?? 0) : 0;
   const inv = await invoiceStmts(c, { kind: "adjustment", customerId: o.customer_id, orderId: oid, originalInvoiceId: orig.id, dueDate: orig.due_date, lines: invLines, note: b.lines.map((x) => x.reason).join("; ") });
+  // Hoàn tiền: tiền hoàn = giá trị trả (đã gồm thuế, số chính xác của hoá đơn điều chỉnh) − phần còn nợ của hoá đơn gốc (trừ nợ trước)
+  let refundPlan: { amount: number; debtReduced: number; fundId: number } | null = null;
+  if (wantsRefund) {
+    const returned = -inv.total;
+    const amount = returned - Math.max(osBefore, 0);
+    if (amount <= 0) throw new AppError(422, "no_credit_to_refund", "Hoá đơn còn nợ nên trả hàng chỉ trừ vào công nợ, không có tiền để hoàn", { outstanding: osBefore });
+    const want = refundMode === "cash" ? "cash" : "bank";
+    const fund = b.refund?.fundId
+      ? await db.prepare(`SELECT id, type FROM funds WHERE id = ? AND active = 1`).bind(b.refund.fundId).first<{ id: number; type: string }>()
+      : await db.prepare(`SELECT id, type FROM funds WHERE type = ? AND active = 1 ORDER BY id LIMIT 1`).bind(want).first<{ id: number; type: string }>();
+    if (!fund) throw new AppError(422, "fund_not_found", "Quỹ không tồn tại hoặc đã ngừng");
+    if (refundMode === "cash" ? fund.type !== "cash" : fund.type === "cash") throw new AppError(422, "fund_type_mismatch", refundMode === "cash" ? "Hoàn tiền mặt phải chọn quỹ tiền mặt" : "Hoàn chuyển khoản phải chọn quỹ ngân hàng / ví");
+    refundPlan = { amount, debtReduced: returned - amount, fundId: fund.id };
+  }
   // Chốt chặn (audit #14/#2): trả đồng thời không được vượt số đã giao; đơn phải còn 'completed'
   stmts.push(assertStmt(db, "b2b.return.status", `SELECT status = 'completed' FROM orders WHERE id = ?`, [oid]));
+  // Hoàn tiền: còn nợ hoá đơn gốc không đổi giữa lúc tính và lúc ghi (nếu không, số hoàn sai)
+  if (refundPlan) stmts.push(assertStmt(db, "b2b.return.outstanding", `SELECT ${INVOICE_OUTSTANDING_SQL} = ? FROM invoices i WHERE i.id = ?`, [osBefore, orig.id]));
   for (const [olId, q] of claimed) {
     stmts.push(
       assertStmt(
@@ -792,26 +807,21 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
         )
         .bind(m.lotId, m.productId, m.qty, m.unitCost, inv.code, user.id),
     );
-  stmts.push(auditStmt(c, { action: "b2b_order.return", entity: "b2b_order", entityId: o.code, after: { adjustmentInvoice: inv.code, returnOrder: retCode, total: inv.total, lines: b.lines } }));
-  await db.batch(stmts);
+  stmts.push(auditStmt(c, { action: "b2b_order.return", entity: "b2b_order", entityId: o.code, after: { adjustmentInvoice: inv.code, returnOrder: retCode, total: inv.total, lines: b.lines, refund: refundPlan ? { mode: refundMode, ...refundPlan } : { mode: refundMode } } }));
+  let refund: Record<string, unknown> = { mode: refundMode };
+  if (refundPlan) {
+    // Một batch duy nhất: phiếu trả + hoá đơn điều chỉnh + kho + phiếu chi hoàn tiền (quỹ + công nợ) + audit. Lỗi ở đâu thì cả thao tác huỷ.
+    // Vượt ngưỡng duyệt chi: phiếu trả + hoá đơn điều chỉnh vẫn ghi, phiếu chi ở 'pending_approval' (duyệt xong mới chi quỹ).
+    const r: any = await createPayment(c, {
+      direction: "out", partnerType: "customer", partnerId: o.customer_id, fundId: refundPlan.fundId, amount: refundPlan.amount, method: refundMode as "cash" | "transfer",
+      note: `Hoàn tiền trả hàng ${o.code} (${inv.code})`, before: stmts, pendingCredit: refundPlan.amount,
+    });
+    refund = { mode: refundMode, status: r.approvalId ? "pending_approval" : "done", amount: refundPlan.amount, debtReduced: refundPlan.debtReduced, fundId: refundPlan.fundId, paymentCode: r.payment?.code, approvalId: r.approvalId ?? null };
+  } else {
+    await db.batch(stmts);
+  }
   const row = await db.prepare(`SELECT id, code, kind, original_invoice_id, issue_date, due_date, subtotal, total, einvoice_status FROM invoices WHERE code = ?`).bind(inv.code).first<any>();
   try { await kickJobs(c.env, "invoice", row.id); } catch { /* cron quét lại */ }
-  // N10: hoàn tiền phần dư có (phiếu chi riêng, sau khi hoá đơn điều chỉnh đã ghi). Lỗi ở bước này không làm mất phiếu trả: số dư có vẫn nằm trên khách, hoàn lại ở Công nợ.
-  let refund: Record<string, unknown> = { mode: refundMode };
-  if (refundMode === "cash" || refundMode === "transfer") {
-    try {
-      const credit = await customerInvoiceCredit(db, o.customer_id);
-      const amount = Math.min(credit, -row.total);
-      const fund = b.refund?.fundId
-        ? { id: b.refund.fundId }
-        : await db.prepare(`SELECT id FROM funds WHERE type = ? AND active = 1 ORDER BY id LIMIT 1`).bind(refundMode === "cash" ? "cash" : "bank").first<{ id: number }>();
-      if (amount <= 0 || !fund) throw new AppError(422, "no_credit_to_refund", "Không có số dư có hoặc quỹ để hoàn");
-      const r = await createPayment(c, { direction: "out", partnerType: "customer", partnerId: o.customer_id, fundId: fund.id, amount, method: refundMode, note: `Hoàn tiền trả hàng ${o.code} (${inv.code})` });
-      refund = { mode: refundMode, status: (r as any).approvalId ? "pending_approval" : "done", amount, paymentCode: (r as any).payment?.code, approvalId: (r as any).approvalId ?? null };
-    } catch (e) {
-      refund = { mode: refundMode, status: "failed", error: e instanceof AppError ? e.code : "error" };
-    }
-  }
   return c.json({ invoice: { id: row.id, code: row.code, kind: row.kind, originalInvoiceId: row.original_invoice_id, issueDate: row.issue_date, dueDate: row.due_date, subtotal: row.subtotal, total: row.total, einvoiceStatus: row.einvoice_status }, refund, ageDays, late }, 201);
 });
 
