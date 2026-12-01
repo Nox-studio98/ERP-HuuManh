@@ -172,7 +172,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
           {can("debt.write") && <Button size="sm" onClick={() => setPay(true)}>{pt === "customer" ? "Thu tiền" : "Trả tiền"}</Button>}
           {can("debt.write") && <Button size="sm" variant="soft" onClick={() => setAdj(true)}>Chiết khấu / xoá nợ / cấn trừ</Button>}
           {pt === "customer" && <Button size="sm" variant="soft" data-testid="msg-open" onClick={() => setMsg(true)}>Gửi tin nhắn nhắc nợ</Button>}
-          {pt === "customer" && <Lnk to={`/customers/${id}`} className="btn ghost sm">Hồ sơ khách</Lnk>}
+          {pt === "customer" && <Lnk to={`/khach-hang/${id}`} className="btn ghost sm">Hồ sơ khách</Lnk>}
         </div>
         {tab === "stmt" && (
           <>

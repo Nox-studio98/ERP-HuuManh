@@ -4,6 +4,8 @@ import { can } from "../lib/rbac";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { netTotalSql } from "../lib/revenue-sql";
+import { getSettingInt } from "../services/settings";
+import { customerDebtAlerts } from "../services/customer-alerts";
 
 /**
  * GET /dashboard — tổng hợp "Tổng quan" trong MỘT lần gọi. Mỗi phần chỉ có mặt khi vai trò có quyền tương ứng
@@ -120,6 +122,8 @@ dashboardRoutes.get("/dashboard", async (c) => {
       .bind(today)
       .first<{ n: number; amount: number }>();
     todo.overdueDebt = { invoices: r!.n, amount: r!.amount };
+    // N10: khách nợ vượt hạn mức / quá hạn / quá số ngày nợ tối đa — chỉ cảnh báo, không chặn
+    if ((await getSettingInt(db, "customers.debt_alert_enabled", 1)) === 1) todo.customerDebtAlerts = await customerDebtAlerts(db, today);
   }
   if (can(role, "hr.schedule")) {
     const a = await db.prepare(`SELECT COUNT(*) AS n FROM attendance_corrections WHERE status='pending'`).first<{ n: number }>();

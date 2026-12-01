@@ -7,10 +7,11 @@ import { downloadHref } from "../format";
 import { navigate } from "../router";
 import { useCan } from "../store";
 
-type Kind = "products" | "customers" | "suppliers";
+type Kind = "products" | "customers" | "retail_customers" | "suppliers";
 const KINDS: { v: Kind; label: string; perm: string; noun: string; to: string; toLabel: string }[] = [
   { v: "products", label: "Hàng hoá", perm: "products.write", noun: "mặt hàng", to: "/products", toLabel: "Xem hàng hoá" },
-  { v: "customers", label: "Khách sỉ", perm: "b2b.write", noun: "khách sỉ", to: "/customers", toLabel: "Xem khách sỉ" },
+  { v: "customers", label: "Khách sỉ", perm: "b2b.write", noun: "khách sỉ", to: "/khach-hang?type=b2b", toLabel: "Xem khách sỉ" },
+  { v: "retail_customers", label: "Khách lẻ", perm: "b2b.write", noun: "khách lẻ", to: "/khach-hang?type=retail", toLabel: "Xem khách lẻ" },
   { v: "suppliers", label: "Nhà cung cấp", perm: "inventory.write", noun: "nhà cung cấp", to: "/suppliers", toLabel: "Xem nhà cung cấp" },
 ];
 type Row = { line: number; status: "create" | "exists" | "error" | "merged"; key: string; label: string; errors: string[]; warnings: string[]; changes: string[] };

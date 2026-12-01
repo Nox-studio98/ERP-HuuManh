@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { requirePerm, can, maskPhone } from "../lib/rbac";
@@ -10,6 +11,7 @@ import { pointsStmts, loyaltyConfig } from "../services/loyalty-points";
 import { customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { getSettingInt } from "../services/settings";
 import { vnDate } from "../lib/time";
+import { assertGroupFits } from "../services/customer-groups";
 
 /**
  * Quản lý khách lẻ (`customers.type = 'retail'`), mount ở /api/v1/retail-customers.
@@ -29,7 +31,7 @@ const SEL = `SELECT cu.*, g.name AS group_name, ${SPEND} AS spend, ${LAST} AS la
 const phoneOf = (r: any, pii: boolean) => (pii ? r.phone : maskPhone(r.phone, "warehouse"));
 const maskEmail = (e: string | null, pii: boolean) => (e && !pii ? "***" : e ?? null);
 
-function shape(r: any, pii: boolean) {
+function shape(r: any, pii: boolean, dv = true) {
   return {
     id: r.id, code: r.code, name: r.name, phone: phoneOf(r, pii), email: maskEmail(r.email, pii),
     // C2-11: ngày sinh (chỉ giữ MM-DD cho khuyến mãi sinh nhật), ghi chú và địa chỉ che khi thiếu customers.view_pii
@@ -38,7 +40,10 @@ function shape(r: any, pii: boolean) {
     customerGroupId: r.customer_group_id, groupName: r.group_name ?? null,
     points: r.points, active: !!r.active, mergedInto: r.merged_into ?? null, version: r.version, createdAt: r.created_at ?? null,
     spend: r.spend ?? 0, ordersCount: r.orders_count ?? 0, lastPurchaseAt: r.last_purchase_at ?? null,
-    creditLimit: r.credit_limit ?? 0, paymentTermsDays: r.payment_terms_days ?? 0, // B1: bán nợ khách lẻ
+    // B1: bán nợ khách lẻ — hạn mức / kỳ hạn chỉ cho người có debt.view (N7)
+    ...(dv ? { creditLimit: r.credit_limit ?? 0, paymentTermsDays: r.payment_terms_days ?? 0 } : {}),
+    area: r.area ?? null, anonymized: !!r.anonymized_at, groupLocked: !!r.group_locked,
+    marketingConsentAt: pii ? r.marketing_consent_at ?? null : null, marketingConsentSource: pii ? r.marketing_consent_source ?? null : null,
   };
 }
 
@@ -92,18 +97,18 @@ retailCustomerRoutes.get("/retail-customers", requirePerm("b2b.view"), async (c)
     .bind(...filterBinds)
     .first<{ n: number; spend: number; points: number }>();
   return c.json({
-    items: page.map((r) => shape(r, pii)),
+    items: page.map((r) => shape(r, pii, can(c.get("user").role, "debt.view"))),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     summary: { count: sum?.n ?? 0, totalSpend: sum?.spend ?? 0, totalPoints: sum?.points ?? 0 },
   });
 });
 
 // ---------------------------------------------------------------- chi tiết
-retailCustomerRoutes.get("/retail-customers/:id", requirePerm("b2b.view"), async (c) => {
+/** Khối riêng của khách lẻ: công nợ (chỉ khi có debt.view), điểm, đơn, tài khoản website, hồ sơ đã gộp, khách sỉ liên kết. */
+export async function retailExtras(c: Context<AppBindings>, r: any) {
   const db = c.env.DB;
+  const id = r.id as number;
   const pii = can(c.get("user").role, "customers.view_pii");
-  const id = idParam(c.req.param("id"));
-  const r = await loadRetail(db, id);
   const cfg = await loyaltyConfig(db);
   const ledger = (
     await db.prepare(`SELECT id, order_id, kind, points, note, created_by, created_at FROM loyalty_ledger WHERE customer_id = ? ORDER BY id DESC LIMIT 200`).bind(id).all<any>()
@@ -144,8 +149,8 @@ retailCustomerRoutes.get("/retail-customers/:id", requirePerm("b2b.view"), async
       payments: payments.map((p) => ({ code: p.code, amount: p.amount, method: p.method, paidAt: p.paid_at, status: p.status, note: p.note })),
     };
   }
-  return c.json({
-    ...shape(r, pii),
+  const linkedB2b = (await db.prepare(`SELECT id, code, name FROM customers WHERE linked_retail_id = ? ORDER BY id`).bind(id).all<any>()).results;
+  return {
     debt,
     loyalty: {
       enabled: cfg.enabled, pointValueVnd: cfg.pointValueVnd,
@@ -156,7 +161,15 @@ retailCustomerRoutes.get("/retail-customers/:id", requirePerm("b2b.view"), async
       id: a.id, email: pii ? a.email : "***", phone: pii ? a.phone : maskPhone(a.phone, "warehouse"), fullName: a.full_name, active: !!a.active, createdAt: a.created_at,
     })),
     mergedFrom: merged,
-  });
+    linkedB2b,
+  };
+}
+
+retailCustomerRoutes.get("/retail-customers/:id", requirePerm("b2b.view"), async (c) => {
+  const db = c.env.DB;
+  const role = c.get("user").role;
+  const r = await loadRetail(db, idParam(c.req.param("id")));
+  return c.json({ ...shape(r, can(role, "customers.view_pii"), can(role, "debt.view")), ...(await retailExtras(c, r)) });
 });
 
 // ---------------------------------------------------------------- sửa thông tin (có version)
@@ -170,6 +183,10 @@ const patchSchema = z.object({
   address: z.string().trim().max(300).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
   customerGroupId: z.number().int().positive().optional(),
+  area: z.string().trim().max(60).nullable().optional(),
+  ownerUserId: z.number().int().positive().nullable().optional(),
+  /** NĐ13: ghi nhận / thu hồi đồng ý nhận ưu đãi. */
+  marketingConsent: z.object({ source: z.enum(["store", "web", "phone", "import"]) }).nullable().optional(),
 });
 
 retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), async (c) => {
@@ -179,10 +196,9 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
   const cur = await loadRetail(db, id);
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
-  if (b.customerGroupId) {
-    const g = await db.prepare(`SELECT id FROM customer_groups WHERE id = ?`).bind(b.customerGroupId).first();
-    if (!g) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
-  }
+  if (cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không sửa được");
+  const groupChanged = b.customerGroupId !== undefined && b.customerGroupId !== cur.customer_group_id;
+  if (b.customerGroupId) await assertGroupFits(db, b.customerGroupId, "retail");
   const phone = b.phone === undefined ? undefined : b.phone === null ? null : normPhone(b.phone);
   if (phone) {
     const dup = await db.prepare(`SELECT id, code FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL AND id <> ?`).bind(phone, id).first<any>();
@@ -207,6 +223,13 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
   set("address", "address", b.address);
   set("note", "note", b.note);
   set("customer_group_id", "customerGroupId", b.customerGroupId);
+  set("area", "area", b.area);
+  set("owner_user_id", "ownerUserId", b.ownerUserId);
+  if (groupChanged) sets.push("group_locked = 1"); // đổi nhóm bằng tay = ghim, cron nhóm tự động không chuyển đi
+  if (b.marketingConsent !== undefined) {
+    set("marketing_consent_at", "marketingConsentAt", b.marketingConsent ? new Date().toISOString() : null);
+    set("marketing_consent_source", "marketingConsentSource", b.marketingConsent?.source ?? null);
+  }
   if (!sets.length) throw new AppError(422, "validation_error", "Không có thông tin nào để cập nhật");
   await guarded(() =>
     db.batch([
@@ -216,7 +239,7 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
     ]),
   );
   const pii = can(c.get("user").role, "customers.view_pii");
-  return c.json(shape(await loadRetail(db, id), pii));
+  return c.json(shape(await loadRetail(db, id), pii, can(c.get("user").role, "debt.view")));
 });
 
 // ---------------------------------------------------------------- B1: hạn mức nợ + kỳ hạn (luồng A-10 như khách sỉ)
@@ -268,7 +291,7 @@ retailCustomerRoutes.put("/retail-customers/:id/credit", requirePerm("b2b.write"
     ]),
   );
   const pii = can(user.role, "customers.view_pii");
-  return c.json({ ...shape(await loadRetail(db, id), pii), ...(deferred ? { creditApprovalPending: true, requestedCreditLimit: deferred.creditLimit ?? null, requestedPaymentTermsDays: deferred.paymentTermsDays ?? null } : {}) });
+  return c.json({ ...shape(await loadRetail(db, id), pii, true), ...(deferred ? { creditApprovalPending: true, requestedCreditLimit: deferred.creditLimit ?? null, requestedPaymentTermsDays: deferred.paymentTermsDays ?? null } : {}) });
 });
 
 // ---------------------------------------------------------------- ngừng / kích hoạt
@@ -279,6 +302,7 @@ retailCustomerRoutes.post("/retail-customers/:id/active", requirePerm("b2b.write
   const cur = await loadRetail(db, id);
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
+  if (b.active && cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không kích hoạt lại được");
   if (b.active && cur.phone) {
     const dup = await db.prepare(`SELECT id FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND id <> ?`).bind(cur.phone, id).first();
     if (dup) throw conflict("phone_duplicate", "Đã có khách khác đang dùng số điện thoại này — hãy gộp khách");
@@ -290,7 +314,7 @@ retailCustomerRoutes.post("/retail-customers/:id/active", requirePerm("b2b.write
       auditStmt(c, { action: b.active ? "retail_customer.activate" : "retail_customer.deactivate", entity: "customer", entityId: id, before: { active: !!cur.active }, after: { active: b.active }, reason: b.reason }),
     ]),
   );
-  return c.json(shape(await loadRetail(db, id), can(c.get("user").role, "customers.view_pii")));
+  return c.json(shape(await loadRetail(db, id), can(c.get("user").role, "customers.view_pii"), can(c.get("user").role, "debt.view")));
 });
 
 // ---------------------------------------------------------------- gán nhóm khách hàng loạt
@@ -396,5 +420,5 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
     ]),
   );
   const pii = can(user.role, "customers.view_pii");
-  return c.json({ target: shape(await loadRetail(db, b.targetId), pii), ordersMoved: moved?.n ?? 0, pointsMoved: pts });
+  return c.json({ target: shape(await loadRetail(db, b.targetId), pii, can(user.role, "debt.view")), ordersMoved: moved?.n ?? 0, pointsMoved: pts });
 });
