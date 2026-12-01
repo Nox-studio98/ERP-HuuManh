@@ -61,7 +61,7 @@ function Receivables({ onOther }: { onOther: () => void }) {
   ];
   return (
     <Trang title="Công nợ" hint="Công nợ và hạn mức tính chung cho công ty mẹ; sao kê và thu nợ theo từng chi nhánh."
-      actions={<HStack gap={2} wrap="wrap"><SegmentedControl label="Loại công nợ" value="thu" onChange={(v) => v === "khac" && onOther()} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label="Phải trả, phiếu, nhắc nợ…" /></SegmentedControl><Button label="Tuổi nợ (PDF)" variant="ghost" href={downloadHref("/debts/aging.pdf?side=receivable")} /></HStack>}
+      actions={<HStack gap={2} wrap="wrap"><SegmentedControl label="Loại công nợ" value="thu" onChange={(v) => v === "khac" && onOther()} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label={nho ? "Phải trả, khác" : "Phải trả, phiếu, nhắc nợ…"} /></SegmentedControl><Button label="Tuổi nợ (PDF)" variant="ghost" href={downloadHref("/debts/aging.pdf?side=receivable")} /></HStack>}
       phai={sel && !nho ? <Customer key={sel} id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /> : undefined} phaiRong={460}>
       <VStack gap={3}>
         <KpiRow>

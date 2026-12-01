@@ -121,7 +121,7 @@ export default function Invoices() {
     renderExpanded: (r: Row) => <Chi id={r.id} onChanged={list.reload} />,
   } as any);
   const cols: TableColumn<Row>[] = [
-    { key: "code", header: "Số HĐ", sortable: true, width: pixel(150), renderCell: (r) => <Text weight="semibold">{String(r.code)}</Text> },
+    { key: "code", header: "Số HĐ", sortable: true, width: pixel(176), renderCell: (r) => <Text weight="semibold">{String(r.code)}</Text> },
     { key: "customerName", header: "Khách / chi nhánh giao", sortable: true, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <VStack gap={0}><Text maxLines={1}>{String(r.customerName ?? "—")}</Text><Text type="supporting" size="xsm" maxLines={1}>{String(r.addressLabel ?? "")}</Text></VStack> },
     { key: "dueDate", header: "Hạn", sortable: true, width: pixel(112), renderCell: (r) => <HStack gap={1} align="center"><Text>{fmtDay(String(r.dueDate))}</Text>{Number(r.overdueDays) > 0 && Number(r.outstanding) > 0 ? <Badge variant="warning" label={`trễ ${r.overdueDays}n`} /> : null}</HStack> },
     { key: "einvoiceStatus", header: "HĐĐT", width: pixel(104), renderCell: (r) => <Badge variant={einvVariant(String(r.einvoiceStatus))} label={EINVOICE[String(r.einvoiceStatus)] ?? String(r.einvoiceStatus)} /> },

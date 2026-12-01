@@ -93,7 +93,7 @@ function DeliveryList() {
       {view === "gop" ? <PickList date={date} setDate={setDate} win={win} /> : (
         <Gate loading={loading} empty={total === 0} emptyTitle="Không có đơn nào cần soạn hoặc giao" emptyHint="Đơn sỉ đã giữ hàng sẽ hiện ở đây." emptyAction={<Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} />}>
           <VStack gap={3}>
-            {nho && <SegmentedControl label="Cột" value={tab} onChange={(v) => setTab(v as Col3)} size="sm" layout="fill">{COLS.map((c) => <SegmentedControlItem key={c.v} value={c.v} label={`${c.label}${lists[c.v].data ? ` (${lists[c.v].data!.length})` : ""}`} />)}</SegmentedControl>}
+            {nho && <SegmentedControl label="Cột" value={tab} onChange={(v) => setTab(v as Col3)} size="sm" layout="fill">{COLS.map((c) => <SegmentedControlItem key={c.v} value={c.v} label={`${c.label.replace("Cần soạn", "Chờ soạn")}${lists[c.v].data ? ` ${lists[c.v].data!.length}` : ""}`} />)}</SegmentedControl>}
             <Grid columns={nho ? 1 : 3} gap={4}>
               {COLS.filter((c) => !nho || c.v === tab).map((c) => (
                 <VStack key={c.v} gap={2}>
