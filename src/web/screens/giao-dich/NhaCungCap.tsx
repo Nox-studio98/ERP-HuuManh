@@ -22,7 +22,7 @@ import { useCan } from "../../store";
 import { PaymentSheet } from "../b2b/Debts";
 import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
-import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
 
@@ -221,9 +221,7 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
     } finally { setBusy(false); }
   };
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} width={640} purpose="form">
-      <DialogHeader title={s ? `Sửa ${s.name}` : "Thêm nhà cung cấp"} onOpenChange={(o) => { if (!o) onClose(false); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose(false)} width={640} title={s ? `Sửa ${s.name}` : "Thêm nhà cung cấp"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></>}>
         {err ? <Banner status="error" title="Chưa lưu được" description={err} /> : null}
         {dup ? <Banner status="warning" title="Có thể đã tồn tại nhà cung cấp này" description={`Trùng với: ${dup}`} endContent={<Button label="Vẫn lưu" size="sm" variant="secondary" onClick={() => void save(true)} />} /> : null}
         <TextInput label="Tên nhà cung cấp" value={f.name} onChange={(v) => set("name", v)} isRequired />
@@ -244,9 +242,7 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
         <TextInput label="Chủ tài khoản" value={f.bankHolder} onChange={(v) => set("bankHolder", v)} />
         <TextArea label="Ghi chú" value={f.note} onChange={(v) => set("note", v)} rows={2} />
         {s ? <Switch label="Đang giao dịch" value={f.active} onChange={(v) => set("active", v)} size="sm" /> : null}
-        <HStack gap={2} justify="end"><StackItem><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /></StackItem><Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }
 

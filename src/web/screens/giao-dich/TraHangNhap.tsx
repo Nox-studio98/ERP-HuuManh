@@ -9,7 +9,6 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
@@ -20,7 +19,7 @@ import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
-import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -168,9 +167,7 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
   };
   const ready = chosen.length > 0 && (kind === "quick" ? !!supplierId : !!recId) && (settle !== "refund" || !!fundId);
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} width={720} purpose="form">
-      <DialogHeader title="Phiếu trả hàng NCC" subtitle="Chọn lô và số lượng trả" onOpenChange={(o) => { if (!o) onClose(false); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose(false)} width={720} title="Phiếu trả hàng NCC" subtitle="Chọn lô và số lượng trả" actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Tạo phiếu trả" variant="primary" isLoading={busy} isDisabled={!ready} onClick={() => void submit()} /></>}>
         {err ? <Banner status="error" title="Chưa tạo được phiếu" description={err} /> : null}
         <TabList value={kind} onChange={(v) => { setKind(v); setRecId(""); }} size="sm"><Tab value="receipt" label="Theo phiếu nhập" /><Tab value="quick" label="Trả nhanh (không theo phiếu)" /></TabList>
         <Pick label="Nhà cung cấp" hasSearch value={supplierId || null} onChange={(v) => { setSupplierId(v ?? ""); setRecId(""); }} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
@@ -191,8 +188,6 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
           <RadioListItem value="exchange" label="NCC bù hàng" description="Ghi nhận khoản chờ NCC bù hàng lần sau" />
         </RadioList>
         {settle === "refund" ? <Pick label="Quỹ nhận tiền hoàn" value={fundId || null} onChange={(v) => setFundId(v ?? "")} options={funds.map((f) => ({ value: String(f.id), label: f.name }))} /> : null}
-        <HStack gap={2} justify="end"><StackItem><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /></StackItem><Button label="Tạo phiếu trả" variant="primary" isLoading={busy} isDisabled={!ready} onClick={() => void submit()} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }

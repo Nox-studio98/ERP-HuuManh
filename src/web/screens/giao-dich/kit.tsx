@@ -1,8 +1,9 @@
 // Bộ khung dùng chung nhóm Giao dịch (Mua hàng + NCC): danh sách kiểu KiotViet — lọc trái, KPI, bảng, mở rộng dòng, cột chọn được.
 // Port từ concept Astryx (ax-erp/src/pages/giao-dich/kit.tsx), nối API thật (usePagedList), khung ERP do App.tsx lo.
-import { useState } from "react";
-import type { ReactNode } from "react";
-import { Layout, LayoutContent, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
+import { Children, cloneElement, Fragment, isValidElement, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -202,4 +203,32 @@ export function Pick({ value, onChange, options, ...rest }: { label: string; val
 export function Meta({ children }: { children: ReactNode }) {
   const compact = useCompact();
   return <MetadataList columns={compact ? 1 : 3} label={{ position: "top" }}>{children}</MetadataList>;
+}
+
+/** Hộp thoại biểu mẫu dùng chung của nhóm Giao dịch & NCC.
+ *  Máy tính (> 768px): hộp thoại rộng `width`, nút cuối nội dung, căn phải.
+ *  Điện thoại (≤ 768px): toàn màn hình (quy tắc `dialog.astryx-dialog[data-variant="fullscreen"]` trong app.css),
+ *  vùng nội dung cuộn riêng, CHÂN DÍNH chứa các nút (nút chính luôn thấy), như phiếu nhập / nhận hàng theo PO.
+ *  `actions`: các nút (Đóng trước, nút chính sau), truyền dưới dạng fragment. */
+export function FormDialog({ title, subtitle, width, onClose, actions, children, purpose = "form" }: { title: ReactNode; subtitle?: string; width: number; onClose: () => void; actions: ReactNode; children: ReactNode; purpose?: "form" | "info" }) {
+  const compact = useCompact();
+  const close = (o: boolean) => { if (!o) onClose(); };
+  if (!compact) return (
+    <Dialog isOpen onOpenChange={close} width={width} purpose={purpose}>
+      <DialogHeader title={title as string} subtitle={subtitle} onOpenChange={close} />
+      <VStack gap={3} padding={4}>{children}<HStack gap={2} justify="end">{actions}</HStack></VStack>
+    </Dialog>
+  );
+  const flat = isValidElement(actions) && actions.type === Fragment ? (actions as ReactElement<{ children?: ReactNode }>).props.children : actions;
+  const buttons = Children.toArray(flat).filter(isValidElement) as ReactElement<{ width?: string }>[];
+  return (
+    <Dialog isOpen onOpenChange={close} variant="fullscreen" purpose={purpose} padding={0}>
+      <VStack padding={3}><DialogHeader title={title as string} subtitle={subtitle} onOpenChange={close} /></VStack>
+      <StackItem size="fill">
+        <Layout height="fill" padding={0}
+          content={<LayoutContent padding={3} label="Nội dung biểu mẫu"><VStack gap={3}>{children}</VStack></LayoutContent>}
+          footer={<LayoutFooter hasDivider label="Thao tác"><HStack gap={2} padding={3}>{buttons.map((b, i) => <StackItem key={b.key ?? i} size="fill">{cloneElement(b, { width: "100%" })}</StackItem>)}</HStack></LayoutFooter>} />
+      </StackItem>
+    </Dialog>
+  );
 }

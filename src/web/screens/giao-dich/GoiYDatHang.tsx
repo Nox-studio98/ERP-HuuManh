@@ -10,7 +10,6 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
@@ -20,7 +19,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "./catalog";
-import { KpiRow, LoadingBody, Note, PageShell, Pick, useCompact, vnd } from "./kit";
+import { FormDialog, KpiRow, LoadingBody, Note, PageShell, Pick, useCompact, vnd } from "./kit";
 
 type Sug = {
   productId: number; name: string; baseUnit: string; onHandMilli: number; reservedMilli: number; expiringMilli: number; incomingMilli: number; shortageMilli: number;
@@ -147,9 +146,7 @@ function ConfigDialog({ cfg, onClose, onApply }: { cfg: Cfg; onClose: () => void
   const [sups, setSups] = useState<Row[]>([]);
   useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={520} purpose="form">
-      <DialogHeader title="Thiết lập đề xuất" subtitle="Chọn nhà cung cấp, điều kiện tồn và cách tính số lượng" onOpenChange={(o) => { if (!o) onClose(); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose()} width={520} title="Thiết lập đề xuất" subtitle="Chọn nhà cung cấp, điều kiện tồn và cách tính số lượng" actions={<><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Áp dụng" variant="primary" onClick={() => onApply(c)} /></>}>
         <Pick label="Nhà cung cấp" hasSearch value={c.supplierId} onChange={(v) => setC({ ...c, supplierId: v })} placeholder="Tất cả nhà cung cấp" options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
         <RadioList label="Điều kiện tồn" value={c.stockCond} onChange={(v) => setC({ ...c, stockCond: v })}>
           <RadioListItem value="all" label="Tất cả mặt hàng của NCC" />
@@ -162,9 +159,7 @@ function ConfigDialog({ cfg, onClose, onApply }: { cfg: Cfg; onClose: () => void
         </RadioList>
         {c.method === "days" ? <NumberInput label="Số ngày bán cần đủ" isIntegerOnly min={1} max={60} value={c.days} onChange={(v) => setC({ ...c, days: v })} /> : null}
         <CheckboxInput label="Chỉ hiện hàng cần đặt (số lượng đề xuất > 0)" value={c.needOnly} onChange={(v) => setC({ ...c, needOnly: v })} />
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Áp dụng" variant="primary" onClick={() => onApply(c)} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }
 type Row = Record<string, any>;
@@ -190,9 +185,7 @@ function ProductSuppliers({ onClose, onSaved }: { onClose: () => void; onSaved: 
     try { await put(`/product-suppliers?productId=${pid}`, { items: rows!.map((r) => ({ supplierId: Number(r.supplierId), leadTimeDays: r.leadTimeDays, orderUnit: r.orderUnit || null, minOrderMilli: Math.round(r.minOrder * 1000), preferred: r.preferred })) }); toast("Đã lưu nhà cung cấp theo sản phẩm", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={640} purpose="form">
-      <DialogHeader title="Nhà cung cấp theo sản phẩm" onOpenChange={(o) => { if (!o) onClose(); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose()} width={640} title="Nhà cung cấp theo sản phẩm" actions={<><Button label="Đóng" variant="secondary" onClick={onClose} />{can("products.write") ? <Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!rows} onClick={() => void save()} /> : null}</>}>
         <Pick label="Sản phẩm" hasSearch value={pid} onChange={setPid} placeholder="Chọn sản phẩm" options={catalog.map((x) => ({ value: String(x.id), label: x.name }))} />
         {rows ? (
           <VStack gap={3}>
@@ -209,8 +202,6 @@ function ProductSuppliers({ onClose, onSaved }: { onClose: () => void; onSaved: 
             {can("products.write") ? <Button label="Thêm nhà cung cấp" icon={<Icon icon={Plus} />} variant="secondary" onClick={() => setRows([...rows, { supplierId: String(sups.find((s) => !rows.some((r) => r.supplierId === String(s.id)))?.id ?? sups[0]?.id ?? ""), leadTimeDays: 1, orderUnit: "", minOrder: 0, preferred: rows.length === 0 }])} /> : <Note>Cần quyền sửa hàng hoá để đổi nhà cung cấp.</Note>}
           </VStack>
         ) : pid ? <Note>Đang tải…</Note> : null}
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={onClose} />{can("products.write") ? <Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!rows} onClick={() => void save()} /> : null}</HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }

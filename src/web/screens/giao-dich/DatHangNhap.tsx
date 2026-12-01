@@ -26,7 +26,7 @@ import { loadCatalog, type Prod } from "./catalog";
 import NhanHangPo from "./NhanHangPo";
 import { MessageSheet } from "../../components/MessageSheet";
 import { poMessage } from "../../lib/message-templates";
-import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
 export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" | "neutral" | "info"]> = {
@@ -76,9 +76,7 @@ function RespondDialog({ po, onClose, onDone }: { po: Row; onClose: () => void; 
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không ghi nhận được", "error"); } finally { setBusy(false); }
   };
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={560} purpose="form">
-      <DialogHeader title={`NCC phản hồi ${po.code}`} onOpenChange={(o) => { if (!o) onClose(); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose()} width={560} title={`NCC phản hồi ${po.code}`} actions={<><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Ghi nhận" variant="primary" isLoading={busy} isDisabled={!valid} onClick={() => void submit()} /></>}>
         <Banner status="info" title="Dùng khi NCC trả lời qua điện thoại / Zalo. Khi NCC dùng cổng, phản hồi tự vào đây." />
         <SegmentedControl label="Phản hồi" value={action} onChange={setAction} size="sm"><SegmentedControlItem value="confirm" label="Xác nhận đủ" /><SegmentedControlItem value="propose" label="Đề xuất sửa" /><SegmentedControlItem value="reject" label="Từ chối" /></SegmentedControl>
         {action !== "reject" ? <DateInput label="Ngày giao" value={date as any} onChange={setDate} hasClear /> : null}
@@ -88,9 +86,7 @@ function RespondDialog({ po, onClose, onDone }: { po: Row; onClose: () => void; 
             {costVisible ? <NumberInput label="Giá" size="sm" isIntegerOnly value={cost[l.id] ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> : null}</HStack>
         )) : null}
         <TextArea label={action === "reject" ? "Lý do NCC từ chối" : "Ghi chú của NCC"} value={note} onChange={setNote} rows={2} />
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Ghi nhận" variant="primary" isLoading={busy} isDisabled={!valid} onClick={() => void submit()} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -143,9 +139,7 @@ export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: 
     } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} width={720} purpose="form">
-      <DialogHeader title={po ? `Sửa ${po.code}` : "Tạo đơn đặt NCC"} onOpenChange={(o) => { if (!o) onClose(); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose()} width={720} title={po ? `Sửa ${po.code}` : "Tạo đơn đặt NCC"} actions={<><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label={po ? "Lưu" : "Tạo PO nháp"} variant="primary" isLoading={busy} isDisabled={(!po && !supplierId) || !lines.length || lines.some((l) => !(l.qty > 0))} onClick={() => void save()} /></>}>
         {po ? <Text weight="semibold">{po.supplierName}</Text> : <Pick label="Nhà cung cấp" hasSearch value={supplierId} onChange={setSupplierId} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} placeholder="Chọn nhà cung cấp" />}
         <DateInput label="Ngày giao dự kiến" value={date as any} onChange={setDate} hasClear />
         <TextInput label="Thêm mặt hàng" placeholder="Gõ tên hoặc mã hàng" value={q} onChange={setQ} hasClear />
@@ -160,9 +154,7 @@ export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: 
           </HStack>))}
         {costVisible && lines.length ? <HStack><StackItem size="fill"><Text weight="semibold">Tạm tính</Text></StackItem><Text weight="semibold" hasTabularNumbers>{vnd(total)}</Text></HStack> : null}
         <TextArea label="Ghi chú" value={note} onChange={setNote} rows={2} />
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label={po ? "Lưu" : "Tạo PO nháp"} variant="primary" isLoading={busy} isDisabled={(!po && !supplierId) || !lines.length || lines.some((l) => !(l.qty > 0))} onClick={() => void save()} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }
 

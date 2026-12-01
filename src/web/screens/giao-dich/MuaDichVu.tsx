@@ -19,7 +19,7 @@ import { ApiError, get, items, post } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
-import { Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 const state = (r: Row) => (r.status === "cancelled" ? "cancelled" : r.outstanding <= 0 ? "paid" : r.dueDate && r.dueDate < new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) ? "overdue" : "owing");
@@ -139,9 +139,17 @@ function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => 
   }, []);
   const total = subtotal + vat;
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} width={560} purpose="form">
-      <DialogHeader title="Mua dịch vụ" onOpenChange={(o) => { if (!o) onClose(false); }} />
-      <VStack gap={3} padding={4}>
+    <FormDialog onClose={() => onClose(false)} width={560} title="Mua dịch vụ" actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu phiếu" variant="primary" isLoading={busy} isDisabled={!categoryId || total <= 0 || (payNow > 0 && !fund)} onClick={async () => {
+          setBusy(true); setErr(null);
+          try {
+            await post("/service-purchases", {
+              categoryId: Number(categoryId), ...(supplierId ? { supplierId: Number(supplierId) } : {}), invoiceRef: ref.trim() || null, invoiceDate: invDate ?? null, ...(svcDate ? { serviceDate: svcDate } : {}),
+              subtotal, vatAmount: vat, recurring, ...(init.invoiceId ? { invoiceId: init.invoiceId } : {}), ...(init.copiedFromId ? { copiedFromId: init.copiedFromId } : {}),
+              ...(payNow > 0 ? { pay: { amount: payNow, method, fundId: Number(fund) } } : {}),
+            });
+            toast("Đã ghi phiếu mua dịch vụ", "ok"); onClose(true);
+          } catch (e) { setErr(e instanceof ApiError ? e.message : "Lỗi không xác định"); } finally { setBusy(false); }
+        }} /></>}>
         {err ? <Banner status="error" title="Chưa lưu được phiếu" description={err} /> : null}
         <Pick label="Loại chi (bắt buộc)" value={categoryId || null} onChange={(v) => setCategoryId(v ?? "")} options={cats.map((c) => ({ value: String(c.id), label: c.name }))} />
         <Pick label="Đối tượng (để trống = Dịch vụ khác)" hasSearch hasClear value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
@@ -155,18 +163,6 @@ function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => 
         <NumberInput label="Thanh toán ngay" isIntegerOnly value={payNow} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayNow} units="₫" />
         {payNow > 0 ? <HStack gap={2}><Pick label="Hình thức" value={method} onChange={(v) => setMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} /><Pick label="Quỹ" value={fund || null} onChange={(v) => setFund(v ?? "")} options={funds.map((f) => ({ value: String(f.id), label: f.name }))} /></HStack> : null}
         <Switch label="Lặp hằng tháng (nhắc sao chép)" value={recurring} onChange={setRecurring} size="sm" />
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu phiếu" variant="primary" isLoading={busy} isDisabled={!categoryId || total <= 0 || (payNow > 0 && !fund)} onClick={async () => {
-          setBusy(true); setErr(null);
-          try {
-            await post("/service-purchases", {
-              categoryId: Number(categoryId), ...(supplierId ? { supplierId: Number(supplierId) } : {}), invoiceRef: ref.trim() || null, invoiceDate: invDate ?? null, ...(svcDate ? { serviceDate: svcDate } : {}),
-              subtotal, vatAmount: vat, recurring, ...(init.invoiceId ? { invoiceId: init.invoiceId } : {}), ...(init.copiedFromId ? { copiedFromId: init.copiedFromId } : {}),
-              ...(payNow > 0 ? { pay: { amount: payNow, method, fundId: Number(fund) } } : {}),
-            });
-            toast("Đã ghi phiếu mua dịch vụ", "ok"); onClose(true);
-          } catch (e) { setErr(e instanceof ApiError ? e.message : "Lỗi không xác định"); } finally { setBusy(false); }
-        }} /></HStack>
-      </VStack>
-    </Dialog>
+    </FormDialog>
   );
 }

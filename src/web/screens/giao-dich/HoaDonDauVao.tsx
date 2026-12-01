@@ -10,7 +10,6 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { FileCode2, Plus } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
@@ -19,7 +18,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
-import { Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -125,20 +124,7 @@ function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: b
   useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   const ok = f.invoiceNo.trim() && f.invoiceDate && (supplierId || f.sellerTaxCode.trim());
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} width={560} purpose="form">
-      <DialogHeader title={initial ? "Xác nhận dữ liệu từ XML" : "Nhập hoá đơn đầu vào"} onOpenChange={(o) => { if (!o) onClose(false); }} />
-      <VStack gap={3} padding={4}>
-        {err ? <Banner status="error" title="Chưa lưu được hoá đơn" description={err} /> : null}
-        <Pick label="Nhà cung cấp (để trống = khớp theo MST)" hasSearch hasClear value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} options={sups.map((s) => ({ value: String(s.id), label: s.name, description: s.taxCode ? `MST ${s.taxCode}` : undefined }))} />
-        <HStack gap={2} wrap="wrap"><TextInput label="Tên người bán" value={f.sellerName} onChange={(v) => setF({ ...f, sellerName: v })} /><TextInput label="Mã số thuế" value={f.sellerTaxCode} onChange={(v) => setF({ ...f, sellerTaxCode: v })} /></HStack>
-        <HStack gap={2} wrap="wrap"><TextInput label="Ký hiệu" value={f.series} onChange={(v) => setF({ ...f, series: v })} /><TextInput label="Số hoá đơn" value={f.invoiceNo} onChange={(v) => setF({ ...f, invoiceNo: v })} /></HStack>
-        <DateInput label="Ngày hoá đơn" value={f.invoiceDate as any} onChange={(v) => setF({ ...f, invoiceDate: v })} />
-        <HStack gap={2} wrap="wrap">
-          <NumberInput label="Tiền hàng" isIntegerOnly value={f.subtotal} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, subtotal: v })} units="₫" />
-          <NumberInput label="VAT" isIntegerOnly value={f.vat} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, vat: v })} units="₫" />
-        </HStack>
-        {initial?.lines?.length ? <Note>{initial.lines.length} dòng hàng từ tệp XML sẽ được khớp tên với danh mục hàng.</Note> : null}
-        <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu hoá đơn" variant="primary" isLoading={busy} isDisabled={!ok} onClick={async () => {
+    <FormDialog onClose={() => onClose(false)} width={560} title={initial ? "Xác nhận dữ liệu từ XML" : "Nhập hoá đơn đầu vào"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu hoá đơn" variant="primary" isLoading={busy} isDisabled={!ok} onClick={async () => {
           setBusy(true); setErr(null);
           try {
             const r = await post("/purchase-invoices", {
@@ -149,8 +135,17 @@ function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: b
             toast(r.status === "duplicate" ? "Hoá đơn trùng số đã nhập trước đó" : "Đã lưu hoá đơn đầu vào", r.status === "duplicate" ? "info" : "ok");
             onClose(true);
           } catch (e) { setErr(e instanceof ApiError ? e.message : "Lỗi không xác định"); } finally { setBusy(false); }
-        }} /></HStack>
-      </VStack>
-    </Dialog>
+        }} /></>}>
+        {err ? <Banner status="error" title="Chưa lưu được hoá đơn" description={err} /> : null}
+        <Pick label="Nhà cung cấp (để trống = khớp theo MST)" hasSearch hasClear value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} options={sups.map((s) => ({ value: String(s.id), label: s.name, description: s.taxCode ? `MST ${s.taxCode}` : undefined }))} />
+        <HStack gap={2} wrap="wrap"><TextInput label="Tên người bán" value={f.sellerName} onChange={(v) => setF({ ...f, sellerName: v })} /><TextInput label="Mã số thuế" value={f.sellerTaxCode} onChange={(v) => setF({ ...f, sellerTaxCode: v })} /></HStack>
+        <HStack gap={2} wrap="wrap"><TextInput label="Ký hiệu" value={f.series} onChange={(v) => setF({ ...f, series: v })} /><TextInput label="Số hoá đơn" value={f.invoiceNo} onChange={(v) => setF({ ...f, invoiceNo: v })} /></HStack>
+        <DateInput label="Ngày hoá đơn" value={f.invoiceDate as any} onChange={(v) => setF({ ...f, invoiceDate: v })} />
+        <HStack gap={2} wrap="wrap">
+          <NumberInput label="Tiền hàng" isIntegerOnly value={f.subtotal} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, subtotal: v })} units="₫" />
+          <NumberInput label="VAT" isIntegerOnly value={f.vat} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, vat: v })} units="₫" />
+        </HStack>
+        {initial?.lines?.length ? <Note>{initial.lines.length} dòng hàng từ tệp XML sẽ được khớp tên với danh mục hàng.</Note> : null}
+    </FormDialog>
   );
 }
