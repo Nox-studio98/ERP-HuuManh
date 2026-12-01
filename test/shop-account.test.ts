@@ -13,6 +13,16 @@ const tokenOf = (link: string) => new URL(link).searchParams.get("token")!;
 const REG = (email: string, over: Record<string, unknown> = {}) => ({ fullName: "Trần Thị B", email, phone: "0987654321", password: "Matkhau-123", ...over });
 
 describe("register / verify", () => {
+  it("hai khách đăng ký liên tiếp nhận mã KL-nnnn khác nhau", async () => {
+    const codeOf = async (email: string) => (await db().prepare(`SELECT c.code FROM shop_accounts a JOIN customers c ON c.id=a.customer_id WHERE a.email=?`).bind(email).first<any>()).code as string;
+    await call("POST", "/api/auth/register", REG("kl1@example.com"));
+    await call("POST", "/api/auth/register", REG("kl2@example.com", { phone: "0987654322" }));
+    const [a, b] = [await codeOf("kl1@example.com"), await codeOf("kl2@example.com")];
+    expect(a).toMatch(/^KL-\d{4}$/);
+    expect(b).toMatch(/^KL-\d{4}$/);
+    expect(a).not.toBe(b);
+  });
+
   it("creates retail customer (group le) + account, stores only token hash, emails link via job", async () => {
     const r = await call("POST", "/api/auth/register", REG("New@Example.com", { marketingOptIn: true }));
     expect(r.status).toBe(201);
@@ -21,7 +31,7 @@ describe("register / verify", () => {
     expect(acc.pass_hash.startsWith("pbkdf2$")).toBe(true);
     const cu = await db().prepare(`SELECT c.code, c.type, g.code AS g FROM customers c LEFT JOIN customer_groups g ON g.id=c.customer_group_id WHERE c.id=?`).bind(acc.customer_id).first<any>();
     expect(cu).toMatchObject({ type: "retail", g: "le" });
-    expect(cu.code).toMatch(/^KL-/);
+    expect(cu.code).toMatch(/^KL-\d{4}$/);
     const job = await mailJob("new@example.com", "verify_email");
     expect(job!.to).toBe("new@example.com");
     const token = tokenOf(job!.link);
