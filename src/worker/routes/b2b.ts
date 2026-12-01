@@ -20,7 +20,7 @@ import { assertStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
   assertDeliveryWindow, assertDiscountAllowed, spreadOrderDiscount,
-  cancelOrderStmts, confirmOrderFlow, createB2bOrder, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
+  cancelOrderStmts, confirmOrderFlow, createB2bOrder, serviceIdSet, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
 import { orderSearchSql } from "./b2b-extra";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
@@ -254,7 +254,7 @@ async function loadDelivery(db: D1Database, did: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT dl.*, ol.product_id, ol.unit, ol.qty_milli AS ordered_milli, ol.note AS line_note, p.sell_by_weight AS by_weight, p.name AS product_name, ${FACTOR} AS factor
+        `SELECT dl.*, ol.product_id, ol.unit, ol.qty_milli AS ordered_milli, ol.note AS line_note, p.sell_by_weight AS by_weight, (p.kind = 'service') AS is_service, p.name AS product_name, ${FACTOR} AS factor
            FROM delivery_lines dl JOIN order_lines ol ON ol.id = dl.order_line_id JOIN products p ON p.id = ol.product_id
           WHERE dl.delivery_id = ? ORDER BY dl.id`,
       )
@@ -280,7 +280,7 @@ async function loadDelivery(db: D1Database, did: number) {
     lines: lines.map((l) => ({
       orderLineId: l.order_line_id, productId: l.product_id, productName: l.product_name, unit: l.unit,
       qty: l.ordered_milli / l.factor, qtyMilli: l.ordered_milli, pickedMilli: l.picked_milli, deliveredMilli: l.delivered_milli,
-      rejectedMilli: l.rejected_milli, rejectReason: l.reject_reason, note: l.line_note ?? null, sellByWeight: !!l.by_weight,
+      rejectedMilli: l.rejected_milli, rejectReason: l.reject_reason, note: l.line_note ?? null, sellByWeight: !!l.by_weight && !l.is_service, isService: !!l.is_service,
       lots: lots.filter((x) => x.order_line_id === l.order_line_id).map((x) => ({ lotId: x.lot_id, lotCode: x.lot_code, expiresAt: x.expires_at, qtyMilli: x.qty_milli })),
     })),
   };
@@ -297,11 +297,16 @@ b2bRoutes.post("/b2b/orders/:id/pick", requirePerm("b2b.deliver"), async (c) => 
   const open = await db.prepare(`SELECT id FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping')`).bind(oid).first<{ id: number }>();
   if (open) throw conflict("delivery_exists", "Đơn đã có phiếu giao đang xử lý", { deliveryId: open.id });
   const code = await nextCode(db, "GH");
-  const lines = (await db.prepare(`SELECT id FROM order_lines WHERE order_id = ? ORDER BY id`).bind(oid).all<{ id: number }>()).results;
+  const lines = (await db.prepare(`SELECT ol.id, p.kind FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`).bind(oid).all<{ id: number; kind: string }>()).results;
   await db.batch([
     assertStmt(db, "b2b.pick", `SELECT (SELECT status FROM orders WHERE id = ?) = 'confirmed' AND NOT EXISTS (SELECT 1 FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping'))`, [oid, oid]),
     db.prepare(`INSERT INTO deliveries(code, order_id, address_id, status, picked_by) VALUES (?,?,?,'picking',?)`).bind(code, oid, o.address_id, c.get("user").id),
-    ...lines.map((l) => db.prepare(`INSERT INTO delivery_lines(delivery_id, order_line_id) VALUES ((SELECT id FROM deliveries WHERE code = ?), ?)`).bind(code, l.id)),
+    // Dịch vụ không cần soạn: coi như đã soạn đủ ngay từ đầu (không lô để quét)
+    ...lines.map((l) =>
+      l.kind === "service"
+        ? db.prepare(`INSERT INTO delivery_lines(delivery_id, order_line_id, picked_milli) VALUES ((SELECT id FROM deliveries WHERE code = ?), ?, (SELECT qty_milli FROM order_lines WHERE id = ?))`).bind(code, l.id, l.id)
+        : db.prepare(`INSERT INTO delivery_lines(delivery_id, order_line_id) VALUES ((SELECT id FROM deliveries WHERE code = ?), ?)`).bind(code, l.id),
+    ),
     db.prepare(`UPDATE orders SET status='preparing' WHERE id = ? AND status='confirmed'`).bind(oid),
     auditStmt(c, { action: "delivery.pick", entity: "delivery", entityId: code, after: { orderId: oid } }),
   ]);
@@ -348,7 +353,7 @@ b2bRoutes.post("/deliveries/:id/scan", requirePerm("b2b.deliver"), async (c) => 
     await db
       .prepare(
         `SELECT dl.id AS dl_id, dl.picked_milli, ol.id AS order_line_id, ol.qty_milli, ol.unit
-           FROM delivery_lines dl JOIN order_lines ol ON ol.id = dl.order_line_id WHERE dl.delivery_id = ? AND ol.product_id = ? ORDER BY dl.id`,
+           FROM delivery_lines dl JOIN order_lines ol ON ol.id = dl.order_line_id WHERE dl.delivery_id = ? AND ol.product_id = ? AND NOT EXISTS (SELECT 1 FROM products sp WHERE sp.id = ol.product_id AND sp.kind = 'service') ORDER BY dl.id`,
       )
       .bind(did, productId)
       .all<any>()
@@ -454,7 +459,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   const order = await orderRow(db, d.order_id);
   const olines = (
     await db
-      .prepare(`SELECT ol.*, p.name AS product_name, p.base_unit, p.sell_by_weight AS by_weight, ${FACTOR} AS factor FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`)
+      .prepare(`SELECT ol.*, p.name AS product_name, p.base_unit, p.sell_by_weight AS by_weight, (p.kind = 'service') AS is_service, ${FACTOR} AS factor FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`)
       .bind(order.id)
       .all<any>()
   ).results;
@@ -479,7 +484,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   // N9: hàng cân giao lệch so với đặt: hiện chênh lệch (số lượng + tiền), quá dung sai thì bắt buộc lý do
   const tolBp = await getSettingInt(db, "b2b.weight_tolerance_bp", 500);
   const variance = per
-    .filter((x) => x.line.by_weight && x.delivered + x.rejected !== x.line.qty_milli)
+    .filter((x) => x.line.by_weight && !x.line.is_service && x.delivered + x.rejected !== x.line.qty_milli)
     .map((x) => {
       const diffMilli = x.delivered + x.rejected - x.line.qty_milli;
       return { orderLineId: x.line.id, productName: x.line.product_name, orderedMilli: x.line.qty_milli, deliveredMilli: x.delivered, rejectedMilli: x.rejected, diffMilli, diffAmount: lineAmount(x.line.unit_price, diffMilli), diffBp: Math.round((Math.abs(diffMilli) * 10000) / x.line.qty_milli) };
@@ -488,7 +493,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   if (overTol.length && !b.varianceReason) throw new AppError(422, "variance_reason_required", `Hàng cân giao lệch quá ${tolBp / 100}% so với đặt, cần ghi lý do`, { toleranceBp: tolBp, lines: overTol });
 
   // Xuất kho theo số thực giao; hàng từ chối / giao thiếu được nhả giữ (EC-26)
-  const res = await consumeForDeliveryStmts(db, order.id, new Map(per.map((x) => [x.line.id, x.delivered])), "delivery", did, user.id);
+  const res = await consumeForDeliveryStmts(db, order.id, new Map(per.filter((x) => !x.line.is_service).map((x) => [x.line.id, x.delivered])), "delivery", did, user.id);
   // Chốt chặn (audit #7): hai lần xác nhận giao đồng thời không được cùng xuất kho / lập hoá đơn
   const stmts: D1PreparedStatement[] = [
     assertStmt(db, "delivery.confirm", `SELECT d.status IN ('ready','shipping') AND o.status IN ('preparing','shipping') FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE d.id = ?`, [did]),
@@ -661,7 +666,11 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
   const ageDays = o.completed_at ? Math.max(0, Math.round((Date.parse(vnDate()) - Date.parse(vnDate(new Date(o.completed_at)))) / 86400_000)) : 0;
   const late = ageDays > maxDays;
   if (late && !can(user.role, "b2b.approve")) throw forbidden("return_too_late", `Đơn đã giao ${ageDays} ngày (quá ${maxDays} ngày), trả hàng cần quyền duyệt`);
-  if (late && b.lines.some((x) => x.restock)) throw new AppError(422, "restock_expired", `Quá ${maxDays} ngày kể từ ngày giao: không nhập lại kho, hãy chọn huỷ/hao hụt`, { ageDays, maxDays });
+  // Dịch vụ không có lô: trả dòng dịch vụ chỉ ra hoá đơn điều chỉnh tiền, không nhập kho dù chọn nhập lại
+  const svcLineIds = new Set(
+    (await db.prepare(`SELECT ol.id FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? AND p.kind = 'service'`).bind(oid).all<{ id: number }>()).results.map((r) => r.id),
+  );
+  if (late && b.lines.some((x) => x.restock && !svcLineIds.has(x.orderLineId))) throw new AppError(422, "restock_expired", `Quá ${maxDays} ngày kể từ ngày giao: không nhập lại kho, hãy chọn huỷ/hao hụt`, { ageDays, maxDays });
   // B-08/EC-33: phiếu trả + hoá đơn điều chỉnh lập ngày hôm nay (không sửa số quá khứ); hôm nay thuộc kỳ khoá thì chặn
   await assertPeriodOpen(db, new Date(), "phiếu trả hàng / hoá đơn điều chỉnh");
   const orig = await db.prepare(`SELECT * FROM invoices WHERE order_id = ? AND kind = 'sale' AND status = 'open' ORDER BY id LIMIT 1`).bind(oid).first<any>();
@@ -696,7 +705,7 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
     const rline = { l, qtyMilli, amount: retAmount, cost: 0, lots: [] as { lotId: number; qty: number; unitCost: number }[] };
     retLines.push(rline);
     invLines.push({ orderLineId: l.id, productId: l.product_id, description: `Trả hàng: ${l.product_name} (${rl.reason})`, unit: l.base_unit, qtyMilli: -qtyMilli, unitPrice: l.unit_price, amount: -retAmount });
-    if (rl.restock) {
+    if (rl.restock && !svcLineIds.has(l.id)) {
       // cộng kho đúng lô gốc (order_line_lots), trừ phần đã trả trước đó
       const lots = (await db.prepare(`SELECT olt.lot_id, SUM(olt.qty_milli) AS q, MAX(olt.unit_cost) AS unit_cost, MAX(lt.expires_at) AS expires_at FROM order_line_lots olt JOIN lots lt ON lt.id = olt.lot_id WHERE olt.order_line_id = ? GROUP BY olt.lot_id ORDER BY MIN(olt.id) DESC`).bind(l.id).all<any>()).results;
       // lô đã quá hạn dùng thì không nhập lại kho (chọn huỷ / hao hụt)

@@ -60,6 +60,14 @@ export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
   return { subtotal, vat, total: subtotal + vat };
 }
 
+/** Tập id mặt hàng loại Dịch vụ (products.kind='service') trong danh sách: không lô, không giữ tồn, không xuất kho, không cần soạn. */
+export async function serviceIdSet(db: D1Database, productIds: number[]): Promise<Set<number>> {
+  const ids = [...new Set(productIds)];
+  if (!ids.length) return new Set();
+  const { results } = await db.prepare(`SELECT id FROM products WHERE kind = 'service' AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: number }>();
+  return new Set(results.map((r) => r.id));
+}
+
 export async function storeIdOf(c: Ctx) {
   const u = c.get("user");
   if (u.storeId) return u.storeId;
@@ -372,7 +380,9 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
   }
 
   const lines = (await db.prepare(`SELECT id, product_id, qty_milli FROM order_lines WHERE order_id = ? ORDER BY id`).bind(orderId).all<any>()).results;
-  const toReserve = lines.map((l) => ({ orderLineId: l.id, productId: l.product_id, qtyMilli: l.qty_milli }));
+  // Dịch vụ không có lô: không giữ tồn, không tính thiếu hàng (chỉ dòng hàng thường vào FEFO)
+  const services = await serviceIdSet(db, lines.map((l) => l.product_id));
+  const toReserve = lines.filter((l) => !services.has(l.product_id)).map((l) => ({ orderLineId: l.id, productId: l.product_id, qtyMilli: l.qty_milli }));
   // PO tự động (docs/PO-NCC.md 4.1): thiếu hàng không bị từ chối nữa — giữ phần có tồn, ghi phần thiếu; tắt po.allow_short_confirm = 409 như cũ.
   // Hạn mức nợ ở trên vẫn tính trên TOÀN BỘ giá trị đơn.
   const allowShort = await allowShortConfirm(db);
@@ -437,7 +447,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT ol.*, p.name AS product_name, p.sell_by_weight AS by_weight, ${FACTOR_SQL} AS factor,
+        `SELECT ol.*, p.name AS product_name, p.sell_by_weight AS by_weight, (p.kind = 'service') AS is_service, ${FACTOR_SQL} AS factor,
                 COALESCE((SELECT SUM(r.qty_milli) FROM reservations r WHERE r.order_line_id = ol.id AND r.status = 'active'), 0) AS reserved_milli,
                 COALESCE((SELECT SUM(dl.delivered_milli) FROM delivery_lines dl WHERE dl.order_line_id = ol.id), 0) AS delivered_milli
            FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
@@ -464,7 +474,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,
-      unitPrice: l.unit_price, lineTotal: l.line_total, discount: l.discount ?? 0, note: l.note ?? null, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
+      unitPrice: l.unit_price, lineTotal: l.line_total, discount: l.discount ?? 0, note: l.note ?? null, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight && !l.is_service, isService: !!l.is_service, reservedMilli: l.reserved_milli, deliveredMilli: l.delivered_milli,
       shortMilli: shortOf(l.id)?.qtyMilli ?? 0, poCode: shortOf(l.id)?.poCode ?? null, poStatus: shortOf(l.id)?.poStatus ?? null, poExpectedDate: shortOf(l.id)?.poExpectedDate ?? null,
     })),
     awaitingStock: awaiting.length > 0,

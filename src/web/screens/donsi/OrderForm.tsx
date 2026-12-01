@@ -91,7 +91,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       const lines: FLine[] = [];
       for (const l of o.lines) {
         let p: ProductLite = { id: l.productId, name: l.productName, baseUnit: l.unit };
-        try { const pr: any = await get(`/products/${l.productId}`, undefined, { silent: true }); p = { id: pr.id, name: pr.name, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli }; } catch { /* dùng tối thiểu */ }
+        try { const pr: any = await get(`/products/${l.productId}`, undefined, { silent: true }); p = { id: pr.id, name: pr.name, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind }; } catch { /* dùng tối thiểu */ }
         const g = await lineFor(p, { customerId: o.customerId }, { qty: l.qty, unit: l.unit, vat: l.vatRateBp });
         lines.push({ ...g, unitPrice: l.unitPrice, disc: 0, note: l.note ?? "" });
       }
@@ -167,7 +167,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   type R = typeof rows[number] & Record<string, unknown>;
   const cols: TableColumn<R>[] = [
     { key: "i", header: "#", width: pixel(36), renderCell: (r) => <Text>{r.i + 1}</Text> },
-    { key: "ten", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text>{r.l.product.name}</Text><Text type="supporting" size="xsm">{r.l.product.sku}{r.l.product.availableMilli != null ? ` · tồn ${r.l.product.availableMilli / 1000}` : ""}</Text><TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={r.l.note} onChange={(v) => dat(r.i, { note: v })} placeholder="Ghi chú (chín vừa…)" /></VStack> },
+    { key: "ten", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text>{r.l.product.name}</Text><Text type="supporting" size="xsm">{r.l.product.sku}{r.l.product.kind === "service" ? " · Dịch vụ" : r.l.product.availableMilli != null ? ` · tồn ${r.l.product.availableMilli / 1000}` : ""}</Text><TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={r.l.note} onChange={(v) => dat(r.i, { note: v })} placeholder="Ghi chú (chín vừa…)" /></VStack> },
     { key: "sl", header: "Số lượng", align: "end", width: pixel(176), renderCell: (r) => (
       <HStack gap={1} align="center"><NumberInput label="Số lượng" isLabelHidden size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={86} />
         {(r.l.product.units?.length ?? 0) > 0 ? <Selector label="Đơn vị" isLabelHidden size="sm" value={r.l.unit} onChange={(v) => dat(r.i, { unit: v })} options={[r.l.product.baseUnit, ...(r.l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={84} /> : <Text type="supporting">{unitLabel(r.l.unit)}</Text>}</HStack>) },

@@ -131,7 +131,7 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
               ol.id AS line_id, ol.product_id, ol.qty_milli, ol.note, p.name AS product_name, p.base_unit
          FROM orders o JOIN order_lines ol ON ol.order_id = o.id JOIN products p ON p.id = ol.product_id
          LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
-        WHERE o.channel = 'b2b' AND o.kind = 'sale' AND o.delivery_date = ? AND o.status IN ('confirmed','preparing') ${window ? "AND o.delivery_window = ?" : ""}
+        WHERE o.channel = 'b2b' AND o.kind = 'sale' AND o.delivery_date = ? AND o.status IN ('confirmed','preparing') AND p.kind <> 'service' ${window ? "AND o.delivery_window = ?" : ""}
         ORDER BY p.name, o.delivery_window, o.id`,
     )
     .bind(date, ...(window ? [window] : []))

@@ -50,7 +50,7 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
     setBusy(true); setErr(null);
     try {
       const r: any = await post(`/b2b/orders/${d.id}/returns`, {
-        lines: chosen.map((l: any) => { const x = get_(l.id); return { orderLineId: l.id, qty: x.qty, unit: l.unit, restock: x.restock, reason: (x.ly || x.khac).trim() }; }),
+        lines: chosen.map((l: any) => { const x = get_(l.id); return { orderLineId: l.id, qty: x.qty, unit: l.unit, restock: l.isService ? false : x.restock, reason: (x.ly || x.khac).trim() }; }),
         refund: { mode },
       }, { silent: true });
       toast(`Đã lập hoá đơn điều chỉnh ${r.invoice.code} (${vnd(r.invoice.total)})${r.refund?.status === "failed" ? ". Hoàn tiền chưa thực hiện được, hoàn ở màn Công nợ" : ""}`, "ok");
@@ -109,7 +109,7 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
                         status={x.qty > dl + 1e-9 ? { type: "error", message: `Tối đa ${Math.round(dl * 1000) / 1000}` } : undefined} />
                       <Selector label="Lý do" size="sm" value={x.ly} onChange={(v) => dat(l.id, { ly: v })} options={LY_DO} width={170} />
                       {x.ly === "" ? <TextInput label="Lý do khác" size="sm" value={x.khac} onChange={(v) => dat(l.id, { khac: v })} width={170} /> : null}
-                      <Selector label="Xử lý hàng" size="sm" value={x.restock ? "kho" : "huy"} onChange={(v) => dat(l.id, { restock: v === "kho" })} width={160} options={[{ value: "kho", label: "Nhập lại kho" }, { value: "huy", label: "Huỷ / hao hụt" }]} />
+                      {l.isService ? <Text type="supporting" size="sm">Dịch vụ: không nhập kho</Text> : <Selector label="Xử lý hàng" size="sm" value={x.restock ? "kho" : "huy"} onChange={(v) => dat(l.id, { restock: v === "kho" })} width={160} options={[{ value: "kho", label: "Nhập lại kho" }, { value: "huy", label: "Huỷ / hao hụt" }]} />}
                     </HStack>
                   ) : null}
                 </VStack>
