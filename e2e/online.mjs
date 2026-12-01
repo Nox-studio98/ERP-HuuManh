@@ -257,7 +257,10 @@ try {
   // ============ Website
   step("Bán online: publish sản phẩm, tải ảnh, sắp xếp, xoá");
   await go(o.page, "/products");
-  await o.page.locator("button.dt-card", { hasText: "Táo Envy" }).first().click();
+  // điện thoại: danh sách hàng hoá là List (ProductsAx) → xem nhanh (BottomSheet) → "Sửa" mở biểu mẫu có tab "Bán online"
+  await o.page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("TAO-ENVY");
+  await o.page.getByText("TAO-ENVY", { exact: false }).first().click();
+  await o.page.getByRole("button", { name: "Sửa", exact: true }).click();
   await o.page.getByRole("tab", { name: "Bán online" }).click();
   const po = o.page.getByTestId("product-online");
   await po.getByLabel("Hiển thị trên website (công khai)").check();

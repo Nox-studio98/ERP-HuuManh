@@ -129,7 +129,7 @@ try {
   await tao.getByText("180.000").first().waitFor();
   ok("chọn Táo Gala → 2kg × 90.000 = 180.000");
   const chip = o.page.locator(".bk-row", { hasText: "Cải chip : 3kg" });
-  await chip.getByRole("button", { name: /Tạo nhanh/ }).click();
+  await chip.getByRole("button", { name: /Tạo nhanh|\+ Tạo SP/ }).click(); // dòng chưa khớp: "Tạo nhanh …" (thiếu SP) hoặc "+ Tạo SP …" (có gợi ý gần giống)
   const qp = o.page.getByTestId("quick-product");
   await qp.getByLabel("Tên chuẩn").fill("Cải chíp");
   await qp.getByLabel(/^Giá sỉ/).fill("12000");
