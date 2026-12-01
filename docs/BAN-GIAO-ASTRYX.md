@@ -86,13 +86,10 @@ Mô tả trên GitHub của #41, #42, #43, #45 **chưa cập nhật** phần gia
 **Giao diện (đã có)** trong `src/web/screens/ban-le/` (`kit.tsx`, `PinApproval.tsx`, `CashMoveDialog.tsx`, `VoidDialog.tsx`, `QrExtras.tsx`, `AdvancedSearch.tsx`…): PIN, thu/chi két, mệnh giá + nộp két, xem trước/huỷ hàng loạt, QR thiếu/thủ công, tìm nâng cao 6 trường; Hoá đơn: lọc cột trái (≥1280px), hàng tổng cộng, chi tiết **mở rộng dưới dòng 3 tab** (BL3), QR thu nợ lẻ; POS: Bán nhanh/Bán thường, ghi chú dòng, bì, Cân ký, giảm giá %/lý do, chọn nhiều (P1), F6/F8/F10; Chốt ca; Sổ quỹ (tab trong Thu chi). Commit `eb199ac` sửa máy quét chịu nhịp giật (liên quan pos-kv chập chờn) — **chưa xác nhận** pos-kv ổn định.
 
 **Còn lại**
-1. Kiểm commit WIP `208576f` (`e2e/ban-le-shots2.mjs`): `tsc`, chạy.
-2. `pos-kv` phải đạt **5 lần liên tiếp** trên DB mới (trước đây lỗi 2/5 ở bước quét mã gõ 5 ms). Nếu còn lỗi: tìm nguyên nhân gốc trong code (focus/render lại), không nới test.
-3. Viết lại bằng Astryx theo concept: hộp thoại thanh toán nhiều phương thức (gợi ý mệnh giá, tiền thừa), bán giao hàng, khuyến mãi tự động, thêm nhanh khách/hàng; Bán thường lưới ảnh + lọc nhóm; 6 màn điện thoại P1–P6 (concept `ban-le-p1…p6`).
-4. Ảnh 1440/390 mọi màn (đã có: Bán nhanh, Hoá đơn, Chi tiết, Đóng ca, Sổ quỹ; thiếu 390 của Huỷ, Tìm nâng cao, Thu/chi két; thiếu Bán thường, QR thiếu, PIN, P1–P6), so concept.
-5. E2E: smoke, b2b, pos-kv, pos-kv-b, pos-kv-b-delivery, pos-return-fix, online, settings. `vitest` toàn bộ (lần gần nhất 1398/1398).
-6. Sau khi #41 vào main: quét tem cân EAN-13 qua `GET /products/lookup` (giá hiện hành, HH1).
-7. Ghi "Còn lại" trong PR: N11 link hoá đơn công khai (hoãn — cần chọn Worker, xem `docs/SECOPS.md`); QR nhận thiếu lần hai vào cùng mã → khoản chờ gán tay.
+- Đã làm (đợt này): hộp thoại Thanh toán (bảng phương thức cố định, gợi ý mệnh giá, tiền thừa), Bán giao hàng, Thêm nhanh khách/hàng, khuyến mãi tự động hiện trong giỏ, Bán thường lưới ảnh khung "Ảnh minh hoạ"; hộp thoại điện thoại toàn màn hình chân dính; giỏ và danh sách hoá đơn gọn trên 390px. `pos-kv` 5/5, vitest 1400.
+- Chưa làm: giỏ dạng bảng + BottomSheet sửa dòng (P2 đầy đủ), P4 thanh sắp xếp/chip riêng, P5 menu ⋯ + chia sẻ Zalo ảnh, P6 stepper mệnh giá, gợi ý "mua thêm để đạt KM", hộp thoại chọn KM thủ công; ảnh 390 của PIN duyệt chưa chụp được.
+- Sau khi #41 vào main: quét tem cân EAN-13 qua `GET /products/lookup`; dịch vụ không lô.
+- N11 link hoá đơn công khai: hoãn (chọn Worker, xem `docs/SECOPS.md`); QR nhận thiếu lần hai vào cùng mã → khoản chờ gán tay.
 
 ### 3.2 Hàng hoá & kho (#41) — nhánh `claude/kv-hang-hoa`
 **Server (xong)** — migration `0065_hang_hoa_nhom_loai.sql`, `0066_gia_cong_thuc.sql`, `0067_kho_gop_huy_anh.sql` (0068–0069 trống, id 930–939 chưa dùng). Hợp đồng: `docs/API-hang-hoa.md`.
