@@ -115,7 +115,9 @@ describe("B-03 quarantine", () => {
 
     // sau cách ly: hao hụt được toàn bộ lô vì không còn bị giữ (hao hụt lớn → chờ duyệt rồi áp dụng)
     const w = await wasteDoc("manager", bad, 10);
-    expect(["posted", "pending_approval"]).toContain(w.body.status);
+    // N17: huỷ lô đang cách ly bắt buộc ảnh chứng từ trước khi ghi sổ
+    expect(w.status).toBe(422);
+    expect(w.body.error.code).toBe("photo_required");
     // unquarantine cần quyền duyệt
     const pid2 = await mkProduct("F2-Q2");
     const l2 = await mkLot(pid2, 1000, 3);

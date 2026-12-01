@@ -1,7 +1,9 @@
 import type { Hono } from "hono";
 import type { AppBindings } from "../env";
 import { productRoutes } from "./products";
+import { productExtRoutes } from "./products-ext";
 import { inventoryRoutes } from "./inventory";
+import { inventoryExtRoutes } from "./inventory-ext";
 import { priceRoutes } from "./prices";
 import { posRoutes } from "./pos";
 import { posCreditRoutes } from "./pos-credit";
@@ -50,7 +52,9 @@ import { shopInfoRoutes } from "./shop-info";
  * (mỗi file tự khai báo đường dẫn đầy đủ như trong docs/API.md, ví dụ "/products", "/stock-docs").
  */
 export function registerModuleRoutes(v1: Hono<AppBindings>) {
+  v1.route("/", productExtRoutes); // trước productRoutes: /products/summary, /products/export… đứng trước /products/:id
   v1.route("/", productRoutes);
+  v1.route("/", inventoryExtRoutes); // trước inventoryRoutes: /stock-docs/merge-count đứng trước các đường /stock-docs/:id
   v1.route("/", inventoryRoutes);
   v1.route("/", priceRoutes);
   v1.route("/", posRoutes);
