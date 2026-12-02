@@ -1,11 +1,21 @@
-import "./bulk.css";
-import "./bulk-sheet.css";
-import "./bulk-image.css";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Divider } from "@astryxdesign/core/Divider";
+import { FileInput } from "@astryxdesign/core/FileInput";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { ApiError, get, post, put } from "../../../api";
-import { Badge, Banner, Button, Card, Spinner, useAsync } from "../../../components/ui";
+import { useAsync } from "../../../components/ui";
 import { toast } from "../../../components/toast";
 import { fmtDateTime } from "../../../format";
+import { HStack, VStack, useNarrow } from "../../donsi/kit";
 import SheetMode from "./SheetMode";
 import type { SourceProps, Step } from "./BulkImport";
 import {
@@ -83,7 +93,7 @@ export default function ImageMode(props: SourceProps) {
   const [saveTmpl, setSaveTmpl] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [session, setSession] = useState<ImageSession | null>(null);
-  const [drag, setDrag] = useState(false);
+  const nho = useNarrow();
   const status = useAsync(() => get<{ aiConfigured: boolean; usedToday: number; dailyLimit: number }>("/bulk-import/image-status", undefined, { silent: true }).catch(() => null), []);
   const urlRef = useRef<string | null>(null);
 
@@ -192,88 +202,115 @@ export default function ImageMode(props: SourceProps) {
 
   if (phase === "reading") {
     return (
-      <Card title="Đang đọc ảnh bằng AI…">
-        <div className="bi-reading" role="status" aria-live="polite">
-          <Spinner />
-          <div><b>{elapsed} giây</b><span className="hint"> · thường mất 20–40 giây. Đừng đóng trang.</span></div>
-          <div className="hint">Đang gửi {tiles.length} dải ảnh ({cols.length} chi nhánh × {rows.length || "?"} dòng) cho Cloudflare Workers AI. Ảnh không được lưu.</div>
-        </div>
+      <Card padding={4}>
+        <VStack gap={3} align="center" role="status" aria-live="polite">
+          <Heading level={5}>Đang đọc ảnh bằng AI…</Heading>
+          <Spinner size="lg" aria-label="Đang đọc ảnh" />
+          <Text><b>{elapsed} giây</b> · thường mất 20–40 giây. Đừng đóng trang.</Text>
+          <Text type="supporting" size="sm">Đang gửi {tiles.length} dải ảnh ({cols.length} chi nhánh × {rows.length || "?"} dòng) cho Cloudflare Workers AI. Ảnh không được lưu.</Text>
+        </VStack>
       </Card>
     );
   }
 
   if (phase === "pick" || !src || !geom) {
+    const onFile = (f: File | File[] | null) => { const x = Array.isArray(f) ? f[0] : f; if (x) void intake(x, x.name); };
     return (
-      <Card title="Ảnh bảng khách gửi">
-        <div className="stack">
-          {blocked && <Banner tone="info">{blocked}</Banner>}
-          {err && <Banner tone="danger">{err}</Banner>}
-          <div className={"bi-drop" + (drag ? " on" : "")}
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) void intake(f, f.name); }}>
-            {loading ? <><Spinner /><b>Đang dò đường kẻ lưới…</b></> : <>
-              <b>Kéo ảnh bảng vào đây, hoặc dán bằng Ctrl+V</b>
-              <span className="hint">Ảnh chụp màn hình bảng Excel khách gửi qua Zalo (PNG, JPG, WebP). Hệ thống tự dò cột và dòng, bạn chỉ chỉnh vạch nếu lệch.</span>
-              <label className="btn primary bi-file">Chọn ảnh<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Chọn ảnh bảng" onChange={(e) => { const f = e.target.files?.[0]; if (f) void intake(f, f.name); e.target.value = ""; }} /></label>
-            </>}
-          </div>
-          <p className="hint" style={{ margin: 0 }}>
+      <Card padding={4}>
+        <VStack gap={3}>
+          <Heading level={5}>Ảnh bảng khách gửi</Heading>
+          {blocked && <Banner status="info" title={blocked} />}
+          {err && <Banner status="error" title={err} />}
+          {loading ? (
+            <VStack gap={2} align="center" padding={6} role="status"><Spinner size="lg" aria-label="Đang dò đường kẻ lưới" /><Text weight="semibold">Đang dò đường kẻ lưới…</Text></VStack>
+          ) : (
+            <FileInput mode="dropzone" label="Chọn ảnh bảng" accept="image/png,image/jpeg,image/webp" value={null} onChange={onFile}
+              placeholder="Kéo ảnh bảng vào đây, hoặc dán bằng Ctrl+V"
+              description="Ảnh chụp màn hình bảng Excel khách gửi qua Zalo (PNG, JPG, WebP). Hệ thống tự dò cột và dòng, bạn chỉ chỉnh vạch nếu lệch." />
+          )}
+          <Text type="supporting" size="sm">
             AI chỉ đọc ảnh rồi trả bảng số; bạn vẫn duyệt lại những ô máy chưa chắc trước khi tạo đơn. Ảnh không được lưu trên máy chủ.
-            {st && st.aiConfigured && <> Hôm nay đã đọc {st.usedToday}/{st.dailyLimit} ảnh.</>}
-          </p>
-        </div>
+            {st && st.aiConfigured && ` Hôm nay đã đọc ${st.usedToday}/${st.dailyLimit} ảnh.`}
+          </Text>
+        </VStack>
       </Card>
     );
   }
 
   const stepper = (label: string, v: number, min: number, max: number, on: (n: number) => void) => (
-    <div className="bi-step" role="group" aria-label={label}>
-      <span>{label}</span>
-      <Button size="sm" variant="soft" aria-label={`Giảm ${label}`} disabled={v <= min} onClick={() => on(v - 1)}>−</Button>
-      <b>{v}</b>
-      <Button size="sm" variant="soft" aria-label={`Tăng ${label}`} disabled={v >= max} onClick={() => on(v + 1)}>+</Button>
-    </div>
+    <HStack gap={2} align="center" role="group" aria-label={label}>
+      <Text size="sm">{label}</Text>
+      <Button size="sm" label={`Giảm ${label}`} isIconOnly icon="−" isDisabled={v <= min} onClick={() => on(v - 1)} />
+      <Text weight="bold" hasTabularNumbers>{v}</Text>
+      <Button size="sm" label={`Tăng ${label}`} isIconOnly icon="+" isDisabled={v >= max} onClick={() => on(v + 1)} />
+    </HStack>
   );
   const setG = (g: Geom) => { setGeom(g); setDirty(true); };
+  const readBtn = <Button size="lg" label={`Đọc ảnh (${tiles.length} dải)`} variant="primary" isDisabled={!cols.length || !!blocked} width={nho ? "100%" : undefined} onClick={() => void read()} />;
   return (
-    <div className="stack">
-      <Card title="Chỉnh vạch cột" actions={<Button variant="ghost" size="sm" onClick={reset}>Chọn ảnh khác</Button>}>
-        <div className="stack">
-          {blocked && <Banner tone="info">{blocked}</Banner>}
-          {err && <Banner tone="danger">{err}</Banner>}
-          {tmpl && <p className="hint" style={{ margin: 0 }}>Đang dùng mẫu bảng đã lưu của khách này (cập nhật {fmtDateTime(tmpl.updatedAt)}). Nếu vạch lệch, kéo lại rồi đọc ảnh — mẫu sẽ được cập nhật.</p>}
-          <div className="bs-badges" aria-live="polite">
-            <Badge tone={cols.length ? "ok" : "danger"}>{cols.length} cột chi nhánh</Badge>
-            <Badge tone={rows.length ? "ok" : "warn"}>{rows.length ? `${rows.length} dòng dữ liệu` : "chưa dò được dòng"}</Badge>
-            <Badge tone={useMask ? "ok" : "info"}>{useMask ? "dùng màu ô để đối chiếu" : "không dùng màu ô"}</Badge>
-            <span className="hint">{tiles.length} dải gửi AI · {src.name}</span>
-          </div>
-          {!rows.length && <Banner tone="info">Không dò thấy đường kẻ ngang nên không đối chiếu được ô tô màu; vẫn đọc được nhưng sẽ có nhiều ô “cần xem”. Ảnh chụp có đường lưới sẽ cho kết quả tốt nhất.</Banner>}
-          {cols.length === 0 && <Banner tone="danger">Chưa có cột chi nhánh. Kéo / thêm vạch cột để chia các cột, hoặc giảm “Số cột bên trái”.</Banner>}
-          <div className="bi-tools">
-            {stepper("Số cột bên trái", geom.leftCols, 1, Math.max(1, geom.xs.length - 2), (n) => setG({ ...geom, leftCols: n }))}
-            {geom.ys.length > 0 && stepper("Dòng tiêu đề", geom.headerRows, 0, Math.max(0, geom.ys.length - 3), (n) => setG({ ...geom, headerRows: n }))}
-          </div>
-          <LineEditor url={src.url} geom={geom} onChange={setG} />
-          <p className="hint" style={{ margin: 0 }}>Kéo vạch dọc màu cam cho khớp đường kẻ cột trong ảnh. Cột bên trái là Tên hàng · ĐVT · TỔNG; các cột sau là chi nhánh. Vùng tô xám nhạt là dòng tiêu đề.</p>
-          <label className="row" style={{ gap: 8, minHeight: 36 }}>
-            <input type="checkbox" style={{ width: 20, height: 20 }} checked={saveTmpl} onChange={(e) => setSaveTmpl(e.target.checked)} />
-            <span className="small">Nhớ vạch cột này làm mẫu bảng của <b>{customer?.name ?? "khách"}</b> (lần sau tự dùng lại)</span>
-          </label>
-          <div className="row wrap">
-            <Button size="lg" disabled={!cols.length || !!blocked} onClick={() => void read()}>Đọc ảnh ({tiles.length} dải)</Button>
-            <span className="hint">Mất khoảng 20–40 giây.</span>
-          </div>
-        </div>
-      </Card>
-    </div>
+    <>
+    <Card padding={nho ? 3 : 4}>
+      <VStack gap={3}>
+        <HStack justify="between" align="center" gap={2} wrap="wrap">
+          <Heading level={5}>Chỉnh vạch cột</Heading>
+          <Button size="sm" variant="ghost" label="Chọn ảnh khác" onClick={reset} />
+        </HStack>
+        {blocked && <Banner status="info" title={blocked} />}
+        {err && <Banner status="error" title={err} />}
+        {tmpl && <Text type="supporting" size="sm">Đang dùng mẫu bảng đã lưu của khách này (cập nhật {fmtDateTime(tmpl.updatedAt)}). Nếu vạch lệch, kéo lại rồi đọc ảnh — mẫu sẽ được cập nhật.</Text>}
+        <HStack gap={2} align="center" wrap="wrap" aria-live="polite">
+          <Badge variant={cols.length ? "success" : "error"} label={`${cols.length} cột chi nhánh`} />
+          <Badge variant={rows.length ? "success" : "warning"} label={rows.length ? `${rows.length} dòng dữ liệu` : "chưa dò được dòng"} />
+          <Badge variant={useMask ? "success" : "info"} label={useMask ? "dùng màu ô để đối chiếu" : "không dùng màu ô"} />
+          <Text type="supporting" size="sm">{tiles.length} dải gửi AI · {src.name}</Text>
+        </HStack>
+        {!rows.length && <Banner status="info" title="Chưa dò thấy đường kẻ ngang" description="Không đối chiếu được ô tô màu; vẫn đọc được nhưng sẽ có nhiều ô “cần xem”. Ảnh chụp có đường lưới sẽ cho kết quả tốt nhất." />}
+        {cols.length === 0 && <Banner status="error" title="Chưa có cột chi nhánh" description="Kéo / thêm vạch cột để chia các cột, hoặc giảm “Số cột bên trái”." />}
+        <HStack gap={4} wrap="wrap">
+          {stepper("Số cột bên trái", geom.leftCols, 1, Math.max(1, geom.xs.length - 2), (n) => setG({ ...geom, leftCols: n }))}
+          {geom.ys.length > 0 && stepper("Dòng tiêu đề", geom.headerRows, 0, Math.max(0, geom.ys.length - 3), (n) => setG({ ...geom, headerRows: n }))}
+        </HStack>
+        <LineEditor url={src.url} geom={geom} onChange={setG} />
+        <Text type="supporting" size="sm">Kéo vạch dọc màu cam cho khớp đường kẻ cột trong ảnh (hoặc chọn vạch rồi bấm phím mũi tên). Cột bên trái là Tên hàng · ĐVT · TỔNG; các cột sau là chi nhánh. Vùng tô xám nhạt là dòng tiêu đề.</Text>
+        <CheckboxInput label={`Nhớ vạch cột này làm mẫu bảng của ${customer?.name ?? "khách"} (lần sau tự dùng lại)`} value={saveTmpl} onChange={(v: boolean) => setSaveTmpl(v)} />
+        {!nho && <HStack gap={3} align="center" wrap="wrap">{readBtn}<Text type="supporting" size="sm">Mất khoảng 20–40 giây.</Text></HStack>}
+      </VStack>
+    </Card>
+    {nho && <VStack gap={0} height={96} aria-hidden="true" />}
+    {nho && (
+      <VStack gap={0} xstyle={ed.sticky} role="region" aria-label="Đọc ảnh">
+        <Divider />
+        <VStack gap={1} padding={3}>{readBtn}<Text type="supporting" size="xsm" justify="center">Mất khoảng 20–40 giây.</Text></VStack>
+      </VStack>
+    )}
+    </>
   );
 }
 
+/*
+ * Toạ độ vạch / vùng tiêu đề / kích thước ảnh phụ thuộc phóng to + ảnh người dùng nên không biết trước:
+ * dùng style động của StyleX (hàm trong stylex.create → biến CSS `--x-*` trên đúng phần tử đó), không có giá trị cứng.
+ */
+const ed = stylex.create({
+  // điện thoại: cố định sát đáy, trên thanh tab dưới (--tab-h, như .bk-bar); đặt ngoài Card vì tổ tiên có overflow làm sticky không dính
+  sticky: { position: "fixed", insetInline: 0, zIndex: 25, bottom: "calc(var(--tab-h, 0px) + env(safe-area-inset-bottom, 0px))", backgroundColor: colorVars["--color-background-surface"] },
+  scroll: { position: "relative", overflow: "auto", maxHeight: "60dvh", backgroundColor: colorVars["--color-background-muted"], borderRadius: radiusVars["--radius-element"], borderWidth: borderVars["--border-width"], borderStyle: "solid", borderColor: colorVars["--color-border"] },
+  roles: (w: number) => ({ position: "relative", width: w, height: spacingVars["--spacing-6"], backgroundColor: colorVars["--color-background-surface"] }),
+  role: (left: number, w: number) => ({ position: "absolute", top: 0, left, width: w, height: spacingVars["--spacing-6"], overflow: "hidden", justifyContent: "center", alignItems: "center", borderInlineEndWidth: borderVars["--border-width"], borderInlineEndStyle: "solid", borderInlineEndColor: colorVars["--color-border"] }),
+  roleLeft: { backgroundColor: colorVars["--color-background-orange"] },
+  stage: (w: number, h: number) => ({ position: "relative", width: w, height: h, touchAction: "pan-x pan-y", userSelect: "none" }),
+  img: { display: "block", width: "100%", height: "100%", pointerEvents: "none" },
+  head: (h: number) => ({ position: "absolute", insetInline: 0, top: 0, height: h, backgroundColor: colorVars["--color-background-gray"], pointerEvents: "none" }),
+  hl: (y: number) => ({ position: "absolute", insetInline: 0, top: y, height: 0, borderTopWidth: borderVars["--border-width"], borderTopStyle: "dashed", borderTopColor: colorVars["--color-border-blue"], pointerEvents: "none" }),
+  vl: (x: number) => ({ position: "absolute", top: 0, bottom: 0, left: x, width: spacingVars["--spacing-6"], transform: "translateX(-50%)", cursor: "ew-resize", touchAction: "none", zIndex: 2, alignItems: "center" }),
+  vlLine: { width: spacingVars["--spacing-0-5"], height: "100%", backgroundColor: colorVars["--color-border-orange"], opacity: 0.85 },
+  vlSel: { width: spacingVars["--spacing-1"], opacity: 1 },
+});
+
 /** Ảnh + vạch dọc kéo được (chuột, cảm ứng, phím mũi tên) + vạch ngang dò được + vùng tiêu đề. */
 function LineEditor({ url, geom, onChange }: { url: string; geom: Geom; onChange: (g: Geom) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLElement>(null);
   const dragging = useRef<number | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [fit, setFit] = useState(1);
@@ -295,13 +332,13 @@ function LineEditor({ url, geom, onChange }: { url: string; geom: Geom; onChange
     const next = xs.slice(); next[i] = nx;
     onChange({ ...geom, xs: next });
   };
-  const down = (i: number) => (e: RPointerEvent<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); dragging.current = i; setSel(i); };
-  const mv = (i: number) => (e: RPointerEvent<HTMLDivElement>) => {
+  const down = (i: number) => (e: RPointerEvent<HTMLElement>) => { e.currentTarget.setPointerCapture(e.pointerId); dragging.current = i; setSel(i); };
+  const mv = (i: number) => (e: RPointerEvent<HTMLElement>) => {
     if (dragging.current !== i || !stage.current) return;
     move(i, (e.clientX - stage.current.getBoundingClientRect().left) / z);
   };
-  const up = (e: RPointerEvent<HTMLDivElement>) => { dragging.current = null; try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* đã nhả */ } };
-  const key = (i: number) => (e: React.KeyboardEvent) => {
+  const up = (e: RPointerEvent<HTMLElement>) => { dragging.current = null; try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* đã nhả */ } };
+  const key = (i: number) => (e: KeyboardEvent) => {
     const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (d) { e.preventDefault(); move(i, xs[i] + d * (e.shiftKey ? 5 : 1)); }
   };
@@ -321,33 +358,38 @@ function LineEditor({ url, geom, onChange }: { url: string; geom: Geom; onChange
   };
   const hdrBottom = geom.ys.length ? geom.ys[Math.min(geom.headerRows, geom.ys.length - 1)] : 0;
   return (
-    <div className="bi-editor">
-      <div className="bi-bar">
-        <Button size="sm" variant="soft" onClick={addLine}>+ Thêm vạch</Button>
-        <Button size="sm" variant="soft" disabled={sel == null || xs.length <= 3} onClick={delLine}>Xoá vạch đã chọn</Button>
-        <span className="grow" />
-        <Button size="sm" variant="ghost" aria-label="Thu nhỏ ảnh" onClick={() => setZoom(Math.max(0.3, z - 0.25))}>−</Button>
-        <Button size="sm" variant="ghost" onClick={() => setZoom(null)}>Vừa khung</Button>
-        <Button size="sm" variant="ghost" aria-label="Phóng to ảnh" onClick={() => setZoom(Math.min(4, z + 0.25))}>+</Button>
-      </div>
-      <div className="bi-scroll" ref={box}>
-        <div className="bi-roles" style={{ width: geom.width * z }}>
+    <VStack gap={2}>
+      <HStack gap={2} align="center" wrap="wrap">
+        <Button size="sm" label="+ Thêm vạch" onClick={addLine} />
+        <Button size="sm" label="Xoá vạch đã chọn" isDisabled={sel == null || xs.length <= 3} onClick={delLine} />
+        <HStack gap={1} align="center">
+          <Button size="sm" variant="ghost" label="Thu nhỏ ảnh" isIconOnly icon="−" onClick={() => setZoom(Math.max(0.3, z - 0.25))} />
+          <Button size="sm" variant="ghost" label="Vừa khung" onClick={() => setZoom(null)} />
+          <Button size="sm" variant="ghost" label="Phóng to ảnh" isIconOnly icon="+" onClick={() => setZoom(Math.min(4, z + 0.25))} />
+        </HStack>
+      </HStack>
+      <VStack gap={0} ref={box} xstyle={ed.scroll}>
+        <VStack gap={0} xstyle={ed.roles(geom.width * z)}>
           {xs.slice(0, -1).map((x, i) => (
-            <span key={i} className={i < geom.leftCols ? "left" : ""} style={{ left: x * z, width: Math.max(8, (xs[i + 1] - x) * z) }}>{i < geom.leftCols ? ROLE[i] ?? `Cột ${i + 1}` : i - geom.leftCols + 1}</span>
+            <VStack key={i} gap={0} xstyle={[ed.role(x * z, Math.max(8, (xs[i + 1] - x) * z)), i < geom.leftCols && ed.roleLeft]}>
+              <Text size="3xs" weight={i < geom.leftCols ? "semibold" : "normal"} type={i < geom.leftCols ? "body" : "supporting"} maxLines={1}>{i < geom.leftCols ? ROLE[i] ?? `Cột ${i + 1}` : i - geom.leftCols + 1}</Text>
+            </VStack>
           ))}
-        </div>
-        <div className="bi-stage" ref={stage} style={{ width: geom.width * z, height: geom.height * z }} data-testid="bi-stage">
-          <img src={url} alt="Ảnh bảng khách gửi" draggable={false} />
-          {hdrBottom > 0 && <div className="bi-head" style={{ height: hdrBottom * z }} />}
-          {ys.map((y, i) => <div key={i} className="bi-hl" style={{ top: y * z }} />)}
+        </VStack>
+        <VStack gap={0} ref={stage} xstyle={ed.stage(geom.width * z, geom.height * z)} data-testid="bi-stage">
+          <img src={url} alt="Ảnh bảng khách gửi" draggable={false} {...stylex.props(ed.img)} />
+          {hdrBottom > 0 && <VStack gap={0} xstyle={ed.head(hdrBottom * z)} />}
+          {ys.map((y, i) => <VStack key={i} gap={0} xstyle={ed.hl(y * z)} />)}
           {xs.map((x, i) => (
-            <div key={i} className={"bi-vl" + (sel === i ? " sel" : "")} style={{ left: x * z }} role="slider" tabIndex={0}
+            <VStack key={i} gap={0} xstyle={ed.vl(x * z)} role="slider" tabIndex={0}
               aria-label={`Vạch cột ${i + 1}`} aria-valuemin={0} aria-valuemax={geom.width} aria-valuenow={x}
               data-testid={`bi-vl-${i}`}
-              onPointerDown={down(i)} onPointerMove={mv(i)} onPointerUp={up} onPointerCancel={up} onKeyDown={key(i)} onFocus={() => setSel(i)} />
+              onPointerDown={down(i)} onPointerMove={mv(i)} onPointerUp={up} onPointerCancel={up} onKeyDown={key(i)} onFocus={() => setSel(i)}>
+              <VStack gap={0} xstyle={[ed.vlLine, sel === i && ed.vlSel]} />
+            </VStack>
           ))}
-        </div>
-      </div>
-    </div>
+        </VStack>
+      </VStack>
+    </VStack>
   );
 }
