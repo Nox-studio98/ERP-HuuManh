@@ -41,12 +41,12 @@ export default function Recurring() {
   };
   const moTa = (r: any) => r.lines.map((l: any) => `${l.productName ?? "#" + l.productId} ${qtyU(l.qty, l.unit)}${l.vatRateBp != null ? ` (thuế ${vatLabel(l.vatRateBp)})` : ""}`).join(" · ");
   const cols = [
-    { key: "customerName", header: "Khách", width: proportional(2, { minWidth: 150 }), renderCell: (r: any) => <Button label={r.customerName} variant="ghost" size="sm" onClick={() => setEdit(r)} /> },
-    { key: "weekdays", header: "Lịch", width: pixel(140), renderCell: (r: any) => <Text>{wdText(r.weekdays)}</Text> },
-    { key: "lines", header: "Hàng", width: proportional(3, { minWidth: 220 }), renderCell: (r: any) => <Text size="sm" type="supporting" maxLines={2}>{moTa(r)}</Text> },
+    { key: "customerName", header: "Khách", width: proportional(2, { minWidth: 130 }), renderCell: (r: any) => <Button label={r.customerName} variant="ghost" size="sm" onClick={() => setEdit(r)} /> },
+    { key: "weekdays", header: "Lịch", width: pixel(130), renderCell: (r: any) => <Text>{wdText(r.weekdays)}</Text> },
+    { key: "lines", header: "Hàng", width: proportional(3, { minWidth: 140 }), renderCell: (r: any) => <Text size="sm" type="supporting" maxLines={2}>{moTa(r)}</Text> },
     { key: "last", header: "Sinh gần nhất", width: pixel(120), renderCell: (r: any) => <Text>{r.lastGeneratedFor ? fmtDay(r.lastGeneratedFor) : "—"}</Text> },
     { key: "active", header: "Bật", width: pixel(70), renderCell: (r: any) => <Switch label={`Bật ${r.customerName}`} isLabelHidden value={!!r.active} isDisabled={busy === r.id} onChange={() => toggle(r)} /> },
-    { key: "act", header: "", width: pixel(230), renderCell: (r: any) => <HStack gap={1}><Button label="Xem trước" size="sm" isDisabled={!r.active} onClick={() => setPre({ id: r.id, title: r.customerName })} /><Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /></HStack> },
+    { key: "act", header: "", width: pixel(290), renderCell: (r: any) => <HStack gap={1}><Button label="Xem trước" size="sm" isDisabled={!r.active} onClick={() => setPre({ id: r.id, title: r.customerName })} /><Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /></HStack> },
   ];
   const loc = (
     <VStack gap={4}>

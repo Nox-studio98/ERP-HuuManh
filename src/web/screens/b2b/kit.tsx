@@ -2,6 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, get, items } from "../../api";
 import { Badge, Button, DecInput, Input, MoneyInput, Select, Sheet, Spinner, useDebounced } from "../../components/ui";
 import { money, unitLabel } from "../../format";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Button as AButton } from "@astryxdesign/core/Button";
 import { navigate, onLink } from "../../router";
 
 /* ---------- nhãn trạng thái ---------- */
@@ -62,22 +67,23 @@ export function CustomerSelect({ value, onChange, label = "Khách hàng" }: { va
     return () => { live = false; };
   }, [dq, value]);
   if (value) return (
-    <div className="field"><span className="lbl">{label}</span>
-      <div className="row between card flat" style={{ padding: "8px 12px" }}><span><b>{value.name}</b> {value.code && <span className="muted small">{value.code}</span>}</span><Button size="sm" variant="ghost" onClick={() => onChange(null)}>Đổi</Button></div>
-    </div>
+    <VStack gap={1}>
+      <Text weight="semibold" size="sm">{label}</Text>
+      <Card padding={2}><HStack justify="between" align="center" gap={2}><Text>{value.code ? `${value.code} · ` : ""}<Text weight="semibold">{value.name}</Text></Text><AButton label="Đổi" size="sm" variant="ghost" onClick={() => onChange(null)} /></HStack></Card>
+    </VStack>
   );
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      <Input label={label} placeholder="Gõ tên, mã hoặc SĐT khách…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
-      <div className="stack" style={{ gap: 4 }} role="listbox" aria-label="Kết quả khách hàng">
+    <VStack gap={2}>
+      <TextInput label={label} startIcon="search" placeholder="Gõ tên, mã hoặc SĐT khách…" value={q} onChange={setQ} />
+      <VStack gap={1} role="listbox" aria-label="Kết quả khách hàng">
         {rows.map((c) => (
-          <button key={c.id} role="option" aria-selected={false} className="dt-card" onClick={() => onChange(c)}>
-            <div className="row between"><b>{c.name}</b><span className="muted small">{c.code}</span></div>
-          </button>
+          <Card key={c.id} padding={2} role="option" aria-selected={false} onClick={() => onChange(c)}>
+            <HStack justify="between" align="center" gap={2}><Text weight="semibold" maxLines={1}>{c.name}</Text><Text type="supporting" size="xsm">{c.code}</Text></HStack>
+          </Card>
         ))}
-        {!rows.length && <div className="hint">Không tìm thấy khách sỉ.</div>}
-      </div>
-    </div>
+        {!rows.length && <Text type="supporting" size="sm">Không tìm thấy khách sỉ.</Text>}
+      </VStack>
+    </VStack>
   );
 }
 

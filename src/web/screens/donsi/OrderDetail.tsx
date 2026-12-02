@@ -9,7 +9,11 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
-import { Send, Printer } from "lucide-react";
+import { Card } from "@astryxdesign/core/Card";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Stepper, Step } from "@astryxdesign/core/Stepper";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { Send, Copy, Undo2, FileText, Pencil, Truck } from "lucide-react";
 import { ApiError, get, post } from "../../api";
 import { fmtDay, unitLabel } from "../../format";
 import { navigate } from "../../router";
@@ -25,6 +29,21 @@ const vatByRate = (lines: any[]) => {
   const m = new Map<number, number>();
   for (const l of lines) if (l.vatRateBp > 0) m.set(l.vatRateBp, (m.get(l.vatRateBp) ?? 0) + l.vatAmount);
   return [...m].sort((a, b) => a[0] - b[0]);
+};
+
+const HOAT_DONG: Record<string, string> = {
+  "b2b_order.create": "Tạo đơn", "b2b_order.update": "Sửa đơn", "b2b_order.confirm": "Xác nhận, giữ lô", "b2b_order.cancel": "Huỷ đơn", "b2b_order.merge": "Gộp đơn", "b2b_order.return": "Trả hàng",
+  "approval.request": "Gửi chủ duyệt", "approval.approved": "Chủ đã duyệt", "approval.rejected": "Chủ từ chối", "delivery.pick": "Soạn hàng", "delivery.scan": "Quét lô khi soạn", "delivery.ready": "Soạn xong, chờ giao",
+  "delivery.ship": "Xuất giao", "delivery.confirm": "Giao & lập hoá đơn", "delivery.fail": "Giao thất bại",
+};
+const GIAO_TT: Record<string, { label: string; variant: "neutral" | "info" | "success" | "warning" | "error" }> = {
+  picking: { label: "Đang soạn", variant: "warning" }, ready: { label: "Chờ giao", variant: "info" }, shipping: { label: "Đang giao", variant: "warning" }, delivered: { label: "Đã giao", variant: "success" }, completed: { label: "Đã giao", variant: "success" }, failed: { label: "Giao thất bại", variant: "error" },
+};
+const gioVN = (at: string) => {
+  const t = new Date(/Z|\+/.test(at) ? at : at.replace(" ", "T") + "Z");
+  if (Number.isNaN(t.getTime())) return at;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(t).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 };
 
 export function Modal({ open, onClose, width = 520, children }: { open: boolean; onClose: () => void; width?: number; children: React.ReactNode }) {
@@ -75,32 +94,66 @@ export default function OrderDetail({ id }: { id: number }) {
     ...(d?.lines?.some((l: any) => l.discount) ? [{ key: "ck", header: "Chiết khấu", align: "end" as const, width: pixel(100), renderCell: (l: any) => <Tien v={l.discount ? vnd(l.discount) : "—"} /> }] : []),
     { key: "t", header: "Thành tiền", align: "end", width: pixel(120), renderCell: (l) => <Tien v={vnd(l.lineTotal)} bold /> },
   ];
+  const menu: any[] = d ? [
+    ...(["draft", "new", "confirmed"].includes(d.status) && can("b2b.write") ? [{ label: "Sửa đơn", icon: <Pencil size={16} />, onClick: () => navigate(`/b2b-orders/${id}/sua`) }] : []),
+    ...(can("b2b.write") ? [{ label: "Sao chép đơn", icon: <Copy size={16} />, onClick: () => navigate(`/b2b-orders/moi?copy=${id}`) }] : []),
+    ...(d.status === "completed" && d.invoiceId && can("b2b.write") ? [{ label: "Trả hàng", icon: <Undo2 size={16} />, onClick: () => setMode("return") }] : []),
+    ...(d.invoiceId ? [{ label: "Xem hoá đơn", icon: <FileText size={16} />, onClick: () => navigate(`/invoices?id=${d.invoiceId}`) }] : []),
+    ...(["draft", "new", "confirmed", "preparing", "delivery_failed"].includes(d.status) && can("b2b.write") ? [{ type: "divider" }, { label: "Huỷ đơn", variant: "destructive", onClick: () => setMode("cancel") }] : []),
+  ] : [];
   const openDel = d?.deliveries?.find((x: any) => ["picking", "ready", "shipping"].includes(x.status));
 
   return (
-    <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={d ? `${d.customerName} · giao ${fmtDay(d.deliveryDate)}${d.deliveryWindow ? " · " + d.deliveryWindow : ""} · ${d.addressLabel ?? ""}` : undefined}
-      actions={<HStack gap={2} wrap="wrap"><Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
+    <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={undefined}
+      actions={d ? (
+        <HStack gap={2} wrap="wrap" align="center">
+          {d.status !== "cancelled" && <Button label="Gửi tin Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("zalo")} />}
+          {menu.length > 0 && <DropdownMenu button={{ label: "Khác" }} items={menu} />}
+          {!nho && ["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
+          {!nho && d.status === "confirmed" && can("b2b.deliver") && <Button label="Soạn hàng" variant="primary" icon={<Truck size={16} />} isDisabled={busy} onClick={pick} />}
+        </HStack>) : undefined}
       footer={nho && d && ((["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write")) || (d.status === "confirmed" && can("b2b.deliver"))) ? (
         <HStack justify="between" align="center" gap={3}>
           <VStack gap={0}><Text type="supporting" size="xsm">Giá trị đơn</Text><Text weight="semibold" hasTabularNumbers>{vnd(d.total)}</Text></VStack>
           {d.status === "confirmed" ? <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} /> : <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
         </HStack>) : undefined}
       phai={d ? (
-        <VStack gap={4}>
-          <VStack gap={2}><Heading level={5}>Công nợ công ty mẹ</Heading>
-            <Text size="sm">Dư nợ {vnd(d.credit.balance)} · quá hạn {vnd(d.credit.overdueAmount)}</Text>
-            <Text size="sm">Hạn mức {vnd(d.credit.creditLimit)} · còn được nợ {vnd(d.credit.available)}</Text>
-            <Button label="Xem công nợ theo chi nhánh" size="sm" onClick={() => navigate(`/debts?customer=${d.customerId}`)} />
+        <VStack gap={5}>
+          <VStack gap={2}><Heading level={5}>Phiếu giao & hoá đơn</Heading>
+            {d.deliveries.map((x: any) => { const t = GIAO_TT[x.status] ?? { label: x.status, variant: "neutral" as const }; return (
+              <Card key={x.id} padding={3}><VStack gap={1}>
+                <HStack justify="between" align="center"><Text weight="semibold">{x.code}</Text><Badge variant={t.variant} label={t.label} /></HStack>
+                <Text type="supporting" size="xsm">{x.receiverName ? `Người nhận ${x.receiverName}` : "Chưa có người nhận"}</Text>
+                <HStack><Button label={["picking", "ready", "shipping"].includes(x.status) ? "Mở phiếu" : "Xem phiếu"} size="sm" onClick={() => navigate(`/deliveries/${x.id}`)} /></HStack>
+              </VStack></Card>); })}
+            {d.invoices.map((x: any) => (
+              <Card key={x.id} padding={3}><VStack gap={1}>
+                <HStack justify="between" align="center"><Text weight="semibold">{x.code}</Text><Text size="sm" hasTabularNumbers>{vnd(x.total)}</Text></HStack>
+                <Text type="supporting" size="xsm">{x.kind === "adjustment" ? "Hoá đơn điều chỉnh" : "Hoá đơn bán hàng"} · hạn {fmtDay(x.dueDate)}</Text>
+                <HStack><Button label="Xem hoá đơn" size="sm" onClick={() => navigate(`/invoices?id=${x.id}`)} /></HStack>
+              </VStack></Card>))}
+            {!d.deliveries.length && !d.invoices.length && <Card padding={3}><Text type="supporting" size="xsm">Chưa có phiếu giao. Hoá đơn lập khi giao xong.</Text></Card>}
           </VStack>
-          <VStack gap={2}><Heading level={5}>Lịch sử</Heading>
+          <VStack gap={2}><Heading level={5}>Công nợ công ty mẹ</Heading>
+            <HStack justify="between"><Text size="sm">Dư nợ chung</Text><Text size="sm" weight="semibold" hasTabularNumbers>{vnd(d.credit.balance)}</Text></HStack>
+            <HStack justify="between"><Text size="sm">Quá hạn</Text><Text size="sm" hasTabularNumbers>{vnd(d.credit.overdueAmount)}</Text></HStack>
+            {d.credit.creditLimit > 0 && <ProgressBar label="Hạn mức đã dùng" value={Math.max(0, Math.min(100, Math.round((d.credit.balance / d.credit.creditLimit) * 100)))} hasValueLabel variant={d.credit.balance > d.credit.creditLimit * 0.9 ? "error" : "success"} />}
+            <Text type="supporting" size="xsm">Hạn mức chung {vnd(d.credit.creditLimit)} · còn được nợ {vnd(d.credit.available)}</Text>
+            <HStack><Button label="Xem công nợ theo chi nhánh" size="sm" onClick={() => navigate(`/debts?customer=${d.customerId}`)} /></HStack>
+          </VStack>
+          <VStack gap={2}><Heading level={5}>Lịch sử đơn</Heading>
             {((hist.data as any)?.items ?? []).length ? (
-              <VStack gap={1}>{(hist.data as any).items.slice(0, 8).map((x: any) => <VStack key={x.id} gap={0}><Text size="sm" weight="semibold">{x.action}</Text><Text type="supporting" size="xsm">{new Date(x.at).toLocaleString("vi-VN")} · {x.userName ?? "Hệ thống"}</Text></VStack>)}</VStack>
+              <Stepper activeStep={0} orientation="vertical" density="compact" label="Lịch sử đơn">
+                {(hist.data as any).items.slice(0, 10).map((x: any, i: number) => <Step key={x.id} step={i} label={HOAT_DONG[x.action] ?? x.action} description={`${gioVN(x.at)} · ${x.userName ?? "Hệ thống"}`} />)}
+              </Stepper>
             ) : <Text type="supporting" size="xsm">Chưa có lịch sử.</Text>}
           </VStack>
         </VStack>) : undefined}>
       <Gate loading={o.loading} error={!!o.err && !d} onRetry={o.reload}>
         {d && (
           <VStack gap={4}>
+            <HStack gap={3} align="center" wrap="wrap"><StatusBadge status={d.status} /><Text>{d.customerName} · <Text weight="semibold">{d.addressLabel ?? "—"}</Text> · giao {fmtDay(d.deliveryDate)}{d.deliveryWindow ? `, ${d.deliveryWindow}` : ""}</Text></HStack>
+            {d.status === "cancelled" && <Banner status="info" title="Đơn đã huỷ" description="Hàng đã giữ được trả về kho; đơn không còn tính vào công nợ hoặc hạn mức." />}
             {d.mergedInto && <Banner status="info" title={`Đã gộp vào đơn ${d.mergedInto.code}`} description="Đơn này không còn hiệu lực; hàng và giữ tồn nằm ở đơn gộp." endContent={<Button label="Mở đơn gộp" size="sm" onClick={() => navigate(`/b2b-orders/${d.mergedInto.id}`)} />} />}
             {d.mergedFrom?.length > 0 && <Banner status="info" title={`Gộp từ ${d.mergedFrom.map((x: any) => x.code).join(", ")}`} />}
             {d.status === "draft" && <Banner status="info" title="Đơn nháp" description="Chưa giữ hàng, chưa tính vào hạn mức. Bấm “Giữ hàng” khi khách chốt." />}
@@ -125,33 +178,7 @@ export default function OrderDetail({ id }: { id: number }) {
               </VStack>
             </VStack>
             {d.note && <Text type="supporting" size="sm">Ghi chú: {d.note}</Text>}
-            <HStack gap={2} wrap="wrap">
-              {d.status !== "cancelled" && <Button label="Gửi tin Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("zalo")} />}
-              {!nho && ["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
-              {!nho && d.status === "confirmed" && can("b2b.deliver") && <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} />}
-              {openDel && <Button label={`Mở phiếu giao ${openDel.code}`} onClick={() => navigate(`/deliveries/${openDel.id}`)} />}
-              {["draft", "new", "confirmed"].includes(d.status) && can("b2b.write") && <Button label="Sửa đơn" onClick={() => navigate(`/b2b-orders/${id}/sua`)} />}
-              {can("b2b.write") && <Button label="Sao chép đơn" variant="ghost" onClick={() => navigate(`/b2b-orders/moi?copy=${id}`)} />}
-              {d.status === "completed" && d.invoiceId && can("b2b.write") && <Button label="Trả hàng" variant="ghost" onClick={() => setMode("return")} />}
-              {["draft", "new", "confirmed", "preparing", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label="Huỷ đơn" variant="ghost" onClick={() => setMode("cancel")} />}
-            </HStack>
-            {d.deliveries.length > 0 && (
-              <VStack gap={2}><Heading level={5}>Phiếu giao</Heading>
-                <BangDT idKey="id" hasHover data={d.deliveries} columns={[
-                  { key: "code", header: "Mã", renderCell: (x: any) => <Button label={x.code} variant="ghost" size="sm" onClick={() => navigate(`/deliveries/${x.id}`)} /> },
-                  { key: "status", header: "Trạng thái", renderCell: (x: any) => <Text>{x.status}</Text> },
-                  { key: "receiverName", header: "Người nhận", renderCell: (x: any) => <Text>{x.receiverName ?? "—"}</Text> },
-                ]} /></VStack>
-            )}
-            {d.invoices.length > 0 && (
-              <VStack gap={2}><Heading level={5}>Hoá đơn</Heading>
-                <BangDT idKey="id" hasHover data={d.invoices} columns={[
-                  { key: "code", header: "Số HĐ", renderCell: (x: any) => <Button label={x.code} variant="ghost" size="sm" onClick={() => navigate(`/invoices?id=${x.id}`)} /> },
-                  { key: "kind", header: "Loại", renderCell: (x: any) => <Text>{x.kind === "adjustment" ? "Điều chỉnh" : "Bán hàng"}</Text> },
-                  { key: "dueDate", header: "Hạn", renderCell: (x: any) => <Text>{fmtDay(x.dueDate)}</Text> },
-                  { key: "total", header: "Tổng", align: "end", renderCell: (x: any) => <Tien v={vnd(x.total)} /> },
-                ]} /></VStack>
-            )}
+            {openDel && <HStack><Button label={`Mở phiếu giao ${openDel.code}`} onClick={() => navigate(`/deliveries/${openDel.id}`)} /></HStack>}
           </VStack>
         )}
       </Gate>

@@ -631,7 +631,8 @@ try {
   // ============ 13b. Trả hàng sỉ (giao diện Astryx) ============
   step("Trả hàng sỉ: chọn dòng, SL ≤ đã giao, lý do, xem trước → hoá đơn điều chỉnh liên kết hoá đơn gốc");
   await go(o.page, `/b2b-orders/${orderId}`);
-  await o.page.getByRole("button", { name: "Trả hàng", exact: true }).click();
+  await o.page.getByRole("button", { name: "Khác" }).click();
+  await o.page.getByRole("menuitem", { name: "Trả hàng" }).click();
   {
     const r = dlg(o.page);
     await r.getByTestId("return-dialog").waitFor();

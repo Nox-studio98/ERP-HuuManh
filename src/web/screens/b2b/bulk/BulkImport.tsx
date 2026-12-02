@@ -8,7 +8,8 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import { Text } from "@astryxdesign/core/Text";
 import { Button as AButton } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
-import { Trang, VStack } from "../../donsi/kit";
+import { Trang, VStack, HStack } from "../../donsi/kit";
+import { ImageUp, MessageSquareText, FileSpreadsheet } from "lucide-react";
 import { money, todayVN } from "../../../format";
 import { setQuery } from "../../../router";
 import { CustomerSelect, type CustomerLite } from "../kit";
@@ -63,10 +64,10 @@ export interface SourceProps {
 }
 
 type SourceId = "image" | "chat" | "sheet";
-const SOURCES: { id: SourceId; label: string; el: ComponentType<SourceProps> }[] = [
-  { id: "image", label: "Ảnh bảng", el: ImageMode },
-  { id: "chat", label: "Tin nhắn Zalo", el: ChatMode },
-  { id: "sheet", label: "Dán từ Excel", el: SheetMode },
+const SOURCES: { id: SourceId; label: string; hint: string; icon: typeof ImageUp; el: ComponentType<SourceProps> }[] = [
+  { id: "image", label: "Ảnh bảng", hint: "AI đọc ảnh chụp bảng đặt hàng, giấy viết tay", icon: ImageUp, el: ImageMode },
+  { id: "chat", label: "Tin nhắn Zalo", hint: "Dán nguyên tin khách nhắn", icon: MessageSquareText, el: ChatMode },
+  { id: "sheet", label: "Dán từ Excel", hint: "Một dòng một hàng, một cột một chi nhánh", icon: FileSpreadsheet, el: SheetMode },
 ];
 
 type TabId = "entry" | "naming" | "templates" | "batches";
@@ -149,13 +150,18 @@ export default function BulkImport() {
                 <DateInput label="Ngày giao" value={date as any} onChange={(v: any) => v && setDate(v)} />
                 {weekday && <Text type="supporting" size="xsm">{weekday}</Text>}
               </VStack>
-              <VStack gap={1}>
-                <Text weight="semibold" size="sm">Nguồn đơn</Text>
-                <TabList value={source} onChange={(v) => setSource(v as SourceId)} size="sm">
-                  {SOURCES.map((x) => <Tab key={x.id} value={x.id} label={x.label} />)}
-                </TabList>
-              </VStack>
             </Grid>
+            <VStack gap={2}>
+              <Text weight="semibold" size="sm">Nguồn đơn</Text>
+              <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
+                {SOURCES.map((x) => (
+                  <Card key={x.id} padding={3} role="button" tabIndex={0} aria-pressed={source === x.id} aria-label={x.label} variant={source === x.id ? "green" : "default"} onClick={() => setSource(x.id)}
+                    onKeyDown={(e: any) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSource(x.id); } }}>
+                    <HStack gap={3} align="center"><x.icon size={20} /><VStack gap={0}><Text weight="semibold">{x.label}</Text><Text type="supporting" size="xsm">{x.hint}</Text></VStack></HStack>
+                  </Card>
+                ))}
+              </Grid>
+            </VStack>
             {customer && addrs.length > 1 && source === "chat" && (
               <div style={{ marginTop: "var(--s-3)", maxWidth: 520 }}>
                 <Select label="Địa chỉ giao" value={addrId} onChange={(e) => setAddr(e.target.value)}>{addrs.map((a: any) => <option key={a.id} value={a.id}>{a.label} — {a.address}</option>)}</Select>

@@ -5,6 +5,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Token } from "@astryxdesign/core/Token";
+import { Badge } from "@astryxdesign/core/Badge";
+import { pixel } from "@astryxdesign/core/Table";
 import { Heading } from "@astryxdesign/core/Heading";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -17,7 +19,7 @@ import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
 import { toast } from "../../components/toast";
 import { useAsync } from "../../components/ui";
 import { useCan } from "../../store";
-import { HStack, VStack, Gate, Trang, useNarrow } from "./kit";
+import { HStack, VStack, Gate, Trang, useNarrow, BangDT } from "./kit";
 
 /** Gửi tin Zalo: chọn mẫu theo vòng đời, xem trước bằng dữ liệu thật, sửa từng lần gửi (không đổi mẫu gốc). */
 export function ZaloSheet({ orderId, invoiceId, customerId, onClose, start = "order_confirm" }: { orderId?: number; invoiceId?: number; customerId?: number; onClose: () => void; start?: string }) {
@@ -60,6 +62,7 @@ export function ZaloSheet({ orderId, invoiceId, customerId, onClose, start = "or
 /** Màn Cài đặt mẫu tin (chủ sửa; nhân viên chỉ xem). */
 export function MessageTemplates() {
   const can = useCan();
+  const nho = useNarrow();
   const d = useAsync(() => get("/b2b/message-templates"), []);
   const [sel, setSel] = useState("order_confirm");
   const [txt, setTxt] = useState("");
@@ -73,8 +76,11 @@ export function MessageTemplates() {
     <Trang title="Mẫu tin Zalo" hint="Chủ cửa hàng sửa mẫu; biến cố định, không có giá vốn hay ghi chú nội bộ.">
       <Gate loading={d.loading} error={!!d.err} onRetry={d.reload}>
         <HStack gap={4} align="start" wrap="wrap">
-          <VStack width={nho2(d)} gap={2}>
-            {data?.templates?.map((t: any) => <Button key={t.id} label={t.label} variant={t.id === sel ? "primary" : "ghost"} onClick={() => setSel(t.id)} />)}
+          <VStack width={nho ? "100%" : 360} gap={2}>
+            <BangDT idKey="id" hasHover data={data?.templates ?? []} onRowClick={(r: any) => setSel(r.id)} columns={[
+              { key: "label", header: "Mẫu", renderCell: (r: any) => <Button label={r.label} variant={r.id === sel ? "secondary" : "ghost"} size="sm" onClick={() => setSel(r.id)} /> },
+              { key: "st", header: "Trạng thái", width: pixel(110), renderCell: (r: any) => <Badge variant={r.text === r.default ? "neutral" : "info"} label={r.text === r.default ? "Mặc định" : "Đã sửa"} /> },
+            ]} />
           </VStack>
           {cur && (
             <Card padding={4} width={480}>
@@ -93,4 +99,3 @@ export function MessageTemplates() {
     </Trang>
   );
 }
-const nho2 = (_: unknown) => 240;

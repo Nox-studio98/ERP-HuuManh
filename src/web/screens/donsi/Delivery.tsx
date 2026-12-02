@@ -57,12 +57,13 @@ function DeliveryList() {
   const [date, setDate] = useState(sp.get("date") || todayVN(1));
   const [win, setWin] = useState("");
   const [q, setQ] = useState("");
+  const [cn, setCn] = useState("");
   const [tab, setTab] = useState<Col3>("confirmed");
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
   const l = (st: Col3) => useAsync(() => get("/b2b/orders", { status: st, limit: 100, ...(win ? { deliveryWindow: win } : {}) }).then((r) => items<any>(r)), [win]); // eslint-disable-line
   const l1 = l("confirmed"), l2 = l("preparing"), l3 = l("shipping");
   const lists: Record<Col3, typeof l1> = { confirmed: l1, preparing: l2, shipping: l3 };
-  const data = (c: Col3) => (lists[c].data ?? []).filter((o) => !q.trim() || `${o.code} ${o.customerName} ${o.addressLabel ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => String(a.deliveryDate + (a.deliveryWindow ?? "99")).localeCompare(b.deliveryDate + (b.deliveryWindow ?? "99")));
+  const data = (c: Col3) => (lists[c].data ?? []).filter((o) => !cn || (o.addressLabel ?? "") === cn).filter((o) => !q.trim() || `${o.code} ${o.customerName} ${o.addressLabel ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => String(a.deliveryDate + (a.deliveryWindow ?? "99")).localeCompare(b.deliveryDate + (b.deliveryWindow ?? "99")));
   const [busy, setBusy] = useState<number | null>(null);
   const open = async (o: any, col: Col3) => {
     setBusy(o.id);
@@ -80,6 +81,7 @@ function DeliveryList() {
       </VStack>
     </Card>
   );
+  const chiNhanh = [...new Set([...(l1.data ?? []), ...(l2.data ?? []), ...(l3.data ?? [])].map((o: any) => o.addressLabel).filter(Boolean))] as string[];
   const loading = l1.loading || l2.loading || l3.loading;
   const reload = () => { l1.reload(); l2.reload(); l3.reload(); };
   const total = COLS.reduce((a, c) => a + (lists[c.v].data?.length ?? 0), 0);
@@ -87,11 +89,12 @@ function DeliveryList() {
   const loc = (
     <VStack gap={5}>
       <Nhom tieuDe="Khung giờ giao"><Selector label="Khung giờ" isLabelHidden value={win} onChange={setWin} options={[{ value: "", label: "Mọi khung giờ" }, ...(wins.data ?? []).map((w) => ({ value: w, label: w }))]} /></Nhom>
+      {chiNhanh.length > 1 && <Nhom tieuDe="Chi nhánh giao"><Selector label="Chi nhánh giao" isLabelHidden value={cn} onChange={setCn} options={[{ value: "", label: "Mọi chi nhánh" }, ...chiNhanh.map((w) => ({ value: w, label: w }))]} /></Nhom>}
       <Nhom tieuDe="Tìm phiếu"><TextInput label="Tìm phiếu" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} placeholder="Mã đơn, khách, chi nhánh" /></Nhom>
     </VStack>
   );
   return (
-    <Trang title="Soạn & giao" hint="Việc của thủ kho: soạn hàng theo lô rồi giao, nhóm theo khung giờ và chi nhánh." loc={loc} actions={<HStack gap={2}><SegmentedControl label="Cách xem" value={view} onChange={(v) => { setView(v); setQuery({ tab: v === "gop" ? "gop" : undefined }); }} size="sm"><SegmentedControlItem value="bang" label="Bảng việc" /><SegmentedControlItem value="gop" label="Soạn gộp" /></SegmentedControl><Button label="Tải lại" variant="ghost" onClick={reload} /></HStack>}>
+    <Trang title="Soạn & giao" hint="Việc của thủ kho: soạn hàng theo lô rồi giao, nhóm theo khung giờ và chi nhánh." loc={loc} actions={<HStack gap={2}><SegmentedControl label="Cách xem" value={view} onChange={(v) => { setView(v); setQuery({ tab: v === "gop" ? "gop" : undefined }); }} size="sm"><SegmentedControlItem value="bang" label="Bảng việc" /><SegmentedControlItem value="gop" label="Soạn gộp" /></SegmentedControl><Button label="In phiếu soạn tổng" icon={<Printer size={16} />} onClick={() => { setView("gop"); setQuery({ tab: "gop" }); }} /><Button label="Tải lại" variant="ghost" onClick={reload} /></HStack>}>
       {view === "gop" ? <PickList date={date} setDate={setDate} win={win} /> : (
         <Gate loading={loading} empty={total === 0} emptyTitle="Không có đơn nào cần soạn hoặc giao" emptyHint="Đơn sỉ đã giữ hàng sẽ hiện ở đây." emptyAction={<Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} />}>
           <VStack gap={3}>
