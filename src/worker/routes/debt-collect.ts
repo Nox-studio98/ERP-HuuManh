@@ -14,6 +14,10 @@ import { allocStmt, camel, openDocs, planOldestFirst } from "../services/debt-le
 import { assertStmt } from "../services/guard";
 import { parseBody } from "../services/http";
 import { collectTargets, PAY_CODE_DIGITS, sepayConfig, type CollectRow } from "../services/sepay";
+import { monthlyStatement, monthlyStatementSheets } from "../services/monthly-statement";
+import { renderMonthlyStatementPdf } from "../services/report-pdf";
+import { buildXlsx, XLSX_MIME } from "../services/xlsx";
+import { audit } from "../lib/audit";
 import { buildVietQr } from "../../shop/worker/lib/vietqr";
 
 /**
@@ -240,4 +244,22 @@ debtCollectRoutes.post("/debts/collect-requests/:id/accept-shortfall", requirePe
   await db.batch(stmts);
   const adj = await db.prepare(`SELECT * FROM debt_adjustments WHERE code = ?`).bind(code).first<any>();
   return c.json({ adjustment: camel(adj), status: adj.status, approvalId: adj.approval_id ?? null, amount }, 201);
+});
+
+/** Bảng kê cuối tháng của khách mẹ (tuỳ chọn tách theo chi nhánh): JSON để xem, hoặc ?format=pdf|xlsx. Cùng quyền với sao kê công nợ (debt.view). */
+debtCollectRoutes.get("/debts/statements/customer/:id/monthly", requirePerm("debt.view"), async (c) => {
+  const q = c.req.query();
+  const cid = Number(c.req.param("id"));
+  const period = q.period ?? vnDate().slice(0, 7);
+  const st = await monthlyStatement(c.env.DB, cid, period, q.byBranch === "1" || q.byBranch === "true");
+  const format = q.format ?? "json";
+  if (format === "json") return c.json(st);
+  await audit(c, { action: "debt.monthly_statement_export", entity: "customer", entityId: st.customer.code, after: { period, format, byBranch: st.byBranch, closing: st.closing } });
+  const name = `bang-ke-${st.customer.code}-${period}`;
+  if (format === "pdf") {
+    const bytes = await renderMonthlyStatementPdf(c.env, st);
+    return new Response(bytes as unknown as BodyInit, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${name}.pdf"` } });
+  }
+  if (format === "xlsx") return new Response(buildXlsx(monthlyStatementSheets(st)) as BodyInit, { headers: { "content-type": XLSX_MIME, "content-disposition": `attachment; filename="${name}.xlsx"` } });
+  throw new AppError(422, "invalid_format", "format phải là json, pdf hoặc xlsx");
 });

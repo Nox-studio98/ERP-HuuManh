@@ -6,9 +6,13 @@ import { vnDate } from "../lib/time";
 import { checkCredit, customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { z } from "zod";
 import { ensurePayCode, sepayConfig } from "../services/sepay";
-import { renderTemplate, TEMPLATE_DEFS, TEMPLATE_VARS, unknownVars } from "../services/message-templates";
+import { renderTemplate, honorificOf, TEMPLATE_DEFS, TEMPLATE_VARS, unknownVars } from "../services/message-templates";
 import { debtByBranch } from "./debt-collect";
 import { likeOf, parseBody } from "../services/http";
+import { auditStmt } from "../lib/audit";
+import { conflict, notFound } from "../lib/errors";
+import { DATE_RE } from "../services/b2b-orders";
+import { previewRecurring } from "../services/recurring-preview";
 
 /** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước hạn mức, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
 export const b2bExtraRoutes = new Hono<AppBindings>();
@@ -127,7 +131,7 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
   const window = c.req.query("window") || null;
   const { results } = await db
     .prepare(
-      `SELECT o.id AS order_id, o.code AS order_code, o.delivery_window, o.status, cu.name AS customer_name, a.id AS address_id, a.code AS branch_code, a.label AS branch_label,
+      `SELECT o.id AS order_id, o.code AS order_code, o.delivery_window, o.status, cu.name AS customer_name, a.id AS address_id, a.code AS branch_code, a.label AS branch_label, a.print_title, a.print_note,
               ol.id AS line_id, ol.product_id, ol.qty_milli, ol.note, p.name AS product_name, p.base_unit
          FROM orders o JOIN order_lines ol ON ol.order_id = o.id JOIN products p ON p.id = ol.product_id
          LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
@@ -151,7 +155,7 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
     g.totalMilli += r.qty_milli;
     if (r.delivery_window && (!g.earliestWindow || r.delivery_window < g.earliestWindow)) g.earliestWindow = r.delivery_window;
     g.orders.push({
-      orderId: r.order_id, orderCode: r.order_code, status: r.status, customerName: r.customer_name, addressId: r.address_id, branchCode: r.branch_code, branchLabel: r.branch_label,
+      orderId: r.order_id, orderCode: r.order_code, status: r.status, customerName: r.customer_name, addressId: r.address_id, branchCode: r.branch_code, branchLabel: r.branch_label, printTitle: r.print_title ?? null, printNote: r.print_note ?? null,
       deliveryWindow: r.delivery_window, qtyMilli: r.qty_milli, note: r.note ?? null,
       lots: lots.filter((x) => x.order_line_id === r.line_id).map((x) => ({ lotCode: x.lot_code, expiresAt: x.expires_at, qtyMilli: x.qty_milli })),
     });
@@ -203,7 +207,7 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
   const text = b.text ?? (await templateText(db, def.key, def.text));
   const bad = unknownVars(text);
   if (bad.length) throw new AppError(422, "unknown_template_var", `Biến không hợp lệ: ${bad.map((x) => `{${x}}`).join(", ")}`, { vars: bad });
-  const vars: Record<string, string | number | null> = { xung_ho: "anh/chị" };
+  const vars: Record<string, string | number | null> = { xung_ho: honorificOf(null) };
   const st = (k: string) => db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(k).first<{ value: string }>().then((r) => r?.value ?? "");
   vars.cua_hang = (await st("shop.name")) || "Rau Huy Hùng";
   vars.hotline = await st("shop.hotline");
@@ -224,9 +228,9 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
     Object.assign(vars, { ma_don: o.code, ngay_giao: dmy(o.delivery_date), khung_gio: o.delivery_window ?? "", chi_nhanh: o.label ?? "", ...(vars.tong ? {} : { tong: vnd(o.total) }) });
   }
   if (customerId) {
-    const cu = await db.prepare(`SELECT name FROM customers WHERE id = ?`).bind(customerId).first<{ name: string }>();
+    const cu = await db.prepare(`SELECT name, honorific FROM customers WHERE id = ?`).bind(customerId).first<{ name: string; honorific: string | null }>();
     const s = await customerDebtStatus(db, customerId);
-    Object.assign(vars, { ten_khach: cu?.name ?? "", no_con_lai: vnd(Math.max(0, s.balance)), han_muc: vnd(s.creditLimit) });
+    Object.assign(vars, { ten_khach: cu?.name ?? "", xung_ho: honorificOf(cu?.honorific), no_con_lai: vnd(Math.max(0, s.balance)), han_muc: vnd(s.creditLimit) });
     if (!vars.so_tien) vars.so_tien = vnd(Math.max(0, s.overdueAmount || s.outstanding));
   }
   if (b.amount) vars.so_tien = vnd(b.amount);
@@ -252,4 +256,46 @@ b2bExtraRoutes.get("/b2b/orders/:id/history", requirePerm("b2b.view"), async (c)
     .all<any>();
   const j = (s: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
   return c.json({ items: results.map((r) => ({ id: r.id, at: r.at, action: r.action, userName: r.user_name, reason: r.reason, before: j(r.before_json), after: j(r.after_json) })) });
+});
+
+// ---------------------------------------------------------------- đơn lặp: xem trước, bỏ qua ngày, báo thiếu hàng
+b2bExtraRoutes.get("/b2b/recurring/preview", requirePerm("b2b.write"), async (c) => {
+  const days = Math.min(31, Math.max(1, Math.round(Number(c.req.query("days")) || 7)));
+  const rid = Number(c.req.query("recurringId")) || undefined;
+  return c.json(await previewRecurring(c.env.DB, days, { recurringId: rid }));
+});
+
+b2bExtraRoutes.get("/b2b/recurring/:id/skips", requirePerm("b2b.write"), async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT skip_date, reason, created_at FROM recurring_order_skips WHERE recurring_id = ? AND skip_date >= ? ORDER BY skip_date`).bind(Number(c.req.param("id")), vnDate()).all<any>();
+  return c.json({ items: results.map((r) => ({ date: r.skip_date, reason: r.reason, createdAt: r.created_at })) });
+});
+
+/** Bỏ qua một ngày giao của mẫu đơn lặp (lưu ngoại lệ; cron không sinh đơn ngày đó). Đã có đơn cho ngày đó thì huỷ đơn trước. */
+b2bExtraRoutes.post("/b2b/recurring/:id/skips", requirePerm("b2b.write"), async (c) => {
+  const db = c.env.DB;
+  const rid = Number(c.req.param("id"));
+  const b = await parseBody(c, z.object({ date: z.string().regex(DATE_RE), reason: z.string().trim().max(200).optional() }));
+  const r = await db.prepare(`SELECT id, customer_id FROM recurring_orders WHERE id = ?`).bind(rid).first<any>();
+  if (!r) throw notFound("recurring_not_found", "Không tìm thấy mẫu đơn lặp");
+  if (b.date <= vnDate()) throw new AppError(422, "invalid_skip_date", "Chỉ bỏ qua được ngày giao từ ngày mai trở đi");
+  const made = await db.prepare(`SELECT code FROM orders WHERE recurring_template_id = ? AND delivery_date = ? AND status <> 'cancelled' LIMIT 1`).bind(rid, b.date).first<{ code: string }>();
+  if (made) throw conflict("recurring_already_generated", `Đã có đơn ${made.code} cho ngày này, huỷ đơn đó trước`, { orderCode: made.code });
+  await db.batch([
+    db.prepare(`INSERT INTO recurring_order_skips(recurring_id, skip_date, reason, created_by) VALUES (?,?,?,?) ON CONFLICT(recurring_id, skip_date) DO UPDATE SET reason = excluded.reason`).bind(rid, b.date, b.reason ?? null, c.get("user").id),
+    auditStmt(c, { action: "b2b_recurring.skip", entity: "recurring_order", entityId: rid, after: { date: b.date, reason: b.reason ?? null } }),
+  ]);
+  return c.json({ ok: true, date: b.date }, 201);
+});
+
+b2bExtraRoutes.delete("/b2b/recurring/:id/skips/:date", requirePerm("b2b.write"), async (c) => {
+  const db = c.env.DB;
+  const rid = Number(c.req.param("id"));
+  const date = c.req.param("date");
+  if (!DATE_RE.test(date)) throw new AppError(422, "invalid_date", "Ngày không hợp lệ");
+  const [res] = await db.batch([
+    db.prepare(`DELETE FROM recurring_order_skips WHERE recurring_id = ? AND skip_date = ?`).bind(rid, date),
+    auditStmt(c, { action: "b2b_recurring.unskip", entity: "recurring_order", entityId: rid, after: { date } }),
+  ]);
+  if (!res.meta.changes) throw notFound("skip_not_found", "Ngày này không nằm trong danh sách bỏ qua");
+  return c.json({ ok: true });
 });

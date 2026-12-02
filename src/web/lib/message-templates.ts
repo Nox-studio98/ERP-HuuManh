@@ -68,7 +68,7 @@ export function b2bOrderMessage(d: any, shop?: ShopInfo | null): string {
     `Tổng cộng: ${money(d.total)}`,
     byWeight && WEIGHT_NOTE,
     terms > 0 && `Đơn bán công nợ, thanh toán trong ${terms} ngày kể từ ngày giao.`,
-    `Cảm ơn anh/chị đã đặt hàng ạ.${contact(shop)}`,
+    `Cảm ơn ${String(d.customerHonorific ?? "").trim() || "quý khách"} đã đặt hàng ạ.${contact(shop)}`,
   ]);
 }
 

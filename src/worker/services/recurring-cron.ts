@@ -33,8 +33,9 @@ export async function generateRecurringOrders(env: Env, now = new Date()): Promi
 
   const templates = (
     await db
-      .prepare(`SELECT * FROM recurring_orders WHERE active = 1 AND (last_generated_for IS NULL OR last_generated_for <> ?) ORDER BY id`)
-      .bind(tomorrow)
+      .prepare(`SELECT * FROM recurring_orders WHERE active = 1 AND (last_generated_for IS NULL OR last_generated_for <> ?)
+                 AND NOT EXISTS (SELECT 1 FROM recurring_order_skips s WHERE s.recurring_id = recurring_orders.id AND s.skip_date = ?) ORDER BY id`) // ngày bỏ qua: không sinh đơn
+      .bind(tomorrow, tomorrow)
       .all<any>()
   ).results.filter((t) => String(t.weekdays).split(",").map((x) => Number(x.trim())).includes(wd));
 

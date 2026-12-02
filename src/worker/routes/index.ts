@@ -52,6 +52,7 @@ import { salesReportRoutes } from "./sales-reports";
 import { commissionRoutes } from "./commission";
 import { fundTransferRoutes } from "./fund-transfers";
 import { importRoutes } from "./imports";
+import { receiptImportRoutes } from "./receipt-import";
 import { posDeliveryRoutes } from "./pos-delivery";
 import { giftRoutes } from "./gift-designer";
 import { bulkBatchRoutes } from "./bulk-batch";
@@ -113,6 +114,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", commissionRoutes);
   v1.route("/", fundTransferRoutes);
   v1.route("/", importRoutes);
+  v1.route("/", receiptImportRoutes); // nhập dòng phiếu nhập từ Excel/CSV/dán/ảnh (chỉ phân tích)
   v1.route("/", posDeliveryRoutes);
   v1.route("/", giftRoutes);
   v1.route("/", bulkBatchRoutes); // nhập đơn hàng loạt (lô nhiều chi nhánh)

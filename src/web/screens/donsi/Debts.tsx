@@ -13,7 +13,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
-import { QrCode, Send, HandCoins, ScrollText } from "lucide-react";
+import { QrCode, Send, HandCoins, ScrollText, CalendarRange } from "lucide-react";
 import { ApiError, get, post } from "../../api";
 import { downloadHref, fmtDay, money } from "../../format";
 import { navigate, useSearch, setQuery } from "../../router";
@@ -25,6 +25,7 @@ import { PaymentSheet } from "../b2b/DebtsOld";
 import { HStack, VStack, Gate, Kpi, KpiRow, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
 import { ZaloSheet } from "./Zalo";
 import { Modal } from "./OrderDetail";
+import MonthlyStatement from "./MonthlyStatement";
 
 const OldDebts = lazy(() => import("../b2b/DebtsOld"));
 
@@ -89,6 +90,7 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
   const [pay, setPay] = useState(false);
   const [zalo, setZalo] = useState(false);
   const [stmt, setStmt] = useState(false);
+  const [monthly, setMonthly] = useState(false);
   const d: any = b.data;
   const used = d && d.creditLimit ? Math.round(((d.total + d.openOrders) / d.creditLimit) * 100) : 0;
   const rows = d ? [...d.branches, ...(d.unassigned.outstanding ? [d.unassigned] : [])] : [];
@@ -117,6 +119,7 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
               {can("debt.write") && <Button label="Thu tiền" icon={<HandCoins size={16} />} onClick={() => setPay(true)} />}
               <Button label="Nhắc nợ qua Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setZalo(true)} />
               <Button label="Sao kê theo chi nhánh" icon={<ScrollText size={16} />} onClick={() => setStmt(true)} />
+              <Button label="Bảng kê cuối tháng" icon={<CalendarRange size={16} />} onClick={() => setMonthly(true)} />
             </HStack>
           </VStack>
         )}
@@ -125,6 +128,7 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
       {pay && d && <PaymentSheet partnerType="customer" partnerId={id} partnerName={d.customerName} direction="in" onClose={() => setPay(false)} onDone={() => { setPay(false); b.reload(); onChanged(); }} />}
       {zalo && <ZaloSheet customerId={id} start="reminder_overdue" onClose={() => setZalo(false)} />}
       {stmt && <Statement id={id} onClose={() => setStmt(false)} />}
+      {monthly && d && <MonthlyStatement customerId={id} customerName={d.customerName} onClose={() => setMonthly(false)} />}
     </VStack>
   );
 }

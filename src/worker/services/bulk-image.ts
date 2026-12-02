@@ -215,17 +215,17 @@ export const isRetryable = (e: unknown) => {
 };
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Đọc một dải ảnh. Thử lại khi 429/408 (2 lần, lùi dần); hết hạn mức ngày → AiQuotaError; hỏng JSON cũng thử lại. */
-export async function readTile(
+/** Gọi model đọc MỘT ảnh với prompt tuỳ ý. Thử lại khi 429/408 (lùi dần); hết hạn mức ngày → AiQuotaError; hỏng JSON cũng thử lại. Dùng chung cho bảng đặt hàng và hoá đơn nhập. */
+export async function runVision<T>(
   ai: AiRunner,
-  tile: { image: string; branchCount: number },
-  o: { rowCount?: number | null; delays?: number[]; sleep?: (ms: number) => Promise<void> } = {},
-): Promise<{ read: TileRead; neurons: number }> {
+  req: { prompt: string; image: string; parse: (text: string) => T | null; maxTokens?: number },
+  o: { delays?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ read: T; neurons: number }> {
   const delays = o.delays ?? [1500, 4000];
   const sleep = o.sleep ?? sleepMs;
   const body = {
-    messages: [{ role: "user", content: [{ type: "text", text: tilePrompt(tile.branchCount, o.rowCount ?? null) }, { type: "image_url", image_url: { url: tile.image } }] }],
-    max_tokens: 6000,
+    messages: [{ role: "user", content: [{ type: "text", text: req.prompt }, { type: "image_url", image_url: { url: req.image } }] }],
+    max_tokens: req.maxTokens ?? 6000,
     temperature: 0,
     reasoning_effort: "none", // bật suy luận thì model dùng hết token mà không trả lời
     chat_template_kwargs: { enable_thinking: false },
@@ -235,7 +235,7 @@ export async function readTile(
     try {
       const res = (await ai.run(AI_MODEL, body)) as any;
       const txt: string = res?.response ?? res?.choices?.[0]?.message?.content ?? "";
-      const read = parseTileJson(typeof txt === "string" ? txt : JSON.stringify(txt));
+      const read = req.parse(typeof txt === "string" ? txt : JSON.stringify(txt));
       if (!read) throw new AiFailedError("Model không trả về JSON hợp lệ");
       return { read, neurons: Number(res?.usage?.neurons ?? 0) || 0 };
     } catch (e) {
@@ -246,4 +246,13 @@ export async function readTile(
     }
   }
   throw last instanceof Error ? last : new AiFailedError(String(last));
+}
+
+/** Đọc một dải ảnh bảng đặt hàng. */
+export function readTile(
+  ai: AiRunner,
+  tile: { image: string; branchCount: number },
+  o: { rowCount?: number | null; delays?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ read: TileRead; neurons: number }> {
+  return runVision(ai, { prompt: tilePrompt(tile.branchCount, o.rowCount ?? null), image: tile.image, parse: parseTileJson }, o);
 }

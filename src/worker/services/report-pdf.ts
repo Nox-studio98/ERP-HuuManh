@@ -287,3 +287,49 @@ export async function renderPayslipPdf(env: Env, s: { period: string; status: st
     blocks,
   });
 }
+
+// ---------------------------------------------------------------- bảng kê cuối tháng (khách sỉ)
+export async function renderMonthlyStatementPdf(env: Env, s: import("./monthly-statement").MonthlyStatement): Promise<Uint8Array> {
+  const label = `${s.period.slice(5, 7)}/${s.period.slice(0, 4)}`;
+  const blocks: PdfBlock[] = [
+    { t: "kv", rows: [
+      { label: "Số dư đầu kỳ", value: money(s.opening) },
+      { label: "Cộng: hoá đơn bán trong tháng", value: money(s.totals.invoiced), indent: 1 },
+      ...(s.totals.refunded ? [{ label: "Cộng: hoàn tiền dư cho khách", value: money(s.totals.refunded), indent: 1 }] : []),
+      { label: "Trừ: trả hàng / điều chỉnh", value: money(s.totals.adjusted), indent: 1 },
+      { label: "Trừ: khách thanh toán", value: money(s.totals.paid), indent: 1 },
+      { label: "Số dư cuối kỳ (còn phải thu)", value: money(s.closing), bold: true },
+    ] },
+  ];
+  if (s.byBranch && s.branches.length)
+    blocks.push(
+      { t: "heading", text: "Theo chi nhánh giao" },
+      { t: "table", cols: [{ header: "Chi nhánh", w: 3 }, { header: "Đầu kỳ", w: 1.5, align: "right" }, { header: "Phát sinh tăng", w: 1.6, align: "right" }, { header: "Phát sinh giảm", w: 1.6, align: "right" }, { header: "Cuối kỳ", w: 1.5, align: "right" }],
+        rows: s.branches.map((b) => [`${b.code ? b.code + " — " : ""}${b.label}`, money(b.opening), money(b.debit), money(b.credit), money(b.closing)]),
+        total: ["Cộng", money(s.opening), money(s.branches.reduce((a, b) => a + b.debit, 0)), money(s.branches.reduce((a, b) => a + b.credit, 0)), money(s.closing)] },
+    );
+  blocks.push(
+    { t: "heading", text: "Hoá đơn bán trong tháng" },
+    s.invoices.length
+      ? { t: "table", cols: [{ header: "Ngày", w: 1.2 }, { header: "Số hoá đơn", w: 2 }, ...(s.byBranch ? [{ header: "Chi nhánh", w: 2.6 }] : []), { header: "Hạn thanh toán", w: 1.4 }, { header: "Giá trị", w: 1.6, align: "right" as const }],
+          rows: s.invoices.map((i) => [fmtDate(i.date), i.code, ...(s.byBranch ? [i.branch ?? ""] : []), i.dueDate ? fmtDate(i.dueDate) : "", money(i.amount)]), total: ["", "Cộng", ...(s.byBranch ? [""] : []), "", money(s.totals.invoiced)] }
+      : { t: "text", text: "Không có hoá đơn trong tháng.", muted: true },
+    { t: "heading", text: "Trả hàng / điều chỉnh" },
+    s.adjustments.length
+      ? { t: "table", cols: [{ header: "Ngày", w: 1.2 }, { header: "Chứng từ", w: 2 }, { header: "Loại", w: 2.4 }, ...(s.byBranch ? [{ header: "Chi nhánh", w: 2.2 }] : []), { header: "Giá trị giảm nợ", w: 1.6, align: "right" as const }],
+          rows: s.adjustments.map((a) => [fmtDate(a.date), a.code, a.label, ...(s.byBranch ? [a.branch ?? ""] : []), money(a.amount)]) }
+      : { t: "text", text: "Không có trả hàng hoặc điều chỉnh trong tháng.", muted: true },
+    { t: "heading", text: "Thanh toán của khách" },
+    s.payments.length
+      ? { t: "table", cols: [{ header: "Ngày", w: 1.2 }, { header: "Phiếu", w: 2 }, { header: "Loại", w: 2 }, ...(s.byBranch ? [{ header: "Chi nhánh được gạch", w: 2.6 }] : []), { header: "Số tiền", w: 1.6, align: "right" as const }],
+          rows: s.payments.map((p) => [fmtDate(p.date), p.code, p.label, ...(s.byBranch ? [p.branch ?? ""] : []), money(p.amount)]) }
+      : { t: "text", text: "Không có thanh toán trong tháng.", muted: true },
+  );
+  return renderReportPdf(env, {
+    title: `Bảng kê công nợ tháng ${label}`,
+    code: s.customer.code,
+    landscape: s.byBranch,
+    subtitle: [`Khách hàng: ${s.customer.name}${s.customer.taxCode ? ` — MST ${s.customer.taxCode}` : ""}`, `Kỳ: ${fmtDate(s.from)} → ${fmtDate(s.to)}${s.periodLocked ? "" : " (kỳ chưa khoá sổ, số liệu có thể còn thay đổi)"}`, "Đơn vị tính: đồng (VND)"],
+    blocks,
+  });
+}

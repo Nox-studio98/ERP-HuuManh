@@ -10,14 +10,13 @@ import { requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError } from "../lib/errors";
 import { vnDate } from "../lib/time";
-import { getSetting, parseBody } from "../services/http";
-import { assertStmt } from "../services/guard";
-import { mockAi, useAiMock } from "../services/bulk-image-mock";
-import { AiQuotaError, MAX_TILES, buildGrid, readTile, type AiRunner, type TileInput } from "../services/bulk-image";
+import { parseBody } from "../services/http";
+import { aiRunnerOf } from "../services/bulk-image-mock";
+import { failImageRead, imageUsage, reserveImageRead } from "../services/bulk-image-quota";
+import { AiQuotaError, MAX_TILES, buildGrid, readTile, type TileInput } from "../services/bulk-image";
 
 export const bulkImageRoutes = new Hono<AppBindings>();
 
-const DEFAULT_DAILY_LIMIT = 10;
 const MAX_TILE_BYTES = 2_500_000; // chuỗi data URL của một dải
 const MAX_TOTAL_BYTES = 12_000_000;
 const MAX_BRANCHES = 40;
@@ -34,22 +33,11 @@ const readSchema = z.object({
   tiles: z.array(z.object({ image: imageUrl, cols: z.array(z.number().int().min(0).max(MAX_BRANCHES - 1)).min(1).max(8) })).min(1).max(MAX_TILES),
 });
 
-/** Workers AI thật; chỉ khi APP_ENV = 'dev' và AI_MOCK = '1' (E2E local) mới dùng AI giả. */
-const aiOf = (env: AppBindings["Bindings"]): AiRunner | undefined => (useAiMock(env) ? mockAi : (env.AI as unknown as AiRunner | undefined));
-
-/** A11-04: dòng 'started' cũ hơn ngưỡng này coi như yêu cầu đã chết (Worker bị cắt) → không còn giữ chỗ hạn mức. */
-const STARTED_STALE_MIN = 5;
-const COUNTED = `status <> 'failed' AND NOT (status = 'started' AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-${STARTED_STALE_MIN} minutes'))`;
-
-async function usage(db: D1Database, day: string) {
-  const used = (await db.prepare(`SELECT COUNT(*) n FROM bulk_image_reads WHERE day = ? AND ${COUNTED}`).bind(day).first<{ n: number }>())!.n;
-  const limit = await getSetting(db, "bulk.image_daily_limit", DEFAULT_DAILY_LIMIT);
-  return { used, limit };
-}
+const aiOf = aiRunnerOf;
 
 /** Số ảnh đã đọc hôm nay / hạn mức + binding AI có sẵn không (để giao diện báo trước). */
 bulkImageRoutes.get("/bulk-import/image-status", requirePerm("b2b.write"), async (c) => {
-  const u = await usage(c.env.DB, vnDate());
+  const u = await imageUsage(c.env.DB, vnDate());
   return c.json({ aiConfigured: !!aiOf(c.env), usedToday: u.used, dailyLimit: u.limit });
 });
 
@@ -66,25 +54,11 @@ bulkImageRoutes.post("/bulk-import/read-image", requirePerm("b2b.write"), async 
   const cu = await db.prepare(`SELECT id, name FROM customers WHERE id = ? AND type = 'b2b' AND active = 1`).bind(b.customerId).first<{ id: number; name: string }>();
   if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
 
-  // giữ chỗ trong hạn mức ngày (nguyên tử: chỉ chèn khi còn chỗ); lần lỗi sẽ chuyển 'failed' và không tính
+  // giữ chỗ trong hạn mức ngày (nguyên tử); lần lỗi sẽ chuyển 'failed' và không tính
   const day = vnDate();
-  const limit = (await usage(db, day)).limit;
   const t0 = Date.now();
-  const quotaMsg = `Hôm nay đã đọc đủ ${limit} ảnh bảng (giới hạn đặt ở Cài đặt › Bán hàng & giá). Hãy dùng “Dán từ Excel” hoặc thử lại vào ngày mai.`;
-  const cond = `(SELECT COUNT(*) FROM bulk_image_reads WHERE day = ? AND ${COUNTED}) < ?`;
-  let resv: D1Result[];
-  try {
-    // assertStmt đầu batch: hai yêu cầu song song không thể cùng lọt hạn mức (yêu cầu chậm hơn rollback → 429)
-    resv = await db.batch([
-      assertStmt(db, "bulk.image_quota", `SELECT ${cond}`, [day, limit]),
-      db.prepare(`INSERT INTO bulk_image_reads(day, user_id, customer_id, tiles, status) VALUES (?, ?, ?, ?, 'started')`).bind(day, c.get("user").id, b.customerId, b.tiles.length),
-    ]);
-  } catch (e) {
-    if (/state_changed/.test(String((e as Error)?.message))) throw new AppError(429, "image_daily_limit", quotaMsg);
-    throw e;
-  }
-  const readId = resv[1].meta.last_row_id;
-  const fail = (status: "failed") => db.prepare(`UPDATE bulk_image_reads SET status = ?, duration_ms = ? WHERE id = ? AND status = 'started'`).bind(status, Date.now() - t0, readId).run();
+  const { readId } = await reserveImageRead(db, { day, userId: c.get("user").id, customerId: b.customerId, tiles: b.tiles.length });
+  const fail = (_status: "failed") => failImageRead(db, readId, t0);
 
   // A11-04: mọi đường lỗi sau khi giữ chỗ (kể cả ngoại lệ bất ngờ) đều trả lại chỗ hạn mức — không để dòng 'started' treo
   try {
@@ -109,7 +83,7 @@ bulkImageRoutes.post("/bulk-import/read-image", requirePerm("b2b.write"), async 
       db.prepare(`UPDATE bulk_image_reads SET status = 'done', cells = ?, duration_ms = ? WHERE id = ?`).bind(grid.stats.cells, ms, readId),
       auditStmt(c, { action: "bulk.image_read", entity: "customer", entityId: b.customerId, after: { customer: cu.name, tiles: b.tiles.length, cells: grid.stats.cells, reviewRows: grid.stats.reviewRows, ms, neurons } }),
     ]);
-    const u = await usage(db, day);
+    const u = await imageUsage(db, day);
     return c.json({ ...grid, ms, neurons, usedToday: u.used, dailyLimit: u.limit });
   } catch (e) {
     await fail("failed").catch(() => { /* dòng 'started' cũ tự hết hiệu lực sau STARTED_STALE_MIN phút */ });

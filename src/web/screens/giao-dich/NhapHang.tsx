@@ -18,7 +18,7 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { Search, Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck } from "lucide-react";
+import { Search, Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck, Upload } from "lucide-react";
 import { ApiError, del, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
@@ -26,6 +26,7 @@ import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
+import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
 
 type Row = Record<string, any>;
@@ -199,7 +200,7 @@ export default function NhapHang() {
 }
 
 // ---------------------------------------------------------------- M2 + M3: tạo / sửa phiếu nhập
-type Line = { key: number; productId: number; name: string; unit: string; qty: number; docQty: number; unitCost: number; discount: number; vatRateBp: number | null };
+type Line = { key: number; productId: number; name: string; unit: string; qty: number; docQty: number; unitCost: number; discount: number; vatRateBp: number | null; expiresAt?: string | null };
 type CostRow = { key: number; typeId: number; amount: number; fundId: number | null };
 let seq = 1;
 
@@ -222,6 +223,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const [dupInfo, setDupInfo] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [sups, setSups] = useState<Row[]>([]);
   const [catalog, setCatalog] = useState<Prod[]>([]);
   const [types, setTypes] = useState<Row[]>([]);
@@ -243,7 +245,8 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     get(`/purchase-receipts/${id}`).then((d) => {
       setSupplierId(d.supplierId ? String(d.supplierId) : ""); setSupplierRef(d.supplierRef ?? ""); setInvoiceDate(d.invoiceDate ?? undefined); setNote(d.note ?? "");
       setDiscount(d.discountAmount ?? 0); setPayAmt(d.payNowAmount ?? 0); setPayMethod(d.payNowMethod ?? "cash"); setPayFund(d.payNowFundId ? String(d.payNowFundId) : ""); setDupReason(d.dupRefReason ?? "");
-      setLines(d.lines.map((l: Row) => ({ key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000, unitCost: l.unitCost ?? 0, discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null })));
+      // số lượng lưu theo milli đơn vị chính, đơn giá theo đơn vị chính → đổi về đơn vị của dòng (1 thùng = 10 kg: factorMilli 10000)
+      setLines(d.lines.map((l: Row) => { const f = (l.factorMilli ?? 1000) / 1000; return { key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000 / f, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000 / f, unitCost: Math.round((l.unitCost ?? 0) * f), discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null, expiresAt: l.expiresAt ? String(l.expiresAt).slice(0, 10) : null }; }));
       setCosts(d.costs.map((c: Row) => ({ key: seq++, typeId: c.typeId, amount: c.amount, fundId: c.fundId ?? null })));
       setPreview(d.preview ?? null);
     }).catch(() => setErr("Không tải được phiếu")).finally(() => setLoading(false));
@@ -269,6 +272,23 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     setLines((ls) => [...ls, { key: seq++, productId: p.id, name: p.name, unit: p.baseUnit, qty: 1, docQty: 1, unitCost: cost, discount: 0, vatRateBp: null }]);
   };
 
+  /** Dòng đã duyệt từ màn "Nhập dòng": cùng hàng + đơn vị + đơn giá → cộng dồn số lượng, còn lại thêm dòng nháp mới. */
+  const addImported = (add: ImportedLine[], meta: ImportMeta) => {
+    setLines((ls) => {
+      const out = ls.map((l) => ({ ...l }));
+      for (const a of add) {
+        const same = out.find((l) => l.productId === a.productId && l.unit === a.unit && l.unitCost === a.unitCost && (l.expiresAt ?? null) === (a.expiresAt ?? null));
+        if (same) { same.qty = Math.round((same.qty + a.qty) * 1000) / 1000; same.docQty = Math.round((same.docQty + a.qty) * 1000) / 1000; same.discount += a.discount; }
+        else out.push({ key: seq++, productId: a.productId, name: a.name, unit: a.unit, qty: a.qty, docQty: a.qty, unitCost: a.unitCost, discount: a.discount, vatRateBp: null, expiresAt: a.expiresAt });
+      }
+      return out;
+    });
+    if (meta.supplierRef && !supplierRef.trim()) setSupplierRef(meta.supplierRef);
+    if (meta.invoiceDate && !invoiceDate) setInvoiceDate(meta.invoiceDate);
+    setImporting(false);
+    toast(`Đã thêm ${add.length} dòng nháp vào phiếu`, "ok");
+  };
+
   const save = async (doPost: boolean, quiet = false): Promise<boolean> => {
     if (quiet && !docId && !lines.length) return true; // tab trống: không cần lưu
     setBusy(true); setErr(null); setDupInfo(null);
@@ -282,7 +302,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
         const cur = await get(`/stock-docs/${did}`);
         for (const l of cur.lines ?? []) await del(`/stock-docs/${did}/lines/${l.id}`);
       }
-      for (const l of lines) await post(`/stock-docs/${did}/lines`, { productId: l.productId, unit: l.unit, qty: l.qty, docQty: l.docQty, unitCost: l.unitCost, ...(l.discount ? { discount: l.discount } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}) });
+      for (const l of lines) await post(`/stock-docs/${did}/lines`, { productId: l.productId, unit: l.unit, qty: l.qty, docQty: l.docQty, unitCost: l.unitCost, ...(l.discount ? { discount: l.discount } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}), ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}) });
       const res = await put(`/stock-docs/${did}/purchase`, {
         supplierId: supplierId ? Number(supplierId) : null, supplierRef: supplierRef.trim() || null, invoiceDate: invoiceDate ?? null, note: note.trim() || null, discountAmount: discount,
         ...(dupReason.trim() ? { dupRefReason: dupReason.trim() } : {}),
@@ -338,7 +358,10 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
 
   const lineArea = (
     <VStack gap={3}>
-      <TextInput label="Tìm hàng" isLabelHidden containerClassName="gd-find" startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear />
+      <HStack gap={2} vAlign="center">
+        <StackItem size="fill"><TextInput label="Tìm hàng" isLabelHidden containerClassName="gd-find" startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear /></StackItem>
+        <Button label="Nhập dòng" icon={<Icon icon={Upload} />} variant="secondary" onClick={() => setImporting(true)} data-testid="nhap-dong" />
+      </HStack>
       {sug.length ? <VStack gap={1}>{sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => void addProduct(p)} />)}</VStack> : null}
       {compact ? <VStack gap={3}>{lines.map((l) => (
         <Card key={l.key} padding={3} variant="muted"><VStack gap={2}>
@@ -406,7 +429,8 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const postBtn = <Button label="Ghi sổ" icon={compact ? undefined : <Icon icon={Check} />} variant="primary" width={compact ? "100%" : undefined} isLoading={busy} isDisabled={!lines.length || lines.some((l) => l.qty <= 0)} onClick={() => void save(true)} />;
 
   return (
-    <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} variant="fullscreen" purpose="form" padding={0}>
+    <>
+    <Dialog isOpen onOpenChange={(o) => { if (!o && !importing) onClose(false); }} variant="fullscreen" purpose="form" padding={0}>
       <VStack padding={3}><DialogHeader title={docId ? "Sửa phiếu nhập" : "Tạo phiếu nhập"} subtitle={compact ? undefined : "F3 tìm hàng · F4 chọn NCC · F8 trả NCC · Ctrl+Enter ghi sổ"} onOpenChange={(o) => { if (!o) onClose(false); }} /></VStack>
       <HStack gap={2} padding={2} vAlign="center"><StackItem size="fill"><TabList value={String(active)} onChange={(v) => { if (v === "new") onNewTab(); else onSelectTab(Number(v)); }} size="sm">
         {tabs.map((t) => <Tab key={t.key} value={String(t.key)} label={t.key === active && docId ? `${t.label}` : t.label} />)}<Tab value="new" label="+" />
@@ -423,5 +447,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
           end={compact ? undefined : <LayoutPanel hasDivider width={320} label="Tóm tắt phiếu">{summary}</LayoutPanel>} /></StackItem>
       )}
     </Dialog>
+    {importing ? <NhapDongDialog supplierId={supplierId ? Number(supplierId) : null} onAdd={addImported} onClose={() => setImporting(false)} /> : null}
+    </>
   );
 }

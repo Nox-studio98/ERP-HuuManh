@@ -52,7 +52,7 @@ importRoutes.get("/imports/:kind/template.xlsx", guard, (c) => {
   return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": XLSX_MIME, "content-disposition": `attachment; filename="mau-nhap-${d.kind}.xlsx"`, "cache-control": "no-store" } });
 });
 
-const csvCell = (v: unknown) => {
+export const csvCell = (v: unknown) => {
   const s = v == null ? "" : String(v);
   const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
@@ -64,7 +64,7 @@ importRoutes.get("/imports/:kind/template.csv", guard, (c) => {
   return new Response(csv, { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="mau-nhap-${d.kind}.csv"`, "cache-control": "no-store" } });
 });
 
-async function readUpload(c: Ctx) {
+export async function readUpload(c: Ctx) {
   const len = Number(c.req.header("content-length") ?? 0);
   if (len > IMPORT_MAX_BYTES + 64 * 1024) throw new AppError(422, "file_too_large", `File quá lớn (tối đa ${IMPORT_MAX_BYTES / 1024 / 1024}MB)`);
   let form: Record<string, string | File | (string | File)[]>;

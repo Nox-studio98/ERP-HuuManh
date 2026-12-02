@@ -116,29 +116,30 @@ try {
   assert((await o.page.getByLabel("Ghi chú đơn").inputValue()).includes("Mai giao sớm nhé"), "câu chào/dặn nằm ở ghi chú đơn");
   const bar = o.page.getByRole("region", { name: "Tóm tắt đơn" });
   assert(await bar.getByRole("button", { name: "Tạo đơn" }).isDisabled(), "còn dòng cần xử lý → nút Tạo đơn bị khoá");
-  const xa = o.page.locator(".bk-row", { hasText: "Xả : 1kg" });
+  const xa = o.page.getByRole("row").filter({ hasText: "Xả : 1kg" });
   await xa.getByText("Sả cây").first().waitFor();
   ok("\"Xả\" tự khớp nhờ từ điển → Sả cây");
   await shot(o.page, "02-doc-tin-nhan-1440.png", true);
-  const dauRow = o.page.locator(".bk-row", { hasText: "Đậu : 6 bìa" });
+  const dauRow = o.page.getByRole("row").filter({ hasText: "Đậu : 6 bìa" });
   await dauRow.getByRole("button", { name: "Đậu phụ" }).click();
   await dauRow.getByText("30.000").first().waitFor();
   ok("\"Đậu\" cần chọn (Đậu phụ / Dâu tây…) → chọn Đậu phụ: 6 bìa × 5.000 = 30.000");
-  const tao = o.page.locator(".bk-row", { hasText: "Táo : 2kg" });
+  const tao = o.page.getByRole("row").filter({ hasText: "Táo : 2kg" });
   await tao.getByRole("button", { name: "Táo Gala" }).click();
   await tao.getByText("180.000").first().waitFor();
   ok("chọn Táo Gala → 2kg × 90.000 = 180.000");
-  const chip = o.page.locator(".bk-row", { hasText: "Cải chip : 3kg" });
-  await chip.getByRole("button", { name: /Tạo nhanh|\+ Tạo SP/ }).click(); // dòng chưa khớp: "Tạo nhanh …" (thiếu SP) hoặc "+ Tạo SP …" (có gợi ý gần giống)
+  const chip = o.page.getByRole("row").filter({ hasText: "Cải chip : 3kg" });
+  await chip.getByRole("button", { name: /Tạo nhanh|\+ Tạo SP/ }).click(); // "Tạo nhanh …" (thiếu SP) hoặc "+ Tạo SP …" (có gợi ý gần giống)
   const qp = o.page.getByTestId("quick-product");
   await qp.getByLabel("Tên chuẩn").fill("Cải chíp");
   await qp.getByLabel(/^Giá sỉ/).fill("12000");
+  await qp.getByLabel(/^Giá sỉ/).blur();
   await shot(o.page, "03-tao-nhanh-sp-1440.png");
   await qp.getByRole("button", { name: "Tạo & chọn" }).click();
   await chip.getByText("36.000").first().waitFor();
   ok("tạo nhanh SP \"Cải chíp\" giá 12.000 → 3kg = 36.000");
   // Rau ngọt: chưa có SP, bỏ dòng (sẽ vào "Tên chưa nhận ra")
-  await o.page.locator(".bk-row", { hasText: "Rau ngọt : 1 bó" }).getByRole("button", { name: "Bỏ dòng" }).click();
+  await o.page.getByRole("row").filter({ hasText: "Rau ngọt : 1 bó" }).getByRole("button", { name: "Bỏ dòng" }).click();
   await bar.getByText("Xong").waitFor();
   ok("hết việc → thanh dưới báo \"Xong\"");
   await shot(o.page, "04-san-sang-tao-don-1440.png", true);
@@ -165,7 +166,7 @@ try {
   assert(/^2 dòng · 2 khớp$/.test(await o.page.getByTestId("bk-summary").innerText()), "2 dòng · 2 khớp (tên riêng theo khách)");
   const bar2 = o.page.getByRole("region", { name: "Tóm tắt đơn" });
   assert(await bar2.getByRole("button", { name: "Tạo đơn" }).isEnabled(), "không còn dòng cần xử lý → Tạo đơn bấm được");
-  await o.page.locator(".bk-row", { hasText: "Táo : 2kg" }).getByText("tên riêng của khách").waitFor();
+  await o.page.getByRole("row").filter({ hasText: "Táo : 2kg" }).getByText("tên riêng của khách").waitFor();
   await shot(o.page, "05-lan-2-tu-khop-1440.png");
 
   step("Thẻ Quy chuẩn tên gọi: ghép tên chưa nhận ra, từ điển, thử nhận dạng, quy tắc");
@@ -182,9 +183,9 @@ try {
   assert(post === pre - 1, `ghép "Rau ngọt" vào Bún tươi → số tên chờ ${pre} → ${post}`);
   const m = await apiPost(o.ctx, "/bulk-import/match", { names: ["rau ngọt"] });
   assert(m.items[0].status === "ok" && m.items[0].via === "alias", "tên đã ghép vào từ điển chung");
-  await o.page.getByRole("tab", { name: /^Từ điển/ }).click();
+  await o.page.getByRole("radio", { name: /^Từ điển/ }).click();
   await o.page.getByTestId("dict-item").first().waitFor();
-  await o.page.getByLabel("Tìm trong từ điển").fill("sả");
+  await o.page.getByRole("textbox", { name: "Tìm trong từ điển" }).fill("sả");
   await o.page.getByTestId("dict-item").filter({ hasText: "Sả cây" }).getByText("xả").first().waitFor();
   ok("từ điển hiện chip \"xả\" cho Sả cây");
   await o.page.getByTestId("dict-item").filter({ hasText: "Sả cây" }).getByRole("button", { name: "+ thêm" }).click();
@@ -192,7 +193,7 @@ try {
   await o.page.getByRole("button", { name: "Thêm", exact: true }).click();
   await o.page.getByTestId("dict-item").filter({ hasText: "Sả cây" }).getByText("sả tươi").waitFor();
   ok("thêm tên gọi \"sả tươi\" bằng chip + thêm");
-  await o.page.getByLabel("Tìm trong từ điển").fill("");
+  await o.page.getByRole("textbox", { name: "Tìm trong từ điển" }).fill("");
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("cải bắp 3 kí");
   await o.page.getByTestId("try-result").getByText(/Chưa nhận ra|Cần chọn|Bắp/).first().waitFor();
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("xả 3 lạng");
@@ -204,13 +205,13 @@ try {
   await o.page.waitForTimeout(500);
   assert((await apiGet(o.ctx, "/bulk-import/rules")).reorder === false, "tắt \"Đảo thứ tự từ\" lưu được");
   await sw.check();
-  await o.page.getByRole("tab", { name: /^Tên riêng theo khách/ }).click();
+  await o.page.getByRole("radio", { name: /^Tên riêng theo khách/ }).click();
   await o.page.getByText("“Táo”").first().waitFor();
   await shot(o.page, "07-quy-chuan-ten-rieng-1440.png", true);
   await o.page.getByRole("button", { name: "Dùng chung" }).first().click();
   await o.page.waitForTimeout(500);
   ok("nâng tên riêng lên dùng chung");
-  await o.page.getByRole("tab", { name: /^Từ điển/ }).click();
+  await o.page.getByRole("radio", { name: /^Từ điển/ }).click();
   await shot(o.page, "08-quy-chuan-tu-dien-1440.png", true);
 
   step("Điện thoại 390px (iPhone 13): khung màn, đọc tin nhắn, thẻ Quy chuẩn — không tràn ngang");
@@ -231,11 +232,11 @@ try {
   await mb.page.getByTestId("naming-tab").waitFor();
   await noOverflow(mb.page, "thẻ Quy chuẩn (di động)");
   await shot(mb.page, "12-di-dong-quy-chuan.png", true);
-  await mb.page.getByRole("tab", { name: /^Từ điển/ }).click();
+  await mb.page.getByRole("radio", { name: /^Từ điển/ }).click();
   await mb.page.getByTestId("dict-item").first().waitFor();
   await noOverflow(mb.page, "từ điển (di động)");
   await shot(mb.page, "13-di-dong-tu-dien.png", true);
-  await mb.page.getByRole("tab", { name: /^Tên riêng theo khách/ }).click();
+  await mb.page.getByRole("radio", { name: /^Tên riêng theo khách/ }).click();
   await noOverflow(mb.page, "tên riêng theo khách (di động)");
   await shot(mb.page, "14-di-dong-ten-rieng.png", true);
 } catch (e) {
