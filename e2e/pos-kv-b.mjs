@@ -76,7 +76,7 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand").waitFor();
+  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor(); // điện thoại: giỏ là màn riêng (MobileCart)
 };
 const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
@@ -89,7 +89,9 @@ const findOrder = async (ctx, code) => {
 const receiptCode = async (rcpt) => (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
 /** Mở gắn khách ở giỏ, tìm theo tên và chọn khách đầu tiên. */
 async function attachCustomer(page, name) {
-  await page.getByRole("button", { name: /^(Gắn khách|Đổi khách)$/ }).click();
+  const pc = page.getByRole("button", { name: /^(Gắn khách|Đổi khách)$/ });
+  if (await pc.isVisible().catch(() => false)) await pc.click();
+  else await page.getByTestId("pos-customer").getByRole("button").first().click(); // điện thoại: dòng khách ở MobileCart
   const dlg = page.getByRole("dialog", { name: "Gắn khách hàng" });
   await dlg.getByLabel("Tên, mã hoặc số điện thoại").fill(name);
   await dlg.locator("button.dt-card", { hasText: name }).first().click();

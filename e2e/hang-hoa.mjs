@@ -110,15 +110,15 @@ try {
   ok("danh sách + cột lọc trái hiển thị");
   await shot("m1-danh-sach-1440");
   const r1 = await api("GET", `/products?q=${encodeURIComponent("Rau muống")}`);
-  assert(r1.body.items[0].daysCover != null, "API trả daysCover cho hàng có doanh số");
+  assert(r1.body.items.find((i) => i.sku === `HH-${RUN}-1`)?.daysCover != null, "API trả daysCover cho hàng có doanh số");
   await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("Cải ngọt");
   await page.getByText("Cải ngọt").first().waitFor();
   assert(await page.getByText("Rau muống").count() === 0, "tìm kiếm thu hẹp danh sách");
   await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill("");
   await page.getByText("Rau muống").first().waitFor();
   await page.getByText("Dưới tồn tối thiểu").first().click();
-  await page.getByText("Bí đỏ").first().waitFor();
-  assert(await page.getByText("Khoai tây").count() === 0, "KPI 'Dưới tồn tối thiểu' lọc đúng (Bí đỏ 3 kg)");
+  await page.getByText(`HH-${RUN}-7`).first().waitFor(); // Bí đỏ (hàng mẫu seed-rau cũng có tên trùng: định danh theo mã hàng của bộ test)
+  assert(await page.getByText(`HH-${RUN}-6`).count() === 0, "KPI 'Dưới tồn tối thiểu' lọc đúng (Bí đỏ 3 kg)");
   await page.getByRole("button", { name: "Xoá lọc" }).first().click();
   await page.getByRole("textbox", { name: "Tìm hàng hoá" }).fill(RUN_TAG);
   await page.getByText(/Hiển thị \d+ hàng/).waitFor(); await page.waitForTimeout(500);
@@ -170,8 +170,9 @@ try {
   step("Chọn nhiều + thao tác hàng loạt (đổi nhóm), nhóm hàng, xuất file, in tem");
   await goProducts();
   await page.getByText("Rau muống").first().waitFor();
-  await page.getByRole("checkbox", { name: /Chọn.*Cà chua|Cà chua/ }).first().check();
-  await page.getByRole("checkbox", { name: /Chọn.*Cà rốt|Cà rốt/ }).first().check();
+  // hàng mẫu seed-rau trùng tên: chọn theo dòng có mã hàng của bộ test (Cà chua = -4, Cà rốt = -5)
+  await page.getByRole("row").filter({ hasText: `HH-${RUN}-4` }).getByRole("checkbox").check();
+  await page.getByRole("row").filter({ hasText: `HH-${RUN}-5` }).getByRole("checkbox").check();
   await page.getByText("Đã chọn 2 hàng").waitFor();
   await shot("m7-chon-nhieu-1440");
   await page.getByRole("button", { name: "Đổi nhóm" }).click();
@@ -179,7 +180,7 @@ try {
   await page.getByRole("option", { name: new RegExp(`Rau ăn lá ${RUN}$`) }).first().click();
   await page.getByRole("button", { name: "Đổi nhóm", exact: true }).last().click();
   await toastOk(/Đã đổi nhóm/);
-  const cc = (await api("GET", `/products?q=${encodeURIComponent("Cà chua")}`)).body.items[0];
+  const cc = (await api("GET", `/products?q=${encodeURIComponent("Cà chua")}`)).body.items.find((i) => i.sku === `HH-${RUN}-4`);
   assert(cc.groupId === gRau.id, "Cà chua đã chuyển sang nhóm mới");
   await page.getByRole("button", { name: "Quản lý nhóm" }).click();
   await shot("m5-nhom-hang-1440");

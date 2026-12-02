@@ -28,6 +28,7 @@ import { usePagedList } from "../../components/list";
 import { useAsync } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
 import { ZaloSheet } from "./Zalo";
+import { waitLabel } from "../b2b/kit";
 
 type Row = Record<string, unknown> & { id: number };
 const COT: [string, string][] = [["code", "Mã đơn"], ["customer", "Khách / Chi nhánh"], ["day", "Ngày giao"], ["window", "Khung giờ"], ["status", "Trạng thái"], ["total", "Tổng tiền"], ["paid", "Đã thu"], ["os", "Còn nợ"]];
@@ -131,7 +132,7 @@ export default function OrderList() {
     { key: "customer", header: "Khách / Chi nhánh", sortable: true, width: proportional(2, { minWidth: 130 }), renderCell: (r) => <VStack gap={0}><Text maxLines={1}>{String(r.customerName)}</Text><Text type="supporting" size="xsm" maxLines={1}>{String(r.addressLabel ?? "")}</Text></VStack> },
     { key: "day", header: "Ngày giao", sortable: true, width: pixel(88), renderCell: (r) => <Text>{fmtDay(String(r.day))}</Text> },
     { key: "window", header: "Khung giờ", width: pixel(110) },
-    { key: "status", header: "Trạng thái", width: pixel(112), renderCell: (r) => <StatusBadge status={String(r.status)} /> },
+    { key: "status", header: "Trạng thái", width: pixel(150), renderCell: (r) => <VStack gap={0.5}><StatusBadge status={String(r.status)} />{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}</VStack> },
     { key: "total", header: "Tổng tiền", align: "end", sortable: true, width: pixel(108), renderCell: (r) => <Tien v={vnd(Number(r.total))} /> },
     { key: "paid", header: "Đã thu", align: "end", width: pixel(96), renderCell: (r) => <Tien v={r.invoiceId ? vnd(Number(r.paid)) : "—"} /> },
     { key: "os", header: "Còn nợ", align: "end", sortable: true, width: pixel(128), renderCell: (r) => (
@@ -244,7 +245,7 @@ export default function OrderList() {
               {rows.map((r: any) => (
                 <Card key={r.id} padding={3} onClick={() => navigate(`/b2b-orders/${r.id}`)}>
                   <VStack gap={2}>
-                    <HStack justify="between" align="center"><Text weight="semibold">{r.code}</Text><StatusBadge status={r.status} /></HStack>
+                    <HStack justify="between" align="center"><Text weight="semibold">{r.code}</Text><HStack gap={1} align="center" wrap="wrap">{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}<StatusBadge status={r.status} /></HStack></HStack>
                     <Text maxLines={1}>{r.customerName}</Text>
                     <Text type="supporting" size="xsm">{r.addressLabel} · {fmtDay(r.deliveryDate)}{r.deliveryWindow ? ` · ${r.deliveryWindow}` : ""}</Text>
                     <HStack justify="between" align="end">

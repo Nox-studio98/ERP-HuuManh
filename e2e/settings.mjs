@@ -23,7 +23,7 @@ let stepNo = 0;
 const step = (t) => console.log(`\n[${String(++stepNo).padStart(2, "0")}] ${t}`);
 const ok = (t) => console.log("  ✓ " + t);
 function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert: " + m); } ok(m); }
-const sh = (cmd, args) => execFileSync(cmd, args, { cwd: ROOT, stdio: "pipe", env: process.env });
+const sh = (cmd, args) => execFileSync(cmd, args, { cwd: ROOT, stdio: "pipe", env: process.env, maxBuffer: 256 * 1024 * 1024 }); // đầu ra migrations đã > 1 MB
 
 step("DB mới: migrations + seed, build, khởi động wrangler dev");
 rmSync(join(ROOT, PERSIST), { recursive: true, force: true });
