@@ -112,7 +112,14 @@ purchaseReceiptRoutes.get("/purchase-receipts/:id", requirePerm("inventory.view"
   if (d.type !== "receipt") throw notFound("not_found", "Không phải phiếu nhập hàng");
   const costView = can(role, "prices.view_cost");
   const debtView = can(role, "debt.view");
-  const lines = await loadLines(db, id, role);
+  const lines = (await loadLines(db, id, role)).map((l) => ({ ...l, factorMilli: 1000 }));
+  // hệ số quy đổi của đơn vị trên dòng (1 thùng = 10 kg → 10000): để màn sửa phiếu hiện đúng số lượng/đơn giá theo đơn vị của dòng
+  const nonBase = lines.filter((l) => l.unit);
+  if (nonBase.length) {
+    const ids = [...new Set(nonBase.map((l) => l.productId))];
+    const { results: fu } = await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>();
+    for (const l of lines) l.factorMilli = fu.find((u) => u.product_id === l.productId && u.unit === l.unit)?.factor_milli ?? 1000;
+  }
   const costs = await loadDocCosts(db, id);
   const bill = await db
     .prepare(`SELECT b.*, ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.stock_doc_id = ?`)

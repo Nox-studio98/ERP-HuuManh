@@ -19,9 +19,25 @@ const ROWS: { name: string; total: number; qty: (number | null)[] }[] = [
   { name: "Hành lá", total: 3, qty: [1, 1, 1] },
 ];
 
+/**
+ * Hoá đơn NCC giả (nguồn "Ảnh" của phiếu nhập; khớp hàng seed-rau.sql): 1 mã hàng, 2 tên chuẩn, 1 tên sai chính tả (đoán), 1 tên lạ (không khớp);
+ * tổng in trên ảnh (1.000.000) lệch tổng các dòng (1.010.000) để thử cảnh báo kiểm tổng.
+ */
+export const MOCK_INVOICE = {
+  supplier: "Nông sản Đà Lạt Xanh", invoiceNo: "HD-0420", invoiceDate: "2026-11-30", total: 1_000_000,
+  rows: [
+    { code: "CA-ROT", name: "Cà rốt", unit: "kg", qty: 20, price: 18000, discount: null, amount: 360000, expires: null },
+    { code: "", name: "Cà chua", unit: "kg", qty: 15, price: 22000, discount: null, amount: 330000, expires: null },
+    { code: "", name: "Dưa leo", unit: "kg", qty: 10, price: 15000, discount: null, amount: 150000, expires: "2026-12-10" },
+    { code: "", name: "Khoai tai", unit: "kg", qty: 5, price: 28000, discount: null, amount: 140000, expires: null },
+    { code: "", name: "Rau lạ Hà Nội", unit: "bó", qty: 3, price: 10000, discount: null, amount: 30000, expires: null },
+  ],
+};
+
 export const mockAi: AiRunner = {
   async run(_model, input) {
     const text = JSON.stringify((input as any)?.messages ?? "");
+    if (text.includes("HOÁ ĐƠN NHẬP")) return { response: JSON.stringify(MOCK_INVOICE), usage: { neurons: 0 } };
     const n = Number(/có (\d+) cột chi nhánh/.exec(text)?.[1] ?? 3) || 3;
     return {
       response: JSON.stringify({
@@ -32,3 +48,6 @@ export const mockAi: AiRunner = {
     };
   },
 };
+
+/** Workers AI thật; chỉ khi APP_ENV = 'dev' và AI_MOCK = '1' (E2E local) mới dùng AI giả. */
+export const aiRunnerOf = (env: { APP_ENV?: string; AI_MOCK?: string; AI?: unknown }): AiRunner | undefined => (useAiMock(env) ? mockAi : (env.AI as AiRunner | undefined));
