@@ -15,6 +15,7 @@ import { decodeWeightBarcode } from "../lib/weight-barcode";
 import { coverFor, coverWindowDays, groupIdsWithChildren, hardRefs } from "../services/product-meta";
 import { vnDayRangeUtc } from "../lib/time";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const productRoutes = new Hono<AppBindings>();
 
 const unitSchema = z.object({
@@ -61,9 +62,9 @@ async function loadUnits(db: D1Database, ids: number[]) {
   const { results } = await db
     .prepare(
       `SELECT product_id, unit, factor_milli AS factorMilli, barcode FROM product_units
-        WHERE product_id IN (${ids.map(() => "?").join(",")}) ORDER BY factor_milli, unit`,
+        WHERE product_id ${IN_J} ORDER BY factor_milli, unit`,
     )
-    .bind(...ids)
+    .bind(jarr(ids))
     .all<any>();
   const m = new Map<number, any[]>();
   for (const r of results) {
@@ -125,7 +126,7 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   const groupId = Number(q("groupId")) || null;
   if (groupId) {
     const gids = await groupIdsWithChildren(db, groupId);
-    where.push(`p.group_id IN (${gids.map((g) => P(g)).join(",") || "NULL"})`);
+    where.push(`p.group_id IN (SELECT value FROM json_each(${P(jarr(gids))}))`);
   }
   const active = q("active");
   if (active === "0" || active === "1") where.push(`p.active = ${P(Number(active))}`);
@@ -162,7 +163,7 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   const rawIds = c.req.query("ids");
   const ids = (rawIds ?? "").split(",").map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 100);
   if (rawIds != null && !ids.length) where.push("0");
-  if (ids.length) where.push(`p.id IN (${ids.map((i: number) => P(i)).join(",")})`);
+  if (ids.length) where.push(`p.id IN (SELECT value FROM json_each(${P(jarr(ids))}))`);
   return { where, binds, P, window, nowIso };
 }
 

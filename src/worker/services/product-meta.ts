@@ -1,6 +1,7 @@
 import { AppError } from "../lib/errors";
 import { getSettingInt } from "./settings";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /** Id nhóm + toàn bộ nhóm con (nhóm tối đa 2 cấp). */
 export async function groupIdsWithChildren(db: D1Database, groupId: number): Promise<number[]> {
   const { results } = await db.prepare(`SELECT id FROM product_groups WHERE id = ?1 OR parent_id = ?1`).bind(groupId).all<{ id: number }>();
@@ -62,18 +63,17 @@ export interface CoverInfo {
 export async function coverFor(db: D1Database, ids: number[], windowDays: number, nowIso = new Date().toISOString()): Promise<Map<number, CoverInfo>> {
   const out = new Map<number, CoverInfo>();
   if (!ids.length) return out;
-  const ph = ids.map(() => "?").join(",");
   const since = new Date(Date.parse(nowIso) - windowDays * 86400_000).toISOString();
   const { results: stock } = await db
     .prepare(
       `SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q, MIN(expires_at) exp FROM lots
-        WHERE product_id IN (${ph}) AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`,
+        WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`,
     )
-    .bind(...ids, nowIso)
+    .bind(jarr(ids), nowIso)
     .all<{ product_id: number; q: number; exp: string | null }>();
   const { results: sold } = await db
-    .prepare(`SELECT product_id, -SUM(qty_delta_milli) q FROM stock_moves WHERE product_id IN (${ph}) AND move_type = 'sale' AND at >= ? AND at <= ? GROUP BY product_id`)
-    .bind(...ids, since, nowIso)
+    .prepare(`SELECT product_id, -SUM(qty_delta_milli) q FROM stock_moves WHERE product_id ${IN_J} AND move_type = 'sale' AND at >= ? AND at <= ? GROUP BY product_id`)
+    .bind(jarr(ids), since, nowIso)
     .all<{ product_id: number; q: number }>();
   const st = new Map(stock.map((r) => [r.product_id, r]));
   const sd = new Map(sold.map((r) => [r.product_id, Math.max(0, r.q)]));

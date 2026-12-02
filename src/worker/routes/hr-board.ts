@@ -16,6 +16,7 @@ import { loadBoard, selectCellPunches, type BoardCell } from "../services/hr-boa
 import { punchFlags } from "../services/hr-timesheet";
 import { getSettingInt } from "../services/settings";
 
+import { IN_J, jarr } from "../lib/sql-in";
 type Ctx = Context<AppBindings>;
 
 const dateS = z.string().refine(isDate, "Ngày không hợp lệ (YYYY-MM-DD)");
@@ -155,8 +156,8 @@ export function registerBoardRoutes(hrRoutes: Hono<AppBindings>) {
     const hconds = [`(a.entity = 'attendance_cell' AND a.entity_id = ?)`];
     const hbind: unknown[] = [key];
     if (asg) { hconds.push(`(a.entity = 'shift_assignment' AND a.entity_id = ?)`); hbind.push(String(asg.id)); }
-    if (pIds.length) { hconds.push(`(a.entity = 'attendance_punch' AND a.entity_id IN (${pIds.map(() => "?").join(",")}))`); hbind.push(...pIds); }
-    if (iIds.length) { hconds.push(`(a.entity = 'attendance_incident' AND a.entity_id IN (${iIds.map(() => "?").join(",")}))`); hbind.push(...iIds); }
+    if (pIds.length) { hconds.push(`(a.entity = 'attendance_punch' AND a.entity_id ${IN_J})`); hbind.push(jarr(pIds)); }
+    if (iIds.length) { hconds.push(`(a.entity = 'attendance_incident' AND a.entity_id ${IN_J})`); hbind.push(jarr(iIds)); }
     const hist = (
       await db
         .prepare(`SELECT a.at, a.action, a.after_json, a.reason, u.full_name AS by_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE ${hconds.join(" OR ")} ORDER BY a.id LIMIT 200`)
@@ -232,7 +233,7 @@ export function registerBoardRoutes(hrRoutes: Hono<AppBindings>) {
       if (withAsg && new Set(targets.map((t) => t.asg!.templateId)).size > 1) throw new AppError(422, "mixed_shifts", "Chỉ chấm hàng loạt cho các ô cùng một ca");
     }
     const empIds = [...new Set(targets.map((t) => t.employeeId))];
-    const emps = new Map((await db.prepare(`SELECT id, status, hire_date, termination_date FROM employees WHERE id IN (${empIds.map(() => "?").join(",")})`).bind(...empIds).all<any>()).results.map((e) => [e.id, e]));
+    const emps = new Map((await db.prepare(`SELECT id, status, hire_date, termination_date FROM employees WHERE id ${IN_J}`).bind(jarr(empIds)).all<any>()).results.map((e) => [e.id, e]));
     for (const t of targets) {
       const e = emps.get(t.employeeId);
       if (!e) throw new AppError(422, "employee_not_found", `Nhân viên #${t.employeeId} không tồn tại`);
@@ -357,7 +358,7 @@ export function registerBoardRoutes(hrRoutes: Hono<AppBindings>) {
 
     if (stmts.length) {
       const asgIds = targets.filter((t) => t.asg).map((t) => t.asg!.id);
-      const guard = asgIds.length ? [assertStmt(db, "attendance.manual", `SELECT COUNT(*) = ? FROM shift_assignments WHERE id IN (${asgIds.map(() => "?").join(",")}) AND status = 'scheduled'`, [asgIds.length, ...asgIds])] : [];
+      const guard = asgIds.length ? [assertStmt(db, "attendance.manual", `SELECT COUNT(*) = ? FROM shift_assignments WHERE id ${IN_J} AND status = 'scheduled'`, [asgIds.length, jarr(asgIds)])] : [];
       await db.batch([...guard, ...stmts]);
     }
 

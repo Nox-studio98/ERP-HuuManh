@@ -10,6 +10,7 @@ import {
 } from "../services/customer-groups";
 import { SPEND } from "../services/customer-query";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Nhóm khách hàng (N3, N4): danh sách, mẫu gợi ý, đếm trước, tạo/sửa/xoá, chạy ngay, thành viên (đủ điều kiện / ghim tay / loại khỏi điều kiện).
  * Xem = b2b.view; ghim/loại thành viên = b2b.write; tạo/sửa/xoá/chạy nhóm = b2b.approve (vì nhóm quyết định giá).
@@ -91,7 +92,7 @@ customerGroupRoutes.post("/customer-groups/preview", requirePerm("b2b.view"), as
   const ids = await eligibleIds(db, b.rule, b.appliesTo);
   const pii = can(c.get("user").role, "customers.view_pii");
   const sample = ids.length
-    ? (await db.prepare(`SELECT id, code, name, type, phone FROM customers WHERE id IN (${ids.slice(0, 8).map(() => "?").join(",")}) ORDER BY id`).bind(...ids.slice(0, 8)).all<any>()).results
+    ? (await db.prepare(`SELECT id, code, name, type, phone FROM customers WHERE id ${IN_J} ORDER BY id`).bind(jarr(ids.slice(0, 8))).all<any>()).results
     : [];
   return c.json({ count: ids.length, sample: sample.map((r) => ({ id: r.id, code: r.code, name: r.name, type: r.type, phone: pii ? r.phone : maskPhone(r.phone, "warehouse") })) });
 });
@@ -225,7 +226,7 @@ customerGroupRoutes.get("/customer-groups/:id/members", requirePerm("b2b.view"),
   const pageIds = idList.slice(offset, offset + limit);
   const excluded = new Set((await db.prepare(`SELECT customer_id AS id FROM customer_group_exclusions WHERE group_id = ?`).bind(id).all<{ id: number }>()).results.map((r) => r.id));
   const rows = pageIds.length
-    ? (await db.prepare(`SELECT cu.id, cu.code, cu.name, cu.type, cu.phone, cu.customer_group_id AS gid, cu.group_locked AS locked, ${SPEND} AS spend FROM customers cu WHERE cu.id IN (${pageIds.map(() => "?").join(",")})`).bind(...pageIds).all<any>()).results
+    ? (await db.prepare(`SELECT cu.id, cu.code, cu.name, cu.type, cu.phone, cu.customer_group_id AS gid, cu.group_locked AS locked, ${SPEND} AS spend FROM customers cu WHERE cu.id ${IN_J}`).bind(jarr(pageIds)).all<any>()).results
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
   return c.json({
@@ -244,7 +245,7 @@ const idsBody = z.object({ customerIds: z.array(z.number().int().positive()).min
 
 async function loadCustomers(db: D1Database, ids: number[]) {
   const uniq = [...new Set(ids)];
-  const rows = (await db.prepare(`SELECT id, type, customer_group_id AS gid, group_locked AS locked, active, merged_into, anonymized_at FROM customers WHERE id IN (${uniq.map(() => "?").join(",")})`).bind(...uniq).all<any>()).results;
+  const rows = (await db.prepare(`SELECT id, type, customer_group_id AS gid, group_locked AS locked, active, merged_into, anonymized_at FROM customers WHERE id ${IN_J}`).bind(jarr(uniq)).all<any>()).results;
   if (rows.length !== uniq.length) throw new AppError(422, "customer_not_found", "Có khách không tồn tại");
   return rows;
 }
@@ -260,10 +261,10 @@ customerGroupRoutes.post("/customer-groups/:id/members", requirePerm("b2b.write"
     if (r.merged_into || r.anonymized_at) throw new AppError(422, "customer_unavailable", "Có khách đã gộp hoặc đã ẩn danh");
     if (g.applies_to !== "all" && r.type !== g.applies_to) throw new AppError(422, "group_type_mismatch", `Nhóm này chỉ áp dụng cho khách ${g.applies_to === "retail" ? "lẻ" : "sỉ"}`);
   }
-  const ph = rows.map(() => "?").join(",");
+  const rowIds = jarr(rows.map((r) => r.id));
   await db.batch([
-    db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = 1, version = version + 1 WHERE id IN (${ph})`).bind(id, ...rows.map((r) => r.id)),
-    db.prepare(`DELETE FROM customer_group_exclusions WHERE group_id = ? AND customer_id IN (${ph})`).bind(id, ...rows.map((r) => r.id)),
+    db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = 1, version = version + 1 WHERE id ${IN_J}`).bind(id, rowIds),
+    db.prepare(`DELETE FROM customer_group_exclusions WHERE group_id = ? AND customer_id ${IN_J}`).bind(id, rowIds),
     ...rows.map((r) => auditStmt(c, { action: "customer.group_change", entity: "customer", entityId: r.id, before: { customerGroupId: r.gid, locked: !!r.locked }, after: { customerGroupId: id, locked: true }, reason: `Thêm thủ công vào nhóm "${g.name}"` })),
   ]);
   return c.json({ updated: rows.length });
@@ -321,9 +322,8 @@ customerGroupRoutes.post("/customer-groups/:id/members/restore", requirePerm("b2
   const id = idOf(c.req.param("id"));
   await loadGroup(db, id);
   const b = await parseBody(c, idsBody);
-  const ph = b.customerIds.map(() => "?").join(",");
   const r = await db.batch([
-    db.prepare(`DELETE FROM customer_group_exclusions WHERE group_id = ? AND customer_id IN (${ph})`).bind(id, ...b.customerIds),
+    db.prepare(`DELETE FROM customer_group_exclusions WHERE group_id = ? AND customer_id ${IN_J}`).bind(id, jarr(b.customerIds)),
     auditStmt(c, { action: "customer_group.restore", entity: "customer_group", entityId: id, after: { customerIds: b.customerIds } }),
   ]);
   return c.json({ restored: r[0].meta.changes });

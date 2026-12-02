@@ -9,6 +9,7 @@ import { assertStmt } from "./guard";
 import { normName } from "./sheet-parse";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Lô nhiều đơn sỉ (mỗi chi nhánh một đơn) — docs/ZALO-ORDER.md mục 9.
  *
@@ -46,9 +47,9 @@ export async function branchDuplicates(db: D1Database, customerId: number, deliv
     .prepare(
       `SELECT o.address_id, o.id, o.code, o.status, o.total FROM orders o
         WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.delivery_date = ? AND o.status IN ('draft','new','confirmed','preparing')
-          AND o.address_id IN (${addressIds.map(() => "?").join(",")}) ORDER BY o.id`,
+          AND o.address_id ${IN_J} ORDER BY o.id`,
     )
-    .bind(customerId, deliveryDate, ...addressIds)
+    .bind(customerId, deliveryDate, jarr(addressIds))
     .all<any>();
   return results.map((r) => ({ addressId: r.address_id as number, orderId: r.id as number, orderCode: r.code as string, status: r.status as string, total: r.total as number }));
 }

@@ -7,6 +7,7 @@ import { vnDate } from "../lib/time";
 import { addDays, eachDate, hrSettings, minutesBetween, periodOf, vnRangeUtc } from "./hr-common";
 import { MAX_SHIFT_MINUTES, computeTimesheetLive, type TsCell, type Timesheet } from "./hr-timesheet";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export type CellStatus = "on_time" | "late_early" | "incomplete" | "not_yet" | "leave" | "auto" | "upcoming" | "working";
 
 export interface BoardCell {
@@ -88,7 +89,7 @@ export async function loadBoard(db: D1Database, o: BoardOpts): Promise<BoardResu
   const params: unknown[] = [to, from];
   if (o.employeeIds) {
     if (!o.employeeIds.length) conds.push("0");
-    else { conds.push(`e.id IN (${o.employeeIds.map(() => "?").join(",")})`); params.push(...o.employeeIds); }
+    else { conds.push(`e.id ${IN_J}`); params.push(jarr(o.employeeIds)); }
   } else {
     if (o.storeId) { conds.push(`e.store_id = ?`); params.push(o.storeId); }
     if (o.q?.trim()) { conds.push(`(e.full_name LIKE ? ESCAPE '\\' OR e.code LIKE ? ESCAPE '\\')`); params.push(escLike(o.q), escLike(o.q)); }
