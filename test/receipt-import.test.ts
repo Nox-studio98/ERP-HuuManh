@@ -243,3 +243,13 @@ describe("ảnh hoá đơn NCC (AI mock) + hạn mức", () => {
     } finally { off(); e.AI = undefined; }
   });
 });
+
+describe("sửa phiếu nháp có dòng đơn vị quy đổi", () => {
+  it("GET /purchase-receipts/:id trả factorMilli của đơn vị dòng (1 thùng = 10 kg → 10000) để màn sửa hiện đúng số lượng", async () => {
+    const d = (await api("warehouse", "POST", "/api/v1/stock-docs", { type: "receipt", locationId: 1, supplierId: 7001 })).body;
+    const l = await api("warehouse", "POST", `/api/v1/stock-docs/${d.id}/lines`, { productId: 7101, unit: "thùng", qty: 2, unitCost: 170000, expiresAt: "2026-12-30" });
+    expect(l.status).toBe(201);
+    const r = (await api("warehouse", "GET", `/api/v1/purchase-receipts/${d.id}`)).body;
+    expect(r.lines[0]).toMatchObject({ unit: "thùng", qtyMilli: 20000, factorMilli: 10000 });
+  });
+});

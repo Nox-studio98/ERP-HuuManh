@@ -210,8 +210,8 @@ export function Meta({ children }: { children: ReactNode }) {
  *  Điện thoại (≤ 768px): toàn màn hình (quy tắc `dialog.astryx-dialog[data-variant="fullscreen"]` trong app.css),
  *  vùng nội dung cuộn riêng, CHÂN DÍNH chứa các nút (nút chính luôn thấy), như phiếu nhập / nhận hàng theo PO.
  *  `actions`: các nút (Đóng trước, nút chính sau), truyền dưới dạng fragment. */
-export function FormDialog({ title, subtitle, width, onClose, actions, children, purpose = "form" }: { title: ReactNode; subtitle?: string; width: number; onClose: () => void; actions: ReactNode; children: ReactNode; purpose?: "form" | "info" }) {
-  const compact = useCompact();
+export function FormDialog({ title, subtitle, width, onClose, actions, children, purpose = "form", fullscreen }: { title: ReactNode; subtitle?: string; width: number; onClose: () => void; actions: ReactNode; children: ReactNode; purpose?: "form" | "info"; fullscreen?: boolean }) {
+  const compact = useCompact() || !!fullscreen; // fullscreen: toàn màn hình + chân dính cả ở máy tính (màn có bảng rộng)
   const close = (o: boolean) => { if (!o) onClose(); };
   if (!compact) return (
     <Dialog isOpen onOpenChange={close} width={width} purpose={purpose}>

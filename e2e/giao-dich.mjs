@@ -1,7 +1,8 @@
 // E2E nhóm Giao dịch (Mua hàng + NCC): Nhập hàng (danh sách, tạo phiếu, ghi sổ), Trả hàng nhập, Hoá đơn đầu vào, Mua dịch vụ, Nhà cung cấp.
 // Chạy: BASE=http://localhost:9681 [SHOTS=0] [OUT=/thư/mục/ảnh] node e2e/giao-dich.mjs   (cần DB mới dựng bằng scripts/e2e-db.sh, có seed/seed*.sql)
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +34,7 @@ function watch(page, who) {
   });
 }
 const browser = await chromium.launch();
-const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
+const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF ?? 1), serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
 const mobile = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" };
 async function newPage(opts, who) {
   const ctx = await browser.newContext(opts);
@@ -134,6 +135,65 @@ try {
     await toastOf(pg, /Đã ghi sổ/);
     ok("ghi sổ phiếu nhập từ giao diện");
     if (!compact) await pg.getByText(`HD-UI-${RUN}-${tag}`).first().waitFor();
+
+    step(`Nhập dòng vào phiếu: CSV + ảnh hoá đơn (AI giả) rồi ghi sổ @${tag}`);
+    {
+      // cần server chạy với AI_MOCK=1 (AI_MOCK=1 bash scripts/e2e-db.sh ...)
+      const info = (await J(pg, "GET", "/purchase-receipts/import-lines/info")).body;
+      assert(info.columns.length >= 6 && info.ai.configured, "API info trả cột nhập dòng và AI đã bật (AI_MOCK)");
+      const csvPath = join(tmpdir(), `nhap-dong-${RUN}-${tag}.csv`);
+      writeFileSync(csvPath, "\uFEFF" + ["Mã hàng,Tên hàng,Số lượng,Đơn vị,Đơn giá nhập,Chiết khấu,HSD", `${pA.sku},,2,${pA.baseUnit},119000,,`, `,${pB.name},1.5,${pB.baseUnit},87000,5%,31/12/2027`, ",Mặt hàng chưa từng có,3,kg,10000,,"].join("\r\n"));
+      const imgPath = join(tmpdir(), `hoa-don-${RUN}-${tag}.png`);
+      {
+        const ip = await o.ctx.newPage();
+        await ip.setViewportSize({ width: 560, height: 360 });
+        await ip.setContent("<body style='font:16px sans-serif;padding:16px'><h3>HOÁ ĐƠN BÁN HÀNG</h3><table border=1 cellpadding=6 style='border-collapse:collapse'><tr><th>Tên hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th></tr><tr><td>Cà rốt</td><td>kg</td><td>20</td><td>18.000</td></tr><tr><td>Cà chua</td><td>kg</td><td>15</td><td>22.000</td></tr><tr><td>Dưa leo</td><td>kg</td><td>10</td><td>15.000</td></tr></table><p>Tổng: 1.000.000</p></body>");
+        await ip.screenshot({ path: imgPath });
+        await ip.close();
+      }
+      await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
+      await pg.getByText("Thông tin phiếu").first().waitFor();
+      await pick(pg, "Chọn nhà cung cấp", s2.name);
+      await pg.getByTestId("nhap-dong").click();
+      await pg.getByText("Từ Excel/CSV, bảng dán hoặc ảnh hoá đơn nhà cung cấp").waitFor();
+      await shot(pg, `nhap-dong-nguon-${tag}.png`);
+      // 1) CSV
+      await pg.locator("input[type=file]").last().setInputFiles(csvPath);
+      await pg.getByText("sẵn sàng").first().waitFor();
+      assert(await pg.getByText("Chưa khớp").count() > 0, "dòng 'Mặt hàng chưa từng có' báo Chưa khớp");
+      assert(await pg.getByText(/Thêm \d+ dòng/).count() > 0, "nút thêm dòng hiện số dòng đã chọn");
+      await pg.getByRole("button", { name: /Bỏ dòng 4/ }).first().click();
+      await pg.getByRole("button", { name: /Thêm 2 dòng/ }).click();
+      await toastOf(pg, /Đã thêm 2 dòng nháp/);
+      assert(await pg.getByRole("spinbutton", { name: /Đơn giá nhập/ }).count() >= 2, "2 dòng từ CSV nằm trong phiếu");
+      ok("nhập 2 dòng từ CSV (1 dòng không khớp đã bỏ)");
+      // 2) ảnh
+      await pg.getByTestId("nhap-dong").click();
+      await pg.getByText("Ảnh hoá đơn", { exact: true }).first().click();
+      await pg.locator("input[type=file]").last().setInputFiles(imgPath);
+      await pg.getByText(/lệch tổng/).first().waitFor();
+      assert(await pg.getByText("Đoán — xem lại").count() > 0, "tên sai chính tả được đoán và yêu cầu xem lại");
+      assert(await pg.getByText("Chưa khớp").count() > 0, "dòng lạ báo Chưa khớp");
+      await shot(pg, `nhap-dong-duyet-${tag}.png`);
+      await pg.getByRole("button", { name: /Bỏ dòng 5/ }).first().click();
+      await pg.getByLabel("Thêm dòng 4").check();
+      await pg.getByRole("button", { name: /Thêm 4 dòng/ }).click();
+      await toastOf(pg, /Đã thêm 4 dòng nháp/);
+      assert((await pg.getByLabel("Số hoá đơn NCC").inputValue()) === "HD-0420", "số HĐ trên ảnh được điền vào phiếu (đang để trống)");
+      const ref = `HD-ND-${RUN}-${tag}`;
+      await pg.getByLabel("Số hoá đơn NCC").fill(ref);
+      await shot(pg, `nhap-dong-phieu-${tag}.png`);
+      await pg.getByRole("button", { name: "Ghi sổ" }).click();
+      await toastOf(pg, /Đã ghi sổ/);
+      const doc = ((await J(pg, "GET", `/purchase-receipts?q=${encodeURIComponent(ref)}`)).body.items ?? [])[0];
+      assert(doc, "phiếu nhập từ import đã ghi sổ");
+      const det = (await J(pg, "GET", `/purchase-receipts/${doc.id}`)).body;
+      assert(det.status === "posted" && det.lines.length === 6, `phiếu ghi sổ có 6 dòng (CSV 2 + ảnh 4), có ${det.lines.length}`);
+      const carrot = det.lines.find((l) => l.sku === "CA-ROT");
+      assert(carrot && carrot.qtyMilli === 20000 && carrot.unitCost === 18000, "dòng Cà rốt từ ảnh: 20 kg × 18.000");
+      const ex = det.lines.find((l) => l.productName === "Dưa leo");
+      assert(ex && String(ex.expiresAt ?? "").startsWith("2026-12-10"), "HSD từ ảnh được giữ");
+    }
 
     step(`Nhập hàng: trùng số hoá đơn bị chặn @${tag}`);
     await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
