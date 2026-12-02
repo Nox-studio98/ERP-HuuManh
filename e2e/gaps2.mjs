@@ -115,7 +115,7 @@ try {
   await page.getByRole("button", { name: "Bảng giá", exact: true }).first().click();
   const d3 = dlg();
   await d3.getByLabel("Tên bảng giá").fill(`Sỉ E2E ${RUN}`);
-  await d3.getByRole("tab", { name: "Phạm vi áp dụng" }).click();
+  await d3.locator('[data-tab-value="scope"]').click();
   await d3.getByRole("radio", { name: "Nhóm khách hàng cụ thể" }).click();
   await d3.getByRole("combobox", { name: "Nhóm khách hàng" }).click();
   await page.getByRole("option").first().click();
@@ -131,10 +131,10 @@ try {
   await toastOk(/Đã tạo bảng giá/);
   await page.getByRole("button", { name: `Sửa bảng giá Sỉ E2E ${RUN}` }).first().click(); // bảng mới được chọn sẵn trong lưới
   const d4 = dlg();
-  await d4.getByRole("tab", { name: "Phạm vi áp dụng" }).click();
+  await d4.locator('[data-tab-value="scope"]').click();
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).fill("55");
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).blur();
-  await d4.getByRole("tab", { name: "Thông tin" }).click();
+  await d4.locator('[data-tab-value="info"]').click();
   await d4.getByRole("radio", { name: "Chưa áp dụng" }).click();
   await btn(d4, "Lưu").click();
   await toastOk(/Đã lưu bảng giá/);

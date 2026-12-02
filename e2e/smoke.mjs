@@ -178,7 +178,8 @@ try {
   // ============ 4. Giá ============
   step("Chủ kiểm tra giá hiện hành, đổi giá Dưa lưới, xem lịch sử giá");
   await go(o.page, "/prices");
-  await o.page.getByLabel("Tìm theo mã, tên hàng").fill("Dưa lưới");
+  await o.page.getByLabel("Tìm theo mã, tên hàng").fill("Dưa lưới Đài Loan");
+  await o.page.getByText("Dưa lưới Đài Loan", { exact: true }).first().waitFor();
   const priceBtn = o.page.getByRole("button", { name: /^Giá chung: / }).first(); // thẻ hàng ở điện thoại: nút giá của Bảng giá chung
   await priceBtn.waitFor();
   const cur = parseInt((await priceBtn.getAttribute("aria-label")).replace(/\D/g, ""), 10);

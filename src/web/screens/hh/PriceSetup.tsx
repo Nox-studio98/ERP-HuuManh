@@ -65,7 +65,7 @@ export default function PriceSetup() {
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState(20);
   const [data, setData] = useState<Grid | null>(null), [err, setErr] = useState(false), [rev, setRev] = useState(0);
   const [groups, setGroups] = useState<Group[]>([]);
-  const [cols, setCols] = useState<string[]>(["cost", "last", "common"]);
+  const [cols, setCols] = useState<string[]>(["cost", "common"]);
   const [dlg, setDlg] = useState<{ pl: PriceList | null } | null>(null);
   const [formula, setFormula] = useState<PriceList | null>(null), [groupAdd, setGroupAdd] = useState<PriceList | null>(null), [imp, setImp] = useState(false);
   const [blocked, setBlocked] = useState<{ listId: number; items: any[]; note: string; payload: any } | null>(null);
@@ -248,7 +248,7 @@ export default function PriceSetup() {
         {lists.map((l) => <Button key={l.id} size="sm" variant="secondary" label={l.name} icon={<Icon icon={Pencil} />} aria-label={`Sửa bảng giá ${l.name}`} onClick={() => openEdit(l)} />)}
         {canWrite ? <Button size="sm" variant="primary" label="Bảng giá" icon={<Icon icon={Plus} />} onClick={() => setDlg({ pl: null })} /> : null}
       </HStack>
-      <Collapsible trigger={<Text weight="semibold" size="sm">Lọc theo nhóm hàng</Text>}>
+      <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold" size="sm">Lọc theo nhóm hàng</Text>}>
         <VStack gap={3} paddingBlockStart={2}>
           <Selector label="Nhóm hàng" hasClear hasSearch value={groupId} onChange={(v: string | null) => { setGroupId(v); setPage(1); }} options={groupOptions(groups)} placeholder="Tất cả" />
           {lists.length ? <Selector label="Hiển thị hàng" value={scope} onChange={(v: string) => { setScope(v); setPage(1); }} options={[{ value: "all", label: "Tất cả hàng" }, { value: "in", label: "Đã có trong bảng giá" }, { value: "out", label: "Chưa có trong bảng giá" }]} /> : null}
@@ -346,7 +346,7 @@ function PriceLine({ label, value, low, locked, onClick }: { label: string; valu
   return (
     <HStack gap={2} vAlign="center" hAlign="between">
       <Text type="supporting" size="sm" maxLines={1}>{label}{locked ? " (tự tính)" : ""}</Text>
-      <Button size="sm" variant={value == null ? "secondary" : "ghost"} label={value == null ? "Chưa có giá" : vnd(value)} isDisabled={!onClick} onClick={onClick} icon={value == null ? <Icon icon={Plus} /> : undefined} endContent={value != null && onClick && !locked ? <Icon icon={Pencil} /> : undefined} aria-label={`${label}: ${value == null ? "chưa có giá" : vnd(value)}`} />
+      <Button size="sm" variant={value == null ? "secondary" : "ghost"} label={value == null ? "Thêm giá" : vnd(value)} isDisabled={!onClick} onClick={onClick} icon={value == null ? <Icon icon={Plus} /> : undefined} endContent={value != null && onClick && !locked ? <Icon icon={Pencil} /> : undefined} aria-label={`${label}: ${value == null ? "chưa có giá" : vnd(value)}`} />
       {low ? <Num tone="red">!</Num> : null}
     </HStack>
   );
