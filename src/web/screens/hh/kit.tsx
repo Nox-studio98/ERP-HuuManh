@@ -66,18 +66,29 @@ export function StatRow({ children }: { children: ReactNode }) {
 }
 
 const st = stylex.create({
+  bar: { position: "sticky", insetBlockEnd: 0, zIndex: 5, backgroundColor: colorVars["--color-background-surface"] },
   body: { flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: "auto" },
   foot: { flexShrink: 0 },
 });
 
 /** Hộp thoại có đầu, thân cuộn, chân nút. */
 export function Modal({ title, subtitle, width = 640, footer, children, onClose }: { title: string; subtitle?: string; width?: number; footer: ReactNode; children: ReactNode; onClose: () => void }) {
+  const narrow = useNarrow(); // điện thoại: toàn màn hình, chân nút dính đáy
   return (
-    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={width} maxHeight="94dvh">
+    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={width} maxHeight="94dvh" variant={narrow ? "fullscreen" : "standard"}>
       <DialogHeader title={title} subtitle={subtitle} onOpenChange={(o) => !o && onClose()} />
       <VStack gap={0} xstyle={st.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
       <VStack gap={0} xstyle={st.foot}><Divider /><Section variant="transparent" padding={3}><HStack gap={2} hAlign="end" wrap="wrap">{footer}</HStack></Section></VStack>
     </Dialog>
+  );
+}
+
+/** Thanh hành động dính đáy màn hình (chọn nhiều trên điện thoại). */
+export function StickyBar({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <VStack gap={0} xstyle={st.bar} role="region" aria-label={label}>
+      <Divider /><Section variant="transparent" padding={3}><VStack gap={2}>{children}</VStack></Section>
+    </VStack>
   );
 }
 

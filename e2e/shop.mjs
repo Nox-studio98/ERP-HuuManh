@@ -119,7 +119,7 @@ async function setupData() {
   // tồn kho: nhập lô cho các sản phẩm dùng trong kịch bản
   const exp = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   const doc = await erp("POST", "/stock-docs", { type: "receipt", locationId: 1, supplierId: 1 });
-  const stock = [[1, "kg"], [2, "kg"], [3, "kg"], [4, "kg"], [6, "kg"], [11, "kg"], [16, "trai"]];
+  const stock = [[1, "kg"], [2, "kg"], [3, "kg"], [4, "kg"], [6, "kg"], [11, "kg"], [16, "trai"], [9608, "kg"]];
   for (const [pid, unit] of stock) await erp("POST", `/stock-docs/${doc.id}/lines`, { productId: pid, unit, qty: 60, unitCost: 40000, expiresAt: exp });
   await erp("POST", `/stock-docs/${doc.id}/post`, {});
   ok(`đã nhập kho ${stock.length} mặt hàng (qua ERP)`);
@@ -408,7 +408,7 @@ try {
 
   step("Đơn của khách đăng nhập (địa chỉ đã lưu) → lịch sử → mua lại");
   await addFromProduct(page, "cam-my", "1");
-  await addFromProduct(page, "xoai-cat-hoa-loc", "1");
+  await addFromProduct(page, "ca-rot", "1");
   await page.goto(SHOP + "/thanh-toan");
   await page.getByText("88 Điện Biên Phủ").first().waitFor();
   await pickSlot(page);

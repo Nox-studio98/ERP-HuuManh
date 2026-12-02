@@ -160,7 +160,7 @@ export function QuickBody({ p, groupName, tab: tab0 = "info", actions, onClose }
   return (
     <VStack gap={3} padding={4}>
       <QuickHead p={p} groupName={groupName} onClose={onClose} />
-      <TabList value={tab} onChange={(v: string) => setTab(v as QTab)} hasDivider>
+      <TabList value={tab} onChange={(v: string) => setTab(v as QTab)} hasDivider overflow="scroll">
         <Tab value="info" label="Thông tin" />
         {!service ? <Tab value="stock" label="Tồn kho" /> : null}
         {!service && can("inventory.view") ? <Tab value="lots" label="Lô – HSD" /> : null}
