@@ -169,7 +169,7 @@ try {
       ok("nhập 2 dòng từ CSV (1 dòng không khớp đã bỏ)");
       // 2) ảnh
       await pg.getByTestId("nhap-dong").click();
-      await pg.getByText("Ảnh hoá đơn", { exact: true }).first().click();
+      await pg.getByText(compact ? "Ảnh" : "Ảnh hoá đơn", { exact: true }).first().click();
       await pg.locator("input[type=file]").last().setInputFiles(imgPath);
       await pg.getByText(/lệch tổng/).first().waitFor();
       assert(await pg.getByText("Đoán — xem lại").count() > 0, "tên sai chính tả được đoán và yêu cầu xem lại");
