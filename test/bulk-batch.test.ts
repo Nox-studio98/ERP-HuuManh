@@ -202,6 +202,55 @@ describe("POST /b2b/orders/batch", () => {
   });
 });
 
+describe("lô từ màn tạo đơn sỉ (nhiều tab chi nhánh): thuế, chiết khấu, ghi chú, khung giờ", () => {
+  it("mỗi đơn mang thuế / chiết khấu dòng / ghi chú dòng / chiết khấu cả đơn + lý do / khung giờ; giá vẫn do server tính", async () => {
+    const c = await chain("Chuỗi M1", ["Xã Đàn", "Láng Hạ"]);
+    const b = body(c, {
+      orders: [
+        { addressId: c.addr["Xã Đàn"], deliveryWindow: "05:00-06:00", note: "Giao cổng sau", orderDiscount: 10_000, discountReason: "Khách thân",
+          lines: [{ productId: 910, unit: "kg", qty: 2, vatRateBp: 800, discountBp: 1000, note: "Chín vừa" }, { productId: 911, unit: "kg", qty: 10, vatRateBp: null }] },
+        { addressId: c.addr["Láng Hạ"], lines: [{ productId: 910, unit: "kg", qty: 1 }] },
+      ],
+    });
+    const r = await post(b, "owner");
+    expect(r.status).toBe(201);
+    const o1 = r.body.orders.find((o: any) => o.addressId === c.addr["Xã Đàn"]);
+    const row = await db().prepare(`SELECT note, delivery_window w, discount_reason dr, discount d, subtotal st, total t FROM orders WHERE id = ?`).bind(o1.id).first<any>();
+    expect(row.note).toBe("Giao cổng sau"); expect(row.w).toBe("05:00-06:00"); expect(row.dr).toBe("Khách thân");
+    // 2 kg × 50.000 = 100.000, CK 10% = 10.000 → 90.000; + 10 kg × 10.000 = 100.000 (KCT); chiết khấu cả đơn 10.000 chia theo tỷ lệ
+    expect(row.d).toBe(10_000 + 10_000);
+    const ls = (await db().prepare(`SELECT product_id p, vat_rate_bp v, note n, unit_price up FROM order_lines WHERE order_id = ? ORDER BY product_id`).bind(o1.id).all<any>()).results;
+    expect(ls[0]).toMatchObject({ p: 910, v: 800, n: "Chín vừa", up: 50_000 });
+    expect(ls[1]).toMatchObject({ p: 911, v: -1, up: 10_000 });
+    expect(row.t).toBe(row.st + (await db().prepare(`SELECT SUM(vat_amount) v FROM order_lines WHERE order_id = ?`).bind(o1.id).first<any>()).v);
+  });
+
+  it("chiết khấu thiếu lý do / khung giờ lạ → 422 kèm addressId của đơn lỗi, cả lô không tạo", async () => {
+    const c = await chain("Chuỗi M2", ["Xã Đàn", "Láng Hạ"]);
+    const count = async () => (await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<{ n: number }>())!.n;
+    const bad = body(c, { orders: [
+      { addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 1 }] },
+      { addressId: c.addr["Láng Hạ"], lines: [{ productId: 910, unit: "kg", qty: 1, discountBp: 500 }] },
+    ] });
+    const r = await post(bad, "owner");
+    expect(r.status).toBe(422);
+    expect(r.body.error.code).toBe("discount_reason_required");
+    expect(r.body.error.details.addressId).toBe(c.addr["Láng Hạ"]);
+    const w = body(c, { orders: [{ addressId: c.addr["Xã Đàn"], deliveryWindow: "03:00-04:00", lines: [{ productId: 910, unit: "kg", qty: 1 }] }] });
+    const r2 = await post(w, "owner");
+    expect(r2.body.error.code).toBe("invalid_delivery_window");
+    expect(r2.body.error.details.addressId).toBe(c.addr["Xã Đàn"]);
+    expect(await count()).toBe(0);
+  });
+
+  it("client vẫn không đưa được giá vào lô (unitPrice bị bỏ)", async () => {
+    const c = await chain("Chuỗi M3", ["Xã Đàn", "Láng Hạ"]);
+    const r = await post(body(c, { orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 1, unitPrice: 1 }] }] }), "owner");
+    expect(r.status).toBe(201);
+    expect(r.body.total).toBe(50_000); // đúng giá bảng giá, không phải 1
+  });
+});
+
 describe("danh sách / chi tiết / huỷ lô", () => {
   it("liệt kê, xem chi tiết và huỷ cả lô: nhả giữ tồn, đơn thành cancelled", async () => {
     const c = await chain("Chuỗi J", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);

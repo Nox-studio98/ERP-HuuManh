@@ -1,5 +1,5 @@
 import type { Ctx } from "./b2b-orders";
-import { cancelOrderStmts, confirmOrderFlow, DATE_RE, loadCustomerForOrder, orderInsertStmts, orderTotals, priceLines, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
+import { assertDeliveryWindow, assertDiscountAllowed, cancelOrderStmts, confirmOrderFlow, DATE_RE, spreadOrderDiscount, loadCustomerForOrder, orderInsertStmts, orderTotals, priceLines, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
 import { AppError, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
@@ -22,7 +22,12 @@ import { IN_J, jarr } from "../lib/sql-in";
 export const BATCH_MAX_ORDERS = 60;
 export const BATCH_MAX_LINES = 2000;
 
-export interface BatchOrderIn { addressId: number; lines: { productId: number; unit: string; qty: number }[] }
+export interface BatchOrderIn {
+  addressId: number;
+  lines: { productId: number; unit: string; qty: number; vatRateBp?: number | null; discountBp?: number; note?: string | null }[];
+  /** Màn tạo đơn sỉ (Lưu tất cả): từng đơn có khung giờ, ghi chú, chiết khấu cả đơn + lý do như đơn lẻ. */
+  deliveryWindow?: string; note?: string; orderDiscount?: number; discountReason?: string;
+}
 export interface BatchInput {
   customerId: number;
   deliveryDate: string;
@@ -54,14 +59,14 @@ export async function branchDuplicates(db: D1Database, customerId: number, deliv
   return results.map((r) => ({ addressId: r.address_id as number, orderId: r.id as number, orderCode: r.code as string, status: r.status as string, total: r.total as number }));
 }
 
-/** Cộng dồn các dòng cùng sản phẩm + đơn vị trong một đơn. */
+/** Cộng dồn các dòng giống hệt nhau (cùng sản phẩm, đơn vị, thuế, chiết khấu, ghi chú) trong một đơn. */
 function mergeLines(lines: BatchOrderIn["lines"]): LineIn[] {
   const m = new Map<string, LineIn>();
   for (const l of lines) {
-    const k = `${l.productId}|${l.unit}`;
+    const k = `${l.productId}|${l.unit}|${l.vatRateBp ?? "d"}|${l.discountBp ?? 0}|${l.note?.trim() ?? ""}`;
     const cur = m.get(k);
     if (cur) cur.qty = Math.round((cur.qty + l.qty) * 1000) / 1000;
-    else m.set(k, { productId: l.productId, unit: l.unit, qty: l.qty });
+    else m.set(k, { productId: l.productId, unit: l.unit, qty: l.qty, ...(l.vatRateBp !== undefined ? { vatRateBp: l.vatRateBp } : {}), ...(l.discountBp ? { discountBp: l.discountBp } : {}), ...(l.note?.trim() ? { note: l.note.trim() } : {}) });
   }
   return [...m.values()];
 }
@@ -128,11 +133,19 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   }
 
   // giá + quy đổi tính ở server như đơn sỉ thường (priceLines); không nhận giá từ client
-  const priced: { addressId: number; items: PricedLine[]; total: number; subtotal: number }[] = [];
+  // Một đơn lỗi (giá, chiết khấu, khung giờ…) làm hỏng cả lô, nhưng lỗi nói rõ chi nhánh nào để màn tạo đơn nhảy đúng tab.
+  const priced: { addressId: number; items: PricedLine[]; total: number; subtotal: number; note?: string; deliveryWindow?: string; discountReason?: string }[] = [];
   for (const o of orders) {
-    const items = await priceLines(c, customer, mergeLines(o.lines));
-    const t = orderTotals(items);
-    priced.push({ addressId: o.addressId, items, total: t.total, subtotal: t.subtotal });
+    try {
+      await assertDeliveryWindow(db, o.deliveryWindow);
+      const items = spreadOrderDiscount(await priceLines(c, customer, mergeLines(o.lines)), o.orderDiscount ?? 0);
+      await assertDiscountAllowed(c, items, o.discountReason);
+      const t = orderTotals(items);
+      priced.push({ addressId: o.addressId, items, total: t.total, subtotal: t.subtotal, note: o.note, deliveryWindow: o.deliveryWindow, discountReason: o.discountReason });
+    } catch (e) {
+      if (e instanceof AppError) throw new AppError(e.status, e.code, e.message, { ...((e.details as object) ?? {}), addressId: o.addressId });
+      throw e;
+    }
   }
   const batchTotal = priced.reduce((s, p) => s + p.total, 0);
 
@@ -142,7 +155,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
 
   const batchId = await nextCode(db, "LO");
   const storeId = await storeIdOf(c);
-  const coded = [] as { code: string; clientUuid: string; addressId: number; total: number; subtotal: number; items: PricedLine[] }[];
+  const coded = [] as { code: string; clientUuid: string; addressId: number; total: number; subtotal: number; items: PricedLine[]; note?: string; deliveryWindow?: string; discountReason?: string }[];
   for (const p of priced) coded.push({ code: await nextCode(db, "DS"), clientUuid: `${input.clientUuid}:${p.addressId}`, ...p });
 
   const stmts: D1PreparedStatement[] = [];
@@ -169,6 +182,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
       ...orderInsertStmts(db, {
         code: o.code, clientUuid: o.clientUuid, storeId, customerId: input.customerId, total: o.total, subtotal: o.subtotal, userId: user.id,
         addressId: o.addressId, deliveryDate: input.deliveryDate, importBatchId: batchId, items: o.items,
+        note: o.note, deliveryWindow: o.deliveryWindow, discountReason: o.discountReason,
       }),
     );
   const remember = input.columnsToRemember ?? [];
