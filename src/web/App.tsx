@@ -13,6 +13,7 @@ import { Apple, BadgePercent, FileInput, Inbox, SlidersHorizontal, PackagePlus, 
 import { Badge as AxBadge } from "@astryxdesign/core/Badge";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
 
 const Dashboard = lazy(() => import("./screens/Dashboard"));
 const Pos = lazy(() => import("./screens/Pos"));
@@ -70,28 +71,28 @@ const SalesReports = lazy(() => import("./screens/SalesReports"));
 const HrCommission = lazy(() => import("./screens/hr/Commission"));
 
 type Nav = { path: string; label: string; icon: ReactNode; perms: string[]; el: ReactNode; hidden?: boolean; group?: string; pri?: number };
-const G = { buy: "Giao dịch", retail: "Bán lẻ", cust: "Khách hàng", stock: "Kho & hàng", b2b: "Bán sỉ", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự" };
-const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.buy, G.b2b, G.online, G.fin, G.hr, G.admin];
+const G = { buy: "Giao dịch", retail: "Bán lẻ", cust: "Đối tác", stock: "Kho & hàng", b2b: "Bán sỉ", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự", report: "Báo cáo" };
+const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.buy, G.b2b, G.online, G.fin, G.report, G.hr, G.admin];
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
   { path: "/pos", label: "Bán hàng", group: G.retail, pri: 1, perms: ["pos.sell"], icon: <ShoppingCart size={20} />, el: <Pos /> },
-  { path: "/orders", label: "Đơn hàng", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
+  { path: "/orders", label: "Hoá đơn", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
   { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <KhachHangRouter /> },
   { path: "/customer-groups", label: "Nhóm khách hàng", group: G.cust, perms: ["b2b.view"], icon: <Layers size={20} />, el: <NhomRouter /> },
   // Lối tắt quen thuộc: chuyển về màn gộp /khach-hang
-  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, perms: ["b2b.view"], icon: <User size={20} />, el: <Redirect kind="retail" /> },
+  { path: "/retail-customers", label: "Khách lẻ", group: G.cust, hidden: true, perms: ["b2b.view"], icon: <User size={20} />, el: <Redirect kind="retail" /> },
   { path: "/inventory", label: "Kho", group: G.stock, pri: 4, perms: ["inventory.view"], icon: <Boxes size={20} />, el: <Inventory /> },
   { path: "/products", label: "Hàng hoá", group: G.stock, perms: ["inventory.view"], icon: <Apple size={20} />, el: <Products /> },
-  { path: "/import", label: "Nhập Excel", group: G.stock, perms: ["products.write", "b2b.write", "inventory.write"], icon: <Upload size={20} />, el: <Import /> },
-  { path: "/prices", label: "Giá", group: G.stock, perms: ["prices.view_sell"], icon: <BadgePercent size={20} />, el: <Prices /> },
+  { path: "/import", label: "Nhập Excel", group: G.stock, hidden: true, perms: ["products.write", "b2b.write", "inventory.write"], icon: <Upload size={20} />, el: <Import /> },
+  { path: "/prices", label: "Thiết lập giá", group: G.stock, perms: ["prices.view_sell"], icon: <BadgePercent size={20} />, el: <Prices /> },
   { path: "/nhap-hang", label: "Nhập hàng", group: G.buy, pri: 4, perms: ["inventory.view"], icon: <PackagePlus size={20} />, el: <NhapHang /> },
   { path: "/tra-hang-nhap", label: "Trả hàng nhập", group: G.buy, perms: ["inventory.view"], icon: <Undo2 size={20} />, el: <TraHangNhap /> },
   { path: "/purchase-invoices", label: "Hoá đơn đầu vào", group: G.buy, perms: ["reports.view"], icon: <FileInput size={20} />, el: <HoaDonDauVao /> },
   { path: "/service-purchases", label: "Mua dịch vụ", group: G.buy, perms: ["debt.view"], icon: <Receipt size={20} />, el: <MuaDichVu /> },
   { path: "/ncc-inbox", label: "Từ nhà cung cấp", group: G.buy, perms: ["purchasing.view"], icon: <Inbox size={20} />, el: <TuNcc /> },
   { path: "/purchase-settings", label: "Cài đặt mua hàng", group: G.buy, perms: ["purchasing.approve", "settings.view"], icon: <SlidersHorizontal size={20} />, el: <CaiDatMuaHang /> },
-  { path: "/suppliers", label: "Nhà cung cấp", group: G.buy, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
-  { path: "/customers", label: "Khách sỉ", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
+  { path: "/suppliers", label: "Nhà cung cấp", group: G.cust, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
+  { path: "/customers", label: "Khách sỉ", group: G.cust, hidden: true, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
   { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
   { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
   { path: "/message-templates", label: "Mẫu tin Zalo", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <MessageTemplates /> },
@@ -102,12 +103,12 @@ const NAV: Nav[] = [
   { path: "/shop-accounts", label: "Tài khoản khách", group: G.online, perms: ["customers.view_pii"], icon: <UserCog size={20} />, el: <ShopAccounts /> },
   { path: "/finance", label: "Thu chi", group: G.fin, perms: ["finance.view", "finance.shift_reconcile"], icon: <Wallet size={20} />, el: <Finance /> },
   { path: "/debts", label: "Công nợ", group: G.fin, perms: ["debt.view"], icon: <HandCoins size={20} />, el: <Debts /> },
-  { path: "/invoices", label: "Hoá đơn", group: G.fin, perms: ["debt.view"], icon: <FileSpreadsheet size={20} />, el: <Invoices /> },
+  { path: "/invoices", label: "Hoá đơn bán sỉ", group: G.fin, perms: ["debt.view"], icon: <FileSpreadsheet size={20} />, el: <Invoices /> },
   { path: "/bank", label: "Ngân hàng", group: G.fin, perms: ["debt.view", "finance.write"], icon: <Landmark size={20} />, el: <Bank /> },
   { path: "/sepay", label: "Giao dịch SePay", group: G.fin, perms: ["finance.view"], icon: <QrCode size={20} />, el: <Sepay /> },
-  { path: "/exports", label: "Xuất Excel", group: G.fin, perms: ["reports.view"], icon: <Download size={20} />, el: <Exports /> },
-  { path: "/reports/daily", label: "Báo cáo cuối ngày", group: G.fin, perms: ["reports.view"], icon: <ClipboardList size={20} />, el: <DailyReport /> }, // đứng trước /reports (khớp tiền tố theo thứ tự)
-  { path: "/reports", label: "Báo cáo", group: G.fin, perms: ["reports.view"], icon: <BarChart3 size={20} />, el: <Reports /> },
+  { path: "/exports", label: "Xuất Excel", group: G.report, perms: ["reports.view"], icon: <Download size={20} />, el: <Exports /> },
+  { path: "/reports/daily", label: "Báo cáo cuối ngày", group: G.report, perms: ["reports.view"], icon: <ClipboardList size={20} />, el: <DailyReport /> }, // đứng trước /reports (khớp tiền tố theo thứ tự)
+  { path: "/reports", label: "Báo cáo", group: G.report, perms: ["reports.view"], icon: <BarChart3 size={20} />, el: <Reports /> },
   { path: "/approvals", label: "Duyệt", group: G.admin, perms: ["approvals.decide"], icon: <CheckSquare size={20} />, el: <Approvals /> },
   { path: "/integrations", label: "Tích hợp", group: G.admin, perms: ["integrations.manage"], icon: <Plug size={20} />, el: <Integrations /> },
   { path: "/users", label: "Người dùng", group: G.admin, perms: ["users.manage"], icon: <UserCircle size={20} />, el: <Users /> },
@@ -117,9 +118,9 @@ const NAV: Nav[] = [
   { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.buy, perms: ["purchasing.view"], icon: <Lightbulb size={20} />, el: <Purchasing /> },
   { path: "/purchase-orders", label: "Đơn đặt NCC", group: G.buy, perms: ["purchasing.view"], icon: <ClipboardList size={20} />, el: <PurchaseOrders /> },
   { path: "/competitors", label: "Giá đối thủ", group: G.stock, perms: ["competitors.view"], icon: <LineChart size={20} />, el: <Competitors /> },
-  { path: "/sales-reports", label: "Báo cáo bán hàng", group: G.fin, perms: ["reports.view"], icon: <TrendingUp size={20} />, el: <SalesReports /> },
-  { path: "/fin-reports", label: "Báo cáo tài chính", group: G.fin, perms: ["reports.view"], icon: <PieChart size={20} />, el: <FinReports /> },
-  { path: "/me", label: "Chấm công", group: G.hr, pri: 2, perms: ["hr.self"], icon: <Clock size={20} />, el: <HrMe /> },
+  { path: "/sales-reports", label: "Báo cáo bán hàng", group: G.report, perms: ["reports.view"], icon: <TrendingUp size={20} />, el: <SalesReports /> },
+  { path: "/fin-reports", label: "Báo cáo tài chính", group: G.report, perms: ["reports.view"], icon: <PieChart size={20} />, el: <FinReports /> },
+  { path: "/me", label: "Chấm công của tôi", group: G.hr, pri: 2, perms: ["hr.self"], icon: <Clock size={20} />, el: <HrMe /> },
   { path: "/hr/employees", label: "Nhân viên", group: G.hr, perms: ["hr.view"], icon: <IdCard size={20} />, el: <HrEmployees /> },
   { path: "/hr/attendance", label: "Bảng chấm công", group: G.hr, perms: ["hr.view"], icon: <CalendarDays size={20} />, el: <HrBoard /> },
   { path: "/hr/schedule", label: "Lịch ca", perms: ["hr.view"], hidden: true, icon: <CalendarRange size={20} />, el: <HrSchedule /> },
@@ -127,7 +128,7 @@ const NAV: Nav[] = [
   { path: "/hr/timesheets", label: "Bảng công", group: G.hr, perms: ["hr.view"], icon: <Table2 size={20} />, el: <HrTimesheets /> },
   { path: "/payroll", label: "Bảng lương", group: G.hr, perms: ["hr.sensitive"], icon: <Coins size={20} />, el: <HrPayroll /> },
   { path: "/hr/commission", label: "Hoa hồng bán hàng", group: G.hr, perms: ["hr.sensitive"], icon: <Percent size={20} />, el: <HrCommission /> },
-  { path: "/hr/stores", label: "Cửa hàng", group: G.hr, perms: ["hr.manage", "users.manage"], icon: <Store size={20} />, el: <HrStores /> },
+  { path: "/hr/stores", label: "Cửa hàng", group: G.admin, perms: ["hr.manage", "users.manage"], icon: <Store size={20} />, el: <HrStores /> },
   { path: "/hr/qr", label: "Mã QR chấm công", perms: ["hr.schedule"], hidden: true, icon: <QrCode size={20} />, el: <HrQrDisplay /> },
   { path: "/shift-history", label: "Lịch sử ca", group: G.retail, perms: ["pos.shift", "reports.view"], icon: <History size={20} />, el: <ShiftHistory /> },
   { path: "/shift-close", label: "Chốt ca", perms: ["pos.shift"], icon: <Clock size={20} />, el: <ShiftClose />, hidden: true },
@@ -139,12 +140,58 @@ export function SyncBadge() {
   return <button className="badge warn" style={{ border: 0, cursor: "pointer", minHeight: 32 }} onClick={() => syncQueue(true)} aria-label={`Chờ đồng bộ ${q.length} đơn, bấm để thử lại`}>Chờ đồng bộ ({q.length})</button>;
 }
 
+/**
+ * Gom menu: mỗi bộ là MỘT mục trên sidebar, các trang con hiện thành tab ở đầu màn.
+ * Mỗi tab vẫn là route cũ (giữ URL, bookmark, E2E) và giữ quyền riêng của route đó: người không có quyền không thấy tab.
+ * Mục sidebar trỏ tới tab đầu tiên người dùng được xem.
+ */
+type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string }[] };
+const SETS: TabSet[] = [
+  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
+  { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
+  { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng" }, { path: "/purchase-orders", label: "Đơn đặt NCC" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp" }] },
+  { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Mua dịch vụ" }] },
+  { label: "Website", group: G.online, icon: <Globe size={20} />, tabs: [{ path: "/website", label: "Nội dung website" }, { path: "/delivery-zones", label: "Khu vực giao" }] },
+  { label: "Sổ quỹ", group: G.fin, icon: <Wallet size={20} />, tabs: [{ path: "/finance", label: "Thu chi" }, { path: "/bank", label: "Ngân hàng" }, { path: "/sepay", label: "Giao dịch SePay" }] },
+  { label: "Báo cáo", group: G.report, icon: <BarChart3 size={20} />, tabs: [{ path: "/reports", label: "Tổng hợp" }, { path: "/reports/daily", label: "Cuối ngày" }, { path: "/sales-reports", label: "Bán hàng" }, { path: "/fin-reports", label: "Tài chính" }, { path: "/exports", label: "Xuất Excel" }] },
+  { label: "Chấm công", group: G.hr, icon: <CalendarDays size={20} />, tabs: [{ path: "/hr/attendance", label: "Bảng chấm công" }, { path: "/hr/timesheets", label: "Bảng công" }, { path: "/hr/schedule", label: "Lịch ca" }] }, // Duyệt chấm công nằm trong Bảng chấm công (nút Duyệt)
+  { label: "Lương", group: G.hr, icon: <Coins size={20} />, tabs: [{ path: "/payroll", label: "Bảng lương" }, { path: "/hr/commission", label: "Hoa hồng" }] },
+  { label: "Cài đặt", group: G.admin, icon: <SettingsIc size={20} />, tabs: [{ path: "/settings", label: "Cài đặt chung" }, { path: "/purchase-settings", label: "Mua hàng" }, { path: "/message-templates", label: "Mẫu tin Zalo" }] },
+];
+const SET_OF = new Map<string, TabSet>(SETS.flatMap((s) => s.tabs.map((t) => [t.path, s] as const)));
+/** Mục sidebar: trang thường, hoặc một bộ tab (đại diện bằng tab đầu tiên người dùng được xem). */
+type Entry = Nav & { set?: TabSet };
+function sideEntries(nav: Nav[]): Entry[] {
+  const out: Entry[] = [];
+  const done = new Set<TabSet>();
+  for (const n of nav) {
+    const s = SET_OF.get(n.path);
+    if (s) {
+      if (done.has(s)) continue;
+      done.add(s);
+      out.push({ ...n, label: s.label, icon: s.icon, group: s.group, hidden: false, set: s });
+    } else if (!n.hidden) out.push(n);
+  }
+  return out;
+}
+function SetTabs({ set, nav, cur }: { set: TabSet; nav: Nav[]; cur: Nav }) {
+  const tabs = set.tabs.filter((t) => nav.some((n) => n.path === t.path));
+  if (tabs.length < 2) return null;
+  return (
+    <div className="set-tabs">
+      <TabList value={cur.path} onChange={(v) => navigate(v)} hasDivider overflow="scroll" aria-label={set.label}>
+        {tabs.map((t) => <Tab key={t.path} value={t.path} label={t.label} href={t.path} />)}
+      </TabList>
+    </div>
+  );
+}
+
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bộ nhớ bị chặn */ } };
 const lsJson = <T,>(k: string, d: T): T => { try { return JSON.parse(lsGet(k) ?? "") as T; } catch { return d; } };
 const GROUP_ICON: Record<string, ReactNode> = {
   [G.retail]: <ShoppingCart size={20} />, [G.cust]: <UsersIc size={20} />, [G.stock]: <Boxes size={20} />, [G.buy]: <PackagePlus size={20} />,
-  [G.b2b]: <Package size={20} />, [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.admin]: <SettingsIc size={20} />,
+  [G.b2b]: <Package size={20} />, [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.report]: <BarChart3 size={20} />, [G.admin]: <SettingsIc size={20} />,
 };
 const DESKTOP_Q = "(min-width: 768px)";
 function useDesktop() {
@@ -218,12 +265,14 @@ function Shell() {
   useEffect(() => {
     if (!cur && nav.length && (path === "/" || path === "")) navigate(nav.find((n) => n.path === "/dashboard")?.path ?? nav[0].path, true);
   }, [cur, path, nav.length]); // eslint-disable-line
-  useEffect(() => { document.title = (cur ? cur.label + " · " : "") + "Rau Huy Hùng ERP"; }, [cur]);
-  const groups = [...new Set(visible.map((n) => n.group ?? ""))].sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b)).map((g) => ({ g, items: visible.filter((n) => (n.group ?? "") === g) }));
+  useEffect(() => { document.title = (cur ? (curSet && curSet.label !== cur.label ? curSet.label + " – " : "") + cur.label + " · " : "") + "Rau Huy Hùng ERP"; }, [cur]);
+  const entries = sideEntries(nav);
+  const curSet = cur ? SET_OF.get(cur.path) : undefined;
+  const groups = [...new Set(entries.map((n) => n.group ?? ""))].sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b)).map((g) => ({ g, items: entries.filter((n) => (n.group ?? "") === g) }));
   // Nhóm thu gọn: mở nhiều nhóm cùng lúc (như KiotViet); mặc định chỉ mở nhóm chứa trang đang xem
   const openKey = `hm_sb_open_${uid}`;
   const [open, setOpen] = useState<Record<string, boolean>>(() => lsJson<Record<string, boolean>>(openKey, {}));
-  const curGroup = cur?.group ?? "";
+  const curGroup = curSet?.group ?? cur?.group ?? "";
   // Tự mở nhóm chứa trang khi ĐỔI trang (hoặc lần đầu vào mà nhóm chưa có trạng thái lưu); không ép mở lại mỗi lần render
   const prevGroup = useRef<string | null>(null);
   useEffect(() => {
@@ -237,8 +286,8 @@ function Shell() {
     });
   }, [curGroup]); // eslint-disable-line
   const setGroup = (g: string, v: boolean) => setOpen((o) => { const n = { ...o, [g]: v }; lsSet(openKey, JSON.stringify(n)); return n; });
-  const item = (n: Nav) => (
-    <SideNavItem key={n.path} label={n.label} icon={n.icon} href={n.path} isSelected={cur === n}
+  const item = (n: Entry) => (
+    <SideNavItem key={n.set?.label ?? n.path} label={n.label} icon={n.icon} href={n.path} isSelected={n.set ? curSet === n.set : cur === n}
       onClick={(e: any) => onLink(e, n.path)}
       endContent={n.path === "/approvals" && pending > 0 ? <AxBadge label={String(pending)} variant="warning" /> : undefined} />
   );
@@ -250,6 +299,8 @@ function Shell() {
       header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
       {groups.map(({ g, items }) => {
         if (!g) return <SideNavSection key="_" title="Tổng quan" isHeaderHidden>{items.map(item)}</SideNavSection>;
+        // Nhóm chỉ có một mục cùng tên (Báo cáo): hiện thẳng mục đó, không cần mở nhóm
+        if (items.length === 1 && items[0].label === g) return item({ ...items[0], icon: GROUP_ICON[g] ?? items[0].icon });
         const isOpen = !!open[g];
         const sum = items.some((n) => n.path === "/approvals") ? pending : 0;
         return (
@@ -270,7 +321,7 @@ function Shell() {
       sideNav={sideNav}>
       <header className="topbar">
         {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={rail ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng về dải biểu tượng"} aria-pressed={!rail} title={(rail ? "Mở rộng" : "Thu về biểu tượng") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
-        <h1>{cur?.label ?? "Rau Huy Hùng"}</h1>
+        <h1>{curSet?.label ?? cur?.label ?? "Rau Huy Hùng"}</h1>
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
         <ShiftIndicator path={path} />
         <SyncBadge />
@@ -283,7 +334,7 @@ function Shell() {
         </div>
       </header>
       <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
-        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
+        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && <SetTabs set={curSet} nav={nav} cur={cur} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
       {pw && <ChangePasswordSheet onClose={() => setPw(false)} />}

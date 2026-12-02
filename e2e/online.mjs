@@ -88,7 +88,7 @@ try {
   await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click();
   await o.page.getByRole("dialog").getByText("Bán online", { exact: true }).waitFor();
-  for (const t of ["Đơn online", "Website", "Khu vực giao", "Tài khoản khách"]) assert(await o.page.getByRole("dialog").getByRole("link", { name: t }).isVisible(), `menu điện thoại có "${t}"`);
+  for (const t of ["Đơn online", "Website"]) assert(await o.page.getByRole("dialog").getByRole("link", { name: t }).isVisible(), `menu điện thoại có "${t}"`);
   await o.page.keyboard.press("Escape");
 
   step("Nhập kho (API) để có tồn: 30 kg Táo Envy + 30 trái Lựu");
