@@ -31,12 +31,12 @@ export function ProductPickDialog({ open, onClose, onPick, title = "Chọn hàng
       <VStack gap={2}>
         <TextInput label="Tìm hàng" startIcon="search" hasClear value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" hasAutoFocus />
         {rows === null ? <Text type="supporting">Đang tải…</Text> : rows.map((p) => (
-          <Card key={p.id} padding={3} onClick={() => { onPick(p); onClose(); }} aria-label={`Chọn ${p.name}`}>
-            <VStack gap={0}>
-              <HStack justify="between" gap={2}><Text weight="semibold">{p.name}</Text><Text type="supporting" size="xsm">{p.sku}</Text></HStack>
+          <Button key={p.id} label={`Chọn ${p.name}`} variant="secondary" width="100%" onClick={() => { onPick(p); onClose(); }}>
+            <VStack gap={0} align="start">
+              <Text weight="semibold">{p.name}{p.sku ? ` · ${p.sku}` : ""}</Text>
               <Text type="supporting" size="xsm">Đơn vị: {unitLabel(p.baseUnit)}{p.availableMilli != null ? ` · Tồn khả dụng ${q3(p.availableMilli / 1000)}` : ""}</Text>
             </VStack>
-          </Card>
+          </Button>
         ))}
         {rows && !rows.length && <Text type="supporting">Không có hàng phù hợp.</Text>}
       </VStack>
