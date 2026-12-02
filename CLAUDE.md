@@ -8,6 +8,7 @@ Nền tảng: Cloudflare Workers, D1 (SQLite), R2, Queues, Cron. Giao diện và
 
 ## Đọc trước khi làm
 
+000. **`docs/WIP-BAN-HANG-DON-SI.md`: việc đang dở mới nhất (tạm dừng 2/12/2026) — PR #71 Bán hàng và #70 Đơn sỉ theo bố cục KiotViet (bản thiết kế đã duyệt ở `docs/wip/thiet-ke-kiotviet/`), nhánh `claude/sua-o-gia`. Đọc trước mục 00.**
 00. **`docs/BAN-GIAO-ASTRYX.md`: bàn giao đợt Astryx + đối chiếu KiotViet (1/12/2026) — 6 PR nháp #40–#45 đang làm dở (nền móng #39 đã gộp), việc còn lại từng nhóm, thứ tự gộp. Hướng dẫn thiết lập: `docs/HUONG-DAN-TAI-KHOAN-MOI.md`. Đặc tả và concept ở `docs/wip/kv-astryx/`.**
 0. **`docs/BAN-GIAO.md`: bàn giao mới nhất (29/11/2026) — production `rauhuyhung.com` đang chạy, cách deploy, thiết lập lại khi đổi tài khoản. Sau đó `docs/WIP.md`: việc đang dở (AI đọc ảnh — code xong ở nhánh `claude/bulk-ocr`, chờ gộp + đo ảnh thật; slide hướng dẫn, SePay, nạp dữ liệu thật).**
 1. `docs/HANDOFF.md`: trạng thái dự án, việc còn lại, cách deploy.

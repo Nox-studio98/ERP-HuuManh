@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Tạo đơn sỉ trên điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#17693a}a:hover{color:#0f4d2a}
+input::placeholder{color:#6b7a70}
+</style>
+</helmet>
+<div style="width:390px;height:844px;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',sans-serif;color:#14201a;font-size:14px">
+  <div style="background:#1d7f46;padding:10px 12px;display:flex;flex-direction:column;gap:8px;color:#ffffff;flex-shrink:0">
+    <div style="display:flex;align-items:center;gap:8px">
+      <button aria-label="Mở điều hướng" style="width:36px;height:36px;border:0;background:transparent;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+      <b style="flex:1;font-size:16px">Đơn sỉ mới</b>
+      <button style="height:32px;padding:0 10px;border:1px solid #7fc79c;border-radius:999px;background:transparent;color:#ffffff;font:inherit;font-size:13px">Nhập nhanh</button>
+    </div>
+    <div style="background:#ffffff;color:#14201a;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px">
+      <b style="color:#17693a">Nhà hàng Sen Việt · Tây Hồ</b>
+      <span style="font-size:12px;color:#4b5a50">Giao 03/12 · 05:00–07:00 · Giá sỉ nhà hàng</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;background:#ffffff;border-radius:6px;height:40px;padding:0 10px">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5a50" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input aria-label="Tìm hàng" placeholder="Tìm hàng để thêm" style="border:0;outline:0;flex:1;font:inherit;background:transparent">
+    </label>
+  </div>
+
+  <div style="flex:1;margin:10px;background:#ffffff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column">
+    <sc-for list="{{lines}}" as="l" hint-placeholder-count="4">
+      <div style="padding:10px 12px;border-bottom:1px solid #eef1ee;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b>{{l.name}}</b><b>{{l.total}}</b></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input aria-label="Số lượng {{l.name}}" value="{{l.qty}}" style="width:70px;height:36px;border:1px solid #c9d3cc;border-radius:6px;text-align:center;font:inherit;font-weight:600">
+          <span style="font-size:13px;color:#4b5a50">{{l.unit}} × {{l.price}} · VAT {{l.vat}}</span>
+        </div>
+        <span style="font-size:12px;color:{{l.metaColor}}">{{l.meta}}</span>
+      </div>
+    </sc-for>
+    <div style="flex:1"></div>
+  </div>
+
+  <div style="background:#ffffff;border-top:1px solid #dfe5e0;padding:10px 12px 14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0">
+    <div style="display:flex;justify-content:space-between;font-size:13px;color:#4b5a50"><span>Nợ 11,6tr + đơn này / hạn mức 20tr</span><span style="color:#17693a">Trong hạn mức</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><b>Tổng cộng (gồm VAT)</b><b style="font-size:22px;color:#17693a">2.395.000</b></div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:48px;border:1px solid #c9d3cc;border-radius:8px;background:#ffffff;font:inherit;font-weight:600">Lưu nháp</button>
+      <button style="flex:2;height:48px;border:0;border-radius:8px;background:#1d7f46;color:#ffffff;font:inherit;font-weight:700">LƯU VÀ GIỮ HÀNG</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const lines = [
+      { name: 'Cải ngọt', qty: '10', unit: 'kg', price: '26.000', vat: '5%', total: '260.000', meta: 'Ghi chú: lá non' },
+      { name: 'Cà chua', qty: '8', unit: 'kg', price: '34.000', vat: '5%', total: '258.400', meta: 'CK 5%' },
+      { name: 'Nấm đùi gà', qty: '5', unit: 'kg', price: '145.000', vat: '5%', total: '725.000', meta: 'Thiếu 1 kg — chờ hàng về', warn: true },
+      { name: 'Hành lá', qty: '2', unit: 'kg', price: '40.000', vat: '5%', total: '80.000', meta: 'Tồn 9 kg' },
+    ];
+    return { lines: lines.map((l) => ({ ...l, metaColor: l.warn ? '#944a05' : '#6b7a70' })) };
+  }
+}
+</script>
+</body>
+</html>
