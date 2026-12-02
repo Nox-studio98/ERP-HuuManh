@@ -424,7 +424,7 @@ try {
     await pk.getByRole("button", { name: "Thêm 2 hàng vào đơn" }).click();
     const qtyAt = (i) => pg.getByLabel("Số lượng", { exact: true }).nth(i);
     await qtyAt(1).waitFor();
-    await pg.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Số lượng");
+    await pg.waitForFunction(() => { const e = document.activeElement; return e?.tagName === "INPUT" && (e.labels?.[0]?.textContent?.trim() === "Số lượng" || e.getAttribute("aria-label") === "Số lượng"); });
     assert(true, "sau khi thêm, con trỏ vào ô số lượng dòng vừa thêm");
     assert((await pg.getByLabel("Số lượng", { exact: true }).count()) === 2, "2 dòng hàng được thêm cùng lúc");
     assert((await qtyAt(0).inputValue()) === "", "số lượng dòng mới để TRỐNG");
