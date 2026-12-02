@@ -110,6 +110,7 @@ try {
   await d.page.waitForURL(/\/b2b-orders\/bulk(\?|$)/);
   await pickCustomer(d.page);
   await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
+  await d.page.getByText("Kéo ảnh bảng vào đây").waitFor({ timeout: 8000 }).catch(() => {}); // chờ trạng thái AI tải xong
   assert(await d.page.getByText("Kéo ảnh bảng vào đây").isVisible(), "nguồn \"Ảnh bảng\" hiện vùng tải ảnh");
   await d.page.getByRole("button", { name: "Dán từ Excel" }).click();
   await d.page.getByLabel("Bảng dán từ Excel").fill(TSV);
@@ -132,7 +133,7 @@ try {
   assert((await taoRow.getByTestId("bs-choices").getByRole("button").filter({ hasText: "Táo Gala" }).count()) === 1, "Táo hiện gợi ý Táo Gala / Táo Envy");
   const nhoRow = desk.getByRole("row").filter({ hasText: "Nho khách gọi" });
   await nhoRow.getByText("Chưa có SP").waitFor();
-  const createBtn = bar(d.page).getByRole("button", { name: /^Tạo \d+ đơn/ });
+  const createBtn = bar(d.page).getByRole("button", { name: /^Mở \d+ tab chi nhánh/ });
   assert(await createBtn.isDisabled(), "còn việc cần xử lý → nút Tạo ở thanh dưới dính đáy đang tắt");
   assert((await d.page.getByTestId("bs-bar").count()) === 0, "không còn thanh dưới riêng của SheetMode");
   await shot(d.page, "02-desktop-khop-ten-can-xu-ly.png");
@@ -157,14 +158,28 @@ try {
   await d.page.getByTestId("bs-brl").getByText("Nguyễn Khang").waitFor();
   await d.page.waitForFunction(() => !/≥/.test([...document.querySelectorAll('[data-testid="bs-foot"]')].map((e) => e.textContent).join(" ") ?? ""));
   assert(await createBtn.isEnabled(), "đủ điều kiện → nút Tạo đơn bật");
-  assert(/Tạo 3 đơn/.test(await createBtn.innerText()), "nút ghi 'Tạo 3 đơn'");
+  assert(/Mở 3 tab chi nhánh/.test(await createBtn.innerText()), "nút ghi 'Mở 3 tab chi nhánh'");
   assert(await d.page.getByRole("checkbox", { name: /^Nhớ cho khách này/ }).isChecked(), "tick \"Nhớ cho khách này\" mặc định bật");
   await shot(d.page, "04-desktop-san-sang.png");
 
-  step("Tạo 3 đơn → API: 3 đơn cùng lô, giá server, cột nhớ, tên riêng + tên chưa nhận ra");
+  step("Mở 3 tab chi nhánh trong màn Tạo đơn sỉ → kiểm từng tab → Lưu tất cả (một lô nguyên tử)");
   await createBtn.click();
-  await d.page.getByRole("heading", { name: "Đã tạo 3 đơn sỉ" }).waitFor();
-  await shot(d.page, "05-desktop-da-tao.png");
+  await d.page.waitForURL(/\/b2b-orders\/moi\?from=bulk/);
+  await d.page.getByRole("tab", { name: /Nguyễn Khang/ }).waitFor();
+  assert((await d.page.getByRole("tab").count()) === 3, "3 tab, mỗi chi nhánh một tab");
+  const tabNames = (await d.page.getByRole("tab").allInnerTexts()).map((x) => x.replace(/\s+/g, " "));
+  assert(["Xã Đàn", "Láng Hạ", "Nguyễn Khang"].every((n) => tabNames.some((t) => t.startsWith(n))), `tab ghi tên chi nhánh: ${tabNames.join(" | ")}`);
+  assert(await d.page.getByText(/đã tách thành 3 đơn theo chi nhánh/).isVisible(), "dải thông báo \"đã tách thành 3 đơn theo chi nhánh\"");
+  assert((await d.page.getByLabel("Số lượng", { exact: true }).count()) === 2, "tab đầu (Xã Đàn) điền sẵn 2 dòng hàng (Cam + Táo)");
+  await shot(d.page, "05-desktop-3-tab-chi-nhanh.png");
+  const lastTab = d.page.getByRole("tab", { name: /Nguyễn Khang/ });
+  await lastTab.click();
+  assert((await d.page.getByLabel("Số lượng", { exact: true }).count()) === 2, "tab Nguyễn Khang có 2 dòng (Táo + Nho)");
+  assert(await d.page.getByText(/Cả 3 đơn vẫn trong hạn mức chung|Trong hạn mức/).first().isVisible(), "thẻ công nợ cộng cả 3 đơn so với hạn mức chung");
+  const saveAll = d.page.getByRole("button", { name: /^Lưu tất cả \(3 chi nhánh\)/ });
+  assert(await saveAll.isVisible() && await d.page.getByRole("button", { name: "Lưu tab này" }).isVisible(), "có \"Lưu tab này\" và \"LƯU TẤT CẢ (3 CHI NHÁNH)\"");
+  await saveAll.click();
+  await d.page.waitForURL(/\/b2b-orders\/bulk\?tab=batches&open=LO-/);
   const batches = (await apiGet(d.ctx, `/bulk-import/batches?customerId=${cu.id}`)).items;
   assert(batches.length === 1 && batches[0].orderCount === 3 && batches[0].status === "created", "có 1 lô 3 đơn");
   const det = await apiGet(d.ctx, `/bulk-import/batches/${batches[0].id}`);
@@ -189,8 +204,7 @@ try {
     assert(again.status() === 409 && j.error.code === "duplicate_batch", "tạo lô cùng khách + ngày giao → 409 duplicate_batch (client hỏi xem / tạo mới)");
   }
 
-  step("\"Xem lô\" → sang thẻ Lô đã nhập và mở đúng lô → huỷ cả lô");
-  await d.page.getByRole("button", { name: /^Xem lô/ }).click();
+  step("Lưu tất cả đã chuyển sang thẻ Lô đã nhập, mở đúng lô → huỷ cả lô");
   await d.page.waitForURL(new RegExp(`tab=batches&open=${batches[0].id}`));
   await d.page.getByRole("button", { name: "Lô đã nhập" }).waitFor();
   await d.page.getByText(`Lô ${batches[0].id}`).first().waitFor();

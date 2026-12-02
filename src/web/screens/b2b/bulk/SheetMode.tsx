@@ -11,16 +11,16 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { Token } from "@astryxdesign/core/Token";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { ApiError, post } from "../../../api";
 import { toast } from "../../../components/toast";
 import { money, unitLabel, uuid } from "../../../format";
 import { navigate } from "../../../router";
+import { setHandoff, toDataUrl } from "../../donsi/order/handoff";
 import { useCan } from "../../../store";
 import { q3, ymd } from "../kit";
 import { reloadCatalog } from "../../d4/shared";
-import { StatusBadge, FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
+import { FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { QuickProduct, storedUnit } from "./QuickProduct";
 import { ProductPickDialog, UnitFixAx } from "./AxParts";
 import type { SourceProps } from "./BulkImport";
@@ -47,7 +47,6 @@ type UnitRes = { productId: number; ok: boolean; unit: string | null; mult: numb
 /** Kết quả khớp tên (POST /bulk-import/match) cho một hàng của bảng. */
 type Match = { status: "ok" | "guess" | "choose" | "missing"; productId?: number; productName?: string; via?: string; reason?: string; unit?: string | null; candidates: { productId: number; name: string; score: number }[] };
 type Price = { unitPrice: number | null; factorMilli: number };
-type Created = { batchId: string; creditBlocked: boolean; approvalId: number | null; total: number; orders: { id: number; code: string; addressId: number; status: string; total: number }[] };
 
 /** `image` có mặt khi bảng đến từ nguồn "Ảnh bảng" (ImageMode): bảng đã đọc sẵn, ô được tô màu theo độ chắc chắn và có bước duyệt ô "cần xem". */
 export type SheetModeProps = SourceProps & { image?: ImageSession };
@@ -74,7 +73,7 @@ async function matchAll(customerId: number, names: string[]): Promise<Map<string
 /** Tên ĐVT khách ghi → mã đơn vị gợi ý khi tạo nhanh sản phẩm. */
 const guessStored = (u: string | null) => (u ? storedUnit(u.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim().toLowerCase()) : undefined);
 
-export default function SheetMode({ customerId, deliveryDate, setBar, setStep, openBatch, image }: SheetModeProps) {
+export default function SheetMode({ customerId, deliveryDate, setBar, setStep, image }: SheetModeProps) {
   const can = useCan();
   const nho = useNarrow();
   const canCreate = can("products.write") && can("prices.write");
@@ -93,8 +92,6 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   const [addCol, setAddCol] = useState<{ col: SheetColumn; label: string; address: string } | null>(null);
   const [mobCol, setMobCol] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [dup, setDup] = useState<any[] | null>(null);
-  const [done, setDone] = useState<Created | null>(null);
   const uuidRef = useRef(uuid());
   // nguồn Ảnh bảng: ô nhân viên đã xử lý (`${line}:${cột}`), dòng giữ nguyên theo ảnh, ô đang mở để duyệt, ảnh gốc thu gọn / phóng to
   const [imgDecided, setImgDecided] = useState<Record<string, boolean>>({});
@@ -105,7 +102,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
   const [parseFailed, setParseFailed] = useState(false);
 
   // đổi khách / ngày giao → bỏ kết quả cũ (bảng ghép theo khách)
-  useEffect(() => { setParsed(null); setDone(null); setDup(null); }, [customerId]);
+  useEffect(() => { setParsed(null); }, [customerId]);
 
   const readSheet = async (text = tsv) => {
     if (!text.trim()) return toast("Hãy dán bảng từ Excel / Google Sheets vào ô trên", "error");
@@ -114,7 +111,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
       const r = await post<Parsed>("/bulk-import/parse-sheet", { customerId, tsv: text });
       setParsed(r);
       setChoice(Object.fromEntries(r.columns.map((c) => [c.index, c.status === "skipped" ? "skip" : c.addressId])));
-      setProd({}); setPrices({}); setMatches({}); setPicked({}); setDone(null); setDup(null); uuidRef.current = uuid();
+      setProd({}); setPrices({}); setMatches({}); setPicked({}); uuidRef.current = uuid();
       setMobCol(r.columns[0]?.index ?? null);
       setImgDecided({}); setImgAccepted({}); setReviewKey(null);
       void autoMatch(r.rows);
@@ -249,7 +246,11 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không thêm được đơn vị", "error"); }
   };
 
-  const submit = async (allowDuplicate = false) => {
+  /**
+   * Sau bước duyệt lưới: KHÔNG tạo lô ngay mà mở màn Tạo đơn sỉ, mỗi chi nhánh một tab điền sẵn dòng hàng
+   * (xem donsi/order/handoff.ts). Việc tạo đơn / lô, kiểm hạn mức chung, chặn biên… do màn đó làm khi bấm Lưu.
+   */
+  const openTabs = async () => {
     if (!parsed || !model) return;
     setSubmitting(true);
     try {
@@ -263,39 +264,36 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
         if ((c.status === "saved" || c.status === "exact" || c.status === "skipped") && v === orig) return [];
         return [{ columnNorm: c.norm, columnLabel: c.header, addressId: v === "skip" ? null : v }];
       });
-      const r = await post<Created & { replay: boolean }>("/b2b/orders/batch", {
-        customerId, deliveryDate, source: image ? "image" : "sheet", clientUuid: uuidRef.current, allowDuplicate,
-        orders: model.orders.map((o) => ({ addressId: o.addressId, lines: o.lines.map((l) => ({ productId: l.p.id, unit: l.p.unit, qty: l.qty })) })),
-        columnsToRemember: remember,
-        ...(aliases.length ? { aliasesToRemember: aliases } : {}), ...(unmatchedNames.length ? { unmatchedNames } : {}),
-      }, { silent: true });
-      setDone(r); setDup(null);
-      toast(r.creditBlocked ? "Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt" : `Đã tạo ${r.orders.length} đơn sỉ`, r.creditBlocked ? "info" : "ok");
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "duplicate_batch") setDup(e.details?.batches ?? []);
-      else toast(e instanceof ApiError ? e.message : "Không tạo được lô đơn", "error");
+      const imageSrc = image ? await toDataUrl(image.src) : undefined;
+      const d = ymd(deliveryDate).slice(0, 5);
+      setHandoff({
+        customerId, deliveryDate, source: image ? "image" : "sheet", clientUuid: uuidRef.current, title: image ? `Từ ảnh bảng ${d}` : `Từ bảng Excel ${d}`,
+        tabs: model.orders.map((o) => ({
+          addressId: o.addressId, addressLabel: parsed.addresses.find((a) => a.id === o.addressId)?.label ?? o.col.header,
+          // dòng khớp tên "gần đúng" mà chưa ai chọn lại → tab báo "cần xem"
+          lines: o.lines.map((l) => ({ productId: l.p.id, unit: l.p.unit, qty: l.qty, review: matches[l.row.line]?.status === "guess" && !picked[l.row.line] })),
+        })),
+        columnsToRemember: remember, aliasesToRemember: aliases, unmatchedNames, imageSrc,
+      });
+      navigate("/b2b-orders/moi?from=bulk");
     } finally { setSubmitting(false); }
   };
 
   // Thanh dưới dính đáy + thanh bước do khung quản lý (BulkImport)
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
-  const creditBlockedNow = !!parsed && !!model && (parsed.credit.overdueCount > 0 || (parsed.credit.creditLimit > 0 && parsed.credit.balance + parsed.credit.openOrders + model.total > parsed.credit.creditLimit));
+  const submitRef = useRef(openTabs);
+  submitRef.current = openTabs;
   useEffect(() => {
-    if (done) { setBar(null); setStep(3); return; }
     if (!parsed || !model) { setBar(null); setStep(1); return; }
     setStep(model.blocking ? 2 : 3);
     setBar({
       rows: model.items, subtotal: model.total, pending: model.blocking, busy: submitting,
-      createLabel: creditBlockedNow ? `Tạo ${model.orders.length} đơn · chờ duyệt` : `Tạo ${model.orders.length} đơn`,
-      onCreate: () => void submitRef.current(false),
+      createLabel: model.orders.length > 1 ? `Mở ${model.orders.length} tab chi nhánh` : "Mở đơn để lưu",
+      onCreate: () => void submitRef.current(),
     });
-  }, [done, parsed, model, submitting, creditBlockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [parsed, model, submitting]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- giao diện (Astryx) ----------
-  if (done) return <Result done={done} parsed={parsed} onOpen={openBatch} onAgain={() => { if (image) return image.onRetake(); setDone(null); setParsed(null); setTsv(""); uuidRef.current = uuid(); }} />;
-
   const paste = (
     <Card padding={4}>
       <VStack gap={3} data-testid="bs-paste">
@@ -587,41 +585,6 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, o
         </FormDialog>
       )}
 
-      {dup && (
-        <FormDialog title="Đã có lô đơn cho ngày này" onClose={() => setDup(null)} width={520}
-          footer={<HStack gap={2} justify="end"><Button label="Đóng" variant="ghost" onClick={() => setDup(null)} /><Button label="Vẫn tạo lô mới" variant="primary" isLoading={submitting} onClick={() => submit(true)} /></HStack>}>
-          <VStack gap={3}>
-            <Text>Khách này đã có lô đơn giao ngày {ymd(deliveryDate)}. Có thể bạn đang dán lại cùng một bảng.</Text>
-            {dup.map((b: any) => (
-              <Card key={b.id} padding={3}><HStack justify="between" align="center" gap={2}><Text><Text weight="semibold">{b.id}</Text> <Text type="supporting" size="sm">{b.orderCount} đơn · {money(b.total)}</Text></Text>
-                <Button size="sm" variant="ghost" label="Xem lô" onClick={() => (openBatch ? openBatch(b.id) : navigate(`/b2b-orders/bulk?tab=batches&open=${b.id}`))} /></HStack></Card>
-            ))}
-          </VStack>
-        </FormDialog>
-      )}
     </VStack>
-  );
-}
-
-function Result({ done, parsed, onAgain, onOpen }: { done: Created; parsed: Parsed | null; onAgain: () => void; onOpen?: (id: string) => void }) {
-  const label = (id: number) => parsed?.addresses.find((a) => a.id === id)?.label ?? `#${id}`;
-  return (
-    <Card padding={4}>
-      <VStack gap={3} data-testid="bs-result">
-        <Heading level={4}>{done.creditBlocked ? "Lô đã tạo — chờ chủ duyệt hạn mức" : `Đã tạo ${done.orders.length} đơn sỉ`}</Heading>
-        {done.creditBlocked
-          ? <Banner status="info" title={`Tổng lô ${money(done.total)} vượt hạn mức công nợ`} description={`Các đơn ở trạng thái “Mới”, chưa giữ hàng. Sau khi chủ cửa hàng duyệt (Duyệt › yêu cầu #${done.approvalId}), mở lô và bấm “Giữ hàng cả lô”.`} />
-          : <Banner status="info" title={`Mã lô ${done.batchId} · tổng ${money(done.total)}`} description="Hàng đã được giữ theo FEFO; phần thiếu (nếu có) đã vào PO tự động." />}
-        <VStack gap={2}>
-          {done.orders.map((o) => (
-            <Card key={o.id} padding={3}><HStack justify="between" align="center" gap={2} wrap="wrap">
-              <HStack gap={2} align="center"><Button label={o.code} variant="ghost" size="sm" onClick={() => navigate(`/b2b-orders/${o.id}`)} /><Text type="supporting" size="sm">{label(o.addressId)}</Text></HStack>
-              <HStack gap={2} align="center"><Badge variant={o.status === "confirmed" ? "success" : "warning"} label={o.status === "confirmed" ? "Đã giữ hàng" : "Mới"} /><Text hasTabularNumbers>{money(o.total)}</Text></HStack>
-            </HStack></Card>
-          ))}
-        </VStack>
-        <HStack gap={2} wrap="wrap"><Button label="Nhập bảng khác" onClick={onAgain} />{onOpen ? <Button label={`Xem lô ${done.batchId}`} variant="ghost" onClick={() => onOpen(done.batchId)} /> : <Button label="Xem lô đã nhập" variant="ghost" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${done.batchId}`)} />}</HStack>
-      </VStack>
-    </Card>
   );
 }

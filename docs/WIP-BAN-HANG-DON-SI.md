@@ -128,21 +128,26 @@ Màu: xanh thương hiệu `#1d7f46` (thanh trên, nút chính), xanh nhạt `#d
 
 ## 4. PR #70 — Đơn sỉ theo bản thiết kế (nhánh `claude/donsi-kiotviet`, PR nháp)
 
-Đầu nhánh lúc dừng: `53e3437` (đã merge `main` sau #69). Ước tính **~60%**.
+Cập nhật 2/12/2026 (phiên tiếp theo). Ước tính **~85%**. **E2E chưa chạy lại theo yêu cầu chủ** (chủ yêu cầu bỏ qua E2E cho #70 ở phiên này).
 
-**Đã làm** (commit `9260c26`, `e8789eb`):
-- Server: lô đơn sỉ (`routes/bulk-batch.ts`, `services/bulk-batch.ts`) nhận thuế, chiết khấu, ghi chú, khung giờ **theo từng đơn**; lỗi nói rõ chi nhánh nào; test `test/bulk-batch.test.ts` thêm ca.
-- Giao diện: `donsi/OrderForm.tsx` viết lại + thư mục mới `donsi/order/` (`LinesGrid.tsx`, `Side.tsx`, `model.ts`, `handoff.ts`, `order.css`): thanh xanh, tab theo chi nhánh, bảng dòng căn thẳng, panel công nợ.
-- Quét nhiều chi nhánh: `b2b/bulk/SheetMode.tsx`, `BulkImport.tsx` chuyển kết quả duyệt sang màn tạo đơn (qua `handoff.ts`), mở mỗi chi nhánh một tab, dải "Từ ảnh bảng … đã tách thành N đơn".
-- **Cách lưu nhiều tab** (theo chú thích trong `OrderForm.tsx`): tab cùng khách + cùng ngày giao + khác chi nhánh, đều là đơn mới từ bảng đã nhập → lưu **một lô nguyên tử** (ghi vào "Lô đã nhập", huỷ cả lô được); các trường hợp khác → lưu **độc lập từng tab**, báo kết quả từng tab, tab lỗi giữ lại. Cần kiểm lại bằng test/E2E.
-- E2E `bulk-batch` đã sửa selector — **chưa chạy lại xác nhận**.
+**Đã làm**:
+- Server: lô đơn sỉ (`routes/bulk-batch.ts`, `services/bulk-batch.ts`) nhận thuế, chiết khấu, ghi chú, khung giờ **theo từng đơn**; lỗi nói rõ chi nhánh nào (`details.addressId`).
+- Server (mới): lô nhận `unitPrice` **chỉ** cho hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập), cùng luật quyền như đơn lẻ (`keepPriceOnlyIfNoList`); hàng có bảng giá vẫn bỏ giá client. Trước đó "Lưu tất cả" hỏng cả lô (`no_price`) khi một tab có hàng "Giá gợi ý". Test `test/bulk-batch.test.ts` thêm ca.
+- Giao diện máy tính: `donsi/OrderForm.tsx` + `donsi/order/` (thanh xanh, tab theo chi nhánh, bảng dòng căn thẳng, panel công nợ). Sửa ô Ngày giao tràn cột khi sidebar mở.
+- Điện thoại 390 theo `DonSiMobile.dc.html`: thanh xanh có nút ≡ (mở ngăn kéo điều hướng của khung ứng dụng; thanh đầu chung ẩn trên màn này ở điện thoại), "Đơn sỉ mới", "Nhập nhanh"; thẻ khách · chi nhánh + "Giao … · khung giờ · bảng giá" (bấm để sửa); ô tìm hàng + "Chọn nhiều"; thẻ dòng (tên + thành tiền, ô SL, "kg × giá · VAT", dòng phụ ghi chú/CK/tồn, thiếu tồn màu cam, nút ⋯ mở CK/thuế/ghi chú/xoá); chân cố định (nợ + hạn mức, Tổng cộng gồm VAT, Lưu nháp + LƯU VÀ GIỮ HÀNG). Nhiều chi nhánh: tab cuộn ngang; "Nhập nhanh" có "Thêm đơn cho chi nhánh khác".
+- `order.css`: bỏ hết hex, màu lấy từ token Astryx theme `rauhuyhung` (`--color-*`), khoảng cách/bo góc/chiều cao từ token. Vẫn là CSS rời vì bảng dày đặc + container query (lý do ghi ở đầu file).
+- "Xem ảnh gốc" sau khi quét ảnh: đổi ảnh sang data URL bằng `<img>` + canvas (trước dùng `fetch(blob:)` bị CSP `connect-src 'self'` chặn → mất nút).
+- Lưu tất cả xong chuyển sang Lô đã nhập kèm `customerId` (giữ ngữ cảnh khách).
+- E2E đã sửa/ thêm (CHƯA chạy lại sau lần sửa cuối): `bulk-image` (ảnh bảng 3 chi nhánh → 3 tab → tab Láng Hạ bị chặn vì chiết khấu vượt tiền hàng → không lưu đơn nào, nhảy đúng tab, báo rõ chi nhánh → sửa → Lưu tất cả → 3 đơn đúng chi nhánh, tiền từng chi nhánh), `bulk-batch` (chờ trạng thái AI), `b2b` (ngăn kéo #69), bộ ảnh mới `e2e/donsi-kv-shots.mjs`.
+- Ảnh: `docs/screenshots/donsi-kv-{1440-dai-icon,1440-sidebar-mo,1920,390,nhieu-cn-1440,nhieu-cn-390}.png` (chụp trước 2 sửa nhỏ: ô Ngày giao, nhãn nút "Lưu tất cả (N)" trên điện thoại).
+
+**Kết quả lần chạy E2E gần nhất (trước các sửa cuối)**: `smoke` đạt, `bulk-chat` đạt, `khach-si` đạt; `bulk-image` lỗi "Xem ảnh gốc" (đã sửa, chưa chạy lại); `bulk-batch` lỗi nút "Xem mọi khách" (đã sửa, chưa chạy lại); `b2b` lỗi ngăn kéo điện thoại do #69 (đã sửa selector, chưa chạy lại); `gaps2` lỗi ở bước Thiết lập giá ("Chưa áp dụng") — ngoài phạm vi #70, có thể đã có trên `main`.
 
 **Còn lại**:
-1. Điện thoại theo `DonSiMobile.dc.html` (tab chi nhánh cuộn ngang khi nhiều chi nhánh).
-2. Kiểm `order.css` theo quy tắc ASTRYX (như mục 3.2).
-3. E2E trên DB mới: `smoke` → `b2b`, `bulk-batch`, `bulk-chat`, `bulk-image`, `khach-si`, `gaps2`; **thêm** bước: ảnh bảng 3 chi nhánh → 3 tab → Lưu tất cả → 3 đơn đúng chi nhánh, và trường hợp một tab bị chặn (vượt hạn mức/giá dưới vốn).
-4. Chụp 1440 (dải icon), 1440 sidebar mở, 1920, 390, màn nhiều chi nhánh; đặt cạnh bản thiết kế; cập nhật PR; bỏ nháp; CI xanh rồi gộp.
-5. PR nháp **#59** (`claude/audit-don-si`, audit cũ) bị thay thế — đóng sau khi #70 gộp (hỏi chủ).
+1. Chạy lại E2E trên DB mới (`AI_MOCK=1`): `smoke` → `b2b`, `bulk-batch`, `bulk-chat`, `bulk-image`, `khach-si`, `smoke` → `gaps2`; chụp lại ảnh bằng `e2e/donsi-kv-shots.mjs`.
+2. Ca "lưu độc lập từng tab" (khác ngày giao / đơn đang sửa) chưa có E2E.
+3. Kiểm `gaps2` trên `main` để biết lỗi Thiết lập giá có sẵn hay không.
+4. Bỏ nháp, CI xanh rồi gộp. PR nháp **#59** (`claude/audit-don-si`) bị thay thế — đóng sau khi #70 gộp (hỏi chủ).
 
 ## 5. Nhánh `claude/sua-o-gia` — ô giá bị nối số (chưa mở PR)
 
