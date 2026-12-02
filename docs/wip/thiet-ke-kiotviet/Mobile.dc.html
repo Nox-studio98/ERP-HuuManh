@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Bán hàng trên điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#17693a}a:hover{color:#0f4d2a}
+input::placeholder{color:#6b7a70}
+</style>
+</helmet>
+<div style="width:390px;height:844px;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',sans-serif;color:#14201a;font-size:14px">
+  <div style="background:#1d7f46;padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex-shrink:0">
+    <div style="display:flex;align-items:center;gap:8px;color:#ffffff">
+      <button aria-label="Mở điều hướng" style="width:36px;height:36px;border:0;background:transparent;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+      <b style="flex:1;font-size:16px">Hoá đơn 1</b>
+      <button aria-label="Thêm hoá đơn" style="height:32px;padding:0 10px;border:1px solid #7fc79c;border-radius:999px;background:transparent;color:#ffffff;font:inherit;font-size:13px;cursor:pointer">+ HĐ mới</button>
+    </div>
+    <div style="display:flex;gap:8px">
+      <label style="flex:1;display:flex;align-items:center;gap:8px;background:#ffffff;border-radius:6px;height:40px;padding:0 10px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5a50" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input aria-label="Tìm hàng hoá" placeholder="Tìm hàng hoá" style="border:0;outline:0;flex:1;font:inherit;background:transparent">
+      </label>
+      <button aria-label="Quét mã" style="width:44px;height:40px;border:0;border-radius:6px;background:#2b9358;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"></path></svg></button>
+    </div>
+  </div>
+
+  <div style="margin:10px 10px 0;background:#ffffff;border-radius:8px;padding:10px;display:flex;align-items:center;gap:8px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#17693a" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+    <div style="flex:1;display:flex;flex-direction:column"><b style="color:#17693a">Chị Hương</b><span style="font-size:12px;color:#4b5a50">0912 345 678 · 120 điểm</span></div>
+    <span style="font-size:12px;color:#4b5a50">Bảng giá chung ▾</span>
+  </div>
+
+  <div style="flex:1;margin:10px;background:#ffffff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column">
+    <sc-for list="{{lines}}" as="l" hint-placeholder-count="4">
+      <div style="padding:10px 12px;border-bottom:1px solid #eef1ee;display:flex;flex-direction:column;gap:6px;background:{{l.bg}}">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b>{{l.name}}</b><b>{{l.total}}</b></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button aria-label="Giảm" style="width:36px;height:36px;border:1px solid #c9d3cc;border-radius:6px;background:#ffffff;font-size:18px;cursor:pointer">−</button>
+          <input aria-label="Khối lượng {{l.name}}" value="{{l.qty}}" style="width:76px;height:36px;border:1px solid {{l.border}};border-radius:6px;text-align:center;font:inherit;font-weight:600;box-shadow:{{l.ring}}">
+          <button aria-label="Tăng" style="width:36px;height:36px;border:1px solid #c9d3cc;border-radius:6px;background:#ffffff;font-size:18px;cursor:pointer">+</button>
+          <span style="color:#4b5a50;font-size:13px">{{l.unit}} × {{l.price}}</span>
+        </div>
+      </div>
+    </sc-for>
+    <div style="padding:8px 12px;background:#fdf1e3;color:#8a4a0b;font-size:12px">Mua thêm 346.200 ₫ để giảm 50.000 ₫</div>
+    <div style="flex:1"></div>
+  </div>
+
+  <div style="background:#ffffff;border-top:1px solid #dfe5e0;padding:10px 12px 14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0">
+    <div style="display:flex;justify-content:space-between;font-size:13px;color:#4b5a50"><span>Tổng tiền hàng (4)</span><span>683.800</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:13px;color:#4b5a50"><span>Giảm giá · KM</span><span>−30.000</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><b>Khách cần trả</b><b style="font-size:22px;color:#17693a">653.800</b></div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:48px;border:1px solid #1d7f46;border-radius:8px;background:#ffffff;color:#17693a;font:inherit;font-weight:700;cursor:pointer">Giao hàng</button>
+      <button style="flex:2;height:48px;border:0;border-radius:8px;background:#1d7f46;color:#ffffff;font:inherit;font-size:16px;font-weight:700;cursor:pointer">THANH TOÁN</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const lines = [
+      { name: 'Táo Envy NZ', qty: '1,25', unit: 'kg', price: '154.000', total: '192.500' },
+      { name: 'Cherry Mỹ', qty: '0,5', unit: 'kg', price: '484.000', total: '242.000' },
+      { name: 'Cam Mỹ', qty: '2', unit: 'kg', price: '86.000', total: '154.800' },
+      { name: 'Cải ngọt', qty: '1', unit: 'kg', price: '28.000', total: '28.000', active: true },
+    ];
+    return { lines: lines.map((l) => ({ ...l, bg: l.active ? '#f2faf5' : '#ffffff', border: l.active ? '#1d7f46' : '#c9d3cc', ring: l.active ? '0 0 0 3px #bfe6cd' : 'none' })) };
+  }
+}
+</script>
+</body>
+</html>
