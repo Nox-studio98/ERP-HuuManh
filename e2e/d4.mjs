@@ -191,10 +191,10 @@ try {
   step("POS: bán với voucher (lần 1 thành công, lần 2 bị từ chối)");
   await posAddTao();
   await pg.getByLabel("Mã voucher").fill(vPos);
-  await pg.getByRole("button", { name: "Áp dụng" }).click();
+  await pg.getByRole("button", { name: "Áp mã" }).click();
   await pg.getByText(`Đã áp dụng voucher ${vPos}`).waitFor();
   assert(digits(await pg.locator("[data-testid=pos-total]").innerText()) === taoPrice - 20000, `tổng sau voucher 20.000 = ${vnd(taoPrice - 20000)} (voucher lợi hơn KM 10%)`);
-  await pg.locator(".sheet .body").evaluate((e) => { e.scrollTop = 0; });
+  await pg.locator(".sheet .body").evaluate((e) => { e.scrollTop = 0; }, null, { timeout: 1000 }).catch(() => {}); // khung thanh toán Astryx không còn .sheet .body
   await shot(pg, "d4-pos-voucher.png");
   await finishSale();
   const pv = await erp("GET", `/promotions/${(await erp("GET", "/promotions?status=active")).items.find((p) => p.name === vName).id}/vouchers`);
@@ -202,7 +202,7 @@ try {
   // dùng lại: UI báo hết lượt
   await posAddTao();
   await pg.getByLabel("Mã voucher").fill(vPos);
-  await pg.getByRole("button", { name: "Áp dụng" }).click();
+  await pg.getByRole("button", { name: "Áp mã" }).click();
   await pg.getByText(/Voucher đã hết lượt/).waitFor();
   ok("UI báo “Voucher đã hết lượt” khi dùng lần 2");
   assert(await pg.getByRole("button", { name: /^Hoàn tất/ }).isEnabled(), "vẫn bán được không voucher");
