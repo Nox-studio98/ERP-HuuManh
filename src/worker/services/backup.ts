@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { vnDay } from "../lib/time";
+import { vnDate } from "../lib/time";
 import { getSettingInt } from "./settings";
 import { sysAudit } from "./sysaudit";
 
@@ -72,7 +72,8 @@ async function* readPages(db: D1Database, table: string): AsyncGenerator<Record<
   }
 }
 
-export async function backupToR2(env: Env, day: string = vnDay()): Promise<BackupManifest> {
+// Ngày dạng YYYY-MM-DD (vnDate). Trước đây dùng vnDay (YYYYMMDD) → pruneBackups ném "Invalid time value" mỗi đêm và không xoá bản cũ.
+export async function backupToR2(env: Env, day: string = vnDate()): Promise<BackupManifest> {
   const prefix = `backups/${day}/`;
   const tables = await listBackupTables(env.DB);
   const manifest: BackupManifest = { day, createdAt: new Date().toISOString(), retentionDays: await getSettingInt(env.DB, "backup.retention_days", 90), tables: [], totalRows: 0 };
@@ -115,8 +116,9 @@ export async function pruneBackups(env: Env, today: string, keepDays: number): P
   do {
     const l = await env.FILES.list({ prefix: "backups/", delimiter: "/", cursor });
     for (const p of l.delimitedPrefixes) {
-      const m = /^backups\/(\d{4}-\d{2}-\d{2})\/$/.exec(p);
-      if (m && m[1] < cutoff) old.add(p);
+      // Nhận cả thư mục cũ dạng YYYYMMDD (bản sao lưu trước khi sửa) lẫn YYYY-MM-DD.
+      const m = /^backups\/(\d{4})-?(\d{2})-?(\d{2})\/$/.exec(p);
+      if (m && `${m[1]}-${m[2]}-${m[3]}` < cutoff) old.add(p);
     }
     cursor = l.truncated ? l.cursor : undefined;
   } while (cursor);
