@@ -9,20 +9,20 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { MultiSelector } from "@astryxdesign/core/MultiSelector";
-import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Popover } from "@astryxdesign/core/Popover";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Pagination } from "@astryxdesign/core/Pagination";
-import { Table, pixel, proportional } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional, useTableStickyColumns } from "@astryxdesign/core/Table";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Section } from "@astryxdesign/core/Section";
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, MoreVertical, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Lock, MoreVertical, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
@@ -51,7 +51,7 @@ function isLow(r: Row, price: number | null | undefined, minBp: number) {
 
 function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; value: number | null; label: string; onCommit: (v: number) => void; readOnly?: boolean; minBp: number }) {
   const bad = isLow(r, value, minBp);
-  return <NumberInput label={label} isLabelHidden size="sm" width={132} min={0} value={value} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
+  return <NumberInput label={label} isLabelHidden size="sm" width={132} min={0} value={value} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
 }
 
 export default function PriceSetup() {
@@ -71,6 +71,12 @@ export default function PriceSetup() {
   const [blocked, setBlocked] = useState<{ listId: number; items: any[]; note: string; payload: any } | null>(null);
   const [sheet, setSheet] = useState<{ r: Row; list: Meta | "common" } | null>(null);
   const reload = () => setRev((x) => x + 1);
+  const sticky = useTableStickyColumns<Row>({ startKeys: ["sku", "name"] }); // mã + tên hàng luôn thấy khi cuộn ngang
+  /** Mở hộp thoại sửa: lấy bản đầy đủ của bảng giá (phiên bản, ưu tiên, nhóm khách, khung giờ...). */
+  const openEdit = async (l: PriceList) => {
+    try { const r = items<PriceList>(await get("/price-lists", undefined, { silent: true })).find((x) => x.id === l.id); setDlg({ pl: r ?? l }); }
+    catch { toast("Không tải được bảng giá", "error"); }
+  };
 
   useEffect(() => { get("/product-groups", undefined, { silent: true }).then((r) => setGroups(items<Group>(r))).catch(() => {}); }, []);
   useEffect(() => { const t = setTimeout(() => { setDq(q.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [q]);
@@ -162,12 +168,15 @@ export default function PriceSetup() {
 
   // ---- giao diện
   const SortHead = ({ k, label, end }: { k: string; label: string; end?: boolean }) => (
-    <Button size="sm" variant="ghost" label={label} aria-label={`Sắp xếp theo ${label}`} endContent={<Icon icon={sort.k === k ? (sort.dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown} />} onClick={() => toggleSort(k)} />
+    <HStack gap={0.5} vAlign="center" hAlign={end ? "end" : "start"}>
+      <Text weight="semibold" size="sm">{label}</Text>
+      <Button isIconOnly size="sm" variant="ghost" label={`Sắp xếp theo ${label}`} icon={<Icon icon={sort.k === k ? (sort.dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown} />} onClick={() => toggleSort(k)} />
+    </HStack>
   );
   const status = (l: Meta) => (!l.active ? <Dot variant="neutral" label="Chưa áp dụng" /> : !l.applyingNow ? <Dot variant="warning" label="Ngoài khung giờ" /> : <Dot variant="success" label="Đang áp dụng" />);
   const listMenu = (l: Meta) => (
     <DropdownMenu button={{ label: `Thao tác bảng giá ${l.name}`, variant: "ghost", size: "sm", isIconOnly: true, icon: <Icon icon={MoreVertical} /> }} hasChevron={false} alignment="end">
-      <DropdownMenuItem label="Sửa thông tin bảng giá" icon={<Icon icon={Pencil} />} onClick={() => setDlg({ pl: l })} />
+      <DropdownMenuItem label="Sửa thông tin bảng giá" icon={<Icon icon={Pencil} />} onClick={() => openEdit(l)} />
       {canWrite ? <><DropdownMenuDivider />
         <DropdownMenuItem label="Thêm tất cả hàng vào bảng giá" onClick={() => addMany(l, { all: true }, "vào bảng giá")} />
         {dq ? <DropdownMenuItem label={`Thêm hàng đang tìm thấy (${data?.total ?? 0})`} onClick={() => addMany(l, { q: dq }, "tìm thấy vào bảng giá")} /> : null}
@@ -181,21 +190,22 @@ export default function PriceSetup() {
 
   const columns = useMemo(() => {
     const c: any[] = [
-      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(130), renderCell: (r: Row) => <Text size="sm">{r.sku}</Text> },
-      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 200 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
+      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(112), renderCell: (r: Row) => <Text size="sm">{r.sku}</Text> },
+      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 150 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
     ];
-    if (canCost && show("cost")) c.push({ key: "cost", header: <SortHead k="cost" label="Giá vốn" />, align: "end", width: pixel(120), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.avgCost, 0)}</Text> });
-    if (canCost && show("last")) c.push({ key: "last", header: <SortHead k="lastCost" label="Giá nhập cuối" />, align: "end", width: pixel(130), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.lastCost, 0)}</Text> });
-    if (common && show("common")) c.push({ key: "common", header: <SortHead k="base" label={common.name} />, align: "end", width: pixel(160), renderCell: (r: Row) => <PriceInput r={r} value={r.basePrice} label={`${common.name} — ${r.name}`} readOnly={!canWrite} minBp={minBp} onCommit={(v) => commit(common.id, r.productId, v)} /> });
+    if (canCost && show("cost")) c.push({ key: "cost", header: <SortHead k="cost" label="Giá vốn" end />, align: "end", width: pixel(104), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.avgCost, 0)}</Text> });
+    if (canCost && show("last")) c.push({ key: "last", header: <SortHead k="lastCost" label="Giá nhập cuối" end />, align: "end", width: pixel(136), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.lastCost, 0)}</Text> });
+    if (common && show("common")) c.push({ key: "common", header: <SortHead k="base" label={common.name} end />, align: "end", width: pixel(158), renderCell: (r: Row) => <PriceInput r={r} value={r.basePrice} label={`${common.name} — ${r.name}`} readOnly={!canWrite} minBp={minBp} onCommit={(v) => commit(common.id, r.productId, v)} /> });
     for (const l of lists) {
       c.push({
-        key: `l${l.id}`, align: "end", width: pixel(210),
-        header: <HStack gap={0.5} vAlign="center" hAlign="end"><VStack gap={0} hAlign="end"><SortHead k={`l${l.id}`} label={l.name} />{status(l)}</VStack>{listMenu(l)}</HStack>,
+        key: `l${l.id}`, align: "end", width: pixel(206),
+        header: <HStack gap={0.5} vAlign="center" hAlign="end"><VStack gap={0} hAlign="end"><SortHead k={`l${l.id}`} label={l.name} end />{status(l)}</VStack>{listMenu(l)}</HStack>,
         renderCell: (r: Row) => {
           const v = r.prices[String(l.id)];
           if (!v) return canWrite ? <Button isIconOnly size="sm" variant="secondary" label={`Thêm ${r.name} vào ${l.name}`} icon={<Icon icon={Plus} />} onClick={() => addOne(l, r)} /> : <Text type="supporting">—</Text>;
           return (
             <HStack gap={1} vAlign="center" hAlign="end">
+              {l.locked ? <Icon icon={Lock} label="Giá tự tính theo bảng gốc" /> : null}
               <PriceInput r={r} value={v.price} label={`${l.name} — ${r.name}`} readOnly={!canWrite || l.locked} minBp={minBp} onCommit={(x) => commit(l.id, r.productId, x)} />
               {canWrite ? <Button isIconOnly size="sm" variant="ghost" label={`Bỏ ${r.name} khỏi ${l.name}`} icon={<Icon icon={Trash2} />} onClick={() => removeOne(l, r)} /> : null}
             </HStack>
@@ -218,7 +228,7 @@ export default function PriceSetup() {
             {lists.map((l) => (
               <HStack key={l.id} gap={1} vAlign="center" hAlign="between">
                 <VStack gap={0}><Text weight="semibold" size="sm" maxLines={1}>{l.name}</Text>{status(l)}</VStack>
-                <Button isIconOnly size="sm" variant="ghost" label={`Sửa bảng giá ${l.name}`} icon={<Icon icon={Pencil} />} onClick={() => setDlg({ pl: l })} />
+                <Button isIconOnly size="sm" variant="ghost" label={`Sửa bảng giá ${l.name}`} icon={<Icon icon={Pencil} />} onClick={() => openEdit(l)} />
               </HStack>
             ))}
           </VStack>
@@ -226,10 +236,24 @@ export default function PriceSetup() {
       </VStack>
       <Selector label="Nhóm hàng" hasClear hasSearch value={groupId} onChange={(v: string | null) => { setGroupId(v); setPage(1); }} options={groupOptions(groups)} placeholder="Tất cả" />
       {lists.length ? (
-        <SegmentedControl label="Hiển thị hàng" value={scope} onChange={(v: string) => { setScope(v); setPage(1); }}>
-          <SegmentedControlItem value="all" label="Tất cả" /><SegmentedControlItem value="in" label="Đã có giá" /><SegmentedControlItem value="out" label="Chưa có" />
-        </SegmentedControl>
+        <Selector label="Hiển thị hàng" value={scope} onChange={(v: string) => { setScope(v); setPage(1); }} options={[{ value: "all", label: "Tất cả hàng" }, { value: "in", label: "Đã có trong bảng giá" }, { value: "out", label: "Chưa có trong bảng giá" }]} />
       ) : null}
+    </VStack>
+  );
+
+  const mobileFilters = (
+    <VStack gap={2}>
+      <MultiSelector label="Bảng giá" isLabelHidden options={selectable.map((l) => ({ value: String(l.id), label: l.name }))} value={sel} onChange={(v: string[]) => { setSel(v.slice(0, 4)); setPage(1); }} placeholder="Chọn bảng giá" triggerDisplay="labels" />
+      <HStack gap={2} wrap="wrap" vAlign="center">
+        {lists.map((l) => <Button key={l.id} size="sm" variant="secondary" label={l.name} icon={<Icon icon={Pencil} />} aria-label={`Sửa bảng giá ${l.name}`} onClick={() => openEdit(l)} />)}
+        {canWrite ? <Button size="sm" variant="primary" label="Bảng giá" icon={<Icon icon={Plus} />} onClick={() => setDlg({ pl: null })} /> : null}
+      </HStack>
+      <Collapsible trigger={<Text weight="semibold" size="sm">Lọc theo nhóm hàng</Text>}>
+        <VStack gap={3} paddingBlockStart={2}>
+          <Selector label="Nhóm hàng" hasClear hasSearch value={groupId} onChange={(v: string | null) => { setGroupId(v); setPage(1); }} options={groupOptions(groups)} placeholder="Tất cả" />
+          {lists.length ? <Selector label="Hiển thị hàng" value={scope} onChange={(v: string) => { setScope(v); setPage(1); }} options={[{ value: "all", label: "Tất cả hàng" }, { value: "in", label: "Đã có trong bảng giá" }, { value: "out", label: "Chưa có trong bảng giá" }]} /> : null}
+        </VStack>
+      </Collapsible>
     </VStack>
   );
 
@@ -272,7 +296,7 @@ export default function PriceSetup() {
           </VStack>
         ))}
       </VStack>
-    ) : <Table<Row> data={data.items} idKey="productId" density="balanced" verticalAlign="middle" columns={columns} />;
+    ) : <Table<Row> data={data.items} idKey="productId" density="balanced" verticalAlign="middle" columns={columns} plugins={{ sticky }} />;
 
   const foot = data && data.total > 0 ? (
     <VStack gap={2}>
@@ -297,10 +321,10 @@ export default function PriceSetup() {
   return (
     <>
       {narrow ? (
-        <VStack gap={3}>{toolbar}{filters}{blockedBar}{body}{foot}</VStack>
+        <VStack gap={3}>{toolbar}{mobileFilters}{blockedBar}{body}{foot}</VStack>
       ) : (
         <HStack gap={4} vAlign="start">
-          <Section variant="muted" padding={3}><VStack width={232}>{filters}</VStack></Section>
+          <Section variant="muted" padding={3}><VStack width={200}>{filters}</VStack></Section>
           <StackItem size="fill"><VStack gap={3}>{toolbar}{blockedBar}{ids ? <Banner status="info" title={`Đang đặt giá cho ${ids.split(",").length} hàng đã chọn`} container="section" collapsible={false} /> : null}{body}{foot}</VStack></StackItem>
         </HStack>
       )}

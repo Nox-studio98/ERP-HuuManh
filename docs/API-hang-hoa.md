@@ -40,6 +40,22 @@ Quyền mới: `products.export` (chủ + quản lý). Tham số mới: `product
 | POST | /prices/bulk | prices.write | N11: giá ≤ vốn hoặc < vốn × (1 + `prices.min_margin_bp`) → 422 `below_min_margin` (`details.items[]`). Người có `prices.approve` gửi `overrideMargin:true` + `note` ≥ 3 ký tự để bỏ qua. Bảng giá con bật `autoFollow` tự sinh dòng giá mới khi bảng gốc có giá hiệu lực (kết quả `followed[]`; hàng chạm biên bị bỏ qua, không làm hỏng giao dịch gốc). |
 | GET | /prices/compare?lists=1,2,3&groupId&q&review=below_cost\|below_last_cost | prices.view_sell | Tối đa 5 bảng; giá từng bảng, `avgCost`, `lastCost`, `marginBp` (chỉ khi có quyền vốn; `review` cần quyền vốn). Sửa tại ô vẫn dùng `POST /prices/bulk`. |
 
+### Thiết lập giá kiểu KiotViet (`routes/price-setup.ts`, migration 0087)
+Bảng giá có thêm: hiệu lực `validFrom/validTo` (giờ VN `YYYY-MM-DDTHH:mm`), khung thời gian `schedule` `{months, monthDays, weekdays(1=Thứ 2…7=CN), windows:[{from,to}] tối đa 3}`, công thức `formulaBase(list|cost|last_cost)` + `formulaUnit(pct|vnd)` + `formulaPctBp/formulaVnd` + làm tròn. Nền giá vốn / giá nhập cuối không có tự cập nhật. "Chưa áp dụng" = `active=false`. Chọn giá (`resolvePrice`): bảng đang áp dụng, đúng kênh + nhóm khách, trong hiệu lực VÀ khung giờ (giờ VN), nhiều bảng hợp lệ → `priority` cao thắng (cuối khung giờ loại trừ). Mọi danh sách id đi qua `json_each` (không vượt 100 tham số D1).
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | /price-setup/grid | prices.view_sell | `lists=1,2` (tối đa 4), `q, groupId, ids, scope(all\|in\|out), sort(sku\|name\|cost\|lastCost\|base\|l<id>), dir, page, pageSize`. Trả hàng × bảng giá (`prices[listId]`), `basePrice` (bảng chung); `avgCost/lastCost/minMarginBp` chỉ khi có prices.view_cost. |
+| POST | /price-lists/:id/products | prices.write | Thêm hàng: `productIds` \| `groupId` \| `all` \| `q`. Giá khởi tạo = công thức của bảng, không có thì = bảng giá chung. Hàng chạm biên tối thiểu bị bỏ qua (`skipped`). |
+| POST | /price-lists/:id/remove-products | prices.write | `productIds` \| `all`: đóng hiệu lực giá hiện hành (giữ lịch sử). |
+| POST | /price-lists/:id/formula-set | prices.write | "Đặt giá theo công thức": `spec{base(current\|list\|cost\|last_cost), baseListId, sign, amount, unit}`, `productIds` \| `allInList`, `preview`. Bảng tự cập nhật → 409 `formula_locked`. |
+| POST | /price-lists/:id/recalc | prices.write | Tính lại giá đang có theo công thức đã lưu. |
+| DELETE | /price-lists/:id | prices.write | Chỉ khi chưa phát sinh giao dịch; đã bán → 409 `price_list_used` (`details.hint=deactivate`: chuyển Chưa áp dụng); là bảng gốc của bảng khác → 409 `price_list_is_base`. |
+| GET | /price-lists/applicable | prices.view_sell | `channel, customerId`: bảng giá áp dụng được lúc này + `current` (bảng thắng ưu tiên) cho ô "Bảng giá" ở POS. POS gửi thêm `priceListId` khi thu ngân chọn tay (`/prices/quote`, `/pos/orders`). |
+| GET | /price-setup/export | prices.view_sell | xlsx: Mã hàng, Tên hàng, [Giá vốn, Giá nhập cuối], Bảng giá chung, các bảng đã chọn. |
+| GET | /price-setup/template.xlsx | prices.write | File mẫu nhập. |
+| POST | /price-setup/import/preview \| commit | prices.write | multipart `file`: cột "Mã hàng" + cột trùng tên bảng giá; ghi đè theo mã; dòng lỗi báo, dòng đúng vẫn ghi; ô công thức bị từ chối; bảng tự cập nhật bị bỏ qua. |
+
 ## Kho (`routes/inventory.ts`, `routes/inventory-ext.ts`)
 | Method | Đường dẫn | Quyền | Ghi chú |
 |---|---|---|---|

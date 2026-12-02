@@ -19,7 +19,7 @@ import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Section } from "@astryxdesign/core/Section";
+import { Card } from "@astryxdesign/core/Card";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { ApiError, del, get, items, post, put } from "../../api";
 import { toast } from "../../components/toast";
@@ -40,8 +40,8 @@ const MODE_OPTS = [{ value: "nearest", label: "Gần nhất" }, { value: "up", l
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `Tháng ${i + 1}` }));
 const DAYS = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: `Ngày ${i + 1}` }));
 
-const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <Section variant="muted" padding={3}><VStack gap={3}><VStack gap={0.5}><Heading level={4}>{title}</Heading>{hint ? <Text type="supporting" size="sm">{hint}</Text> : null}</VStack>{children}</VStack></Section>
+const Block = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+  <Card variant="muted" padding={3}><VStack gap={3}><VStack gap={0.5}><Heading level={4}>{title}</Heading>{hint ? <Text type="supporting" size="sm">{hint}</Text> : null}</VStack>{children}</VStack></Card>
 );
 
 /** Phép tính "Giá mới = nền ± số" lưu trong bảng giá. `base`: 'cost' | 'last_cost' | id bảng giá. */
@@ -142,7 +142,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
       {err ? <Banner status="error" title={err} container="section" collapsible={false} /> : null}
       {tab === "info" ? (<>
         <TextInput label="Tên bảng giá" value={f.name} onChange={(v: string) => set({ name: v })} placeholder="VD: Bảng giá Giờ vàng" />
-        <Card title="Hiệu lực">
+        <Block title="Hiệu lực">
           <Grid columns={{ minWidth: 220 }} gap={3}>
             <DateTimeInput label="Hiệu lực từ" hasClear value={(f.from || undefined) as never} onChange={(v) => set({ from: String(v ?? "").slice(0, 16) })} />
             <DateTimeInput label="đến" hasClear value={(f.to || undefined) as never} onChange={(v) => set({ to: String(v ?? "").slice(0, 16) })} />
@@ -150,7 +150,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
           <RadioList label="Trạng thái" orientation="horizontal" value={f.active ? "on" : "off"} onChange={(v: string) => set({ active: v === "on" })}>
             <RadioListItem value="on" label="Áp dụng" /><RadioListItem value="off" label="Chưa áp dụng" />
           </RadioList>
-        </Card>
+        </Block>
         <Collapsible isOpen={showSched} onOpenChange={setShowSched} trigger={<VStack gap={0.5}><Heading level={4}>Khung thời gian áp dụng</Heading><Text type="supporting" size="sm">Chọn giờ, ngày, thứ và tháng sử dụng trong bảng giá này</Text></VStack>}>
           <VStack gap={3} paddingBlockStart={3}>
             <SegmentedControl label="Khung giờ" value={f.allDay ? "all" : "hours"} onChange={(v: string) => set({ allDay: v === "all" })}>
@@ -198,19 +198,19 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
           </VStack>
         </Collapsible>
       </>) : (<>
-        <Card title="Chi nhánh áp dụng">
+        <Block title="Chi nhánh áp dụng">
           <RadioList label="Chi nhánh áp dụng" isLabelHidden value="all" onChange={() => {}}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="one" label="Chi nhánh cụ thể" isDisabled /></RadioList>
           <Text type="supporting" size="sm">Hiện hệ thống có một cửa hàng nên bảng giá áp dụng cho tất cả.</Text>
-        </Card>
-        <Card title="Nhóm khách hàng">
+        </Block>
+        <Block title="Nhóm khách hàng">
           <RadioList label="Nhóm khách hàng" isLabelHidden value={scopeGroup ? "some" : "all"} onChange={(v: string) => { setScopeGroup(v === "some"); if (v === "all") set({ groupId: null }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Nhóm khách hàng cụ thể" /></RadioList>
           {scopeGroup ? <Selector label="Nhóm khách hàng" hasClear value={f.groupId} onChange={(v: string | null) => set({ groupId: v })} placeholder="Chọn nhóm khách" options={groups.map((g) => ({ value: String(g.id), label: g.name }))} /> : null}
-        </Card>
-        <Card title="Kênh bán">
+        </Block>
+        <Block title="Kênh bán">
           <RadioList label="Kênh bán" isLabelHidden value={scopeChannel ? "some" : "all"} onChange={(v: string) => { setScopeChannel(v === "some"); if (v === "all") set({ channel: "all" }); else set({ channel: f.channel === "all" ? "pos" : f.channel }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Kênh bán cụ thể" /></RadioList>
           {scopeChannel ? <Selector label="Kênh bán" value={f.channel} onChange={(v: string) => set({ channel: v })} options={(["pos", "online", "b2b"] as const).map((k) => ({ value: k, label: CHANNELS[k] }))} /> : null}
-        </Card>
-        <Card title="Thứ tự ưu tiên" hint="Khi nhiều bảng giá cùng hợp lệ (đúng nhóm khách, kênh, ngày, khung giờ), bảng có số ưu tiên lớn hơn được áp dụng trước.">
+        </Block>
+        <Block title="Thứ tự ưu tiên" hint="Khi nhiều bảng giá cùng hợp lệ (đúng nhóm khách, kênh, ngày, khung giờ), bảng có số ưu tiên lớn hơn được áp dụng trước.">
           <Grid columns={{ minWidth: 220 }} gap={3}>
             <Selector label="Loại bảng giá" value={f.kind} onChange={(v: string) => set({ kind: v })} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
             <NumberInput label="Ưu tiên (số lớn thắng)" min={0} max={1000} value={f.priority} onChange={(v: number | undefined) => set({ priority: v ?? 0 })} />
@@ -221,7 +221,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
               <Selector label="Khách hàng áp dụng" hasClear hasSearch value={f.customerId} onChange={(v: string | null) => set({ customerId: v })} options={custs.map((x) => ({ value: String(x.id), label: `${x.name}${x.code ? ` (${x.code})` : ""}` }))} />
             </VStack>
           ) : null}
-        </Card>
+        </Block>
       </>)}
     </Modal>
   );

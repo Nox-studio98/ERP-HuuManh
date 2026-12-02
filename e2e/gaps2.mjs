@@ -110,33 +110,37 @@ try {
   const ords = (await apiGet(`/b2b/orders?customerId=${cust.id}&limit=10`)).items;
   assert(ords.length === 1 && ords[0].deliveryDate.slice(0, 10) === addDays(TODAY, 3), "đơn sinh từ mẫu cho đúng ngày giao");
 
-  step("Quản trị bảng giá: tạo, sửa (ưu tiên, nhóm khách), tắt");
+  step("Thiết lập giá: tạo bảng giá (phạm vi nhóm khách + kênh sỉ, ưu tiên), sửa, chuyển Chưa áp dụng");
   await go("/prices");
-  await page.locator('[data-tab-value="lists"]').click();
-  await btn(page, "Bảng giá mới").click();
+  await page.getByRole("button", { name: "Bảng giá", exact: true }).first().click();
   const d3 = dlg();
   await d3.getByLabel("Tên bảng giá").fill(`Sỉ E2E ${RUN}`);
-  await d3.getByRole("combobox", { name: "Kênh" }).click();
-  await page.getByRole("option", { name: "Sỉ", exact: true }).click();
-  await d3.getByRole("combobox", { name: "Loại" }).click();
-  await page.getByRole("option", { name: "Theo nhóm khách" }).click();
+  await d3.getByRole("tab", { name: "Phạm vi áp dụng" }).click();
+  await d3.getByRole("radio", { name: "Nhóm khách hàng cụ thể" }).click();
   await d3.getByRole("combobox", { name: "Nhóm khách hàng" }).click();
   await page.getByRole("option").first().click();
+  await d3.getByRole("radio", { name: "Kênh bán cụ thể" }).click();
+  await d3.getByRole("combobox", { name: "Kênh bán" }).click();
+  await page.getByRole("option", { name: "Sỉ", exact: true }).click();
+  await d3.getByRole("combobox", { name: "Loại bảng giá" }).click();
+  await page.getByRole("option", { name: "Theo nhóm khách" }).click();
   await d3.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).fill("40");
   await d3.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).blur();
   await shot("gaps2-pricelist-form.png");
-  await btn(d3, "Tạo").click();
+  await btn(d3, "Lưu").click();
   await toastOk(/Đã tạo bảng giá/);
-  await page.getByRole("button", { name: new RegExp(`^Sỉ E2E ${RUN}`) }).first().click(); // điện thoại: dòng danh sách có thêm mô tả → khớp đầu tên
+  await page.getByRole("button", { name: `Sửa bảng giá Sỉ E2E ${RUN}` }).first().click(); // bảng mới được chọn sẵn trong lưới
   const d4 = dlg();
+  await d4.getByRole("tab", { name: "Phạm vi áp dụng" }).click();
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).fill("55");
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).blur();
-  await d4.getByRole("switch", { name: "Đang dùng" }).click();
+  await d4.getByRole("tab", { name: "Thông tin" }).click();
+  await d4.getByRole("radio", { name: "Chưa áp dụng" }).click();
   await btn(d4, "Lưu").click();
   await toastOk(/Đã lưu bảng giá/);
   const pl = (await apiGet("/price-lists")).items.find((x) => x.name === `Sỉ E2E ${RUN}`);
-  assert(pl && pl.priority === 55 && pl.active === false && pl.channel === "b2b" && pl.kind === "group" && pl.customerGroupId, "bảng giá đã sửa: ưu tiên 55, tắt, nhóm khách gắn");
-  await page.getByText("Đã tắt").first().waitFor();
+  assert(pl && pl.priority === 55 && pl.active === false && pl.channel === "b2b" && pl.kind === "group" && pl.customerGroupId, "bảng giá đã sửa: ưu tiên 55, chưa áp dụng, nhóm khách gắn");
+  await page.getByText("Chưa áp dụng").first().waitFor();
   await shot("gaps2-pricelists.png");
 
   step("Công nợ → Phiếu thu/chi: lọc và đảo phiếu");
