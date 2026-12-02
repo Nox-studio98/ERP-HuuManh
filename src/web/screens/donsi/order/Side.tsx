@@ -29,7 +29,7 @@ export function DeliveryCard(p: {
         <Selector label="Chi nhánh giao" value={t.addressId} onChange={(v) => p.onSet({ addressId: v })} options={addrs.map((a: any) => ({ value: String(a.id), label: a.label }))} placeholder="Chọn chi nhánh" width="100%" />
         <DateInput label="Ngày giao" value={t.date as any} format={(v: string) => fmtDay(v)} width="100%" onChange={(v: any) => v && p.onSet({ date: v })} />
         <Selector label="Khung giờ" value={t.window} onChange={(v) => p.onSet({ window: v })} options={[{ value: "", label: "Không chọn" }, ...wins.map((w) => ({ value: w, label: w }))]} width="100%" />
-        <span className="ds-ro"><span className="ds-ro-l">Bảng giá</span><span className="ds-ro-v" title="Chỉ chủ cửa hàng đổi bảng giá (ở chi tiết đơn)">{priceList ?? "Tự động theo nhóm khách"} · chỉ chủ đổi</span></span>
+        <span className="ds-ro"><span className="ds-ro-l">Bảng giá <span className="ds-ro-note">· chủ đổi</span></span><span className="ds-ro-v" title="Chỉ chủ cửa hàng đổi bảng giá (ở chi tiết đơn)"><span className="ds-ro-t">{priceList ?? "Tự động theo nhóm khách"}</span></span></span>
       </div>
       {addr?.printNote ? <Text type="supporting" size="xsm">Ghi chú in chi nhánh: {addr.printNote}</Text> : null}
     </section>
@@ -38,7 +38,7 @@ export function DeliveryCard(p: {
 
 /** Công nợ công ty mẹ: thanh hạn mức (đang nợ / + đơn này / còn lại), cảnh báo quá hạn. `soDon` > 1 = cộng cả các tab cùng khách. */
 export function CreditCard({ cp, soDon, canCollect, customerId }: { cp: any; soDon: number; canCollect: boolean; customerId: string }) {
-  if (!cp) return <section className="ds-card ds-credit"><b>Công nợ công ty mẹ</b><Text type="supporting" size="xsm">Chọn khách để xem công nợ và hạn mức.</Text></section>;
+  if (!cp) return <section className="ds-card ds-credit"><b>Công nợ công ty mẹ</b><Text type="supporting" size="sm">Chọn khách để xem công nợ và hạn mức.</Text></section>;
   const lim: number = cp.creditLimit || 0;
   const debt = (cp.balance ?? 0) + (cp.openOrders ?? 0);
   const add = cp.thisOrder ?? 0;
@@ -73,7 +73,7 @@ export function FrequentCard({ freq, recent, hasCustomer, onAdd }: { freq: any[]
   return (
     <section className="ds-card ds-freq" aria-label="Khách hay đặt">
       <b>Khách hay đặt (90 ngày)</b>
-      {!hasCustomer ? <Text type="supporting" size="xsm">Chọn khách để xem hàng khách hay đặt.</Text> : !freq.length ? <Text type="supporting" size="xsm">Chưa có lịch sử đặt hàng.</Text> : (
+      {!hasCustomer ? <Text type="supporting" size="sm">Chọn khách để xem hàng khách hay đặt.</Text> : !freq.length ? <Text type="supporting" size="sm">Chưa có lịch sử đặt hàng.</Text> : (
         <ul className="ds-freq-list">
           {freq.map((f: any) => (
             <li key={f.productId}>

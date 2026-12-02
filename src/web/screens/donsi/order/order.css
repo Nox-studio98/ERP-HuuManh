@@ -100,8 +100,10 @@
 .ds-form2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-2); }
 .ds-form2 > * { min-width: 0; max-width: 100%; }
 .ds-form2 .astryx-date-input { min-width: 0; } /* DateInput mặc định rộng tối thiểu 180px, tràn cột khi panel 340px */
-.ds-ro { display: flex; flex-direction: column; gap: var(--spacing-1); font-size: 0.8rem; min-width: 0; }
-.ds-ro-l { color: var(--ds-ink); font-weight: 500; font-size: 0.875rem; }
+.ds-ro { display: flex; flex-direction: column; gap: var(--spacing-1); font-size: 0.875rem; min-width: 0; }
+.ds-ro-l { color: var(--ds-ink); font-weight: 500; font-size: 0.875rem; white-space: nowrap; }
+.ds-ro-note { color: var(--ds-sub); font-weight: 400; font-size: 0.8rem; }
+.ds-ro-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-ro-v { min-height: var(--size-element-md); border: 1px solid var(--ds-line); border-radius: var(--radius-inner); padding: var(--spacing-1-5) var(--spacing-2); background: var(--ds-bg); color: var(--ds-sub); display: flex; align-items: center; line-height: 1.25; }
 .ds-meter { height: var(--spacing-2-5, 0.625rem); border-radius: var(--radius-full); background: var(--ds-bg); overflow: hidden; display: flex; }
 .ds-meter .debt { background: var(--ds-ok); }
