@@ -50,7 +50,7 @@ function CostTypes({ canEdit }: { canEdit: boolean }) {
   void cols;
   return (
     <VStack gap={3}>
-      <HStack gap={2} vAlign="center"><StackItem size="fill"><Note>Chi phí vận chuyển, bốc xếp, bao bì… phân bổ vào giá vốn lô khi ghi sổ phiếu nhập.</Note></StackItem>{canEdit ? <Button label="Thêm loại chi phí" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setEdit("new")} /> : null}</HStack>
+      <HStack gap={2} vAlign="center" wrap="wrap"><StackItem size="fill"><Note>Chi phí vận chuyển, bốc xếp, bao bì… phân bổ vào giá vốn lô khi ghi sổ phiếu nhập.</Note></StackItem>{canEdit ? <Button label="Thêm loại chi phí" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setEdit("new")} /> : null}</HStack>
       <Table<Row> data={rows} idKey="id" density="balanced" dividers="rows" verticalAlign="middle" emptyState={<Note>Chưa có loại chi phí nào.</Note>} columns={[
         { key: "n", header: "Loại chi phí", width: proportional(2, { minWidth: 160 }), renderCell: (r) => <Text weight="semibold">{r.name}</Text> },
         { key: "p", header: "Người trả", width: proportional(2, { minWidth: 180 }), renderCell: (r) => <Text>{PAYER[r.payer as keyof typeof PAYER]}</Text> },

@@ -26,7 +26,8 @@ import { Table, pixel, proportional, useTableRowExpansion } from "@astryxdesign/
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Search, Columns3, Inbox, Filter } from "lucide-react";
+import { Search, Columns3, Inbox, Filter, Download } from "lucide-react";
+import { downloadCsv } from "../../csv";
 import { MetadataList } from "@astryxdesign/core/MetadataList";
 import { money } from "../../format";
 
@@ -49,6 +50,7 @@ const STATUS: Record<string, [string, BadgeVariant]> = {
   new: ["Mới", "info"], receipt_created: ["Đã lập phiếu nhập", "success"], service_created: ["Đã lập phiếu dịch vụ", "success"], ignored: ["Bỏ qua", "neutral"], duplicate: ["Trùng", "error"],
   paid: ["Đã thanh toán", "success"], owing: ["Còn nợ", "warning"], overdue: ["Quá hạn", "error"], active: ["Hoạt động", "success"], inactive: ["Ngừng", "neutral"],
 };
+export const STATUS_LABEL: Record<string, string> = Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [k, v[0]]));
 export function StatusBadge({ s, label }: { s: string; label?: string }) {
   const [t, v] = STATUS[s] ?? [s, "neutral" as BadgeVariant];
   return <Badge variant={v} label={label ?? t} />;
@@ -99,7 +101,7 @@ export type ListProps<T extends Record<string, unknown>> = {
   filters: ReactNode; searchPh: string; search: string; onSearch: (v: string) => void;
   cols: Col<T>[]; rows: T[]; idKey: keyof T & string; loading: boolean; error: boolean; onRetry: () => void; hasMore?: boolean; onMore?: () => void; loadingMore?: boolean;
   detail?: (r: T, reload: () => void) => ReactNode; card: (r: T) => { title: string; desc: string; end: ReactNode };
-  empty: { title: string; description: string; action?: string; onAction?: () => void }; extraTop?: ReactNode; fabLabel?: string; onFab?: () => void; noperm?: boolean;
+  empty: { title: string; description: string; action?: string; onAction?: () => void }; exportName?: string; exportCols?: { label: string; value: (r: T) => string | number | null | undefined }[]; extraTop?: ReactNode; fabLabel?: string; onFab?: () => void; noperm?: boolean;
 };
 
 export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
@@ -138,6 +140,8 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
         <HStack gap={2} vAlign="center">
           <StackItem size="fill"><TextInput label="Tìm kiếm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder={p.searchPh} value={p.search} onChange={p.onSearch} hasClear /></StackItem>
           {compact ? <IconButton label="Bộ lọc" icon={<Icon icon={Filter} />} variant="secondary" onClick={() => setFilterOpen(true)} /> : colMenu}
+          {!compact && p.exportCols && p.exportName ? <IconButton label="Xuất CSV" icon={<Icon icon={Download} />} variant="secondary" tooltip="Xuất CSV các dòng đang hiển thị" isDisabled={!p.rows.length}
+            onClick={() => downloadCsv(p.exportName!, p.exportCols!.map((c) => c.label), p.rows.map((r) => p.exportCols!.map((c) => c.value(r) ?? "")))} /> : null}
         </HStack>
       </VStack>
     </LayoutHeader>

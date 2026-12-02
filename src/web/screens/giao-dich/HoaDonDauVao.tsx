@@ -18,7 +18,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
-import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick, STATUS_LABEL } from "./kit";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -94,6 +94,9 @@ export default function HoaDonDauVao() {
   return (
     <>
       <ListScreen<Row>
+        exportName="hoa-don-dau-vao" exportCols={[
+          { label: "Ngày HĐ", value: (r) => dmy(r.invoiceDate) }, { label: "Ký hiệu / số", value: (r) => [r.series, r.invoiceNo].filter(Boolean).join(" ") }, { label: "NCC", value: (r) => r.supplierName ?? r.sellerName }, { label: "MST", value: (r) => r.sellerTaxCode },
+          { label: "VAT", value: (r) => r.vatAmount }, { label: "Tổng", value: (r) => r.total }, { label: "Trạng thái", value: (r) => STATUS_LABEL[r.status] ?? r.status }]}
         title="Hoá đơn đầu vào" note="Hoá đơn của nhà cung cấp: nhập tay hoặc tải XML, khớp NCC + hàng rồi lập phiếu nhập hoặc phiếu dịch vụ."
         actions={can("purchasing.approve", "debt.write") ? <>
           <Button label="Tải XML" icon={<Icon icon={FileCode2} />} variant="secondary" onClick={() => fileRef.current?.click()} />

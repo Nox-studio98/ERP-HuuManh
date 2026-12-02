@@ -19,7 +19,7 @@ import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
-import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick, STATUS_LABEL } from "./kit";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -90,6 +90,9 @@ export default function TraHangNhap() {
   return (
     <>
       <ListScreen<Row>
+        exportName="tra-hang-nhap" exportCols={[
+          { label: "Mã phiếu trả", value: (r) => r.code }, { label: "Ngày", value: (r) => dmy(r.postedAt ?? r.createdAt) }, { label: "Nhà cung cấp", value: (r) => r.supplierName }, { label: "Phiếu nhập gốc", value: (r) => r.receiptCode ?? "Trả nhanh" },
+          ...(cost ? [{ label: "Giá trị", value: (r: Row) => r.total }] : []), { label: "Trạng thái", value: (r) => STATUS_LABEL[r.status] ?? r.status }]}
         title="Trả hàng nhập" note="Trả hàng cho nhà cung cấp: trừ kho theo lô, giảm công nợ, hoàn tiền hoặc bù hàng."
         actions={can("inventory.write") ? <Button label="Phiếu trả hàng" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setCreating({})} /> : undefined}
         tabs={[{ value: "ct", label: "Phiếu nhập" }, { value: "tra", label: "Trả hàng NCC" }]} tab={tab} onTab={setTab}

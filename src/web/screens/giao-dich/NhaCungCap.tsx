@@ -14,7 +14,8 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { Phone, Plus, Wallet, Pencil, QrCode } from "lucide-react";
+import { Phone, Plus, Wallet, Pencil, QrCode, MessageCircle } from "lucide-react";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
@@ -22,7 +23,7 @@ import { useCan } from "../../store";
 import { PaymentSheet } from "../b2b/DebtsOld";
 import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
-import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
+import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KpiRow, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 
 type Row = Record<string, any>;
 
@@ -47,6 +48,10 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
   const qcan = can("purchasing.approve");
   return (
     <VStack gap={3} padding={3}>
+      {ov ? <KpiRow items={[
+        ...(canDebt ? [{ label: "Nợ cần trả", value: vnd(ov.debt?.outstanding ?? 0) }, { label: "Quá hạn", value: vnd(ov.debt?.overdueAmount ?? 0) }] : []),
+        { label: "Tổng mua", value: vnd(ov.stats.purchased), sub: `${ov.stats.receipts} phiếu` }, { label: "Lần nhập cuối", value: dmy(ov.stats.lastReceiptAt) },
+      ]} /> : null}
       <TabList value={t} onChange={setT} size="sm" hasDivider>
         <Tab value="info" label="Thông tin" /><Tab value="products" label="Hàng cung cấp" /><Tab value="history" label="Nhập / trả" />
         {canDebt ? <Tab value="debt" label="Công nợ" /> : null}{qcan ? <Tab value="portal" label="Cổng NCC" /> : null}{qcan ? <Tab value="quality" label="Chất lượng" /> : null}
@@ -177,6 +182,9 @@ export default function NhaCungCap() {
   return (
     <>
       <ListScreen<Row>
+        exportName="nha-cung-cap" exportCols={[
+          { label: "Mã", value: (r) => r.code }, { label: "Tên", value: (r) => r.name }, { label: "Nhóm", value: (r) => r.groupName }, { label: "SĐT", value: (r) => r.phone }, { label: "MST", value: (r) => r.taxCode }, { label: "Hạn trả (ngày)", value: (r) => r.paymentTermsDays },
+          ...(debtView ? [{ label: "Cần trả", value: (r: Row) => r.balance }, { label: "Quá hạn", value: (r: Row) => r.overdueAmount }] : []), { label: "Tổng mua", value: (r) => r.purchased }, { label: "Lần nhập cuối", value: (r) => dmy(r.lastReceiptAt) }]}
         title="Nhà cung cấp" note="Hồ sơ, công nợ phải trả, lịch sử nhập/trả và cổng nhà cung cấp."
         actions={can("inventory.write") ? <Button label="Thêm NCC" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setForm("new")} /> : undefined}
         kpis={kpi ? [{ label: "Tổng phải trả NCC", value: vnd(kpi.debt) }, { label: "Quá hạn", value: vnd(kpi.overdue) }, { label: "Đến hạn trong 7 ngày", value: vnd(kpi.dueThisWeek), sub: "NCC cần trả tuần này" }] : undefined}
@@ -188,7 +196,8 @@ export default function NhaCungCap() {
         searchPh="Tìm theo tên, mã, SĐT hoặc MST" search={q} onSearch={setQ}
         cols={cols} rows={list.rows} idKey="id" loading={list.loading} error={list.error} onRetry={list.reload} hasMore={list.hasMore} onMore={list.loadMore} loadingMore={list.loadingMore}
         detail={(r) => <SupplierDetail s={r} reload={list.reload} onEdit={() => setForm(r)} />}
-        card={(r) => ({ title: r.name, desc: `${r.groupName ?? "Chưa phân nhóm"}${debtView ? " · cần trả " + vnd(r.balance) : ""}`, end: <HStack gap={1}>{r.phone ? <Icon icon={Phone} /> : null}<StatusBadge s={r.active ? "active" : "inactive"} /></HStack> })}
+        card={(r) => ({ title: r.name, desc: `${r.groupName ?? "Chưa phân nhóm"}${debtView ? " · cần trả " + vnd(r.balance) : ""}`, end: <HStack gap={1}>{r.phone ? <><IconButton label={`Gọi ${r.name}`} icon={<Icon icon={Phone} />} variant="secondary" size="sm" onClick={(e: any) => { e?.stopPropagation?.(); location.href = `tel:${String(r.phone).replace(/\s/g, "")}`; }} />
+            <IconButton label={`Nhắn Zalo ${r.name}`} icon={<Icon icon={MessageCircle} />} variant="secondary" size="sm" onClick={(e: any) => { e?.stopPropagation?.(); window.open(`https://zalo.me/${String(r.zalo ?? r.phone).replace(/\D/g, "")}`, "_blank", "noopener"); }} /></> : null}<StatusBadge s={r.active ? "active" : "inactive"} /></HStack> })}
         fabLabel="+ Thêm NCC" onFab={() => setForm("new")}
         empty={{ title: "Chưa có nhà cung cấp", description: "Nhà cung cấp dùng khi nhập hàng và theo dõi công nợ phải trả.", action: can("inventory.write") ? "Thêm NCC" : undefined, onAction: () => setForm("new") }} />
       {form ? <SupplierForm s={form === "new" ? null : form} groups={groups} onClose={(c) => { setForm(null); if (c) list.reload(); }} /> : null}

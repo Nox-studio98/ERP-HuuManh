@@ -27,7 +27,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
 import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
-import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
+import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick, STATUS_LABEL } from "./kit";
 
 type Row = Record<string, any>;
 
@@ -163,6 +163,10 @@ export default function NhapHang() {
   return (
     <>
       <ListScreen<Row>
+        exportName="phieu-nhap" exportCols={[
+          { label: "Mã phiếu", value: (r) => r.code }, { label: "Ngày", value: (r) => dmy(r.postedAt ?? r.createdAt) }, { label: "Nhà cung cấp", value: (r) => r.supplierName }, { label: "Số HĐ NCC", value: (r) => r.isProvisional ? "Tạm tính" : r.supplierRef },
+          ...(debtView ? [{ label: "Cần trả", value: (r: Row) => r.status === "posted" ? (r.payable ?? r.totalAmount) : "" }, { label: "Đã trả", value: (r: Row) => r.paid }, { label: "Còn nợ", value: (r: Row) => r.outstanding }] : []),
+          { label: "Trạng thái", value: (r) => STATUS_LABEL[r.status] ?? r.status }]}
         title="Nhập hàng" note="Phiếu nhập từ nhà cung cấp: lô, hạn dùng, hoá đơn mua và công nợ trong một chỗ."
         actions={<>
           {can("purchasing.write", "inventory.write") ? <Button label="Nhận hàng theo PO" variant="secondary" onClick={() => navigate("/purchase-orders")} /> : null}

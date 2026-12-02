@@ -286,6 +286,9 @@ function PoList({ tab, onTab, actions, onCreate }: { tab: string; onTab: (v: str
   void compact; void open;
   return (
     <ListScreen<Row>
+        exportName="dat-hang-nhap" exportCols={[
+          { label: "Mã PO", value: (r) => r.code }, { label: "Nhà cung cấp", value: (r) => r.supplierName }, { label: "Trạng thái", value: (r) => r.status }, { label: "Giao dự kiến", value: (r) => r.expectedDate ? dmy(r.expectedDate) : "" },
+          ...(costVisible ? [{ label: "Tổng tiền", value: (r: Row) => r.total }] : [])]}
       title="Đơn đặt NCC" note="Gom phần thiếu của đơn sỉ / online thành đơn đặt hàng theo từng nhà cung cấp; NCC xác nhận qua cổng hoặc cửa hàng ghi nhận hộ."
       actions={actions} tabs={TABS} tab={tab} onTab={onTab}
       kpis={sum ? [

@@ -1,5 +1,5 @@
 // M8 Mua dịch vụ: điện, nước, thuê, vận chuyển… ghi vào sổ phải trả NCC, thanh toán nhiều lần, sao chép hằng tháng.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
@@ -85,7 +85,19 @@ export default function MuaDichVu() {
   const [q, setQ] = useState("");
   const [hasDebt, setHasDebt] = useState(false);
   const [form, setForm] = useState<Row | null>(null);
-  const list = usePagedList<Row>("/service-purchases", { q, hasDebt: hasDebt ? 1 : undefined, limit: 50 }, [q, hasDebt]);
+  const [period, setPeriod] = useState("month");
+  const [cat, setCat] = useState("");
+  const [cats, setCats] = useState<Row[]>([]);
+  useEffect(() => { get("/cash-categories", undefined, { silent: true }).then((r) => setCats(items<Row>(r).filter((c) => c.direction === "out" && c.pnlLine !== "transfer"))).catch(() => {}); }, []);
+  const range = useMemo(() => {
+    const now = new Date(Date.now() + 7 * 3600_000);
+    const ymd = (d: Date) => d.toISOString().slice(0, 10);
+    if (period === "today") return { from: ymd(now), to: ymd(now) };
+    if (period === "week") return { from: ymd(new Date(now.getTime() - 6 * 86400_000)), to: ymd(now) };
+    if (period === "month") return { from: ymd(now).slice(0, 8) + "01", to: ymd(now) };
+    return {};
+  }, [period]);
+  const list = usePagedList<Row>("/service-purchases", { q, hasDebt: hasDebt ? 1 : undefined, categoryId: cat || undefined, ...range, limit: 50 }, [q, hasDebt, cat, period]);
   const kpi = list.extra?.kpi;
   useEffect(() => { const m = /[?&]invoice=(\d+)/.exec(location.search); if (m) setForm({ invoiceId: Number(m[1]) }); }, []);
   const cols: Col<Row>[] = [
@@ -100,10 +112,17 @@ export default function MuaDichVu() {
   return (
     <>
       <ListScreen<Row>
+        exportName="mua-dich-vu" exportCols={[
+          { label: "Mã MDV", value: (r) => r.code }, { label: "Ngày", value: (r) => dmy(r.serviceDate) }, { label: "Loại chi", value: (r) => r.categoryName }, { label: "NCC / đối tượng", value: (r) => r.supplierName },
+          { label: "Tổng", value: (r) => r.total }, { label: "Đã trả", value: (r) => r.paid }, { label: "Còn nợ", value: (r) => r.outstanding }]}
         title="Mua dịch vụ" note="Chi không nhập kho (điện, nước, thuê, vận chuyển…) có hoá đơn, công nợ chung sổ phải trả NCC và VAT."
         actions={can("debt.write") ? <Button label="Mua dịch vụ" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setForm({})} /> : undefined}
         kpis={kpi ? [{ label: "Chi dịch vụ tháng", value: vnd(kpi.monthTotal) }, { label: "Còn nợ", value: vnd(kpi.debt), isActive: hasDebt, onClick: () => setHasDebt((v) => !v) }, { label: "Quá hạn", value: vnd(kpi.overdue) }, { label: "Phiếu lặp hằng tháng", value: String(kpi.recurring) }] : undefined}
-        filters={<FilterGroup title="Công nợ"><Chk label="Chỉ phiếu còn nợ" on={hasDebt} onChange={setHasDebt} /></FilterGroup>}
+        filters={<>
+          <FilterGroup title="Thời gian"><Pick label="Thời gian" isLabelHidden value={period} onChange={(v) => setPeriod(v || "month")} options={[{ value: "today", label: "Hôm nay" }, { value: "week", label: "7 ngày qua" }, { value: "month", label: "Tháng này" }, { value: "all", label: "Tất cả" }]} /></FilterGroup>
+          <FilterGroup title="Loại chi"><Pick label="Loại chi" isLabelHidden value={cat} onChange={setCat} placeholder="Tất cả loại chi" options={cats.map((c) => ({ value: String(c.id), label: c.name }))} /></FilterGroup>
+          <FilterGroup title="Công nợ"><Chk label="Chỉ phiếu còn nợ" on={hasDebt} onChange={setHasDebt} /></FilterGroup>
+        </>}
         searchPh="Tìm theo mã MDV, số hoá đơn hoặc NCC" search={q} onSearch={setQ}
         cols={cols} rows={list.rows} idKey="id" loading={list.loading} error={list.error} onRetry={list.reload} hasMore={list.hasMore} onMore={list.loadMore} loadingMore={list.loadingMore}
         detail={(r) => <SvcDetail r={r} reload={list.reload} onCopy={async (x) => { try { const t = await get(`/service-purchases/${x.id}/copy-template`); setForm(t); } catch { /* toast */ } }} />}
