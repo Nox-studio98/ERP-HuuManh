@@ -17,10 +17,20 @@ let cur: Handoff | null = null;
 export const setHandoff = (h: Handoff | null) => { cur = h; };
 export const peekHandoff = () => cur;
 
-/** Ảnh (blob URL) → data URL để còn xem lại sau khi màn nhập đã đóng. */
+/**
+ * Ảnh (blob URL) → data URL để còn xem lại sau khi màn nhập đã đóng.
+ * Không dùng fetch(blob:) — CSP `connect-src 'self'` chặn; vẽ qua <img> + canvas (img-src cho phép blob:).
+ */
 export async function toDataUrl(url: string): Promise<string | undefined> {
   try {
-    const b = await (await fetch(url)).blob();
-    return await new Promise<string>((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = () => no(f.error); f.readAsDataURL(b); });
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const max = 2400; // đủ đọc lại chữ trong bảng, không phình bộ nhớ
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.88);
   } catch { return undefined; }
 }

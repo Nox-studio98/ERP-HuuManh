@@ -225,7 +225,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       }, { silent: true });
       setDupBatch(null); setHandoff(null);
       if (r.creditBlocked) { setBlock({ approvalId: r.approvalId, batchId: r.batchId }); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
-      else { toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok"); navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}`); }
+      else { toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok"); navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
     } catch (ex) {
       if (ex instanceof ApiError && ex.code === "duplicate_batch") setDupBatch(ex.details?.batches ?? []);
       else {
