@@ -1,0 +1,111 @@
+import { Text } from "@astryxdesign/core/Text";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Trash2 } from "lucide-react";
+import { fmtDay, unitLabel } from "../../../format";
+import { gridPrice, VAT_OPTIONS } from "../../b2b/OrderLines";
+import { q3 } from "../../b2b/kit";
+import { lineNet, shortMilli, type FLine } from "./model";
+
+export const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
+
+type Last = { unitPrice: number; date: string } | undefined;
+type Props = { lines: FLine[]; last: Record<string, Last>; nho: boolean; onSet: (i: number, p: Partial<FLine>) => void; onRemove: (i: number) => void };
+
+/** Dòng thông tin dưới tên hàng: tồn, giá lần trước, cảnh báo thiếu tồn / cần xem. Trả về chuỗi + có cảnh báo không. */
+function meta(l: FLine, last: Last) {
+  const bits: string[] = [];
+  let warn = false;
+  if (l.product.kind === "service") bits.push("Dịch vụ · không lô");
+  else if (l.product.availableMilli != null) {
+    bits.push(`Tồn ${q3(l.product.availableMilli / 1000)} ${unitLabel(l.product.baseUnit)}`);
+    const sh = shortMilli(l);
+    if (sh > 0) { bits.push(`thiếu ${q3(sh / 1000)} ${unitLabel(l.product.baseUnit)} — chờ hàng về`); warn = true; }
+  }
+  if (last) {
+    const g = gridPrice(l);
+    const lech = !!g && Math.abs(g - last.unitPrice) / last.unitPrice > 0.15;
+    bits.push(`lần trước ${n3(last.unitPrice)} (${fmtDay(last.date).slice(0, 5)})${lech ? " · lệch >15%" : ""}`);
+    if (lech) warn = true;
+  }
+  if (l.review) { bits.push("cần xem: tên hàng khớp gần đúng"); warn = true; }
+  return { text: bits.join(" · "), warn };
+}
+
+const unitCtl = (l: FLine, onSet: Props["onSet"], i: number) =>
+  (l.product.units?.length ?? 0) > 0
+    ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => onSet(i, { unit: v })} options={[l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={76} />
+    : <Text type="supporting" size="sm">{unitLabel(l.unit)}</Text>;
+
+export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) {
+  if (!lines.length) return <p className="ds-empty">Chưa có hàng. Gõ mã hoặc tên hàng ở ô tìm phía trên (F2), hoặc bấm “Khách hay đặt”.</p>;
+
+  if (nho) {
+    return (
+      <ul className="ds-cards" aria-label="Các dòng hàng">
+        {lines.map((l, i) => {
+          const m = meta(l, last[String(l.product.id)]);
+          return (
+            <li key={l.key} className={"ds-card" + (l.review ? " is-review" : "")}>
+              <header><b>{l.product.name}</b><b className="ds-amt">{n3(lineNet(l))}</b></header>
+              <div className="ds-card-qty">
+                <NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} width={92} />
+                {unitCtl(l, onSet, i)}
+                <Text type="supporting" size="sm">× {n3(gridPrice(l))} · VAT {VAT_OPTIONS.find((o) => o.v === l.vatRateBp)?.label}</Text>
+              </div>
+              {m.text ? <span className={"ds-meta" + (m.warn ? " warn" : "")}>{m.text}</span> : null}
+              <div className="ds-card-tools">
+                <NumberInput label="Chiết khấu %" size="sm" value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => onSet(i, { disc: Math.round((v || 0) * 100) })} width={96} />
+                <Selector label="Thuế" size="sm" value={String(l.vatRateBp)} onChange={(v) => onSet(i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={92} />
+                <IconButton label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => onRemove(i)} />
+              </div>
+              <TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={l.note} onChange={(v) => onSet(i, { note: v })} placeholder="Ghi chú (chín vừa, chọn quả to…)" width="100%" />
+              {l.review ? <Button label="Đã xem dòng này" size="sm" onClick={() => onSet(i, { review: false })} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <div className="ds-lines" role="table" aria-label="Các dòng hàng">
+      <div className="ds-th ds-grid" role="row">
+        <span>#</span><span /><span>Hàng hoá</span><span className="c">Số lượng · ĐVT</span><span className="r">Đơn giá</span><span className="r">CK %</span><span className="c">Thuế</span><span className="r">Thành tiền</span>
+      </div>
+      <div className="ds-rows">
+        {lines.map((l, i) => {
+          const m = meta(l, last[String(l.product.id)]);
+          return (
+            <div key={l.key} role="row" className={"ds-row" + (l.review ? " is-review" : "")}>
+              <div className="ds-grid">
+                <span className="ds-no">{i + 1}</span>
+                <IconButton label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={15} />} onClick={() => onRemove(i)} />
+                <span className="ds-name">
+                  <span><b>{l.product.name}</b>{l.product.sku ? <span className="ds-sku"> {l.product.sku}</span> : null}</span>
+                  {m.text ? <span className={"ds-meta" + (m.warn ? " warn" : "")}>{m.text}</span> : null}
+                </span>
+                <span className="ds-qty">
+                  <NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} width={72} />
+                  {unitCtl(l, onSet, i)}
+                </span>
+                <span className="ds-price r">{n3(gridPrice(l))}{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</span>
+                <span className="r"><NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => onSet(i, { disc: Math.round((v || 0) * 100) })} placeholder="—" width={64} /></span>
+                <span className="c"><Selector label="Thuế" isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => onSet(i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={80} /></span>
+                <b className="ds-amt r">{n3(lineNet(l))}</b>
+              </div>
+              <div className="ds-note">
+                <TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={l.note} onChange={(v) => onSet(i, { note: v })} placeholder="Ghi chú (chín vừa, chọn quả to…)" width="100%" />
+                {l.review ? <Button label="Đã xem" size="sm" onClick={() => onSet(i, { review: false })} /> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

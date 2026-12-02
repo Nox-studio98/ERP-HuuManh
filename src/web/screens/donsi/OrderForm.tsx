@@ -1,83 +1,70 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Card } from "@astryxdesign/core/Card";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
-import { Token } from "@astryxdesign/core/Token";
-import { Grid } from "@astryxdesign/core/Grid";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Selector } from "@astryxdesign/core/Selector";
-import { DateInput } from "@astryxdesign/core/DateInput";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
-import { Kbd } from "@astryxdesign/core/Kbd";
-import { Trash2, Copy, ImageUp, FileText, ListPlus, Plus, X } from "lucide-react";
+import { ImageUp, FileText, ListPlus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
-import { todayVN, uuid, unitLabel, fmtDay } from "../../format";
+import { todayVN, fmtDay } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced } from "../../components/ui";
-import { gridAmount, gridPrice, gridTotals, lineFor, VAT_OPTIONS, type GridLine } from "../b2b/OrderLines";
+import { gridPrice, lineFor } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
-import { FormDialog, HStack, VStack, Tien, Trang, useNarrow, vnd } from "./kit";
+import { FormDialog, HStack, VStack, useNarrow } from "./kit";
+import LinesGrid, { n3 } from "./order/LinesGrid";
+import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
+import { hopLeTab, newTab, tong, totalKg, type FLine, type Tab } from "./order/model";
+import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
+import "./order/order.css";
 
-type FLine = GridLine & { disc: number; note: string };
-type Tab = {
-  key: string; orderId?: number; status?: string; customerId: string; addressId: string; date: string; window: string; quoteId?: number; note: string; discount: number; discountReason: string; lines: FLine[]; uuid: string;
-};
-const newTab = (over: Partial<Tab> = {}): Tab => ({ key: Math.random().toString(36).slice(2, 8), customerId: "", addressId: "", date: todayVN(1), window: "", note: "", discount: 0, discountReason: "", lines: [], uuid: uuid(), ...over });
+/** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
+type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
 
-const factor = (l: GridLine) => (l.unit === l.product.baseUnit ? 1000 : l.product.units?.find((u) => u.unit === l.unit)?.factorMilli ?? 1000);
-const lineNet = (l: FLine) => gridAmount(l) - Math.round((gridAmount(l) * l.disc) / 10000);
-
-/** Tổng đơn như máy chủ: chiết khấu dòng, chiết khấu cả đơn chia theo tỷ lệ (dòng cuối nhận phần dư), thuế sau chiết khấu, làm tròn từng dòng. */
-function tong(lines: FLine[], orderDiscount: number) {
-  const net = lines.map(lineNet);
-  const base = net.reduce((s, x) => s + x, 0);
-  let left = Math.min(orderDiscount, base);
-  const cut = net.map((n, i) => { const sh = i === net.length - 1 ? left : Math.min(left, Math.round(((orderDiscount || 0) * n) / (base || 1))); left -= sh; return sh; });
-  let goods = 0, vat = 0;
-  lines.forEach((l, i) => { const a = net[i] - cut[i]; goods += a; vat += l.vatRateBp > 0 ? Math.round((a * l.vatRateBp) / 10000) : 0; });
-  const lineDisc = lines.reduce((s, l) => s + (gridAmount(l) - lineNet(l)), 0);
-  return { goods, vat, total: goods + vat, discount: lineDisc + Math.min(orderDiscount, base) };
-}
+const tr = (n: number) => `${(n / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}tr`;
 
 export default function OrderForm({ editId }: { editId?: number }) {
   const can = useCan();
   const nho = useNarrow();
   const search = new URLSearchParams(location.search);
-  const [tabs, setTabs] = useState<Tab[]>([newTab({ customerId: search.get("customerId") ?? "", date: search.get("date") || todayVN(1) })]);
+  const [tabs, setTabs] = useState<Tab[]>(() => [newTab({ customerId: search.get("customerId") ?? "", date: search.get("date") || todayVN(1) })]);
   const [cur, setCur] = useState(0);
-  const t = tabs[cur];
+  const t = tabs[cur] ?? tabs[0];
   const set = useCallback((p: Partial<Tab>) => setTabs((a) => a.map((x, i) => (i === cur ? { ...x, ...p } : x))), [cur]);
   const [tim, setTim] = useState("");
   const dtim = useDebounced(tim, 200);
   const [picker, setPicker] = useState(false);
   const [nguon, setNguon] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [moRong, setMoRong] = useState(false);
   const [busy, setBusy] = useState(false);
   const [block, setBlock] = useState<any>(null);
-  const [err, setErr] = useState("");
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [bulk, setBulk] = useState<Bulk | null>(null);
+  const [anh, setAnh] = useState(false);
+  const [dupBatch, setDupBatch] = useState<any[] | null>(null);
   const loaded = useRef(false);
 
   const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const cd = useAsync(() => (t.customerId ? get(`/customers/${t.customerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [t.customerId]);
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
+  const pls = useAsync(() => (t.customerId ? get("/price-lists/applicable", { channel: "b2b", customerId: t.customerId }, { silent: true }).then((r: any) => (r?.current?.name as string) ?? null).catch(() => null) : Promise.resolve(null)), [t.customerId]);
   const cust: any = (custs.data ?? []).find((c: any) => String(c.id) === t.customerId);
   const addrs: any[] = (cd.data as any)?.addresses ?? [];
+  const addrLabel = (id: string) => addrs.find((a) => String(a.id) === id)?.label as string | undefined;
 
   // chọn khách → chi nhánh mặc định
-  useEffect(() => { if (addrs.length && !addrs.some((a) => String(a.id) === t.addressId)) set({ addressId: String((addrs.find((a) => a.isDefault) ?? addrs[0]).id) }); }, [cd.data]); // eslint-disable-line
+  useEffect(() => {
+    if (addrs.length && !addrs.some((a) => String(a.id) === t.addressId)) { const a = addrs.find((x) => x.isDefault) ?? addrs[0]; set({ addressId: String(a.id), branch: a.label }); }
+    else if (t.addressId && addrLabel(t.addressId) && addrLabel(t.addressId) !== t.branch) set({ branch: addrLabel(t.addressId) });
+  }, [cd.data, t.addressId]); // eslint-disable-line
 
   // sửa đơn có sẵn / sao chép đơn
   useEffect(() => {
@@ -95,17 +82,47 @@ export default function OrderForm({ editId }: { editId?: number }) {
         const g = await lineFor(p, { customerId: o.customerId }, { qty: l.qty, unit: l.unit, vat: l.vatRateBp });
         lines.push({ ...g, unitPrice: l.unitPrice, disc: 0, note: l.note ?? "" });
       }
-      setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : {}) })]);
+      setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : {}) })]);
     })().catch(() => toast("Không tải được đơn", "error"));
   }, []); // eslint-disable-line
 
+  // Từ "Nhập từ ảnh · Excel": mỗi chi nhánh một tab, điền sẵn dòng hàng
+  useEffect(() => {
+    const h = peekHandoff();
+    if (!h || loaded.current || search.get("from") !== "bulk") return;
+    loaded.current = true;
+    (async () => {
+      const c: any = await get(`/customers/${h.customerId}`, undefined, { silent: true }).catch(() => null);
+      const ctx = { groupId: c?.customerGroupId, customerId: h.customerId };
+      const ids = [...new Set(h.tabs.flatMap((x) => x.lines.map((l) => l.productId)))];
+      const base = new Map<number, Awaited<ReturnType<typeof lineFor>>>();
+      await Promise.all(ids.map(async (id) => {
+        let p: ProductLite = { id, name: `Hàng #${id}`, baseUnit: "kg" };
+        try { const pr: any = await get(`/products/${id}`, undefined, { silent: true }); p = { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind }; } catch { /* dùng tối thiểu */ }
+        const g = await lineFor(p, ctx);
+        if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+        base.set(id, g);
+      }));
+      const nt = h.tabs.map((x) => newTab({
+        customerId: String(h.customerId), addressId: String(x.addressId), branch: x.addressLabel, bulkTab: true, date: h.deliveryDate,
+        lines: x.lines.map((l) => ({ ...base.get(l.productId)!, key: `${l.productId}-${Math.random().toString(36).slice(2, 8)}`, unit: l.unit, qty: l.qty, disc: 0, note: "", review: !!l.review })),
+      }));
+      setTabs(nt); setCur(0);
+      setBulk({ source: h.source, clientUuid: h.clientUuid, title: h.title, columnsToRemember: h.columnsToRemember, aliasesToRemember: h.aliasesToRemember, unmatchedNames: h.unmatchedNames, imageSrc: h.imageSrc });
+    })().catch(() => toast("Không mở được các đơn từ bảng đã nhập", "error"));
+  }, []); // eslint-disable-line
+
   const so = useMemo(() => tong(t.lines, t.discount), [t.lines, t.discount]);
+  const totals = useMemo(() => tabs.map((x) => tong(x.lines, x.discount).total), [tabs]);
+  // Công nợ tính chung công ty mẹ: cộng mọi tab MỚI của cùng khách (đơn đang sửa tự trừ phần của chính nó ở máy chủ)
+  const sameCust = tabs.map((x, i) => ({ x, i })).filter(({ x }) => x.customerId === t.customerId && !x.orderId);
+  const amount = t.orderId ? so.total : sameCust.reduce((s, { i }) => s + totals[i], 0);
+  const soDon = t.orderId ? 1 : sameCust.length;
   const prev = useAsync(
-    () => (t.customerId ? get("/b2b/credit-preview", { customerId: t.customerId, amount: so.total, excludeOrderId: t.orderId }, { silent: true }).catch(() => null) : Promise.resolve(null)),
-    [t.customerId, so.total, t.orderId],
+    () => (t.customerId ? get("/b2b/credit-preview", { customerId: t.customerId, amount, excludeOrderId: t.orderId }, { silent: true }).catch(() => null) : Promise.resolve(null)),
+    [t.customerId, amount, t.orderId],
   );
   const cp: any = prev.data;
-  const pt = cp?.creditLimit ? Math.round((cp.projected / cp.creditLimit) * 100) : 0;
   const vuot = !!cp && (cp.overBy > 0 || cp.overdueCount > 0);
   const dup = useAsync(
     () => (t.customerId && t.addressId && t.date && !t.orderId ? get("/b2b/duplicate-check", { customerId: t.customerId, addressId: t.addressId, deliveryDate: t.date }, { silent: true }).then((r: any) => r.duplicates as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])),
@@ -150,165 +167,289 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const dat = (i: number, p: Partial<FLine>) => set({ lines: t.lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
   const bo = (i: number) => set({ lines: t.lines.filter((_, k) => k !== i) });
 
-  const hopLe = () => {
-    if (!t.customerId) return "Chọn khách hàng";
-    if (!t.addressId) return "Chọn chi nhánh giao";
-    if (!t.lines.length) return "Chưa có hàng trong đơn";
-    if (t.lines.some((l) => !(l.qty > 0))) return "Có dòng chưa nhập số lượng";
-    if ((t.lines.some((l) => l.disc > 0) || t.discount > 0) && t.discountReason.trim().length < 3) return "Chiết khấu cần ghi lý do";
-    return "";
-  };
-  const body = () => ({
-    customerId: Number(t.customerId), addressId: Number(t.addressId), deliveryDate: t.date, ...(t.quoteId ? { quoteId: t.quoteId } : {}), deliveryWindow: t.window || undefined, note: t.note || undefined,
-    lines: t.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
-    ...(t.discount > 0 ? { orderDiscount: t.discount } : {}), ...(t.discountReason ? { discountReason: t.discountReason } : {}),
+  const tabName = (x: Tab, i: number) => (x.bulkTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
+  const bodyOf = (x: Tab) => ({
+    customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
+    lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+    ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
   });
-  const luu = async (draft: boolean) => {
-    const e = hopLe(); setErr(e);
-    if (e) return;
+  const closeTab = (key: string) => { setTabs((a) => { const n = a.filter((x) => x.key !== key); return n.length ? n : [newTab()]; }); setCur(0); setErrs((e) => { const { [key]: _, ...r } = e; return r; }); };
+  const setErr = (key: string, msg: string) => setErrs((e) => ({ ...e, [key]: msg }));
+
+  /** Lưu MỘT tab (đơn lẻ): nháp / giữ hàng / sửa đơn. Xong thì đóng tab; hết tab thì sang chi tiết đơn. */
+  const luu = async (draft: boolean, idx = cur) => {
+    const x = tabs[idx];
+    const e = hopLeTab(x); setErr(x.key, e);
+    if (e) { setCur(idx); return false; }
     setBusy(true);
     try {
       let o: any;
-      if (t.orderId) {
-        o = await put(`/b2b/orders/${t.orderId}`, body(), { silent: true });
-        if (!draft && t.status === "draft") o = await post(`/b2b/orders/${t.orderId}/confirm`, {}, { silent: true });
-      } else o = await post("/b2b/orders", { ...body(), clientUuid: t.uuid, ...(draft ? { draft: true } : {}) }, { silent: true });
+      const alias = bulk && x.bulkTab ? { ...(bulk.aliasesToRemember.length ? { aliasesToRemember: bulk.aliasesToRemember } : {}), ...(bulk.unmatchedNames.length ? { unmatchedNames: bulk.unmatchedNames } : {}) } : {};
+      if (x.orderId) {
+        o = await put(`/b2b/orders/${x.orderId}`, bodyOf(x), { silent: true });
+        if (!draft && x.status === "draft") o = await post(`/b2b/orders/${x.orderId}/confirm`, {}, { silent: true });
+      } else o = await post("/b2b/orders", { ...bodyOf(x), ...alias, clientUuid: x.uuid, ...(draft ? { draft: true } : {}) }, { silent: true });
       toast(draft ? `Đã lưu nháp ${o.code}` : `Đã lưu đơn ${o.code}`, "ok");
-      if (tabs.length > 1) { setTabs((a) => a.filter((_, i) => i !== cur)); setCur(0); } else navigate(`/b2b-orders/${o.id}`);
-    } catch (x) {
-      if (x instanceof ApiError && x.code === "credit_blocked") setBlock(x.details ?? {});
-      else toast((x as Error).message || "Không lưu được đơn", "error");
+      if (tabs.length > 1) closeTab(x.key); else { setHandoff(null); navigate(`/b2b-orders/${o.id}`); }
+      return true;
+    } catch (ex) {
+      if (ex instanceof ApiError && ex.code === "credit_blocked") { setBlock(ex.details ?? {}); if (tabs.length > 1) closeTab(x.key); }
+      else { const m = (ex as Error).message || "Không lưu được đơn"; setErr(x.key, m); toast(m, "error"); }
+      return false;
     } finally { setBusy(false); }
   };
 
+  /** Mọi tab còn nguyên là đơn MỚI từ bảng đã nhập, cùng khách + cùng ngày giao + khác chi nhánh → lưu thành MỘT lô nguyên tử. */
+  const batchable = !!bulk && tabs.length > 0 && tabs.every((x) => x.bulkTab && !x.orderId && x.customerId === tabs[0].customerId && x.date === tabs[0].date)
+    && new Set(tabs.map((x) => x.addressId)).size === tabs.length;
+
+  const luuLo = async (allowDuplicate = false) => {
+    for (let i = 0; i < tabs.length; i++) {
+      const e = hopLeTab(tabs[i]);
+      if (e) { setCur(i); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], i)}: ${e}`, "error"); return; }
+    }
+    const b = bulk!;
+    setBusy(true);
+    try {
+      const r: any = await post("/b2b/orders/batch", {
+        customerId: Number(tabs[0].customerId), deliveryDate: tabs[0].date, source: b.source, clientUuid: b.clientUuid, allowDuplicate,
+        orders: tabs.map((x) => ({
+          addressId: Number(x.addressId),
+          lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+          ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
+          ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
+        })),
+        columnsToRemember: b.columnsToRemember,
+        ...(b.aliasesToRemember.length ? { aliasesToRemember: b.aliasesToRemember } : {}), ...(b.unmatchedNames.length ? { unmatchedNames: b.unmatchedNames } : {}),
+      }, { silent: true });
+      setDupBatch(null); setHandoff(null);
+      if (r.creditBlocked) { setBlock({ approvalId: r.approvalId, batchId: r.batchId }); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
+      else { toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok"); navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}`); }
+    } catch (ex) {
+      if (ex instanceof ApiError && ex.code === "duplicate_batch") setDupBatch(ex.details?.batches ?? []);
+      else {
+        // một đơn lỗi → KHÔNG tạo đơn nào; nhảy tới đúng tab lỗi và nói rõ
+        const aid = (ex instanceof ApiError ? (ex.details as any)?.addressId : null) as number | null;
+        const at = aid != null ? tabs.findIndex((x) => Number(x.addressId) === aid) : -1;
+        const m = (ex as Error).message || "Không lưu được lô đơn";
+        if (at >= 0) { setCur(at); setErr(tabs[at].key, m); toast(`Chưa lưu đơn nào — ${tabName(tabs[at], at)}: ${m}`, "error"); }
+        else toast(`Chưa lưu đơn nào: ${m}`, "error");
+      }
+    } finally { setBusy(false); }
+  };
+
+  /** Các tab không thuộc một lô (khác khách / ngày giao, đơn đang sửa…): lưu độc lập từng tab, báo kết quả từng tab, tab lỗi giữ lại. */
+  const luuTungTab = async () => {
+    for (let i = 0; i < tabs.length; i++) {
+      const e = hopLeTab(tabs[i]);
+      if (e) { setCur(i); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], i)}: ${e}`, "error"); return; }
+    }
+    setBusy(true);
+    const done: string[] = [], fail: string[] = [];
+    let blocked: any = null;
+    for (let i = 0; i < tabs.length; i++) {
+      const x = tabs[i];
+      try {
+        if (x.orderId) { await put(`/b2b/orders/${x.orderId}`, bodyOf(x), { silent: true }); if (x.status === "draft") await post(`/b2b/orders/${x.orderId}/confirm`, {}, { silent: true }); }
+        else await post("/b2b/orders", { ...bodyOf(x), clientUuid: x.uuid }, { silent: true });
+        done.push(x.key);
+      } catch (ex) {
+        if (ex instanceof ApiError && ex.code === "credit_blocked") { done.push(x.key); blocked = ex.details ?? {}; }
+        else { const m = (ex as Error).message || "Không lưu được"; setErr(x.key, m); fail.push(`${tabName(x, i)}: ${m}`); }
+      }
+    }
+    setBusy(false);
+    setTabs((a) => { const n = a.filter((x) => !done.includes(x.key)); return n.length ? n : [newTab()]; }); setCur(0);
+    if (blocked) setBlock(blocked);
+    if (!fail.length && !blocked) { toast(`Đã lưu ${done.length} đơn`, "ok"); setHandoff(null); navigate("/b2b-orders"); }
+    else if (fail.length) toast(`Đã lưu ${done.length}/${tabs.length} đơn. Chưa lưu được: ${fail.join("; ")}`, "error");
+  };
+
+  const luuTatCa = () => (batchable ? luuLo(false) : luuTungTab());
+  /** Nút chính / F9: một tab bình thường → lưu tab; tab duy nhất từ bảng đã nhập → vẫn đi qua lô để ghi nhớ ghép cột + "Lô đã nhập". */
+  const luuChinh = () => (batchable && tabs.length === 1 ? luuLo(false) : luu(false));
+  const luuRef = useRef(luuChinh); luuRef.current = luuChinh;
+
   useEffect(() => {
-    const f = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); luu(false); } if (e.key === "F2") { e.preventDefault(); document.querySelector<HTMLInputElement>("input[aria-label='Tìm hàng']")?.focus(); } };
+    const f = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); void luuRef.current(); } if (e.key === "F2") { e.preventDefault(); document.querySelector<HTMLInputElement>("input[aria-label='Tìm hàng']")?.focus(); } };
     window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f);
-  });
+  }, []);
 
-  const rows = t.lines.map((l, i) => ({ i, l }));
-  type R = typeof rows[number] & Record<string, unknown>;
-  const cols: TableColumn<R>[] = [
-    { key: "i", header: "#", width: pixel(36), renderCell: (r) => <Text>{r.i + 1}</Text> },
-    { key: "ten", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (r) => {
-      const lp = lastP.data?.[String(r.l.product.id)]; const g = gridPrice(r.l); const lech = lp && g && Math.abs(g - lp.unitPrice) / lp.unitPrice > 0.15;
-      return (
-        <VStack gap={0.5} width="100%">
-          <Text weight="semibold">{r.l.product.name}</Text>
-          <Text type="supporting" size="xsm">{[r.l.product.sku, r.l.product.kind === "service" ? "Dịch vụ" : r.l.product.availableMilli != null ? `tồn ${r.l.product.availableMilli / 1000}` : "", lp ? `lần trước ${vnd(lp.unitPrice)} (${fmtDay(lp.date).slice(0, 5)})${lech ? " · lệch >15%" : ""}` : ""].filter(Boolean).join(" · ")}</Text>
-          <TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={r.l.note} onChange={(v) => dat(r.i, { note: v })} placeholder="Ghi chú (chín vừa…)" width="100%" />
-        </VStack>); } },
-    { key: "sl", header: "Số lượng", align: "end", width: pixel(168), renderCell: (r) => (
-      <HStack gap={1} align="center" justify="end" wrap="nowrap"><NumberInput label="Số lượng" isLabelHidden size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={80} />
-        {(r.l.product.units?.length ?? 0) > 0 ? <Selector label="Đơn vị" isLabelHidden size="sm" value={r.l.unit} onChange={(v) => dat(r.i, { unit: v })} options={[r.l.product.baseUnit, ...(r.l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={76} /> : <Text type="supporting">{unitLabel(r.l.unit)}</Text>}</HStack>) },
-    { key: "gia", header: "Đơn giá", align: "end", width: pixel(108), renderCell: (r) => (
-      <VStack gap={0.5} align="end"><Text hasTabularNumbers>{vnd(gridPrice(r.l))}</Text>{r.l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</VStack>) },
-    { key: "ck", header: "CK %", align: "end", width: pixel(80), renderCell: (r) => <NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={r.l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => dat(r.i, { disc: Math.round((v || 0) * 100) })} width={68} /> },
-    { key: "thue", header: "Thuế", align: "end", width: pixel(92), renderCell: (r) => <Selector label="Thuế" isLabelHidden size="sm" value={String(r.l.vatRateBp)} onChange={(v) => dat(r.i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={80} /> },
-    { key: "tt", header: "Thành tiền", align: "end", width: pixel(104), renderCell: (r) => <Tien v={vnd(lineNet(r.l))} bold /> },
-    { key: "x", header: "", width: pixel(36), renderCell: (r) => <IconButton label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(r.i)} /> },
-  ];
-
-  const phai = (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <Heading level={5}>Đơn gần đây của khách</Heading>
-        {(recent.data ?? []).length ? recent.data!.map((d: any) => (
-          <Card key={d.id} padding={3}><VStack gap={1}>
-            <HStack justify="between"><Text weight="semibold" size="sm">{d.code}</Text><Text size="sm" hasTabularNumbers>{vnd(d.total)}</Text></HStack>
-            <Text type="supporting" size="xsm">{d.addressLabel} · {fmtDay(d.deliveryDate)}</Text>
-            <Button label="Sao chép đơn này" size="sm" icon={<Copy size={14} />} onClick={() => navigate(`/b2b-orders/moi?copy=${d.id}`)} />
-          </VStack></Card>)) : <Text type="supporting" size="xsm">{t.customerId ? "Khách chưa có đơn nào." : "Chọn khách để xem đơn gần đây."}</Text>}
-      </VStack>
-      <VStack gap={2}>
-        <Heading level={5}>Khách hay đặt</Heading>
-        <HStack gap={1} wrap="wrap">{(freq.data ?? []).map((f: any) => <Token key={f.productId} label={f.name} size="sm" icon={<Plus size={12} />} onClick={() => addProduct({ id: f.productId, name: f.name, baseUnit: f.baseUnit }, 1)} />)}</HStack>
-        <Text type="supporting" size="xsm">Theo 90 ngày gần nhất. Bấm để thêm vào đơn.</Text>
-      </VStack>
-    </VStack>
+  const reviewN = (x: Tab) => x.lines.filter((l) => l.review).length;
+  const tabBar = (
+    <div className="ds-tabs" role="tablist" aria-label="Các đơn đang soạn">
+      {tabs.map((x, i) => (
+        <span key={x.key} className="ds-tabwrap">
+          <button type="button" role="tab" aria-selected={i === cur} className="ds-tab" onClick={() => setCur(i)} title={errs[x.key] || undefined}>
+            {tabName(x, i)}
+            {x.bulkTab ? <span className="n">{x.lines.length} hàng</span> : null}
+            {reviewN(x) ? <span className="rev">{reviewN(x)} cần xem</span> : null}
+            {errs[x.key] ? <span className="rev" style={{ background: "var(--danger)", color: "var(--on-accent)" }}>lỗi</span> : null}
+          </button>
+        </span>
+      ))}
+      {!t.orderId && <button type="button" className="ds-plus" aria-label="Thêm đơn" title="Thêm đơn" onClick={() => { setTabs((a) => [...a, newTab({ date: t.date, customerId: t.customerId })]); setCur(tabs.length); }}>+</button>}
+    </div>
   );
 
-  const chan = (
-    <HStack justify="between" align="center" gap={3} wrap="wrap">
-      <VStack gap={0.5}>
-        <Text type="supporting" size="xsm">Tổng cộng ({t.lines.length} dòng{so.discount ? `, chiết khấu ${vnd(so.discount)}` : ""}, thuế {vnd(so.vat)})</Text>
-        <Heading level={3}>{vnd(so.total)}</Heading>
-      </VStack>
-      <HStack gap={2} wrap="wrap">
-        <Button label="Huỷ" variant="ghost" onClick={() => navigate("/b2b-orders")} />
-        {(!t.orderId || t.status === "draft") && <Button label="Lưu nháp" onClick={() => luu(true)} isDisabled={busy} />}
-        <Button label={t.orderId && t.status !== "draft" ? "Lưu thay đổi" : "Lưu và giữ hàng"} variant="primary" onClick={() => luu(false)} isDisabled={busy} endContent={nho ? undefined : <Kbd keys="F9" />} />
-      </HStack>
-    </HStack>
+  const tools = nho ? null : (
+    <div className="ds-tools">
+      <label className="ds-search"><Search size={16} aria-hidden="true" />
+        <input aria-label="Tìm hàng" placeholder="Gõ mã hoặc tên hàng (F2)" value={tim} onChange={(e) => setTim(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && found.data?.[0]) { e.preventDefault(); void addProduct(found.data[0]); setTim(""); } if (e.key === "Escape") setTim(""); }} />
+        {tim.trim() && (found.data ?? []).length > 0 && (
+          <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
+            {found.data!.map((p) => <li key={p.id}><button type="button" role="option" aria-selected="false" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span><span className="muted">{p.sku ?? ""}</span></button></li>)}
+          </ul>
+        )}
+      </label>
+      <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}><ListPlus size={15} aria-hidden="true" />Chọn nhiều</button>
+      <button type="button" className="ds-bbtn" onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)}><ImageUp size={15} aria-hidden="true" /><span className="full">Nhập từ ảnh · Zalo · Excel</span><span className="short">Ảnh · Zalo · Excel</span></button>
+      <button type="button" className="ds-bbtn opt" onClick={() => setNguon(true)}><FileText size={15} aria-hidden="true" /><span className="full">Từ báo giá · đơn cũ · đơn lặp</span><span className="short">Báo giá · đơn cũ · lặp</span></button>
+    </div>
   );
+
+  const mobileHead = nho ? (
+    <>
+      <div className="ds-mhead">
+        <b>{t.orderId ? "Sửa đơn sỉ" : "Đơn sỉ mới"}</b>
+        <button type="button" className="ds-ghostwhite" onClick={() => setMenu(true)}>Nhập nhanh</button>
+      </div>
+      <div className="ds-mrow">
+        <label className="ds-search"><Search size={16} aria-hidden="true" />
+          <input aria-label="Tìm hàng" placeholder="Tìm hàng để thêm" value={tim} onChange={(e) => setTim(e.target.value)} />
+          {tim.trim() && (found.data ?? []).length > 0 && (
+            <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
+              {found.data!.map((p) => <li key={p.id}><button type="button" role="option" aria-selected="false" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span><span className="muted">{p.sku ?? ""}</span></button></li>)}
+            </ul>
+          )}
+        </label>
+        <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}>Chọn nhiều</button>
+      </div>
+    </>
+  ) : null;
+
+  const deliv = <DeliveryCard t={t} custs={custs.data ?? []} addrs={addrs} wins={wins.data ?? []} priceList={pls.data ?? null} busyEdit={!!t.orderId}
+    onSet={(x) => set(x.addressId !== undefined && x.addressId !== "" ? { ...x, branch: addrLabel(x.addressId) } : x)} />;
+  const credit = <CreditCard cp={cp} soDon={soDon} canCollect={can("debt.write")} customerId={t.customerId} />;
+  const kg = totalKg(t.lines);
+  const errNow = errs[t.key];
+  const multi = tabs.length > 1;
+  const allTotal = totals.reduce((s, x) => s + x, 0);
+  const allLabel = batchable ? `Lưu tất cả (${tabs.length} chi nhánh)` : `Lưu tất cả (${tabs.length} đơn)`;
+  const totalsCard = (
+    <TotalsCard goods={so.goods} vat={so.vat} total={so.total} discount={so.discount} allTotal={allTotal} n={tabs.length} allLabel={allLabel} busy={busy}
+      edit={!!t.orderId} isDraftOrder={t.status === "draft"} draftOk={!t.orderId || t.status === "draft"} multi={multi} nho={nho}
+      onDraft={() => luu(true)} onSave={() => (multi ? luu(false) : luuChinh())} onSaveAll={luuTatCa} onCancel={() => { setHandoff(null); navigate("/b2b-orders"); }} />
+  );
+
+  const left = (
+    <section className="ds-left" aria-label="Các dòng hàng của đơn">
+      {bulk ? (
+        <div className="ds-banner">
+          <ImageUp size={18} aria-hidden="true" />
+          <span><b>{bulk.title}</b> · đã tách thành <b>{tabs.length} đơn theo chi nhánh</b> ({tabs.map((x) => x.branch).filter(Boolean).join(", ")}). Kiểm từng tab rồi lưu.</span>
+          {bulk.imageSrc ? <Button label="Xem ảnh gốc" size="sm" onClick={() => setAnh(true)} /> : null}
+        </div>
+      ) : null}
+      {errNow ? <div className="ds-err" role="alert">{errNow}</div> : null}
+      {(dup.data ?? []).length > 0 && (
+        <div className="ds-warnbar" role="status">
+          <span>Chi nhánh này đã có đơn giao {fmtDay(t.date)}: {dup.data!.map((d: any) => `${d.code} (${d.lines} dòng, ${d.minutesAgo} phút trước)`).join("; ")}</span>
+          <Button label="Mở đơn đó" size="sm" onClick={() => navigate(`/b2b-orders/${dup.data![0].id}${dup.data![0].editable ? "/sua" : ""}`)} />
+        </div>
+      )}
+      <LinesGrid lines={t.lines} last={lastP.data ?? {}} nho={nho} onSet={dat} onRemove={bo} />
+      <span className="ds-spacer" />
+      <div className="ds-foot">
+        <NumberInput label="Chiết khấu cả đơn (₫)" value={t.discount || undefined} min={0} step={1000} onChange={(v: number) => set({ discount: Math.round(v || 0) })} width={170} />
+        {(t.discount > 0 || t.lines.some((l) => l.disc > 0)) && <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" width={230} />}
+        <span className="grow"><TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} placeholder="Ghi chú đơn / ghi chú in phiếu giao" width="100%" /></span>
+        <span className="sum">{t.lines.length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>
+      </div>
+    </section>
+  );
+
+  const mfoot = nho ? (
+    <div className="ds-mfoot">
+      <div className="row1">
+        <span>{cp ? `Nợ ${tr((cp.balance ?? 0) + (cp.openOrders ?? 0))} + ${soDon > 1 ? `${soDon} đơn` : "đơn này"}${cp.creditLimit ? ` / hạn mức ${tr(cp.creditLimit)}` : ""}` : "Chọn khách để xem công nợ"}</span>
+        {cp ? <span className={vuot ? "bad" : "ok"}>{vuot ? (cp.overBy > 0 ? "Vượt hạn mức" : "Có nợ quá hạn") : "Trong hạn mức"}</span> : null}
+      </div>
+      <div className="row2"><b>Tổng cộng (gồm VAT)</b><b className="ds-total">{n3(so.total)}</b></div>
+      <div className="ds-actions">
+        {multi ? (
+          <><Button label="Lưu tab này" size="lg" onClick={() => luu(false)} isDisabled={busy} width="100%" /><span className="ds-save"><Button label="Lưu tất cả" size="lg" variant="primary" onClick={luuTatCa} isDisabled={busy} width="100%" /></span></>
+        ) : (
+          <>{(!t.orderId || t.status === "draft") && <Button label="Lưu nháp" size="lg" onClick={() => luu(true)} isDisabled={busy} width="100%" />}<span className="ds-save"><Button label={t.orderId && t.status !== "draft" ? "Lưu thay đổi" : "Lưu và giữ hàng"} size="lg" variant="primary" onClick={luuChinh} isDisabled={busy} width="100%" /></span></>
+        )}
+      </div>
+    </div>
+  ) : null;
 
   return (
-    <Trang title={t.orderId ? `Sửa đơn sỉ` : "Tạo đơn bán sỉ"} hint="Mỗi chi nhánh một đơn; hạn mức tính chung cho công ty mẹ." phai={phai} phaiRong={320} footer={chan}>
-      <VStack gap={4}>
-        <HStack gap={1} align="center" wrap="wrap">
-          <TabList value={String(cur)} onChange={(v) => setCur(Number(v))} size="sm">
-            {tabs.map((x, i) => <Tab key={x.key} value={String(i)} label={`Đơn ${i + 1}${x.customerId ? " · " + ((custs.data ?? []).find((c: any) => String(c.id) === x.customerId)?.name ?? "").slice(0, 18) : ""}`} />)}
-          </TabList>
-          {!t.orderId && <Button label="Đơn mới" size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => { setTabs((a) => [...a, newTab()]); setCur(tabs.length); }} />}
-          {tabs.length > 1 && <IconButton label="Đóng đơn này" size="sm" variant="ghost" icon={<X size={14} />} onClick={() => { setTabs((a) => a.filter((_, i) => i !== cur)); setCur(0); }} />}
-        </HStack>
-        {err ? <Banner status="error" title={err} /> : null}
-        <Grid columns={{ minWidth: nho ? 240 : 200, repeat: "fit" }} gap={3}>
-          <Selector label="Khách mẹ" hasSearch value={t.customerId} onChange={(v) => set({ customerId: v, addressId: "" })} placeholder="Chọn khách" isDisabled={!!t.orderId} options={(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} />
-          <Selector label="Chi nhánh giao" value={t.addressId} onChange={(v) => set({ addressId: v })} options={addrs.map((a) => ({ value: String(a.id), label: a.label }))} placeholder="Chọn chi nhánh" />
-          <DateInput label="Ngày giao" value={t.date as any} onChange={(v: any) => v && set({ date: v })} />
-          <Selector label="Khung giờ giao" value={t.window} onChange={(v) => set({ window: v })} options={[{ value: "", label: "Không chọn" }, ...(wins.data ?? []).map((w) => ({ value: w, label: w }))]} />
-        </Grid>
-        {(dup.data ?? []).length > 0 && (
-          <Banner status="warning" title={`Chi nhánh này đã có đơn giao ${fmtDay(t.date)}`}
-            description={dup.data!.map((d: any) => `${d.code} (${d.lines} dòng, ${d.minutesAgo} phút trước)`).join("; ")}
-            endContent={<Button label="Mở đơn đó" size="sm" onClick={() => navigate(`/b2b-orders/${dup.data![0].id}${dup.data![0].editable ? "/sua" : ""}`)} />} />
-        )}
-        {cp && (
-          <Card padding={3} variant={vuot ? "red" : pt > 85 ? "orange" : "muted"}>
-            <VStack gap={2}>
-              <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                <Text weight="semibold">Hạn mức công ty mẹ {cust?.code ?? ""}</Text>
-                <Text size="sm" hasTabularNumbers>{vnd(cp.projected)} / {vnd(cp.creditLimit)}</Text>
-              </HStack>
-              <ProgressBar label="Hạn mức đã dùng" isLabelHidden value={Math.min(pt, 100)} variant={vuot ? "error" : pt > 85 ? "warning" : "success"} />
-              <Text type="supporting" size="xsm">Dư nợ {vnd(cp.balance)} + đơn đang mở {vnd(cp.openOrders)} + đơn này {vnd(cp.thisOrder)}. {cp.overBy > 0 ? `Vượt ${vnd(cp.overBy)}: lưu sẽ bị chặn, cần thu bớt nợ hoặc chủ duyệt.` : cp.overdueCount > 0 ? `Có ${cp.overdueCount} hoá đơn quá hạn (${vnd(cp.overdueAmount)}): lưu sẽ cần chủ duyệt.` : `Còn ${vnd(cp.available)}.`}</Text>
-              {vuot && cp.branches?.length ? <Text type="supporting" size="xsm">Theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${vnd(b.outstanding)}${b.overdue ? ` (quá hạn ${vnd(b.overdue)})` : ""}`).join(" · ")}</Text> : null}
-              {vuot && can("debt.write") ? <HStack gap={2} wrap="wrap"><Button label="Thu bớt nợ bằng QR" size="sm" onClick={() => navigate(`/debts?customer=${t.customerId}&qr=1`)} /></HStack> : null}
-            </VStack>
-          </Card>
-        )}
-        <HStack gap={2} wrap="wrap" align="center">
-          <VStack width="100%" maxWidth={560}>
-            <TextInput label="Tìm hàng" isLabelHidden startIcon="search" value={tim} onChange={setTim} width="100%" placeholder="Gõ mã hoặc tên hàng (F2), bấm hàng để thêm" />
-          </VStack>
-          <Button label="Chọn nhiều" icon={<ListPlus size={16} />} onClick={() => setPicker(true)} />
-        </HStack>
-        {tim.trim() && (found.data ?? []).length > 0 && (
-          <Card padding={2}><VStack gap={1}>{found.data!.map((p) => <Button key={p.id} variant="ghost" label={`${p.name}${p.sku ? " · " + p.sku : ""}`} onClick={() => { addProduct(p); setTim(""); }} />)}</VStack></Card>
-        )}
-        <HStack gap={2} wrap="wrap">
-          <Button label="Nhập từ ảnh · Zalo · Excel" size="sm" icon={<ImageUp size={16} />} onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)} />
-          <Button label="Từ báo giá · sao chép · đơn lặp" size="sm" icon={<FileText size={16} />} onClick={() => setNguon(true)} />
-        </HStack>
-        {nho ? (
-          <VStack gap={2}>{rows.map((r) => (
-            <Card key={r.l.key} padding={3}><VStack gap={2}>
-              <HStack justify="between"><Text weight="semibold">{r.l.product.name}</Text><IconButton label="Xoá" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(r.i)} /></HStack>
-              <Text type="supporting" size="xsm">{vnd(gridPrice(r.l))}/{unitLabel(r.l.unit)} · thuế {VAT_OPTIONS.find((o) => o.v === r.l.vatRateBp)?.label}</Text>
-              <HStack gap={2} align="end"><NumberInput label="Số lượng" size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={150} /><Text hasTabularNumbers weight="semibold">{vnd(lineNet(r.l))}</Text></HStack>
-            </VStack></Card>))}</VStack>
-        ) : <Table<R> data={rows as R[]} columns={cols} idKey="i" density="compact" emptyState={<Text>Chưa có hàng. Gõ mã hoặc tên hàng ở ô trên.</Text>} />}
-        <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
-          <NumberInput label="Chiết khấu cả đơn (₫)" value={t.discount || undefined} min={0} step={1000} onChange={(v: number) => set({ discount: Math.round(v || 0) })} />
-          <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" />
-          <TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} />
-        </Grid>
-      </VStack>
+    <div className="ds-root">
+      <div className="ds-inner">
+        <header className="ds-bar">
+          {nho ? <div style={{ width: "100%" }}>{mobileHead}</div> : tools}
+          {tabBar}
+        </header>
+        <div className="ds-body">
+          {nho ? (
+            <>
+              <section className="ds-msum" aria-label="Khách và giao hàng">
+                <div className="row"><b>{cust?.name ?? "Chưa chọn khách"}{t.branch ? ` · ${t.branch}` : ""}</b><Button label={moRong || !t.customerId ? "Thu gọn" : "Sửa"} size="sm" variant="ghost" onClick={() => setMoRong(!moRong)} /></div>
+                <span>Giao {fmtDay(t.date).slice(0, 5)}{t.window ? ` · ${t.window}` : ""}{pls.data ? ` · ${pls.data}` : ""}</span>
+              </section>
+              {moRong || !t.customerId ? deliv : null}
+              {left}
+              {vuot ? credit : null}
+              <FrequentCard freq={freq.data ?? []} recent={recent.data ?? []} hasCustomer={!!t.customerId} onAdd={(f) => addProduct({ id: f.productId, name: f.name, baseUnit: f.baseUnit }, 1)} />
+            </>
+          ) : (
+            <>
+              {left}
+              <aside className="ds-right" aria-label="Thông tin kèm theo">
+                {deliv}
+                {credit}
+                <FrequentCard freq={freq.data ?? []} recent={recent.data ?? []} hasCustomer={!!t.customerId} onAdd={(f) => addProduct({ id: f.productId, name: f.name, baseUnit: f.baseUnit }, 1)} />
+                {totalsCard}
+              </aside>
+            </>
+          )}
+        </div>
+        {mfoot}
+      </div>
+
       <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={addMany} />
       {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: [...t.lines, ...ls.map((l) => ({ ...l, disc: 0, note: "" }))], ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
       <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
-    </Trang>
+      {menu && (
+        <BottomSheet isOpen onOpenChange={(o) => !o && setMenu(false)} label="Nhập nhanh" padding={4}>
+          <VStack gap={2}>
+            <Button label="Nhập từ ảnh · Zalo · Excel" icon={<ImageUp size={16} />} onClick={() => { setMenu(false); navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`); }} />
+            <Button label="Từ báo giá · đơn cũ · đơn lặp" icon={<FileText size={16} />} onClick={() => { setMenu(false); setNguon(true); }} />
+          </VStack>
+        </BottomSheet>
+      )}
+      {anh && bulk?.imageSrc && (
+        <FormDialog title="Ảnh bảng gốc" subtitle={bulk.title} onClose={() => setAnh(false)} width={920} tall footer={<HStack justify="end"><Button label="Đóng" onClick={() => setAnh(false)} /></HStack>}>
+          <img src={bulk.imageSrc} alt="Ảnh bảng khách gửi" style={{ maxWidth: "100%", height: "auto" }} />
+        </FormDialog>
+      )}
+      {dupBatch && (
+        <FormDialog title="Đã có lô đơn cho ngày này" onClose={() => setDupBatch(null)} width={520}
+          footer={<HStack gap={2} justify="end"><Button label="Đóng" variant="ghost" onClick={() => setDupBatch(null)} /><Button label="Vẫn lưu lô mới" variant="primary" isLoading={busy} onClick={() => luuLo(true)} /></HStack>}>
+          <VStack gap={3}>
+            <Text>Khách này đã có lô đơn giao ngày {fmtDay(tabs[0]?.date)}. Có thể bạn đang nhập lại cùng một bảng.</Text>
+            {dupBatch.map((b: any) => (
+              <HStack key={b.id} justify="between" align="center" gap={2}><Text><Text weight="semibold">{b.id}</Text> <Text type="supporting" size="sm">{b.orderCount} đơn · {n3(b.total)}</Text></Text>
+                <Button size="sm" variant="ghost" label="Xem lô" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${b.id}`)} /></HStack>
+            ))}
+          </VStack>
+        </FormDialog>
+      )}
+    </div>
   );
 }
 
@@ -361,14 +502,16 @@ function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () =
 function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => void; customerId: string; cp: any }) {
   const nho = useNarrow();
   if (!info) return null;
+  const lo = !!info.batchId;
   const noi = (
     <VStack gap={3} data-testid="credit-blocked">
-      <Heading level={4}>Đơn đã lưu nhưng chưa giữ hàng</Heading>
-      <Banner status="error" title="Vượt hạn mức hoặc có nợ quá hạn" description={`Đơn đã gửi chủ duyệt${info.approvalId ? ` (yêu cầu #${info.approvalId})` : ""}. Sau khi chủ duyệt, mở đơn và bấm “Giữ hàng lại”.`} />
-      {cp?.branches?.length ? <Text type="supporting" size="xsm">Dư nợ theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${vnd(b.outstanding)}`).join(" · ")}</Text> : null}
+      <Heading level={4}>{lo ? "Lô đã lưu nhưng chưa giữ hàng" : "Đơn đã lưu nhưng chưa giữ hàng"}</Heading>
+      <Banner status="error" title="Vượt hạn mức hoặc có nợ quá hạn" description={`${lo ? "Cả lô" : "Đơn"} đã gửi chủ duyệt${info.approvalId ? ` (yêu cầu #${info.approvalId})` : ""}. Sau khi chủ duyệt, mở ${lo ? "lô" : "đơn"} và bấm “Giữ hàng${lo ? " cả lô" : " lại"}”.`} />
+      {cp?.branches?.length ? <Text type="supporting" size="xsm">Dư nợ theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${n3(b.outstanding)}`).join(" · ")}</Text> : null}
       <HStack gap={2} wrap="wrap">
         <Button label="Thu bớt nợ bằng QR" variant="primary" onClick={() => navigate(`/debts?customer=${customerId}&qr=1`)} />
         {info.orderId ? <Button label="Mở đơn" onClick={() => navigate(`/b2b-orders/${info.orderId}`)} /> : null}
+        {lo ? <Button label="Mở lô" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${info.batchId}`)} /> : null}
         <Button label="Đóng" variant="ghost" onClick={onClose} />
       </HStack>
     </VStack>
