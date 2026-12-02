@@ -13,6 +13,7 @@ import { QuickAddDialog } from "./ban-le/QuickAdd";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { MobileCart } from "./ban-le/MobileCart";
+import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
@@ -377,6 +378,14 @@ function Sell({ shift }: { shift: any }) {
   const promoSum = promoRows.reduce((s, d) => s + d.amount, 0);
   const shownTotal = Math.max(0, total - promoSum);
 
+  const checkoutProps = {
+    total, charges, payloadBase, customer, onClose: () => setCheckout(false), noteValue: note, onNote: setNote, onPromoInvalid: () => setPromoPick(null),
+    onDone: (order: any, change: number) => { setCheckout(false); setReceipt({ order: { ...withShown(order, new Map(lines.map((l) => [l.product.id, l.product]))), change }, names }); finishTab(tab.id); setView("products"); },
+    onQueued: () => { setCheckout(false); finishTab(tab.id); setView("products"); toast("Mất mạng — đã lưu đơn, sẽ đồng bộ sau", "info"); },
+  };
+  // Điện thoại: thanh toán là màn P3 riêng (cùng useCheckout với hộp thoại máy tính); "Giao hàng" đóng màn này rồi mở form giao hàng
+  if (mobile && checkout) return <MobileCheckout {...checkoutProps} onDelivery={() => { setCheckout(false); setDelivery(true); }} />;
+
   return (
     <div className={"pos" + (view === "cart" ? " show-cart" : "")}>
       <div className="pos-tabs" role="tablist" aria-label="Hoá đơn đang lập" data-testid="pos-tabs">
@@ -560,11 +569,7 @@ function Sell({ shift }: { shift: any }) {
       </Sheet>
       {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
       {weighing && <WeightSheet p={weighing.p} unit={weighing.unit ?? weighing.p.baseUnit} onClose={() => setWeighing(null)} onAdd={(n) => { add(weighing.p, weighing.unit, n); setWeighing(null); }} />}
-      {checkout && (
-        <CheckoutDialog total={total} charges={charges} payloadBase={payloadBase} customer={customer} onClose={() => setCheckout(false)} noteValue={note} onNote={setNote} onPromoInvalid={() => setPromoPick(null)}
-          onDone={(order, change) => { setCheckout(false); setReceipt({ order: { ...withShown(order, new Map(lines.map((l) => [l.product.id, l.product]))), change }, names }); finishTab(tab.id); setView("products"); }}
-          onQueued={() => { setCheckout(false); finishTab(tab.id); setView("products"); toast("Mất mạng — đã lưu đơn, sẽ đồng bộ sau", "info"); }} />
-      )}
+      {checkout && !mobile && <CheckoutDialog {...checkoutProps} />}
       {delivery && <PosDeliverySheet lines={lines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
       {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
       <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={q} initialTab="hang" onCustomer={() => {}} onProduct={() => { prods.reload(); setQ(""); }} />

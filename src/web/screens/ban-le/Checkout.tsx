@@ -27,10 +27,10 @@ import { QrManualDialog, QrPartialPanel } from "./QrExtras";
 export type Cust = { id: number; name: string; phone?: string | null };
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
 export type Charge = { key: string; chargeTypeId?: number; name: string; amount: number };
-type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
+export type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
 export type Preview = { discounts: { promotionId: number; voucherId: number | null; amount: number; description: string }[]; discount: number; pointsRedeemed: number; pointsAmount: number; rejected: { code: string; reason: string }[]; eligible?: PromoEligible[]; hints?: PromoHint[] };
 
-const ROWS: { m: string; label: string; icon: typeof Banknote }[] = [
+export const ROWS: { m: string; label: string; icon: typeof Banknote }[] = [
   { m: "cash", label: "Tiền mặt", icon: Banknote },
   { m: "qr", label: "QR", icon: QrCode },
   { m: "transfer", label: "Chuyển khoản", icon: Landmark },
@@ -38,7 +38,7 @@ const ROWS: { m: string; label: string; icon: typeof Banknote }[] = [
   { m: "ewallet", label: "Ví điện tử", icon: Wallet },
 ];
 
-function Row({ k, v, strong, tone, testid }: { k: string; v: string; strong?: boolean; tone?: "accent" | "danger"; testid?: string }) {
+export function Row({ k, v, strong, tone, testid }: { k: string; v: string; strong?: boolean; tone?: "accent" | "danger"; testid?: string }) {
   return (
     <HStack hAlign="between" vAlign="center" gap={3}>
       <Text color="secondary">{k}</Text>
@@ -48,7 +48,7 @@ function Row({ k, v, strong, tone, testid }: { k: string; v: string; strong?: bo
 }
 
 /** QR tại quầy (SePay): tạo mã theo đơn, hỏi backend ~3 giây/lần (không gọi SePay), báo đã nhận tiền. */
-function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrState; onChange: (q: QrState | undefined) => void; onSettled: (received: number, shortfall: number) => void }) {
+export function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrState; onChange: (q: QrState | undefined) => void; onSettled: (received: number, shortfall: number) => void }) {
   const [busy, setBusy] = useState(false), [manual, setManual] = useState(false);
   const stale = !!qr && qr.amount !== amount;
   const cur = useRef(qr); cur.current = qr;
@@ -102,7 +102,10 @@ function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrSt
   );
 }
 
-export function CheckoutDialog({ total: localTotal, charges, payloadBase, customer, onClose, onDone, onQueued, noteValue, onNote, onPromoInvalid }: { onPromoInvalid?: () => void; total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void }) {
+export type CheckoutProps = { onPromoInvalid?: () => void; total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void };
+
+/** Dữ liệu + hành động của thanh toán, dùng chung cho hộp thoại máy tính (CheckoutDialog) và màn điện thoại P3 (MobileCheckout): không nhân đôi nghiệp vụ. */
+export function useCheckout({ total: localTotal, charges, payloadBase, customer, onDone, onQueued, noteValue, onPromoInvalid }: CheckoutProps) {
   const [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState<{ id: number; message: string } | null>(null);
   const [stockErr, setStockErr] = useState("");
@@ -201,6 +204,12 @@ export function CheckoutDialog({ total: localTotal, charges, payloadBase, custom
     } finally { setBusy(false); }
   };
 
+  return { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, lbody, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal };
+}
+
+export function CheckoutDialog(props: CheckoutProps) {
+  const { charges, customer, onClose, noteValue, onNote } = props;
+  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = useCheckout(props);
   const doneLabel = `${approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · ${money(total)}`;
   return (
     <Dlg isOpen setOpen={(v) => { if (!v) onClose(); }} title="Thanh toán" subtitle={customer ? `${customer.name}${customer.phone ? " · " + customer.phone : ""}` : "Khách lẻ"} width={940}
