@@ -37,7 +37,7 @@ const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(
 type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
-type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
+type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
 const MAX_TABS = 10;
 const TABS_KEY = "hm_pos_tabs";
 const newCart = (): Cart => ({ id: uuid(), lines: [], cartId: uuid(), discount: 0, note: "", customer: null, sellerId: null, charges: [] });
@@ -143,6 +143,8 @@ function Sell({ shift }: { shift: any }) {
   const setPromoPick = (id: number | null) => patch(() => ({ promoPick: id }));
   const setNote = (v: string) => patch(() => ({ note: v }));
   const setCustomer = (c: Cust | null) => patch(() => ({ customer: c }));
+  const priceListId = tab.priceListId ?? null;
+  const setPriceListId = (id: number | null) => patch(() => ({ priceListId: id }));
   const setSellerId = (id: number | null) => patch(() => ({ sellerId: id }));
   const setCharges = (u: Charge[] | ((c: Charge[]) => Charge[])) => patch((t) => ({ charges: typeof u === "function" ? u(t.charges) : u }));
   useEffect(() => {
@@ -223,18 +225,26 @@ function Sell({ shift }: { shift: any }) {
   const [custPrices, setCustPrices] = useState<Record<number, number>>({});
   const prodKey = lines.map((l) => l.product.id).join(",");
   useEffect(() => {
-    if (!customer) { setCustPrices({}); return; }
+    if (!customer && !priceListId) { setCustPrices({}); return; }
     let live = true;
     (async () => {
       const out: Record<number, number> = {};
       await Promise.all([...new Set(lines.map((l) => l.product.id))].map(async (id) => {
-        try { const r = await get("/prices/quote", { productId: id, channel: "pos", customerId: customer.id }, { silent: true }); if (typeof r?.unitPrice === "number") out[id] = r.unitPrice; } catch { /* giữ giá hiển thị */ }
+        try { const r = await get("/prices/quote", { productId: id, channel: "pos", customerId: customer?.id, priceListId: priceListId ?? undefined }, { silent: true }); if (typeof r?.unitPrice === "number") out[id] = r.unitPrice; } catch { /* giữ giá hiển thị */ }
       }));
       if (live) setCustPrices(out);
     })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.id, prodKey]);
+  }, [customer?.id, prodKey, priceListId]);
+  // Bảng giá áp dụng được lúc này (hợp lệ theo kênh, nhóm khách, hiệu lực và khung giờ) — hiện ở ô "Bảng giá"
+  const [pls, setPls] = useState<{ items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    get("/price-lists/applicable", { channel: "pos", customerId: customer?.id }, { silent: true }).then((r) => { if (live) setPls(r); }).catch(() => { if (live) setPls(null); });
+    return () => { live = false; };
+  }, [customer?.id]);
+  useEffect(() => { if (priceListId && pls && !pls.items.some((x) => x.id === priceListId)) setPriceListId(null); }, [pls]); // eslint-disable-line
   const shown = useMemo(() => lines.map((l) => (custPrices[l.product.id] != null ? { ...l, product: { ...l.product, price: custPrices[l.product.id] } } : l)), [lines, custPrices]);
   const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
@@ -360,12 +370,13 @@ function Sell({ shift }: { shift: any }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const reset = () => { patch(() => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [] })); setView("products"); };
+  const reset = () => { patch(() => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [], priceListId: null })); setView("products"); };
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
     lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
+    ...(priceListId ? { priceListId } : {}),
     ...(discount ? { discount } : {}),
     ...(promoPick ? { promotionId: promoPick } : {}),
     ...(charges.length ? { charges: charges.map((c) => ({ ...(c.chargeTypeId ? { chargeTypeId: c.chargeTypeId } : { name: c.name }), amount: c.amount })) } : {}),
@@ -475,6 +486,7 @@ function Sell({ shift }: { shift: any }) {
             tare={tare.data} customer={customer} onPickCustomer={() => setPickCustomer(true)} onClearCustomer={() => setCustomer(null)}
             sellers={sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null}
             sellerValue={String(sellerId ?? auth.user?.id ?? "")} onSeller={(id) => setSellerId(id === auth.user?.id ? null : id)}
+            priceLists={pls && pls.items.length > 1 ? { items: pls.items, current: pls.current, value: priceListId } : null} onPriceList={setPriceListId}
             discount={discount} onDiscount={setDiscount} charges={charges} onAddCharge={() => setChargeSheet(true)} onRemoveCharge={(k) => setCharges((cs) => cs.filter((x) => x.key !== k))}
             subtotal={subtotal} promoRows={promoRows} total={shownTotal} promo={{ eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick }}
             patchLine={(k, x) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...x } : l)))} removeLine={(k) => setLines((ls) => ls.filter((l) => l.key !== k))} onWeigh={setWeighKey}
@@ -520,6 +532,12 @@ function Sell({ shift }: { shift: any }) {
                   {customer ? <span><b>{customer.name}</b>{customer.phone ? <span className="small muted"> · {customer.phone}</span> : null}</span> : <span className="muted">Khách lẻ</span>}
                   <div className="row"><Button size="sm" variant="soft" onClick={() => setPickCustomer(true)}>{customer ? "Đổi khách" : "Gắn khách"}</Button>{customer && <Button size="sm" variant="ghost" aria-label="Bỏ khách" onClick={() => setCustomer(null)}>✕</Button>}</div>
                 </div>
+                {pls && pls.items.length > 1 && (
+                  <Select label="Bảng giá" data-testid="pos-pricelist" value={String(priceListId ?? "")} onChange={(e) => setPriceListId(e.target.value ? Number(e.target.value) : null)}>
+                    <option value="">{`Tự động${pls.current ? ` (${pls.current.name})` : ""}`}</option>
+                    {pls.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </Select>
+                )}
                 {sellers.data && sellers.data.length > 0 && (
                   <Select label="Người bán" data-testid="pos-seller" value={String(sellerId ?? auth.user?.id ?? "")} onChange={(e) => setSellerId(Number(e.target.value) === auth.user?.id ? null : Number(e.target.value))}>
                     {!sellers.data.some((x) => x.id === auth.user?.id) && auth.user && <option value={auth.user.id}>{auth.user.fullName}</option>}

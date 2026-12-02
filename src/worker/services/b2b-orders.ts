@@ -82,9 +82,12 @@ export async function priceLines(
   customer: { id: number; customer_group_id: number | null },
   lines: LineIn[],
   quoteLines?: { product_id: number; unit_price: number }[],
+  forceListId?: number | null,
 ): Promise<PricedLine[]> {
   const db = c.env.DB;
   const role = c.get("user").role;
+  // Đổi tay bảng giá cho đơn: chỉ chủ (prices.setup)
+  if (forceListId && !can(role, "prices.setup")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
   const out: PricedLine[] = [];
   const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
   for (const l of lines) {
@@ -102,7 +105,7 @@ export async function priceLines(
     } else {
       let r: Awaited<ReturnType<typeof resolvePrice>> | null = null;
       try {
-        r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
+        r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
       } catch (e) {
         // Chưa có giá bán sỉ: nhận giá nhập tay của người có quyền duyệt, hoặc đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên
         if (!(e instanceof AppError) || e.code !== "no_price" || l.unitPrice == null) throw e;
@@ -221,6 +224,8 @@ export async function loadCustomerForOrder(db: D1Database, customerId: number, a
 
 export interface CreateOrderInput {
   customerId: number;
+  /** Chủ chọn tay bảng giá cho cả đơn (bỏ trống = tự chọn theo nhóm khách, khung giờ) */
+  priceListId?: number;
   quoteId?: number;
   addressId: number;
   deliveryDate: string;
@@ -269,7 +274,7 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   if (input.creditOverrideApprovalId) await assertOverrideUsable(db, input.creditOverrideApprovalId, input.customerId);
 
   await assertDeliveryWindow(db, input.deliveryWindow);
-  const items = spreadOrderDiscount(await priceLines(c, customer, input.lines, quoteLines), input.orderDiscount ?? 0);
+  const items = spreadOrderDiscount(await priceLines(c, customer, input.lines, quoteLines, input.priceListId), input.orderDiscount ?? 0);
   await assertDiscountAllowed(c, items, input.discountReason);
   const { subtotal, total } = orderTotals(items);
 
@@ -288,7 +293,7 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
     status: input.draft ? "draft" : "new", deliveryWindow: input.deliveryWindow, receiverName: input.receiverName, receiverPhone: input.receiverPhone, discountReason: input.discountReason,
   });
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
-  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, quoteId: input.quoteId ?? null, draft: !!input.draft, discount: items.reduce((s, i) => s + i.discount, 0) } }));
+  stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, priceListId: input.priceListId ?? null, quoteId: input.quoteId ?? null, draft: !!input.draft, discount: items.reduce((s, i) => s + i.discount, 0) } }));
   // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
   const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));
   if (remember.length) {
@@ -485,5 +490,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     deliveries: deliveries.map((d) => ({ id: d.id, code: d.code, status: d.status, shipper: d.shipper, receiverName: d.receiver_name, deliveredAt: d.delivered_at, createdAt: d.created_at })),
     invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, outstanding: i.kind === "sale" ? i.os : undefined, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no })),
     credit,
+    /** Bảng giá đã áp cho các dòng (chỉ đọc) */
+    priceLists: (await db.prepare(`SELECT DISTINCT pl.id, pl.name FROM order_lines ol JOIN price_lists pl ON pl.id = ol.price_list_id WHERE ol.order_id = ? ORDER BY pl.priority DESC, pl.id`).bind(id).all<{ id: number; name: string }>()).results,
   };
 }

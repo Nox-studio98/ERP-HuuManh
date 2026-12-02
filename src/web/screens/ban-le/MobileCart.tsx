@@ -38,6 +38,7 @@ export type MobileCartProps = {
   customer: { id: number; name: string; phone?: string | null } | null;
   onPickCustomer: () => void; onClearCustomer: () => void;
   sellers: { id: number; name: string }[] | null; sellerValue: string; onSeller: (id: number) => void;
+  /** Bảng giá áp dụng được (chọn tay); null = ẩn ô */ priceLists?: { items: { id: number; name: string }[]; current: { id: number; name: string } | null; value: number | null } | null; onPriceList?: (id: number | null) => void;
   discount: number; onDiscount: (n: number) => void;
   charges: { key: string; name: string; amount: number }[]; onAddCharge: () => void; onRemoveCharge: (key: string) => void;
   promo?: { eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
@@ -109,6 +110,9 @@ export function MobileCart(p: MobileCartProps) {
           <Divider />
           <VStack gap={3}>
             <MoneyField label="Giảm giá cả đơn (₫)" value={p.discount} onChange={p.onDiscount} width="100%" />
+            {p.priceLists ? (
+              <span data-testid="pos-pricelist"><Selector label="Bảng giá" value={String(p.priceLists.value ?? "auto")} onChange={(v) => p.onPriceList?.(!v || v === "auto" ? null : Number(v))} options={[{ value: "auto", label: `Tự động${p.priceLists.current ? ` (${p.priceLists.current.name})` : ""}` }, ...p.priceLists.items.map((x) => ({ value: String(x.id), label: x.name }))]} width="100%" /></span>
+            ) : null}
             {p.sellers && p.sellers.length > 0 ? (
               <span data-testid="pos-seller"><Selector label="Người bán" value={p.sellerValue} onChange={(v) => v && p.onSeller(Number(v))} options={p.sellers.map((s) => ({ value: String(s.id), label: s.name }))} width="100%" /></span>
             ) : null}

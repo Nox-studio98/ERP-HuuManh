@@ -257,6 +257,7 @@ posRoutes.post("/shifts/:id/close", requirePerm("pos.shift"), async (c) => {
 const checkoutSchema = z.object({
   clientUuid: z.string().min(8).max(64),
   customerId: z.number().int().positive().optional(),
+  priceListId: z.number().int().positive().optional(), // người bán chọn tay bảng giá (hợp lệ theo kênh + khung giờ, nếu hàng không có giá ở bảng đó thì tự chọn)
   lines: z
     .array(
       z.object({
@@ -443,7 +444,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ");
     // A-22: truyền customerId để áp bảng giá riêng của khách; A-09: giá tại thời điểm bán gốc
-    const resolved = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id, at: soldAt ?? undefined });
+    const resolved = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id, at: soldAt ?? undefined, priceListId: soldAt ? undefined : body.priceListId });
     let unitPrice = l.unitPriceOverride ?? resolved.unitPrice;
     let listUnit = resolved.unitPrice;
     const snap = priceSnap.get(l.productId);

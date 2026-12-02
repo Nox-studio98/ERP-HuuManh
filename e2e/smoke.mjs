@@ -178,16 +178,20 @@ try {
   // ============ 4. Giá ============
   step("Chủ kiểm tra giá hiện hành, đổi giá Dưa lưới, xem lịch sử giá");
   await go(o.page, "/prices");
-  await o.page.getByLabel("Tìm hàng").fill("Dưa lưới");
-  const priceInput = o.page.getByRole("spinbutton", { name: "Giá mới Dưa lưới Đài Loan" });
-  await priceInput.waitFor();
-  const cur = parseInt((await priceInput.getAttribute("placeholder")).replace(/\D/g, ""), 10);
+  await o.page.getByLabel("Tìm theo mã, tên hàng").fill("Dưa lưới Đài Loan");
+  await o.page.getByText("Dưa lưới Đài Loan", { exact: true }).first().waitFor();
+  const priceBtn = o.page.getByRole("button", { name: /^Giá chung: / }).first(); // thẻ hàng ở điện thoại: nút giá của Bảng giá chung
+  await priceBtn.waitFor();
+  const cur = parseInt((await priceBtn.getAttribute("aria-label")).replace(/\D/g, ""), 10);
   assert(cur > 0, `Dưa lưới đã có giá bán hiện hành (${vnd(cur)})`);
   const newPrice = (cur / 1000) % 2 ? cur + 1000 : cur - 1000; // dao động để chạy lại nhiều lần không trôi giá
+  await priceBtn.click();
+  const priceInput = o.page.getByRole("spinbutton", { name: "Giá bán (₫)" });
   await priceInput.fill(String(newPrice));
   await priceInput.blur(); // ô số Astryx ghi nhận giá trị khi rời ô
-  await o.page.getByRole("button", { name: /Áp dụng 1 mức giá/ }).click();
-  await toastOk(o.page, /Đã áp dụng giá mới/);
+  const saved = o.page.waitForResponse((r) => r.url().includes("/api/v1/price-setup/cells") && r.request().method() === "POST");
+  await o.page.getByRole("button", { name: "Lưu", exact: true }).click();
+  assert((await saved).status() === 201, "đổi giá ở Thiết lập giá được ghi (201)");
   const q1 = (await apiGet(o.ctx, "/products?q=" + encodeURIComponent("Dưa lưới"))).items[0];
   assert(q1.price === newPrice, `giá POS của Dưa lưới = ${vnd(newPrice)} sau khi đổi`);
   await o.page.locator('[data-tab-value="history"]').click();

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
@@ -8,9 +8,10 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
+import { Selector } from "@astryxdesign/core/Selector";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Send, Printer } from "lucide-react";
-import { ApiError, get, post } from "../../api";
+import { ApiError, get, post, put } from "../../api";
 import { fmtDay, unitLabel } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
@@ -51,6 +52,7 @@ export default function OrderDetail({ id }: { id: number }) {
   const o = useAsync(() => get(`/b2b/orders/${id}`), [id]);
   const hist = useAsync(() => get(`/b2b/orders/${id}/history`, undefined, { silent: true }).catch(() => ({ items: [] })), [id]);
   const [mode, setMode] = useState("");
+  const [plOpen, setPlOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<any>(null);
   const [stockMsg, setStockMsg] = useState("");
@@ -78,8 +80,8 @@ export default function OrderDetail({ id }: { id: number }) {
   const openDel = d?.deliveries?.find((x: any) => ["picking", "ready", "shipping"].includes(x.status));
 
   return (
-    <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={d ? `${d.customerName} · giao ${fmtDay(d.deliveryDate)}${d.deliveryWindow ? " · " + d.deliveryWindow : ""} · ${d.addressLabel ?? ""}` : undefined}
-      actions={<HStack gap={2} wrap="wrap"><Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
+    <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={d ? `${d.customerName} · giao ${fmtDay(d.deliveryDate)}${d.deliveryWindow ? " · " + d.deliveryWindow : ""} · ${d.addressLabel ?? ""}${d.priceLists?.length ? " · Bảng giá: " + d.priceLists.map((x: any) => x.name).join(", ") : ""}` : undefined}
+      actions={<HStack gap={2} wrap="wrap">{d && ["draft", "new", "confirmed"].includes(d.status) && can("prices.setup") ? <Button label="Đổi bảng giá" variant="secondary" onClick={() => setPlOpen(true)} /> : null}<Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
       footer={nho && d && ((["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write")) || (d.status === "confirmed" && can("b2b.deliver"))) ? (
         <HStack justify="between" align="center" gap={3}>
           <VStack gap={0}><Text type="supporting" size="xsm">Giá trị đơn</Text><Text weight="semibold" hasTabularNumbers>{vnd(d.total)}</Text></VStack>
@@ -155,9 +157,35 @@ export default function OrderDetail({ id }: { id: number }) {
           </VStack>
         )}
       </Gate>
+      {plOpen && d ? <PriceListDialogB2b d={d} onClose={() => setPlOpen(false)} onDone={() => { setPlOpen(false); o.reload(); }} /> : null}
       {mode === "zalo" && d && <ZaloSheet orderId={id} onClose={() => setMode("")} />}
       {mode === "cancel" && d && <ReasonDialog title={`Huỷ đơn ${d.code}`} confirm="Huỷ đơn & nhả hàng" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/b2b/orders/${id}/cancel`, { reason }); toast("Đã huỷ đơn", "ok"); setMode(""); o.reload(); }} />}
       {mode === "return" && d && <ReturnDialog d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
     </Trang>
+  );
+}
+
+/** Đổi tay bảng giá cho cả đơn sỉ (chủ / người duyệt): tính lại giá các dòng theo bảng chọn, ghi audit ở máy chủ. */
+function PriceListDialogB2b({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
+  const [opts, setOpts] = useState<{ id: number; name: string }[]>([]);
+  const [sel, setSel] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => { get("/price-lists/applicable", { channel: "b2b", customerId: d.customerId }, { silent: true }).then((r: any) => setOpts(r.items ?? [])).catch(() => {}); }, [d.customerId]);
+  const save = async () => {
+    if (!sel) return;
+    setBusy(true);
+    try {
+      await put(`/b2b/orders/${d.id}`, { priceListId: Number(sel), orderDiscount: d.discount || undefined, discountReason: d.discountReason || undefined, lines: d.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp, ...(l.note ? { note: l.note } : {}) })) }, { silent: true });
+      toast("Đã đổi bảng giá và tính lại giá các dòng", "ok"); onDone();
+    } catch (e) { toast(e instanceof ApiError ? e.message : "Không đổi được bảng giá", "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={460}>
+      <VStack gap={3} padding={4}>
+        <Heading level={4}>Đổi bảng giá của đơn {d.code}</Heading>
+        <Text type="supporting" size="sm">Giá các dòng được tính lại theo bảng giá chọn (vẫn chặn giá dưới biên). Thao tác được ghi nhật ký.</Text>
+        <Selector label="Bảng giá" value={sel} hasClear onChange={(v: string | null) => setSel(v)} options={opts.map((x) => ({ value: String(x.id), label: x.name }))} placeholder="Chọn bảng giá" />
+        <HStack gap={2} justify="end"><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Đổi bảng giá" isLoading={busy} isDisabled={!sel} onClick={save} /></HStack>
+      </VStack>
+    </Dialog>
   );
 }

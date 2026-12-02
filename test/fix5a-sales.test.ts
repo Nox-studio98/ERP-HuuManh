@@ -118,10 +118,10 @@ describe("A-21: voucher không giới hạn tổng lượt bắt buộc chọn k
 
 describe("A-22: giá riêng theo khách ở POS", () => {
   it("bảng giá riêng kind=customer kênh pos áp dụng khi chọn khách; khách lẻ vẫn giá chung", async () => {
-    const bad = await api("manager", "POST", `${V}/price-lists`, { name: "Riêng thiếu khách", channel: "pos", kind: "customer", priority: 100 });
+    const bad = await api("owner", "POST", `${V}/price-lists`, { name: "Riêng thiếu khách", channel: "pos", kind: "customer", priority: 100 });
     expect(bad.status).toBe(422);
     expect(bad.body.error.code).toBe("customer_required");
-    const pl = await api("manager", "POST", `${V}/price-lists`, { name: "Riêng KH-F5A", channel: "pos", kind: "customer", priority: 100, customerId: 9501 });
+    const pl = await api("owner", "POST", `${V}/price-lists`, { name: "Riêng KH-F5A", channel: "pos", kind: "customer", priority: 100, customerId: 9501 });
     expect(pl.status).toBe(201);
     expect(pl.body.customerId).toBe(9501);
     const bulk = await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.body.id, items: [{ productId: 2, unitPrice: 170000 }] });
@@ -136,7 +136,7 @@ describe("A-22: giá riêng theo khách ở POS", () => {
 
 describe("A-23 / B-24: đổi giá hàng loạt đóng giá hẹn tương lai", () => {
   it("lần đổi sau hẹn sớm hơn lần trước: giá cũ ở tương lai không đè lên", async () => {
-    const pl = (await api("manager", "POST", `${V}/price-lists`, { name: "KM A23", channel: "pos", kind: "promo", priority: 5 })).body;
+    const pl = (await api("owner", "POST", `${V}/price-lists`, { name: "KM A23", channel: "pos", kind: "promo", priority: 5 })).body;
     const d10 = new Date(Date.now() + 10 * 86400_000).toISOString();
     const d5 = new Date(Date.now() + 5 * 86400_000).toISOString();
     expect((await api("owner", "POST", `${V}/prices/bulk`, { priceListId: pl.id, effectiveFrom: d10, items: [{ productId: 1, unitPrice: 60000 }], overrideMargin: true, note: "test giá hẹn" })).status).toBe(201);
@@ -166,15 +166,15 @@ describe("A-29: người tự duyệt phải ghi lý do", () => {
 
 describe("C-30: version bảng giá", () => {
   it("sửa với version cũ → 409; version đúng → tăng version", async () => {
-    const c = (await api("manager", "POST", `${V}/price-lists`, { name: "Ver C30", channel: "pos", kind: "promo", priority: 3 })).body;
+    const c = (await api("owner", "POST", `${V}/price-lists`, { name: "Ver C30", channel: "pos", kind: "promo", priority: 3 })).body;
     expect(c.version).toBe(1);
     const body = { name: "Ver C30 b", channel: "pos", kind: "promo", priority: 3, active: true };
-    const ok = await api("manager", "PUT", `${V}/price-lists/${c.id}`, { ...body, version: 1 });
+    const ok = await api("owner", "PUT", `${V}/price-lists/${c.id}`, { ...body, version: 1 });
     expect(ok.status).toBe(200);
     expect(ok.body.version).toBe(2);
-    const stale = await api("manager", "PUT", `${V}/price-lists/${c.id}`, { ...body, name: "Ghi đè", version: 1 });
+    const stale = await api("owner", "PUT", `${V}/price-lists/${c.id}`, { ...body, name: "Ghi đè", version: 1 });
     expect(stale.status).toBe(409);
     expect(stale.body.error.code).toBe("version_conflict");
-    expect((await api("manager", "PUT", `${V}/price-lists/${c.id}`, body)).status).toBe(422);
+    expect((await api("owner", "PUT", `${V}/price-lists/${c.id}`, body)).status).toBe(422);
   });
 });
