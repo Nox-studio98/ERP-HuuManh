@@ -43,9 +43,9 @@ await send(o.ctx, "POST", "/shifts/open", { openingCash: 500000 }).catch(() => {
 
 // ---------- dữ liệu cho khoản chờ gán + còn nợ: khách nợ, QR nhận thiếu rồi nhận thêm lần hai
 const cu = await send(o.ctx, "POST", "/pos/customers", { name: "Chị Hương", phone: "0912345678" }).catch(() => null);
-if (cu) await send(o.ctx, "PUT", `/customers/${cu.id}`, { creditLimit: 5_000_000, version: 1 }).catch(() => {});
+if (cu) { const det = await send(o.ctx, "GET", `/customers/${cu.id}`); await send(o.ctx, "PUT", `/customers/${cu.id}`, { creditLimit: 5_000_000, creditReason: "Khách quen", version: det.version }).catch((e) => console.log("limit", e.message)); }
 const custId = cu?.id ?? (await send(o.ctx, "GET", "/pos/customers?q=0912345678")).items[0].id;
-const debtOrder = await send(o.ctx, "POST", "/pos/orders", { clientUuid: "ht-" + Math.random().toString(36).slice(2), customerId: custId, lines: [{ productId: 10, unit: "trai", qty: 2 }, { productId: 1, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 100000 }], credit: { amount: 160000 } }).catch((e) => { console.log("debt order", e.message); return null; });
+const debtOrder = await send(o.ctx, "POST", "/pos/orders", { clientUuid: "ht-" + Math.random().toString(36).slice(2), customerId: custId, lines: [{ productId: 10, unit: "trai", qty: 2 }, { productId: 1, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 215300 }], credit: { amount: 160000 } }).catch((e) => { console.log("debt order", e.message); return null; });
 const secret = (() => { try { return readFileSync("dist/huu_manh_erp/.dev.vars", "utf8").match(/^SEPAY_WEBHOOK_SECRET=(.*)$/m)?.[1]?.replace(/"/g, ""); } catch { return null; } })();
 async function hook(code, amount) {
   if (!secret) { console.log("  (không có SEPAY_WEBHOOK_SECRET trong dist/.dev.vars: bỏ qua giao dịch giả)"); return; }
@@ -96,7 +96,7 @@ await tryDo("them-khach-1440", async () => {
 await tryDo("cho-gan-1440", async () => {
   await w.keyboard.press("Escape");
   await go(w, "/sepay");
-  await w.getByRole("button", { name: "QR quầy chờ gán" }).click();
+  await w.getByText("QR quầy chờ gán", { exact: true }).click();
   await w.waitForTimeout(800);
   await snap(w, "ht-cho-gan-1440");
   await w.getByRole("button", { name: "Gán" }).first().click();
@@ -114,6 +114,9 @@ await tryDo("P2", async () => {
   await p.getByTestId("m-cart-lines").waitFor();
   await p.getByTestId("pos-promo-hint").first().waitFor();
   await snap(p, "ht-goi-y-km-390");
+  await p.getByRole("button", { name: "Thêm hàng" }).click();
+  await p.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
+  await p.getByRole("button", { name: /^Xem giỏ/ }).click();
   await p.getByRole("button", { name: "Thêm hàng" }).click();
   await p.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
   await p.getByRole("button", { name: /^Xem giỏ/ }).click();
