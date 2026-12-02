@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Cài đặt</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="16"><div style="{{n.s}}"><span>{{n.l}}</span><span style="font-size:10px;color:#5b665f">{{n.a}}</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Cài đặt</h1>
+      <div role="tablist" aria-label="Cài đặt" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <input aria-label="Tìm cài đặt" placeholder="Tìm cài đặt…" style="height:36px;width:240px;border:1px solid #cfd6d1;border-radius:8px;padding:0 10px;font:inherit;font-size:14px">
+    </header>
+
+    <div style="flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;padding:16px 20px">
+      <aside style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:2px;align-self:start">
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="9"><div style="{{g.s}}"><span>{{g.l}}</span><span style="font-size:12px;color:#5b665f">{{g.n}}</span></div></sc-for>
+      </aside>
+
+      <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden;align-self:start">
+        <div style="padding:14px 20px;border-bottom:1px solid #e6ebe7;display:flex;flex-direction:column;gap:2px"><h2 style="margin:0;font-size:16px">Bán hàng tại quầy</h2><span style="font-size:13px;color:#5b665f">Áp dụng cho màn Bán hàng và Chốt ca của mọi cửa hàng</span></div>
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;align-items:center;padding:14px 20px;border-bottom:1px solid #f0f2f0">
+            <div style="display:flex;flex-direction:column;gap:3px"><b style="font-size:14px;font-weight:600">{{r.l}}</b><span style="font-size:13px;color:#5b665f">{{r.d}}</span></div>
+            <div style="display:flex;justify-content:flex-end"><span style="{{r.cs}}">{{r.v}}<span style="{{r.ks}}"></span></span></div>
+          </div>
+        </sc-for>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;background:#f9fbf9">
+          <span style="font-size:13px;color:#944a05;align-self:center;margin-right:auto">1 thay đổi chưa lưu</span>
+          <button type="button" style="height:40px;padding:0 16px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Bỏ thay đổi</button>
+          <button type="button" style="height:40px;padding:0 20px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:700">Lưu cài đặt</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = [['Tổng quan'], ['Bán lẻ'], ['Đối tác'], ['Kho & hàng'], ['Giao dịch'], ['Bán sỉ'], ['Bán online'], ['Tài chính'], ['Báo cáo'], ['Nhân sự'], ['Quản trị', ['Người dùng & quyền', 'Cửa hàng', 'Cài đặt', 'Nhật ký', 'Sao lưu']]];
+    var SEL = 'Cài đặt', OPEN = 'Quản trị', nav = [];
+    G.forEach(function (g) {
+      var single = g[0] === 'Tổng quan' || g[0] === 'Báo cáo';
+      nav.push({ l: g[0], a: single ? '' : (g[0] === OPEN ? '▲' : '▼'), s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 8px;' + (g[0] === OPEN ? 'font-weight:600' : '') });
+      if (g[0] === OPEN) g[1].forEach(function (it) { nav.push({ l: it, a: '', s: 'display:flex;padding:7px 8px 7px 18px;border-radius:6px;' + (it === SEL ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') }); });
+    });
+    var tabs = ['Cài đặt chung', 'Mua hàng', 'Mẫu tin Zalo'].map(function (l) { var s = l === 'Cài đặt chung'; return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') }; });
+    var groups = [['Cửa hàng & hoá đơn', '6'], ['Bán hàng tại quầy', '7'], ['Bán sỉ & công nợ', '8'], ['Kho & lô hàng', '5'], ['Khách hàng thân thiết', '4'], ['Thanh toán & SePay', '5'], ['Website', '6'], ['Nhân sự & chấm công', '9'], ['Thông báo', '4']].map(function (g) { var s = g[0] === 'Bán hàng tại quầy'; return { l: g[0], n: g[1], s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:6px;font-size:14px;' + (s ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') }; });
+    var T = function (on) { return 'width:40px;height:22px;border-radius:999px;display:inline-flex;align-items:center;padding:2px;box-sizing:border-box;justify-content:' + (on ? 'flex-end;background:#1d7f46' : 'flex-start;background:#cfd6d1'); };
+    var F = 'height:36px;min-width:160px;border:1px solid #cfd6d1;border-radius:6px;font-size:14px;padding:0 10px;display:inline-flex;align-items:center;justify-content:flex-end;box-sizing:border-box';
+    var rows = [
+      ['Bán âm kho', 'Cho phép bán khi tồn trên hệ thống không đủ (ghi nhận lệch để kiểm kho sau)', '', T(false)],
+      ['Giảm giá tối đa thu ngân được tự cho', 'Vượt mức này cần quản lý duyệt tại quầy', '10 %', F],
+      ['Chặn bán dưới giá vốn', 'Thu ngân không thấy giá vốn; hệ thống tự chặn và gửi duyệt', '', T(true)],
+      ['Làm tròn tiền khách trả', 'Làm tròn tổng hoá đơn bán lẻ', 'Đến 1.000 đ ▾', F + ';box-shadow:0 0 0 2px #f2c38b'],
+      ['In hoá đơn sau khi thanh toán', 'Tự mở hộp in khổ K80', '', T(true)],
+      ['Tiền két đầu ca mặc định', 'Gợi ý khi mở ca mới', '2.000.000', F],
+      ['Bắt buộc ghi lý do khi chốt ca lệch', 'Lệch từ mức này trở lên', '10.000', F]
+    ].map(function (r) { return { l: r[0], d: r[1], v: r[2], cs: r[3], ks: r[2] ? 'display:none' : 'width:18px;height:18px;border-radius:50%;background:#fff' }; });
+    return { nav: nav, tabs: tabs, groups: groups, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

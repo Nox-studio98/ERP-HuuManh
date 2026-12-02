@@ -87,7 +87,9 @@ try {
   await login(o.page, OWNER.u, OWNER.p);
   await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click();
-  await o.page.getByRole("dialog").getByText("Bán online", { exact: true }).waitFor();
+  await o.page.getByRole("dialog").getByRole("button", { name: "Bán online", exact: true }).waitFor();
+  { const g = o.page.getByRole("dialog").getByRole("button", { name: "Bán online", exact: true }); if ((await g.getAttribute("aria-expanded")) !== "true") await g.click(); } // nhóm thu gọn: mở ra mới thấy mục
+  await o.page.getByRole("dialog").getByRole("link", { name: "Website" }).waitFor();
   for (const t of ["Đơn online", "Website"]) assert(await o.page.getByRole("dialog").getByRole("link", { name: t }).isVisible(), `menu điện thoại có "${t}"`);
   await o.page.keyboard.press("Escape");
 
@@ -356,7 +358,7 @@ try {
   await login(w.page, OWNER.u, OWNER.p);
   await go(w.page, "/online-orders");
   await w.page.getByTestId("online-list").waitFor();
-  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByText("Bán online").isVisible(), "sidebar có nhóm Bán online");
+  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByRole("button", { name: "Bán online", exact: true }).isVisible(), "sidebar có nhóm Bán online");
   await shot(w.page, "online-list-d.png");
 } catch (e) {
   if (!String(e.message).startsWith("assert:")) fail("LỖI: " + (e.stack ?? e.message));

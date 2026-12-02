@@ -97,7 +97,9 @@ try {
   { const r = await o.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "product.default_vat_bp": "0" } } }); assert(r.ok(), "đặt thuế suất mặc định = 0% cho các bước cũ"); }
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click(); // điện thoại: AppShell Astryx mở menu dạng ngăn kéo
   ok("điện thoại có nút mở menu (thay thanh dưới cũ)");
-  for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByText(t, { exact: true }).waitFor();
+  for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByRole("button", { name: t, exact: true }).waitFor();
+  { const fin = o.page.getByRole("dialog").getByRole("button", { name: "Tài chính", exact: true }); if ((await fin.getAttribute("aria-expanded")) !== "true") await fin.click(); } // nhóm thu gọn: mở ra mới thấy mục
+  await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).waitFor();
   assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán sỉ / Tài chính, có Công nợ");
   await o.page.keyboard.press("Escape");
 

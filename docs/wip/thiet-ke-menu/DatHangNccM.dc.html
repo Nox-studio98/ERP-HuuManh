@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đặt hàng NCC — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Đặt hàng NCC</h1>
+  </header>
+  <div role="tablist" aria-label="Đặt hàng NCC" style="display:flex;background:#fff;border-bottom:1px solid #dde3de;padding:0 4px;flex:none;overflow:hidden">
+    <button type="button" role="tab" aria-selected="true" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid #1d7f46;color:#145c32;font-weight:600;white-space:nowrap">Gợi ý đặt hàng</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a;white-space:nowrap">Đơn đặt NCC</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a;white-space:nowrap">Từ NCC</button>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:8px">
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #1d7f46;background:#dcf3e3;color:#145c32;font:inherit;font-size:13px;font-weight:600">Đủ bán 3 ngày ▾</button>
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">NCC ▾</button>
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Nhóm ▾</button>
+    </div>
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+      <span style="font-size:12px;font-weight:700;color:#46514a;text-transform:uppercase;letter-spacing:.03em;margin-top:2px">{{g.ncc}}</span>
+      <sc-for list="{{g.items}}" as="r" hint-placeholder-count="2">
+        <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px">
+          <span role="checkbox" aria-checked="true" aria-label="{{r.aria}}" style="display:inline-flex;width:20px;height:20px;border-radius:4px;background:#1d7f46;color:#fff;align-items:center;justify-content:center;font-size:13px;flex:none">✓</span>
+          <div style="display:flex;flex-direction:column;gap:2px;flex:1;min-width:0"><b style="font-size:15px;font-weight:600">{{r.ten}}</b><span style="font-size:12px;color:#5b665f">Tồn <span style="{{r.tonS}}">{{r.ton}}</span> · bán {{r.tb}}/ngày</span></div>
+          <div style="display:flex;align-items:center;border:1px solid #cfd6d1;border-radius:8px;flex:none">
+            <button type="button" aria-label="Bớt" style="width:36px;height:40px;border:0;background:none;font-size:18px">−</button>
+            <span style="min-width:44px;text-align:center;font-size:14px;font-weight:600">{{r.sl}}</span>
+            <button type="button" aria-label="Thêm" style="width:36px;height:40px;border:0;background:none;font-size:18px">+</button>
+          </div>
+        </div>
+      </sc-for>
+    </sc-for>
+  </div>
+  <div style="flex:none;background:#fff;border-top:1px solid #dde3de;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;justify-content:space-between;font-size:14px"><span>8 mặt hàng · 3 đơn</span><b>18.460.000</b></div>
+    <button type="button" style="width:100%;height:46px;border-radius:10px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:15px;font-weight:700">Tạo đơn đặt NCC</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    function it(ten, ton, tb, sl, low) { return { ten: ten, ton: ton, tb: tb, sl: sl, aria: 'Chọn ' + ten, tonS: low ? 'color:#a8221b;font-weight:600' : '' }; }
+    return { groups: [
+      { ncc: 'Vựa Tiền Giang', items: [it('Xoài cát Hoà Lộc', '4,2 kg', '18,5 kg', '50 kg', 1), it('Cam sành', '9,0 kg', '22 kg', '60 kg', 0)] },
+      { ncc: 'Nhập khẩu Hưng Phát', items: [it('Táo Envy Mỹ', '3,1 kg', '6,4 kg', '18 kg', 1), it('Cherry đỏ Mỹ', '0,8 kg', '1,6 kg', '5 kg', 1)] },
+      { ncc: 'HTX Bình Thuận', items: [it('Thanh long ruột đỏ', '7,0 kg', '12 kg', '30 kg', 0)] }
+    ] };
+  }
+}
+</script>
+</body>
+</html>

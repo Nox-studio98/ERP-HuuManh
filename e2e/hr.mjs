@@ -447,7 +447,7 @@ try {
   step("Màn hình rộng: bảng nhân viên + nhóm Nhân sự trong sidebar");
   await go(w.page, "/hr/employees");
   await w.page.locator(".dt-table tbody tr").first().waitFor();
-  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByText("Nhân sự", { exact: true }).isVisible(), "sidebar có nhóm Nhân sự");
+  assert(await w.page.getByRole("navigation", { name: "Điều hướng" }).getByRole("button", { name: "Nhân sự", exact: true }).isVisible(), "sidebar có nhóm Nhân sự");
 } catch (e) {
   if (!String(e.message).startsWith("assert:")) fail("LỖI: " + (e.stack ?? e.message));
 } finally {

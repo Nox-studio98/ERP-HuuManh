@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Khách hàng — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Khách hàng</h1>
+  </header>
+  <div role="tablist" aria-label="Khách hàng" style="display:flex;background:#fff;border-bottom:1px solid #dde3de;padding:0 8px;flex:none">
+    <button type="button" role="tab" aria-selected="true" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 14px;border-bottom:3px solid #1d7f46;color:#145c32;font-weight:600">Khách hàng</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 14px;border-bottom:3px solid transparent;color:#46514a">Tài khoản website</button>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px">
+    <label for="tkm" style="position:absolute;left:-9999px">Tìm khách</label>
+    <input id="tkm" placeholder="Tên, điện thoại, mã số thuế" style="height:44px;border:1px solid #cfd6d1;border-radius:10px;padding:0 12px;font:inherit;font-size:15px;background:#fff">
+    <div style="display:flex;gap:8px">
+      <button type="button" style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #1d7f46;background:#dcf3e3;color:#145c32;font:inherit;font-size:13px;font-weight:600">Tất cả</button>
+      <button type="button" style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Khách lẻ</button>
+      <button type="button" style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Khách sỉ</button>
+      <button type="button" style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Có nợ</button>
+    </div>
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+      <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;gap:10px">
+        <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
+          <span style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.ten}}</span>
+          <span style="font-size:12px;color:#5b665f">{{r.ma}} · {{r.sdt}} · {{r.nhom}}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none">
+          <span style="font-size:11px;color:#5b665f">Nợ</span><b style="{{r.noStyle}}">{{r.no}}</b>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="flex:none;background:#fff;border-top:1px solid #dde3de;padding:10px 12px">
+    <button type="button" style="width:100%;height:46px;border-radius:10px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:15px;font-weight:700">+ Khách hàng</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var rows = [
+      ['Nhà hàng Sen (công ty mẹ)', 'KS0012', '024 3719 2233', 'Sỉ · 3 CN', '11.600.000'],
+      ['Chị Hương', 'KH0841', '0912 345 678', 'Khách quen', '0'],
+      ['Bếp ăn Trường Ánh Sao', 'KS0009', '0243 822 1100', 'Sỉ · 2 CN', '4.200.000'],
+      ['Anh Tuấn', 'KH0839', '0988 112 233', 'Khách lẻ', '0'],
+      ['Cô Mai', 'KH0837', '0903 456 789', 'Khách quen', '350.000'],
+      ['Quán Bún Chả Hàng Mành', 'KS0007', '0904 222 818', 'Sỉ · 1 CN', '2.150.000']
+    ].map(function (d) { return { ten: d[0], ma: d[1], sdt: d[2], nhom: d[3], no: d[4], noStyle: 'font-size:14px;' + (d[4] !== '0' ? 'color:#a8221b' : 'color:#8a948e') }; });
+    return { rows: rows };
+  }
+}
+</script>
+</body>
+</html>

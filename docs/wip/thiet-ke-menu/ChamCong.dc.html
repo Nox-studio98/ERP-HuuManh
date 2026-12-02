@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chấm công — tuần</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="15"><div style="{{n.s}}"><span>{{n.l}}</span><span style="font-size:10px;color:#5b665f">{{n.a}}</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Chấm công</h1>
+      <div role="tablist" aria-label="Chấm công" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <div style="display:flex;align-items:center;border:1px solid #cfd6d1;border-radius:8px;height:38px"><button type="button" aria-label="Tuần trước" style="width:36px;height:36px;border:0;background:none;font-size:16px">‹</button><span style="font-size:14px;font-weight:600;padding:0 6px">Tuần 30/11 – 06/12</span><button type="button" aria-label="Tuần sau" style="width:36px;height:36px;border:0;background:none;font-size:16px">›</button></div>
+      <button type="button" style="height:38px;padding:0 16px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:600">Duyệt 4 công chờ</button>
+    </header>
+
+    <div style="flex:1;min-height:0;padding:16px 20px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;gap:16px;align-items:center;font-size:13px;color:#46514a">
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:#dcf3e3"></span>Đúng giờ</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:#fdf1e3"></span>Đi muộn / về sớm</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:#e4edfb"></span>Chờ duyệt (chấm bù, ngoài vùng)</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:#fbe9e7"></span>Vắng</span>
+        <span style="flex:1"></span><span>Bấm ô để xem lượt chấm, sửa hoặc duyệt</span>
+      </div>
+      <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed">
+          <thead><tr style="background:#f5f7f5;color:#46514a;font-size:12px;text-align:left">
+            <th style="padding:10px 14px;width:190px">Nhân viên</th>
+            <sc-for list="{{days}}" as="d" hint-placeholder-count="7"><th style="{{d.s}}">{{d.l}}</th></sc-for>
+            <th style="padding:10px 14px;width:90px;text-align:right">Tổng công</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="7"><tr style="border-top:1px solid #eef1ee">
+              <td style="padding:8px 14px"><div style="display:flex;flex-direction:column"><b style="font-weight:600;font-size:14px">{{r.ten}}</b><span style="font-size:12px;color:#5b665f">{{r.vt}}</span></div></td>
+              <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="7"><td style="padding:5px 4px"><div style="{{c.s}}"><span style="font-weight:600">{{c.ca}}</span><span style="font-size:11px">{{c.gio}}</span></div></td></sc-for>
+              <td style="padding:8px 14px;text-align:right;font-weight:700;font-size:14px">{{r.tong}}</td>
+            </tr></sc-for>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = [['Tổng quan'], ['Bán lẻ'], ['Đối tác'], ['Kho & hàng'], ['Giao dịch'], ['Bán sỉ'], ['Bán online'], ['Tài chính'], ['Báo cáo'], ['Nhân sự', ['Chấm công của tôi', 'Nhân viên', 'Chấm công', 'Lương']], ['Quản trị']];
+    var SEL = 'Chấm công', OPEN = 'Nhân sự', nav = [];
+    G.forEach(function (g) {
+      var single = g[0] === 'Tổng quan' || g[0] === 'Báo cáo';
+      nav.push({ l: g[0], a: single ? '' : (g[0] === OPEN ? '▲' : '▼'), s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 8px;' + (g[0] === OPEN ? 'font-weight:600' : '') });
+      if (g[0] === OPEN) g[1].forEach(function (it) { nav.push({ l: it, a: '', s: 'display:flex;padding:7px 8px 7px 18px;border-radius:6px;' + (it === SEL ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') }); });
+    });
+    var tabs = ['Bảng chấm công', 'Bảng công', 'Lịch ca'].map(function (l) { var s = l === 'Bảng chấm công'; return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') }; });
+    var days = ['T2 30/11', 'T3 01/12', 'T4 02/12', 'T5 03/12', 'T6 04/12', 'T7 05/12', 'CN 06/12'].map(function (l, i) { return { l: l, s: 'padding:10px 4px;text-align:center;' + (i === 2 ? 'color:#145c32;font-weight:700' : '') }; });
+    var C = { ok: 'background:#dcf3e3;color:#145c32', late: 'background:#fdf1e3;color:#944a05', wait: 'background:#e4edfb;color:#1d4f9a;box-shadow:inset 0 0 0 1.5px #1d4f9a', off: 'background:#fbe9e7;color:#a8221b', none: 'background:#f5f7f5;color:#9aa59e', fut: 'background:#fff;color:#9aa59e;border:1px dashed #cfd6d1' };
+    function cell(k, ca, gio) { return { ca: ca, gio: gio, s: C[k] + ';border-radius:6px;padding:5px 6px;display:flex;flex-direction:column;align-items:center;gap:1px;min-height:38px;justify-content:center;box-sizing:border-box' }; }
+    var rows = [
+      ['Lan', 'Thu ngân', [cell('ok', 'Sáng', '06:58–14:02'), cell('ok', 'Sáng', '07:01–14:00'), cell('ok', 'Sáng', '06:55–…'), cell('fut', 'Sáng', ''), cell('fut', 'Sáng', ''), cell('none', 'Nghỉ', ''), cell('fut', 'Sáng', '')], '2,5'],
+      ['Minh', 'Thu ngân', [cell('ok', 'Sớm', '04:57–07:03'), cell('late', 'Sớm', '05:12–07:00'), cell('ok', 'Sớm', '04:59–07:00'), cell('fut', 'Sớm', ''), cell('fut', 'Sớm', ''), cell('fut', 'Sớm', ''), cell('none', 'Nghỉ', '')], '0,9'],
+      ['Hoa', 'Thu ngân', [cell('ok', 'Chiều', '13:58–21:31'), cell('wait', 'Chiều', 'chấm bù ra'), cell('fut', 'Chiều', ''), cell('fut', 'Chiều', ''), cell('fut', 'Chiều', ''), cell('fut', 'Chiều', ''), cell('fut', 'Chiều', '')], '1,0'],
+      ['Tuấn', 'Kho', [cell('ok', 'HC', '06:30–15:30'), cell('ok', 'HC', '06:28–15:35'), cell('wait', 'HC', 'ngoài vùng'), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('none', 'Nghỉ', '')], '2,0'],
+      ['Dũng', 'Giao hàng', [cell('ok', 'HC', '07:00–16:00'), cell('off', 'Vắng', 'không phép'), cell('late', 'HC', '07:25–…'), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('none', 'Nghỉ', '')], '1,0'],
+      ['Trang', 'Bán sỉ', [cell('ok', 'HC', '07:58–17:02'), cell('ok', 'HC', '08:00–17:00'), cell('wait', 'HC', 'quên chấm vào'), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('fut', 'Sáng', ''), cell('none', 'Nghỉ', '')], '2,0'],
+      ['Phương', 'Quản lý', [cell('ok', 'HC', '07:45–17:20'), cell('ok', 'HC', '07:50–17:10'), cell('wait', 'HC', 'chấm hộ'), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('fut', 'HC', ''), cell('none', 'Nghỉ', '')], '2,0']
+    ].map(function (d) { return { ten: d[0], vt: d[1], cells: d[2], tong: d[3] }; });
+    return { nav: nav, tabs: tabs, days: days, rows: rows };
+  }
+}
+</script>
+</body>
+</html>
