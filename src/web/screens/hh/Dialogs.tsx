@@ -160,59 +160,7 @@ export function BulkGroupDialog({ ids, groups, onClose, onDone }: { ids: number[
   );
 }
 
-/** M8. In tem: tem sản phẩm, tem cân (EAN-13 mang khối lượng), tem lô. Không bao giờ in giá vốn. */
-export function LabelDialog({ products, onClose }: { products: Product[]; onClose: () => void }) {
-  const [kind, setKind] = useState<"product" | "weight">("product");
-  const [copies, setCopies] = useState<Record<number, number>>(() => Object.fromEntries(products.map((p) => [p.id, 1])));
-  const [weight, setWeight] = useState<number | undefined>(1);
-  const [res, setRes] = useState<any>(null), [busy, setBusy] = useState(false);
-  const weighable = products.every((p) => p.sellByWeight);
-  const lines = useMemo(() => products.map((p) => ({ productId: p.id, kind, copies: copies[p.id] ?? 1, ...(kind === "weight" ? { weightMilli: Math.round((weight ?? 0) * 1000) } : {}) })), [products, kind, copies, weight]);
-  useEffect(() => {
-    if (kind === "weight" && !(weight && weight > 0)) { setRes(null); return; }
-    setBusy(true);
-    const t = setTimeout(() => post("/labels/render", { items: lines }, { silent: true }).then(setRes).catch((e) => { setRes({ error: e instanceof ApiError ? e.message : "Không dựng được tem" }); }).finally(() => setBusy(false)), 200);
-    return () => clearTimeout(t);
-  }, [lines]); // eslint-disable-line
-  const labels: any[] = res?.labels ?? [];
-  return (
-    <Modal onClose={onClose} width={860} title="In tem mã vạch" subtitle={`${products.length} mặt hàng${res ? ` · ${res.total} tem` : ""}`}
-      footer={<><Button label="Đóng" onClick={onClose} /><Button variant="primary" label={`In ${res?.total ?? 0} tem`} icon={<Icon icon={Printer} />} isDisabled={!res?.total} onClick={() => window.print()} /></>}>
-      <Grid columns={{ minWidth: 300 }} gap={4}>
-        <VStack gap={3}>
-          <SegmentedControl label="Loại tem" value={kind} onChange={(v: string) => setKind(v as "product" | "weight")}>
-            <SegmentedControlItem value="product" label="Tem sản phẩm" />
-            <SegmentedControlItem value="weight" label="Tem cân" isDisabled={!weighable} />
-          </SegmentedControl>
-          {kind === "weight" ? <NumberInput label="Khối lượng mỗi tem (kg)" value={weight} onChange={setWeight} /> : null}
-          <Table<Product> data={products} idKey="id" density="compact" columns={[
-            { key: "name", header: "Hàng", width: proportional(3, { minWidth: 140 }) },
-            { key: "copies", header: "Số tem", width: pixel(110), renderCell: (p) => <NumberInput label={`Số tem ${p.name}`} isLabelHidden size="sm" value={copies[p.id] ?? 1} onChange={(v: number | undefined) => setCopies((c) => ({ ...c, [p.id]: Math.max(1, Math.min(500, Math.round(v ?? 1))) }))} /> },
-          ]} />
-          {kind === "weight" ? <Text type="supporting">Mã tem cân mang mã hàng và khối lượng; POS luôn tính tiền theo giá hiện hành.</Text> : null}
-        </VStack>
-        <VStack gap={2}>
-          <Heading level={4}>Xem trước</Heading>
-          {res?.error ? <Banner status="error" title="Không dựng được tem" description={res.error} container="section" collapsible={false} /> : null}
-          {(res?.warnings ?? []).map((w: any, i: number) => <Banner key={i} status="warning" title={w.message} container="section" collapsible={false} />)}
-          {busy && !res ? <Skeleton height={140} index={0} /> : null}
-          <div className="print-area">
-            {labels.slice(0, 6).map((l, i) => (
-              <div className="label-card" key={i} style={{ marginBottom: 8 }}>
-                <div style={{ fontWeight: 700 }}>{l.name}</div>
-                <div className="price">{l.kind === "weight" ? `${nf(l.weightMilli / 1000)} kg · ${vnd(l.amount)}` : l.unitPrice ? `${vnd(l.unitPrice)}/${unitLabel(l.unit)}` : "Chưa có giá"}</div>
-                <Barcode value={l.barcode} />
-                <div className="code">{l.barcode}</div>
-                {l.origin ? <div className="small">Xuất xứ: {l.origin}</div> : null}
-              </div>
-            ))}
-          </div>
-          {labels.length > 6 ? <Text type="supporting">{`…và ${labels.length - 6} mặt hàng khác (xem trước 6 tem đầu).`}</Text> : null}
-        </VStack>
-      </Grid>
-    </Modal>
-  );
-}
+export { LabelDialog } from "./LabelDialog";
 
 const EXPORT_COLS = [
   ["sku", "Mã hàng"], ["name", "Tên hàng"], ["group", "Nhóm hàng"], ["kind", "Loại hàng"], ["baseUnit", "Đơn vị"], ["barcode", "Mã vạch"], ["origin", "Xuất xứ"], ["onHand", "Tồn khả dụng"],

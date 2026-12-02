@@ -214,9 +214,10 @@ function Compare({ lists, canCost, canWrite }: { lists: PL[] | null; canCost: bo
     <VStack gap={4}>
       <HStack gap={3} wrap="wrap" vAlign="end">
         <VStack gap={1}><Text weight="semibold">Bảng giá (tối đa 5)</Text>
-          <CheckboxList label="Bảng giá" isLabelHidden value={sel} onChange={(v: string[]) => setSel(v.slice(-5))} density="compact">
-            {(lists ?? []).filter((l) => l.active).map((l) => <CheckboxListItem key={l.id} value={String(l.id)} label={l.name} />)}
-          </CheckboxList></VStack>
+          <CheckboxList label="Bảng giá" isLabelHidden value={sel} onChange={(v: string[]) => setSel(v.slice(0, 5))} density="compact">
+            {(lists ?? []).filter((l) => l.active).map((l) => <CheckboxListItem key={l.id} value={String(l.id)} label={l.name} isDisabled={sel.length >= 5 && !sel.includes(String(l.id))} />)}
+          </CheckboxList>
+          {sel.length >= 5 ? <Banner status="warning" title="Đã chọn đủ 5 bảng giá" description="Bỏ chọn một bảng để chọn bảng khác." container="section" collapsible={false} /> : null}</VStack>
         <VStack gap={2}>
           <TextInput label="Tìm hàng" startIcon={Search} value={q} onChange={setQ} hasClear />
           <Selector label="Nhóm hàng" hasClear hasSearch value={groupId} onChange={setGroupId} options={groupOptions(groups)} placeholder="Mọi nhóm" />
