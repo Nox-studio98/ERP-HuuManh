@@ -126,3 +126,29 @@ describe("QR quầy: giao dịch thứ hai vào cùng mã", () => {
     expect((await api("accountant", "POST", `${V}/sepay/events/${ev.id}/resolve`, { action: "ignored", reason: "lần hai", categoryId: cat.id })).status).toBe(409);
   });
 });
+
+describe("Danh sách hoá đơn: còn nợ lấy từ server", () => {
+  it("debtOutstanding = nợ thật của hoá đơn ghi nợ (giảm khi thu nợ), đơn trả đủ = 0; paid_total chỉ là phần thu lúc bán; không lộ giá vốn", async () => {
+    const cash = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), lines: [{ productId: 1, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 100000 }] });
+    const debt = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), customerId: 9701, lines: [{ productId: 1, unit: "kg", qty: 2 }], payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
+    expect(debt.status).toBe(201);
+    const find = async (code: string) => (await api("manager", "GET", `${V}/orders?q=${code}`)).body.items.find((x: any) => x.code === code);
+    expect(await find(cash.body.code)).toMatchObject({ debt_outstanding: 0, paid_total: 100000 });
+    let row = await find(debt.body.code);
+    expect(row).toMatchObject({ debt_outstanding: 150000, paid_total: 50000, total: 200000 });
+    expect(JSON.stringify(row)).not.toMatch(/cost/i);
+    // thu một phần nợ (QR về sau, kế toán gán) → còn nợ giảm, paid_total giữ nguyên
+    const q = (await api("cashier", "POST", `${V}/pos/qr-requests`, { amount: 100000 })).body;
+    await hook(tx(q.code, 20000));
+    const t2 = tx(q.code, 60000);
+    await hook(t2);
+    const ev = await evOf(t2.id);
+    expect((await api("accountant", "POST", `${V}/sepay/events/${ev.id}/assign`, { kind: "pos", code: debt.body.code, note: "thu nợ" })).status).toBe(200);
+    row = await find(debt.body.code);
+    expect(row).toMatchObject({ debt_outstanding: 90000, paid_total: 50000 });
+    // bộ lọc "còn nợ" khớp với số hiển thị
+    const open = (await api("manager", "GET", `${V}/orders?debt=open&limit=200`)).body.items;
+    expect(open.every((x: any) => x.debt_outstanding > 0)).toBe(true);
+    expect(open.some((x: any) => x.code === debt.body.code)).toBe(true);
+  });
+});
