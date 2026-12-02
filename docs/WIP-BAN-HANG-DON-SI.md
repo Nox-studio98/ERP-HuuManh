@@ -114,12 +114,14 @@ Màu: xanh thương hiệu `#1d7f46` (thanh trên, nút chính), xanh nhạt `#d
 - `src/worker/routes/promotions.ts`: `/pos/customers` trả thêm tên nhóm khách.
 - E2E đã chuyển selector theo màn mới: `pos-kv`, `pos-kv-b`, `pos-kv-b-delivery`, `tem-can` — **chưa chạy lại xác nhận** trên bản cuối.
 
+**Đợt 2 (3/12/2026)**:
+- Điện thoại theo `Mobile.dc.html`: `ban-le/MobileBar.tsx` (thanh xanh: ☰ mở ngăn kéo điều hướng của AppShell, tab "Hoá đơn N", "+ HĐ mới", ô tìm + nút quét; gõ tìm ở màn giỏ hiện gợi ý thả xuống), `ban-le/MobileCart.tsx` viết lại (thẻ khách + bảng giá, giỏ dạng thẻ −/ô khối lượng/+, "kg × giá", dải KM, chân cố định Tổng tiền hàng / Giảm giá · KM / Khách cần trả / Giao hàng + THANH TOÁN). Nghiệp vụ P1–P6 giữ nguyên (sửa dòng ở BottomSheet khi chạm tên hàng, hàng cân mở bảng gõ khối lượng, P3 thanh toán màn riêng).
+- `pos-desk.css`: màu chỉ lấy từ token `--color-*` của theme `rauhuyhung` (vài nền nhạt pha bằng `color-mix` từ token, khai báo một chỗ), khoảng cách `--spacing-*`, bo góc `--radius-*`, kích thước rem. Vẫn là CSS rời cho bố cục POS dày đặc (bảng giỏ theo cột, container query) — lý do ghi trong mô tả PR.
+- E2E chạy lại trên DB mới: xem mô tả PR #71. Ảnh: `docs/screenshots/pos-kv-*.png` (`e2e/pos-kv-anh.mjs`).
+
 **Còn lại**:
-1. Điện thoại theo `Mobile.dc.html` (P1–P6 hiện có giữ nghiệp vụ, đổi giao diện cho khớp).
-2. Kiểm lại `pos-desk.css`: CLAUDE.md/ASTRYX yêu cầu không CSS rời, không hex/px cứng — đổi sang thành phần Astryx + xstyle/token nếu được, hoặc ít nhất màu lấy từ token theme `rauhuyhung`.
-3. Chạy E2E trên DB mới (mỗi bộ một DB, `AI_MOCK=1`): `smoke`, `pos-kv` (2 lần), `pos-kv-b`, `pos-kv-b-delivery`, `pos-return-fix`, `tem-can`, `ban-le-hoan-thien-shots`; test vitest liên quan (`ban-le*`, `pos*`, `promo*`).
-4. Chụp 1440 (dải icon), 1440 (sidebar mở), 1920, 390; tự xem, đặt cạnh bản thiết kế; cập nhật mô tả PR; bỏ nháp; CI xanh rồi gộp.
-5. PR nháp **#61** (`claude/audit-ban-le`, audit cũ + commit WIP `f063644`) bị thay thế bởi #71 — đóng sau khi #71 gộp (hỏi chủ).
+1. Bỏ nháp PR #71, chờ CI xanh rồi gộp (do chủ quyết).
+2. PR nháp **#61** (`claude/audit-ban-le`) bị thay thế bởi #71 — đóng sau khi #71 gộp (hỏi chủ).
 
 ## 4. PR #70 — Đơn sỉ theo bản thiết kế (nhánh `claude/donsi-kiotviet`, PR nháp)
 

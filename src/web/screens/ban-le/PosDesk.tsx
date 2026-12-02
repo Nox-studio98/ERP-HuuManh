@@ -96,6 +96,9 @@ function SearchBox({ a }: { a: DeskApi }) {
     e.preventDefault();
     if (/^2\d{12}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; } // tem cân EAN-13
     const exact = a.products.find((p) => p.sku?.toLowerCase() === v.toLowerCase() || p.barcode === v || p.units?.some((u: Unit) => u.barcode === v));
+    // Gõ/quét mã vạch vào ô tìm rồi Enter mà danh sách chưa có hàng khớp đúng mã (mã vạch đơn vị quy đổi, kết quả tìm chưa về):
+    // tra mã ở máy chủ như máy quét, không chọn nhầm dòng gợi ý đầu tiên
+    if (!exact && /^\d{8,14}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; }
     const p = exact ?? (a.products.length === 1 ? a.products[0] : list[hi]);
     if (p) pick(p);
   };
