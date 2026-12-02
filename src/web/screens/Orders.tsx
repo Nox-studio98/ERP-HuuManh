@@ -4,7 +4,7 @@ import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Select, S
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, useWide, rangeOf, useColumnPrefs, usePagedList, type DateRange } from "../components/list";
 import { Receipt, lineName, receiptText } from "../components/Receipt";
 import { toast } from "../components/toast";
-import { CHANNELS, METHODS, ORDER_STATUS, fmtDateTime, fmtTime, money, qtyText, todayVN, unitLabel, withShown } from "../format";
+import { CHANNELS, METHODS, ORDER_STATUS, fmtDate, fmtDateTime, fmtTime, money, qtyText, todayVN, unitLabel, withShown } from "../format";
 import { navigate, setQuery } from "../router";
 import { useUnitMap } from "../units";
 import { useCan } from "../store";
@@ -61,8 +61,8 @@ function OrdersDesktop() {
         { key: "t", label: "Thời gian", sort: (o) => o.createdAt, render: (o) => (range.from === range.to ? fmtTime(o.createdAt) : `${fmtDayShort(o.createdAt)} ${fmtTime(o.createdAt)}`) },
         { key: "ch", label: "Kênh", sort: (o) => CHANNELS[o.channel] ?? o.channel, render: (o) => <span className="nw">{CHANNELS[o.channel] ?? o.channel}</span> },
         { key: "cu", label: "Khách", sort: (o) => o.customerName ?? "", render: (o) => o.customerName ? <span>{o.customerName}{o.customerPhone && <div className="small muted">{o.customerPhone}</div>}</span> : <span className="muted">Khách lẻ</span> },
-        { key: "sl", label: "Người bán", hideBelow: 1024, sort: (o) => o.sellerName ?? "", render: (o) => <span className="nw">{o.sellerName ?? "—"}</span> },
-        { key: "ca", label: "Thu ngân", hideBelow: 1280, sort: (o) => o.cashierName ?? "", render: (o) => <span className="nw">{o.cashierName ?? "—"}</span> },
+        { key: "sl", label: "Người bán", hideBelow: 1280, sort: (o) => o.sellerName ?? "", render: (o) => <span className="nw">{o.sellerName ?? "—"}</span> },
+        { key: "ca", label: "Thu ngân", hideBelow: 1600, sort: (o) => o.cashierName ?? "", render: (o) => <span className="nw">{o.cashierName ?? "—"}</span> },
         { key: "pm", label: "Thanh toán", hideBelow: 1600, render: (o) => (o.methods?.length ? o.methods.map((m: string) => METHODS[m] ?? m).join(" + ") : "—") },
         { key: "st", label: "Trạng thái", sort: (o) => o.status, render: (o) => <Badge tone={tone(o.status)}>{o.kind === "return" ? "Trả hàng" : ORDER_STATUS[o.status] ?? o.status}</Badge> },
         { key: "tt", label: "Tổng", num: true, sort: signed, render: (o) => <span className="money">{o.kind === "return" ? "-" : ""}{money(o.total)}{o.debtOutstanding > 0 ? <span className="small" style={{ display: "block", color: "var(--warn)" }} data-testid="order-debt">nợ {money(o.debtOutstanding)}</span> : null}</span> },
@@ -177,8 +177,8 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   ) : null;
   const voidDlg = d ? <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} /> : null;
   if (mobile) {
-    if (!d || !pmap) return <MScreen title="Đơn hàng" onBack={onClose} backLabel="Về danh sách hoá đơn"><Spinner /></MScreen>;
-    if (form) return <MScreen title={MODE_TITLE[mode] ?? "Đơn hàng"} subtitle={d.code} onBack={() => setMode("view")} backLabel="Quay lại hoá đơn">{form}</MScreen>;
+    if (!d || !pmap) return <MScreen title="Hoá đơn" onBack={onClose} backLabel="Về danh sách hoá đơn"><Spinner /></MScreen>;
+    if (form) return <MScreen title={MODE_TITLE[mode] ?? "Hoá đơn"} subtitle={d.code} onBack={() => setMode("view")} backLabel="Quay lại hoá đơn">{form}</MScreen>;
     const returnable = can("pos.return") && d.kind !== "return" && d.status !== "cancelled";
     return (
       <>
@@ -196,7 +196,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
     );
   }
   return (
-    <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
+    <DetailPanel inline={inline} onClose={onClose} title={d ? `Hoá đơn ${d.code}` : "Hoá đơn"}>
       {o.loading || !d || !pmap ? <Spinner /> : form ?? (
         <div className="stack">
           <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
@@ -205,22 +205,32 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
           {d.correction && <Banner tone="info">{d.correction.role === "replacement" ? "Đơn này thay thế đơn đã sửa" : "Đơn đã được sửa — đơn thay thế"}: <Button size="sm" variant="soft" onClick={() => onOpen(d.correction.linkedId)}>{d.correction.linkedCode}</Button></Banner>}
           {d.kind === "return" && !d.originalOrderId && <Banner tone="info">Trả hàng nhanh (không có hoá đơn gốc).{d.note ? <> {d.note}</> : null}</Banner>}
           {d.exchange && <Banner tone="info">{d.exchange.role === "new_sale" ? "Đơn đổi hàng từ đơn" : "Phiếu trả của lần đổi hàng, đơn mới:"} <b>{d.exchange.linkedCode}</b></Banner>}
-          {tab === "info" && d.kind === "sale" && (
-            <div className="small stack" style={{ gap: 2 }}>
-              <div><span className="muted">Người bán: </span><b>{d.sellerName ?? d.cashierName ?? "—"}</b>{d.sellerId && d.sellerId !== d.createdBy ? <span className="muted"> · thu ngân {d.cashierName}</span> : null}</div>
-              {d.note ? <div><span className="muted">Ghi chú: </span>{d.note}</div> : null}
+          {tab === "info" && (
+            <div className="order-info" data-testid="order-info">
+              <div><span className="muted">Khách hàng</span><b>{d.customerName ?? "Khách lẻ"}{d.customerPhone ? ` · ${d.customerPhone}` : ""}</b></div>
+              <div><span className="muted">Người bán · Thu ngân</span><b>{d.sellerName ?? d.cashierName ?? "—"}{d.sellerId && d.sellerId !== d.createdBy && d.cashierName ? ` · ${d.cashierName}` : ""}</b></div>
+              <div><span className="muted">Kênh</span><b>{CHANNELS[d.channel] ?? d.channel}</b></div>
+              <div><span className="muted">Thời gian{d.shiftId ? " · Ca" : ""}</span><b>{fmtDateTime(d.createdAt)}{d.shiftId ? ` · Ca #${d.shiftId}` : ""}</b></div>
+              {d.credit && d.credit.outstanding > 0 && d.credit.dueDate ? <div><span className="muted">Hạn thanh toán nợ</span><b>{fmtDate(d.credit.dueDate)}</b></div> : null}
+              {d.note ? <div><span className="muted">Ghi chú</span><b>{d.note}</b></div> : null}
             </div>
           )}
-          {tab === "info" && <DataTable rows={d.lines ?? []} rowKey={(l: any) => l.id} cols={[
-            { key: "n", label: "Hàng", title: true, render: (l: any) => lineName(l) },
+          {tab === "info" && <DataTable rows={(d.lines ?? []).map((l: any, i: number) => ({ ...l, _i: i + 1 }))} rowKey={(l: any) => l.id} cols={[
+            { key: "i", label: "#", render: (l: any) => l._i },
+            { key: "sku", label: "Mã hàng", render: (l: any) => <span className="nw">{l.sku ?? "—"}</span> },
+            { key: "n", label: "Tên hàng · lô", title: true, render: (l: any) => (
+              <span>{lineName(l)}{(l.lots ?? []).length ? <div className="small muted">{(l.lots as any[]).map((x) => `Lô ${x.lotCode}`).join(", ")}</div> : null}{l.note ? <div className="small muted">Ghi chú: {l.note}</div> : null}</span>) },
             { key: "q", label: "SL", right: true, render: (l: any) => qtyText(l.qtyShown, l.unit) },
             { key: "p", label: "Đơn giá", right: true, render: (l: any) => money(l.priceShown) },
+            { key: "dc", label: "Giảm giá", right: true, render: (l: any) => (l.discount ? money(l.discount) : "—") },
             { key: "t", label: "Thành tiền", right: true, render: (l: any) => money(l.lineTotal) },
           ]} />}
           {tab === "info" && <div className="totals">
+            {d.subtotal != null && d.subtotal !== d.total ? <div><span className="muted">Tổng tiền hàng</span><span className="money">{money(d.subtotal)}</span></div> : null}
             {d.discount ? <div><span className="muted">Giảm giá</span><span className="money">-{money(d.discount)}</span></div> : null}
-            <div className="grand"><span>Tổng</span><span className="money">{money(d.total)}</span></div>
+            <div className="grand"><span>Khách cần trả</span><span className="money">{money(d.total)}</span></div>
             {(d.payments ?? []).map((p: any, i: number) => <div key={i}><span className="muted">{METHODS[p.method] ?? p.method}</span><span className="money">{money(p.amount)}</span></div>)}
+            {d.credit && d.credit.outstanding > 0 ? <div style={{ color: "var(--warn)" }}><span>Còn nợ</span><span className="money">{money(d.credit.outstanding)}</span></div> : null}
           </div>}
           {tab !== "info" && <OrderExtras d={d} tab={tab} />}
           <div className="row wrap">

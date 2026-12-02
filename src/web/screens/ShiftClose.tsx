@@ -40,7 +40,7 @@ export default function ShiftClose() {
   const s = cur.data;
   if (report) return <Summary r={report} />;
   if (!s) return <NoShift />;
-  const expected: number | undefined = srvExpected;
+  const expected: number | undefined = srvExpected ?? sum.data?.cashFormula?.expected; // chênh lệch hiện ngay khi đếm (số dự kiến từ /shifts/:id/summary), không đợi máy chủ đòi lý do
   const diff = expected != null ? counted - expected : undefined;
   const needReason = diff !== undefined ? diff !== 0 : false;
   const keptCash = keep == null ? counted : Math.min(keep, counted);
@@ -102,7 +102,12 @@ export default function ShiftClose() {
             )}
           </VStack>
           <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
-          {diff !== undefined && <div className={"banner " + (diff === 0 ? "info" : "")}>{diff === 0 ? "Khớp, không chênh lệch." : `Chênh lệch ${diff > 0 ? "thừa" : "thiếu"} ${money(Math.abs(diff))}`}</div>}
+          {diff !== undefined && (
+            <div className={"banner " + (diff === 0 ? "info" : "")} data-testid="shift-diff" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span>{diff === 0 ? "Khớp, không chênh lệch." : "Chênh lệch"}</span>
+              {diff !== 0 && <span className="row" style={{ gap: 8 }}><Badge tone={diff > 0 ? "info" : "warn"}>{diff > 0 ? "Thừa" : "Thiếu"}</Badge><b className="money">{diff > 0 ? "+" : "-"}{money(Math.abs(diff))}</b></span>}
+            </div>
+          )}
           <TextArea label={needReason ? "Lý do chênh lệch (bắt buộc)" : "Lý do chênh lệch (nếu có)"} value={reason} onChange={(e) => setReason(e.target.value)} />
           <Button size="lg" block loading={busy} disabled={queue.length > 0 || (needReason && reason.trim().length < 3) || (deposit > 0 && !fundId)} onClick={close}>Chốt ca</Button>
         </div>

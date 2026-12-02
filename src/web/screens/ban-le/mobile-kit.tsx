@@ -1,5 +1,5 @@
 // Khung dùng chung cho các màn điện thoại (P2, P4, P5, P6) của nhóm Bán lẻ: tiêu đề dính trên, chân dính đáy, chọn màn theo bề rộng.
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -20,6 +20,8 @@ export const numVi = (n: number) => n.toLocaleString("vi-VN", { minimumFractionD
  * Chỉ ghép từ Astryx; vị trí dính do lớp `m-head` / `m-foot` trong app.css.
  */
 export function MScreen({ title, subtitle, onBack, backLabel = "Quay lại", right, sub, footer, children, testId }: { title: ReactNode; subtitle?: ReactNode; onBack?: () => void; backLabel?: string; right?: ReactNode; sub?: ReactNode; footer?: ReactNode; children: ReactNode; testId?: string }) {
+  // Màn riêng mở lên từ cuộn giữa trang trước (vd. giỏ hàng dài → Thanh toán): luôn bắt đầu từ đầu, không để tiêu đề dính đè lên nội dung
+  useEffect(() => { try { window.scrollTo(0, 0); } catch { /* không có cuộn */ } }, []);
   return (
     <VStack gap={3} className="m-screen" data-testid={testId}>
       <VStack gap={2} className="m-head">

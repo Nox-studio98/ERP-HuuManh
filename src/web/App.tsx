@@ -75,7 +75,7 @@ const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.buy, G.b2b, G.online, G.fi
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
   { path: "/pos", label: "Bán hàng", group: G.retail, pri: 1, perms: ["pos.sell"], icon: <ShoppingCart size={20} />, el: <Pos /> },
-  { path: "/orders", label: "Đơn hàng", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
+  { path: "/orders", label: "Hoá đơn", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
   { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <KhachHangRouter /> },
   { path: "/customer-groups", label: "Nhóm khách hàng", group: G.cust, perms: ["b2b.view"], icon: <Layers size={20} />, el: <NhomRouter /> },
   // Lối tắt quen thuộc: chuyển về màn gộp /khach-hang

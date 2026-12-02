@@ -1072,3 +1072,15 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 }
 /* Nhập hàng loạt: thanh tóm tắt nằm trong chân trang của khung (dính đáy), bỏ viền/bóng riêng của thanh cũ */
 .astryx-layout-footer .bk-bar { position: static; border: 0; box-shadow: none; padding: 0; background: transparent; }
+
+/* Chi tiết hoá đơn (tab Thông tin): lưới nhãn nhỏ + giá trị đậm, 3 cột ở máy tính, 1 cột ở điện thoại (theo concept #ban-le-hoa-don-chi-tiet) */
+.order-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-2) var(--s-4); }
+.order-info > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.order-info > div > span { font-size: .8rem; }
+.order-info > div > b { font-weight: 600; overflow-wrap: anywhere; }
+
+/* POS (máy tính): tổng tiền trên tab hoá đơn + thanh phím tắt cuối màn (theo concept #ban-le-ban-nhanh) */
+.pos-tab-sum { font-size: .85rem; font-weight: 600; opacity: .85; margin-left: 2px; }
+.kbd-bar { grid-column: 1 / -1; display: none; flex-wrap: wrap; gap: var(--s-2) var(--s-4); padding: var(--s-2) 0; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--border); }
+.kbd-bar kbd { display: inline-block; min-width: 26px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font: inherit; font-weight: 600; text-align: center; color: var(--text, inherit); }
+@media (min-width: 1024px) { .kbd-bar { display: flex; } }

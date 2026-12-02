@@ -394,6 +394,7 @@ function Sell({ shift }: { shift: any }) {
             <button role="tab" aria-selected={t.id === tab.id} className="pos-tab-main" data-testid={`pos-tab-${i + 1}`} onClick={() => { setActiveId(t.id); setView("products"); }} title={`Ctrl+${i + 1}`}>
               <span className="long">Hoá đơn {i + 1}</span><span className="short">HĐ {i + 1}</span>
               {t.lines.length > 0 && <span className="pos-tab-n">{t.lines.length}</span>}
+              {t.lines.length > 0 && <span className="pos-tab-sum long num" data-testid={`pos-tab-sum-${i + 1}`}>{money(t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0))}</span>}
             </button>
             {(tabs.length > 1 || t.lines.length > 0) && <button className="pos-tab-x" aria-label={`Đóng hoá đơn ${i + 1}`} onClick={() => closeTab(t.id)}>×</button>}
           </div>
@@ -550,6 +551,10 @@ function Sell({ shift }: { shift: any }) {
             return wl ? <WeighDialog name={wl.product.name} unitPrice={unitPrice(wl.product, wl.unit)} initial={wl.qty} tareId={wl.tareId} tares={tare.data?.enabled ? tare.data.items : null} isOpen onApply={(g, t) => setLines((ls) => ls.map((x) => (x.key === wl.key ? { ...x, qty: g, tareId: t } : x)))} setOpen={(v) => { if (!v) setWeighKey(null); }} /> : null;
           })()}
         </div>
+      </div>
+
+      <div className="kbd-bar" role="note" aria-label="Phím tắt" data-testid="pos-kbd-bar">
+        {([["F2", "Tìm hàng"], ["F3", "Hoá đơn mới"], ["F4", "Quét mã"], ["F8", "Giảm giá"], ["F9", "Thanh toán"], ["F10", "Giao hàng"]] as const).map(([k, t]) => <span key={k}><kbd>{k}</kbd> {t}</span>)}
       </div>
 
       {view === "products" && count > 0 && (

@@ -106,7 +106,7 @@ export default function MobileOrders() {
               return (
                 <Item key={o.id} onClick={() => (picking ? selectable(o) && toggle(o.id) : open(o.id))}
                   startContent={picking ? <CheckboxInput label={`Chọn đơn ${o.code}`} isLabelHidden value={picked.has(o.id)} isDisabled={!selectable(o)} onChange={() => toggle(o.id)} /> : undefined}
-                  label={<HStack gap={2} vAlign="center"><Text weight="semibold">{o.code}</Text><Badge label={statusLabel(o)} variant={statusVariant(o)} /></HStack>}
+                  label={<HStack gap={2} vAlign="center" wrap="wrap"><Text weight="semibold">{o.code}</Text><Badge label={statusLabel(o)} variant={statusVariant(o)} /></HStack>}
                   description={`${fmtDateTime(o.createdAt)}${info ? " · " + info : ""}`}
                   endContent={<VStack gap={0} align="end"><Text weight="semibold" hasTabularNumbers>{o.kind === "return" ? "-" : ""}{money(o.total)}</Text>{o.debtOutstanding > 0 ? <span data-testid="m-order-debt"><Text type="supporting" color="accent" hasTabularNumbers>nợ {money(o.debtOutstanding)}</Text></span> : null}</VStack>} />
               );
