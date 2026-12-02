@@ -63,14 +63,16 @@ if (qr) { await hook(qr.code, 100000); await hook(qr.code, 60000); }
 // ---------- máy tính 1440: gợi ý KM + chọn KM
 const d = await session(desktop); cur = d.page; const w = d.page;
 await go(w, "/pos");
+// màn Bán nhanh (máy tính): thêm hàng bằng ô tìm + gợi ý thả xuống
+const addDesk = async (name) => { await w.getByLabel("Tìm sản phẩm").fill(name.split(" ").slice(0, 2).join(" ")); await w.getByRole("button", { name: `Thêm ${name}`, exact: true }).click(); };
 await tryDo("goi-y-km-1440", async () => {
-  await w.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click(); // ~1 trái: chưa đủ ngưỡng
+  await addDesk("Dưa lưới Đài Loan"); // ~1 trái: chưa đủ ngưỡng
   await w.getByTestId("pos-promo-hint").first().waitFor();
   await snap(w, "ht-goi-y-km-1440");
 });
 await tryDo("chon-km-1440", async () => {
-  await w.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
-  await w.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
+  await addDesk("Dưa lưới Đài Loan");
+  await addDesk("Dưa lưới Đài Loan");
   await w.getByTestId("pos-promo-pick").waitFor();
   await w.getByTestId("pos-promo-pick").click();
   await w.getByTestId("promo-pick").waitFor();

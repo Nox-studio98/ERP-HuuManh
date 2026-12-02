@@ -180,13 +180,9 @@ try {
     await page.getByLabel("Tìm sản phẩm").waitFor();
     assert((await tabBadge(page, 1)) === 1, "tải lại trang: tab 1 còn hàng");
     await showCart(page);
-    if (big) {
-      const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
-      assert((await qtyIn.inputValue()) === "2", "tải lại trang: Dưa lưới số lượng 2");
-    } else {
-      // điện thoại: dòng giỏ (P2) ghi "2 trái × …"; sửa số lượng ở BottomSheet
-      assert(/^2 trái/.test((await page.getByTestId("m-cart-lines").innerText()).split("\n").find((x) => /trái ×/.test(x)) ?? ""), "tải lại trang: Dưa lưới số lượng 2 (giỏ điện thoại)");
-    }
+    // máy tính: ô số lượng trong bảng giỏ; điện thoại (P2, thẻ giỏ): ô khối lượng giữa nút −/+
+    const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
+    assert((await qtyIn.inputValue()) === "2", `tải lại trang: Dưa lưới số lượng 2${big ? "" : " (giỏ điện thoại)"}`);
     // dọn: bỏ giỏ tab 1 để các bước sau bắt đầu sạch
     await page.getByRole("button", { name: "Xoá giỏ" }).click();
     if (!big) await page.getByRole("button", { name: /← Thêm hàng|Quay lại chọn hàng/ }).click().catch(() => {});
@@ -327,9 +323,11 @@ try {
     await toastOk(page, /Đã sao chép hoá đơn/);
     assert((await tabCount(page)) === tabsBefore + 1, "sao chép mở thêm 1 tab mới");
     if (mob) {
-      // điện thoại (P2): mỗi dòng ghi "số lượng đơn vị × giá"; đơn vị quy đổi và số lượng phải đúng
-      const t = await page.getByTestId("m-cart-lines").innerText();
-      assert(/Lê Hàn Quốc\s*\n?\s*2 thùng/.test(t) && /Táo Envy\s*\n?\s*1,25 kg/.test(t) && /Dưa lưới Đài Loan\s*\n?\s*3 trái/.test(t), `giỏ sao chép (ĐT): ${t.replace(/\n/g, " | ")}`);
+      // điện thoại (P2, thẻ giỏ): ô khối lượng + dòng "đơn vị × giá"; đơn vị quy đổi và số lượng phải đúng
+      const cart = page.getByTestId("m-cart-lines");
+      const mline = async (name) => { const card = cart.locator(".pm-line").filter({ has: page.getByRole("textbox", { name: `Số lượng ${name}` }) }); return `${await card.getByRole("textbox", { name: `Số lượng ${name}` }).inputValue()} ${(await card.locator(".pm-up").innerText()).split(" × ")[0]}`; };
+      const got = [await mline("Lê Hàn Quốc"), await mline("Táo Envy"), await mline("Dưa lưới Đài Loan")];
+      assert(got[0] === "2 thùng" && got[1] === "1,25 kg" && got[2] === "3 trái", `giỏ sao chép (ĐT): ${got.join(" | ")}`);
       assert(digits(await page.getByTestId("m-cart-total").innerText()) === fullA.total, `tổng giỏ sao chép = tổng đơn gốc (${fullA.total})`);
       await shot(page, `pos-kv-e2e-${tag}-sao-chep.png`); await noOverflow(page, "POS giỏ sau sao chép");
       return;
