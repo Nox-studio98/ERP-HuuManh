@@ -151,7 +151,7 @@ try {
   await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
 
   step("Tải ảnh → trình duyệt dò lưới (3 cột chi nhánh, 5 dòng) → Đọc ảnh");
-  await d.page.getByLabel("Chọn ảnh bảng").setInputFiles({ name: "bang.png", mimeType: "image/png", buffer: png });
+  await d.page.locator('input[type="file"]').setInputFiles({ name: "bang.png", mimeType: "image/png", buffer: png });
   await d.page.getByText("Chỉnh vạch cột").waitFor();
   await d.page.getByText("3 cột chi nhánh").waitFor();
   await d.page.getByText("5 dòng dữ liệu").waitFor();
@@ -228,12 +228,15 @@ try {
   await m.page.locator(".bk-steps").evaluate((e) => e.scrollIntoView({ block: "start" }));
   await m.page.evaluate(() => window.scrollBy(0, -80));
   await shot(m.page, "a-mobile-tai-anh.png");
-  await m.page.getByLabel("Chọn ảnh bảng").setInputFiles({ name: "bang.png", mimeType: "image/png", buffer: png });
+  await m.page.locator('input[type="file"]').setInputFiles({ name: "bang.png", mimeType: "image/png", buffer: png });
   await m.page.getByText("Chỉnh vạch cột").waitFor();
   await m.page.getByText("5 dòng dữ liệu").waitFor();
   await m.page.locator(".bk-steps").evaluate((e) => e.scrollIntoView({ block: "start" }));
   await m.page.evaluate(() => window.scrollBy(0, -80));
   await shot(m.page, "b-mobile-chinh-vach.png");
+  { const r = await m.page.getByRole("region", { name: "Đọc ảnh" }).boundingBox();
+    const vh = m.page.viewportSize().height;
+    assert(r && r.y >= 0 && r.y + r.height <= vh + 1, `điện thoại: thanh "Đọc ảnh" dính đáy, nằm trong khung nhìn (y=${r && Math.round(r.y)}, h=${r && Math.round(r.height)}, vh=${vh})`); }
   await m.page.getByRole("button", { name: /^Đọc ảnh/ }).click();
   await m.page.getByText("Bảng đọc từ ảnh").waitFor();
   await m.page.getByTestId("bs-chips").waitFor();
