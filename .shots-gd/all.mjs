@@ -1,0 +1,30 @@
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const BASE=process.env.BASE, OUT=process.env.OUT;
+const b=await chromium.launch();
+const VPS=[["1440",{viewport:{width:1440,height:900},deviceScaleFactor:+(process.env.DSF||1)}],["390",{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}]];
+for (const [tag,vp] of VPS){
+  const ctx=await b.newContext({...vp,locale:"vi-VN",timezoneId:"Asia/Ho_Chi_Minh",serviceWorkers:"block"}); const page=await ctx.newPage(); page.setDefaultTimeout(10000);
+  const errs=[]; page.on("pageerror",e=>errs.push(e.message)); page.on("console",m=>{if(m.type()==="error"&&!/Failed to load/.test(m.text()))errs.push(m.text())});
+  await page.goto(BASE+"/"); await page.getByLabel("Tên đăng nhập").fill("chu"); await page.getByLabel("Mật khẩu").fill("ChuCuaHang-2026");
+  await page.getByRole("button",{name:"Đăng nhập"}).click(); await page.locator("#main").waitFor();
+  const shot=async n=>{await page.waitForTimeout(900); await page.evaluate(()=>{const e=[...document.querySelectorAll("[role=tablist]")].filter(x=>x.getBoundingClientRect().width>0).pop(); if(e&&window.__sc!==false){const r=e.getBoundingClientRect(); if(r.top>500||r.top<0) window.scrollBy(0,r.top-120);} }); await page.screenshot({path:`${OUT}/${n}-${tag}.png`});};
+  const go=async p=>{await page.goto(BASE+p); await page.locator("#main").waitFor(); await page.waitForTimeout(700);};
+  const t=async (n,fn)=>{try{await fn()}catch(e){console.log("LỖI",tag,n,e.message.split("\n")[0])}};
+  await t("nhap-hang",async()=>{await go("/nhap-hang"); await shot("nhap-hang-ds"); await page.getByText(/PN-2026/).locator("visible=true").first().click(); await shot("nhap-hang-ds-mo");});
+  await t("editor",async()=>{await go("/nhap-hang"); await page.getByRole("button",{name:/Phiếu nhập/}).first().click(); await page.getByText("Thông tin phiếu").first().waitFor();
+    await page.getByPlaceholder(/Tìm hàng theo tên/).fill("Táo"); await page.getByRole("button",{name:/Táo/}).first().click(); await page.getByText("Chưa có dòng hàng").waitFor({state:"detached",timeout:5000}).catch(()=>{}); await page.waitForTimeout(800);
+    const pr=page.getByRole("spinbutton",{name:"Đơn giá nhập"}).first(); await pr.click(); await page.keyboard.press("Control+A"); await page.keyboard.type("118000"); await pr.press("Tab"); await shot("nhap-hang-phieu"); await page.keyboard.press("Escape");});
+  await t("tra-hang",async()=>{await go("/tra-hang-nhap"); await shot("tra-hang-ds");});
+  await t("hdv",async()=>{await go("/purchase-invoices"); await shot("hoa-don-dau-vao-ds");});
+  await t("mdv",async()=>{await go("/service-purchases"); await shot("mua-dich-vu-ds");});
+  await t("ncc",async()=>{await go("/suppliers"); await shot("ncc-ds"); await page.getByText(/Nông sản Đà Lạt/).locator("visible=true").first().click(); await page.waitForTimeout(800);
+    for (const [k,l] of [["info","Thông tin"],["products","Hàng cung cấp"],["history","Nhập / trả"],["debt","Công nợ"],["portal","Cổng NCC"],["quality","Chất lượng"]]) { await t("ncc-"+k,async()=>{ await page.getByText(l,{exact:true}).locator("visible=true").last().click(); await page.getByText(l,{exact:true}).locator("visible=true").last().evaluate(e=>{const r=e.getBoundingClientRect(); window.scrollBy(0,r.top-140)}); await shot("ncc-tab-"+k);}); }});
+  await t("po",async()=>{await go("/purchase-orders"); await shot("dat-hang-nhap");});
+  await t("goiy",async()=>{await go("/purchasing"); await shot("goi-y-dat-hang");});
+  await t("tuncc",async()=>{await go("/ncc-inbox"); await shot("tu-ncc-bang-gia"); for (const [k,l] of [["giao","Báo giao hàng"],["hd","Hoá đơn NCC gửi"],["so","Xác nhận số dư"]]) await t("tuncc-"+k,async()=>{await page.getByText(l,{exact:true}).locator("visible=true").last().click(); await page.getByText(l,{exact:true}).locator("visible=true").last().evaluate(e=>{const r=e.getBoundingClientRect(); window.scrollBy(0,r.top-140)}); await shot("tu-ncc-"+k);});});
+  await t("cd",async()=>{await go("/purchase-settings"); await shot("cai-dat-chi-phi"); for (const [k,l] of [["vat","Thuế GTGT đầu vào"],["tham-so","Tham số mua hàng"]]) await t("cd-"+k,async()=>{await page.getByText(l,{exact:true}).locator("visible=true").last().click(); await page.getByText(l,{exact:true}).locator("visible=true").last().evaluate(e=>{const r=e.getBoundingClientRect(); window.scrollBy(0,r.top-140)}); await shot("cai-dat-"+k);});});
+  console.log(tag,"lỗi trang:",errs.slice(0,5));
+  await ctx.close();
+}
+await b.close();

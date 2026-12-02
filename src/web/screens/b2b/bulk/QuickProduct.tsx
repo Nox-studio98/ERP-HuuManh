@@ -1,8 +1,15 @@
 import { useState } from "react";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { get, post } from "../../../api";
-import { Button, Input, MoneyInput, Select, useAsync } from "../../../components/ui";
+import { useAsync } from "../../../components/ui";
 import { toast } from "../../../components/toast";
-import "./bulk.css";
+import { HStack, VStack } from "../../donsi/kit";
 
 /** Đơn vị bán có thể chọn khi tạo nhanh (mã lưu trong CSDL → nhãn). */
 export const QUICK_UNITS: [string, string][] = [["kg", "kg"], ["trai", "trái / quả"], ["mo", "mớ"], ["bia", "bìa"], ["bo", "bó"], ["goi", "gói"], ["khay", "khay"], ["hop", "hộp"], ["thung", "thùng"], ["tui", "túi"]];
@@ -39,20 +46,23 @@ export function QuickProduct({ initialName, initialUnit, customerId, onCreated, 
       await onCreated({ id: p.id, name: p.name, baseUnit: p.baseUnit ?? unit });
     } catch { /* api đã báo lỗi */ } finally { setBusy(false); }
   };
+  const unitText = QUICK_UNITS.find(([v]) => v === unit)?.[1] ?? unit;
   return (
-    <div className="bk-mini" data-testid="quick-product">
-      <h4>Gợi ý thêm sản phẩm mới</h4>
-      <div className="full"><Input label="Tên chuẩn" value={name} onChange={(e) => setName(e.target.value)} /></div>
-      <Select label="Nhóm hàng" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-        <option value="">— Chưa chọn —</option>
-        {(ctx.data?.productGroups ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
-      </Select>
-      <Select label="Đơn vị bán" value={unit} onChange={(e) => setUnit(e.target.value)}>{QUICK_UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
-      <div className="full"><MoneyInput label={`Giá sỉ (VND / ${QUICK_UNITS.find(([v]) => v === unit)?.[1] ?? unit})`} value={price} onChange={setPrice} hint={priceList ? `Ghi vào bảng giá “${priceList.name}”` : ctx.loading ? "Đang tải…" : "Chưa có bảng giá sỉ để ghi giá"} /></div>
-      <div className="full row wrap" style={{ gap: 8 }}>
-        <Button size="sm" loading={busy} disabled={!ok} onClick={submit}>{cta}</Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>Huỷ</Button>
-      </div>
-    </div>
+    <Card padding={3} variant="muted" data-testid="quick-product">
+      <VStack gap={3}>
+        <Heading level={6}>Gợi ý thêm sản phẩm mới</Heading>
+        <TextInput label="Tên chuẩn" value={name} onChange={setName} />
+        <Grid columns={{ minWidth: 180, repeat: "fit" }} gap={3}>
+          <Selector label="Nhóm hàng" value={groupId} onChange={setGroupId} options={[{ value: "", label: "— Chưa chọn —" }, ...(ctx.data?.productGroups ?? []).map((g: any) => ({ value: String(g.id), label: g.name }))]} />
+          <Selector label="Đơn vị bán" value={unit} onChange={setUnit} options={QUICK_UNITS.map(([v, l]) => ({ value: v, label: l }))} />
+        </Grid>
+        <NumberInput label={`Giá sỉ (VND / ${unitText})`} value={price} onChange={(v: number | null) => setPrice(v ?? 0)} units="₫" min={0} step={1000}
+          description={priceList ? `Ghi vào bảng giá “${priceList.name}”` : ctx.loading ? "Đang tải…" : "Chưa có bảng giá sỉ để ghi giá"} />
+        <HStack gap={2} wrap="wrap">
+          <Button label={cta} size="sm" variant="primary" isLoading={busy} isDisabled={!ok} onClick={submit} />
+          <Button label="Huỷ" size="sm" variant="ghost" onClick={onCancel} />
+        </HStack>
+      </VStack>
+    </Card>
   );
 }

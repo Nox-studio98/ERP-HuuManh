@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
+import { Token } from "@astryxdesign/core/Token";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Table, pixel, proportional } from "@astryxdesign/core/Table";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Grid } from "@astryxdesign/core/Grid";
 import { ApiError, del, get, items, post, put } from "../../../api";
-import { Button, DataTable, EmptyState, Input, Segmented, Sheet, Spinner, useAsync, useDebounced } from "../../../components/ui";
-import { FilterSelect, SearchInput } from "../../../components/list";
+import { useAsync, useDebounced } from "../../../components/ui";
 import { toast } from "../../../components/toast";
 import { fmtDateTime, unitLabel } from "../../../format";
 import { useCan } from "../../../store";
-import { ProductPicker, type ProductLite } from "../kit";
+import { Gate, FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
+import type { ProductLite } from "../kit";
+import { ProductPickDialog } from "./AxParts";
 import { QuickProduct, type NewProduct } from "./QuickProduct";
-import "./bulk.css";
 
 type Sub = "unmatched" | "dictionary" | "customer";
 
@@ -19,6 +31,7 @@ const errMsg = (e: unknown, fb: string) => (e instanceof ApiError ? e.message : 
  */
 export default function NamingTab({ onChanged }: { onChanged?: () => void }) {
   const can = useCan();
+  const nho = useNarrow();
   const canEdit = can("products.write");
   const [sub, setSub] = useState<Sub>("unmatched");
   const summary = useAsync(() => get("/bulk-import/summary", undefined, { silent: true }).catch(() => null), []);
@@ -26,29 +39,29 @@ export default function NamingTab({ onChanged }: { onChanged?: () => void }) {
   const refresh = () => { summary.reload(); onChanged?.(); };
   const s = summary.data;
   return (
-    <div className="stack" data-testid="naming-tab">
-      <div className="row between wrap" style={{ gap: "var(--s-3)" }}>
-        <Segmented value={sub} onChange={setSub} fit options={[
-          { v: "unmatched", label: `Tên chưa nhận ra${s ? ` · ${s.unmatched}` : ""}` },
-          { v: "dictionary", label: `Từ điển${s ? ` · ${s.dictionary} tên` : ""}` },
-          { v: "customer", label: `Tên riêng theo khách${s ? ` · ${s.customerAliases}` : ""}` },
-        ]} />
-        {canEdit && <Button onClick={() => setAddOpen(true)}>+ Thêm tên gọi</Button>}
-      </div>
-      <div className="bk-naming">
-        <div className="stack" style={{ minWidth: 0 }}>
+    <VStack gap={3} data-testid="naming-tab">
+      <HStack justify="between" align="center" wrap="wrap" gap={3}>
+        <SegmentedControl label="Mục quy chuẩn" value={sub} onChange={(v) => setSub(v as Sub)} size="sm">
+          <SegmentedControlItem value="unmatched" label={`Tên chưa nhận ra${s ? ` · ${s.unmatched}` : ""}`} />
+          <SegmentedControlItem value="dictionary" label={`Từ điển${s ? ` · ${s.dictionary} tên` : ""}`} />
+          <SegmentedControlItem value="customer" label={`Tên riêng theo khách${s ? ` · ${s.customerAliases}` : ""}`} />
+        </SegmentedControl>
+        {canEdit && <Button label="+ Thêm tên gọi" variant="primary" onClick={() => setAddOpen(true)} />}
+      </HStack>
+      <Grid columns={nho ? 1 : { minWidth: 280, repeat: "fit" }} gap={4}>
+        <VStack gap={3}>
           {sub === "unmatched" && <Unmatched canEdit={canEdit} canCreate={canEdit && can("prices.write")} onChanged={refresh} />}
           {sub === "dictionary" && <Dictionary canEdit={canEdit} onChanged={refresh} version={summary.data?.dictionary} />}
           {sub === "customer" && <CustomerAliases canEdit={canEdit} onChanged={refresh} />}
-        </div>
-        <div className="stack">
+        </VStack>
+        <VStack gap={3}>
           <TryRecognize />
           <Rules canEdit={canEdit} />
-          <div className="card flat small muted">Ai thêm được: <b>chủ, quản lý</b>. Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn, tên đó vào mục “Tên riêng theo khách”; chủ bấm một nút để nâng lên dùng chung.</div>
-        </div>
-      </div>
-      {addOpen && <AddAliasSheet onClose={() => setAddOpen(false)} onDone={() => { setAddOpen(false); setSub("dictionary"); refresh(); }} />}
-    </div>
+          <Card padding={3} variant="muted"><Text type="supporting" size="sm">Ai thêm được: <Text weight="semibold">chủ, quản lý</Text>. Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn, tên đó vào mục “Tên riêng theo khách”; chủ bấm một nút để nâng lên dùng chung.</Text></Card>
+        </VStack>
+      </Grid>
+      {addOpen && <AddAliasDialog onClose={() => setAddOpen(false)} onDone={() => { setAddOpen(false); setSub("dictionary"); refresh(); }} />}
+    </VStack>
   );
 }
 
@@ -71,38 +84,40 @@ function Unmatched({ canEdit, canCreate, onChanged }: { canEdit: boolean; canCre
   };
   const rows = list.data ?? [];
   return (
-    <div className="card flat" style={{ padding: 0, overflow: "hidden" }}>
-      <div className="bk-head"><h3>Tên khách nhắn mà hệ thống chưa chắc</h3><span className="small muted">gom từ các đơn đã nhập</span></div>
-      {list.loading && !list.data ? <Spinner /> : !rows.length ? <EmptyState title="Không có tên nào đang chờ" hint="Tên lạ khách nhắn sẽ được gom về đây sau khi nhập đơn." /> : rows.map((u: any) => {
-        const top = u.candidates?.[0];
-        return (
-          <div className="bk-item" key={u.nameNorm} data-testid="unmatched-item">
-            <div>
-              <h4>“{u.name}”</h4>
-              <div className="bk-sub">Gặp {u.seenCount} lần · {u.customerCount} khách · gần nhất {fmtDateTime(u.lastSeenAt)}{u.status === "missing" ? " · chưa có trong danh mục" : ""}</div>
-            </div>
-            <div>
-              {u.candidates?.length > 0 && (
-                <div className="bk-chips" style={{ marginTop: 0 }}>
-                  {u.candidates.map((c: any, i: number) => <span key={c.productId} className={"bk-chip" + (i === 0 && u.status !== "choose" ? " on" : "")} style={{ cursor: "default" }}>{c.name}<small>{u.status === "choose" ? "" : "giống "}{c.score}%</small></span>)}
-                </div>
-              )}
-              {canEdit ? (
-                <div className="bk-act">
-                  {top && u.status !== "choose" && <Button size="sm" loading={busy === u.nameNorm} onClick={() => resolve(u, top.productId)}>Là “{top.name}”</Button>}
-                  {top && <Button size="sm" variant="ghost" onClick={() => setPicking(u)}>{u.status === "choose" ? "Chọn…" : "Khác…"}</Button>}
-                  {!top && <Button size="sm" variant="ghost" onClick={() => setPicking(u)}>Ghép vào SP…</Button>}
-                  {canCreate && <Button size="sm" variant="soft" onClick={() => setQuick(quick === u.nameNorm ? null : u.nameNorm)}>Tạo SP mới</Button>}
-                  {u.status === "choose" ? <Button size="sm" variant="ghost" loading={busy === u.nameNorm} onClick={() => dismiss(u)}>Để chọn theo từng khách</Button> : <button className="bk-link muted" onClick={() => dismiss(u)}>Bỏ qua</button>}
-                </div>
-              ) : <div className="bk-sub" style={{ marginTop: 8 }}>Chủ / quản lý xử lý mục này.</div>}
-              {quick === u.nameNorm && <QuickProduct initialName={u.name} cta="Tạo & ghép" onCancel={() => setQuick(null)} onCreated={async (p: NewProduct) => { setQuick(null); await resolve(u, p.id); }} />}
-            </div>
-          </div>
-        );
-      })}
-      <ProductPicker open={!!picking} onClose={() => setPicking(null)} onPick={(p: ProductLite) => { const u = picking; setPicking(null); if (u) void resolve(u, p.id); }} />
-    </div>
+    <VStack gap={2}>
+      <VStack gap={0}><Heading level={5}>Tên khách nhắn mà hệ thống chưa chắc</Heading><Text type="supporting" size="xsm">gom từ các đơn đã nhập</Text></VStack>
+      <Gate loading={list.loading && !list.data} empty={!rows.length} emptyTitle="Không có tên nào đang chờ" emptyHint="Tên lạ khách nhắn sẽ được gom về đây sau khi nhập đơn.">
+        {rows.map((u: any) => {
+          const top = u.candidates?.[0];
+          return (
+            <Card padding={3} key={u.nameNorm} data-testid="unmatched-item">
+              <VStack gap={2}>
+                <VStack gap={0}>
+                  <Heading level={6}>“{u.name}”</Heading>
+                  <Text type="supporting" size="xsm">Gặp {u.seenCount} lần · {u.customerCount} khách · gần nhất {fmtDateTime(u.lastSeenAt)}{u.status === "missing" ? " · chưa có trong danh mục" : ""}</Text>
+                </VStack>
+                {u.candidates?.length > 0 && (
+                  <HStack gap={1} wrap="wrap">
+                    {u.candidates.map((c: any, i: number) => <Token key={c.productId} size="sm" label={`${c.name} ${u.status === "choose" ? "" : "giống "}${c.score}%`} color={i === 0 && u.status !== "choose" ? "blue" : "default"} />)}
+                  </HStack>
+                )}
+                {canEdit ? (
+                  <HStack gap={2} wrap="wrap" align="center">
+                    {top && u.status !== "choose" && <Button size="sm" variant="primary" isLoading={busy === u.nameNorm} label={`Là “${top.name}”`} onClick={() => resolve(u, top.productId)} />}
+                    {top && <Button size="sm" variant="ghost" label={u.status === "choose" ? "Chọn…" : "Khác…"} onClick={() => setPicking(u)} />}
+                    {!top && <Button size="sm" variant="ghost" label="Ghép vào SP…" onClick={() => setPicking(u)} />}
+                    {canCreate && <Button size="sm" label="Tạo SP mới" onClick={() => setQuick(quick === u.nameNorm ? null : u.nameNorm)} />}
+                    {u.status === "choose" ? <Button size="sm" variant="ghost" isLoading={busy === u.nameNorm} label="Để chọn theo từng khách" onClick={() => dismiss(u)} /> : <Button size="sm" variant="ghost" label="Bỏ qua" onClick={() => dismiss(u)} />}
+                  </HStack>
+                ) : <Text type="supporting" size="sm">Chủ / quản lý xử lý mục này.</Text>}
+                {quick === u.nameNorm && <QuickProduct initialName={u.name} cta="Tạo & ghép" onCancel={() => setQuick(null)} onCreated={async (p: NewProduct) => { setQuick(null); await resolve(u, p.id); }} />}
+              </VStack>
+            </Card>
+          );
+        })}
+      </Gate>
+      <ProductPickDialog open={!!picking} onClose={() => setPicking(null)} onPick={(p: ProductLite) => { const u = picking; setPicking(null); if (u) void resolve(u, p.id); }} />
+    </VStack>
   );
 }
 
@@ -110,7 +125,8 @@ function Unmatched({ canEdit, canCreate, onChanged }: { canEdit: boolean; canCre
 
 function Dictionary({ canEdit, onChanged, version }: { canEdit: boolean; onChanged: () => void; version?: number }) {
   const [q, setQ] = useState("");
-  const list = useAsync(() => get("/bulk-import/dictionary", q ? { q } : undefined, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), [q, version]);
+  const dq = useDebounced(q, 250);
+  const list = useAsync(() => get("/bulk-import/dictionary", dq ? { q: dq } : undefined, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), [dq, version]);
   const [adding, setAdding] = useState<number | null>(null);
   const [txt, setTxt] = useState("");
   const add = async (productId: number) => {
@@ -127,59 +143,79 @@ function Dictionary({ canEdit, onChanged, version }: { canEdit: boolean; onChang
   };
   const rows = list.data ?? [];
   return (
-    <div className="card flat" style={{ padding: 0, overflow: "hidden" }}>
-      <div className="bk-head"><h3>Từ điển tên gọi</h3><div style={{ width: "min(100%, 320px)" }}><SearchInput value={q} onSearch={setQ} placeholder="Tìm sản phẩm hoặc tên gọi…" label="Tìm trong từ điển" /></div></div>
-      {list.loading && !list.data ? <Spinner /> : !rows.length ? <EmptyState title={q ? "Không tìm thấy" : "Từ điển còn trống"} hint={q ? "Thử từ khoá khác." : "Bấm “+ Thêm tên gọi” để khai tên khách hay gọi cho từng sản phẩm."} /> : rows.map((p: any) => (
-        <div className="bk-item" key={p.productId} data-testid="dict-item">
-          <div><h4>{p.name}</h4><div className="bk-sub">{p.groupName ?? "Chưa có nhóm"} · {unitLabel(p.baseUnit)}</div></div>
-          <div className="bk-chips" style={{ marginTop: 0 }}>
-            {p.aliases.map((a: any) => <span key={a.aliasNorm} className="bk-alias">{a.alias}{canEdit && <button aria-label={`Xoá tên gọi ${a.alias}`} onClick={() => remove(p.productId, a.aliasNorm)}>×</button>}</span>)}
-            {p.customerAliases.map((a: any, i: number) => <span key={i} className="bk-alias cust" title="Tên riêng của một khách">“{a.alias}” · chỉ {a.customerName}</span>)}
-            {canEdit && (adding === p.productId ? (
-              <span className="row" style={{ gap: 6 }}>
-                <input className="input" style={{ minHeight: 32, width: 150 }} autoFocus value={txt} onChange={(e) => setTxt(e.target.value)} placeholder="tên gọi mới" aria-label="Tên gọi mới"
-                  onKeyDown={(e) => { if (e.key === "Enter") void add(p.productId); if (e.key === "Escape") setAdding(null); }} />
-                <Button size="sm" onClick={() => add(p.productId)} disabled={!txt.trim()}>Thêm</Button>
-              </span>
-            ) : <button className="bk-chip dash" onClick={() => { setAdding(p.productId); setTxt(""); }}>+ thêm</button>)}
-            {!p.aliases.length && !p.customerAliases.length && !canEdit && <span className="bk-sub">Chưa có tên gọi</span>}
-          </div>
-        </div>
-      ))}
-    </div>
+    <VStack gap={2}>
+      <HStack justify="between" align="center" wrap="wrap" gap={2}>
+        <Heading level={5}>Từ điển tên gọi</Heading>
+        <VStack width="100%" maxWidth={320}><TextInput label="Tìm trong từ điển" isLabelHidden startIcon="search" hasClear value={q} onChange={setQ} width="100%" placeholder="Tìm sản phẩm hoặc tên gọi…" /></VStack>
+      </HStack>
+      <Gate loading={list.loading && !list.data} empty={!rows.length} emptyTitle={q ? "Không tìm thấy" : "Từ điển còn trống"} emptyHint={q ? "Thử từ khoá khác." : "Bấm “+ Thêm tên gọi” để khai tên khách hay gọi cho từng sản phẩm."}>
+        {rows.map((p: any) => (
+          <Card padding={3} key={p.productId} data-testid="dict-item">
+            <VStack gap={2}>
+              <VStack gap={0}><Heading level={6}>{p.name}</Heading><Text type="supporting" size="xsm">{p.groupName ?? "Chưa có nhóm"} · {unitLabel(p.baseUnit)}</Text></VStack>
+              <HStack gap={1} wrap="wrap" align="center">
+                {p.aliases.map((a: any) => <Token key={a.aliasNorm} size="sm" label={a.alias} onRemove={canEdit ? () => remove(p.productId, a.aliasNorm) : undefined} />)}
+                {p.customerAliases.map((a: any, i: number) => <Token key={i} size="sm" color="purple" label={`“${a.alias}” · chỉ ${a.customerName}`} />)}
+                {canEdit && (adding === p.productId ? (
+                  <HStack gap={1} align="end">
+                    <TextInput label="Tên gọi mới" isLabelHidden hasAutoFocus size="sm" value={txt} onChange={setTxt} placeholder="tên gọi mới" width={170}
+                      onKeyDown={(e: any) => { if (e.key === "Enter") void add(p.productId); if (e.key === "Escape") setAdding(null); }} />
+                    <Button size="sm" label="Thêm" isDisabled={!txt.trim()} onClick={() => add(p.productId)} />
+                  </HStack>
+                ) : <Button size="sm" variant="ghost" label="+ thêm" onClick={() => { setAdding(p.productId); setTxt(""); }} />)}
+                {!p.aliases.length && !p.customerAliases.length && !canEdit && <Text type="supporting" size="xsm">Chưa có tên gọi</Text>}
+              </HStack>
+            </VStack>
+          </Card>
+        ))}
+      </Gate>
+    </VStack>
   );
 }
 
 // ---------------------------------------------------------------- Tên riêng theo khách
 
 function CustomerAliases({ canEdit, onChanged }: { canEdit: boolean; onChanged: () => void }) {
+  const nho = useNarrow();
   const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [cust, setCust] = useState("");
   const list = useAsync(() => get("/bulk-import/customer-aliases", cust ? { customerId: cust } : undefined, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), [cust]);
   const act = async (fn: () => Promise<unknown>, okMsg: string) => {
     try { await fn(); toast(okMsg, "ok"); list.reload(); onChanged(); } catch (e) { toast(errMsg(e, "Không xử lý được"), "error"); }
   };
+  const rows = (list.data ?? []).map((r: any) => ({ ...r, k: `${r.customerId}:${r.aliasNorm}` }));
+  const acts = (r: any) => canEdit ? (
+    <HStack gap={1} wrap="wrap" justify="end">
+      <Button size="sm" label="Dùng chung" onClick={() => act(() => post("/bulk-import/customer-aliases/promote", { customerId: r.customerId, aliasNorm: r.aliasNorm }, { silent: true }), `Đã nâng “${r.alias}” lên dùng chung`)} />
+      <Button size="sm" variant="ghost" label="Xoá" onClick={() => act(() => del(`/bulk-import/customer-aliases/${r.customerId}/${encodeURIComponent(r.aliasNorm)}`, undefined, { silent: true }), "Đã xoá")} />
+    </HStack>
+  ) : null;
   return (
-    <div className="card flat" style={{ padding: 0, overflow: "hidden" }}>
-      <div className="bk-head"><h3>Tên riêng theo khách</h3><div style={{ width: "min(100%, 260px)" }}><FilterSelect label="Khách" value={cust} onChange={setCust} options={(custs.data ?? []).map((c: any) => ({ v: String(c.id), label: c.name }))} allLabel="Tất cả khách" /></div></div>
-      {list.loading && !list.data ? <Spinner /> : (
-        <DataTable rows={list.data ?? []} rowKey={(r: any) => `${r.customerId}:${r.aliasNorm}`}
-          emptyState={<EmptyState title="Chưa có tên riêng nào" hint="Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn (bật “Nhớ cho khách này”), tên đó hiện ở đây." />}
-          cols={[
-            { key: "a", label: "Khách gọi", title: true, sort: (r: any) => r.alias, render: (r: any) => <b>“{r.alias}”</b> },
-            { key: "p", label: "Sản phẩm", sort: (r: any) => r.productName, render: (r: any) => r.productName },
-            { key: "c", label: "Khách", sort: (r: any) => r.customerName, render: (r: any) => r.customerName },
-            { key: "u", label: "Đơn vị", hideBelow: 1280, render: (r: any) => (r.unit ? unitLabel(r.unit) : "—") },
-            { key: "n", label: "Số lần", num: true, hideBelow: 1280, sort: (r: any) => r.uses, render: (r: any) => r.uses },
-            { key: "x", label: "", render: (r: any) => canEdit ? (
-              <span className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
-                <Button size="sm" variant="soft" onClick={() => act(() => post("/bulk-import/customer-aliases/promote", { customerId: r.customerId, aliasNorm: r.aliasNorm }, { silent: true }), `Đã nâng “${r.alias}” lên dùng chung`)}>Dùng chung</Button>
-                <Button size="sm" variant="ghost" onClick={() => act(() => del(`/bulk-import/customer-aliases/${r.customerId}/${encodeURIComponent(r.aliasNorm)}`, undefined, { silent: true }), "Đã xoá")}>Xoá</Button>
-              </span>
-            ) : null },
-          ]} />
-      )}
-    </div>
+    <VStack gap={2}>
+      <HStack justify="between" align="center" wrap="wrap" gap={2}>
+        <Heading level={5}>Tên riêng theo khách</Heading>
+        <Selector label="Khách" isLabelHidden hasSearch value={cust} onChange={setCust} width={260} options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: c.name }))]} />
+      </HStack>
+      <Gate loading={list.loading && !list.data} empty={!rows.length} emptyTitle="Chưa có tên riêng nào" emptyHint="Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn (bật “Nhớ cho khách này”), tên đó hiện ở đây.">
+        {nho ? (
+          <VStack gap={2}>{rows.map((r: any) => (
+            <Card key={r.k} padding={3}><VStack gap={1}>
+              <Text weight="semibold">“{r.alias}” → {r.productName}</Text>
+              <Text type="supporting" size="xsm">{r.customerName}{r.unit ? ` · ${unitLabel(r.unit)}` : ""} · {r.uses} lần</Text>
+              {acts(r)}
+            </VStack></Card>))}</VStack>
+        ) : (
+          <Table data={rows} idKey="k" density="compact" columns={[
+            { key: "alias", header: "Khách gọi", width: proportional(2, { minWidth: 120 }), renderCell: (r: any) => <Text weight="semibold">“{r.alias}”</Text> },
+            { key: "productName", header: "Sản phẩm", width: proportional(2, { minWidth: 120 }) },
+            { key: "customerName", header: "Khách", width: proportional(2, { minWidth: 120 }) },
+            { key: "unit", header: "Đơn vị", width: pixel(80), renderCell: (r: any) => <Text>{r.unit ? unitLabel(r.unit) : "—"}</Text> },
+            { key: "uses", header: "Số lần", align: "end", width: pixel(80) },
+            { key: "x", header: "", width: pixel(190), renderCell: acts },
+          ] as any} />
+        )}
+      </Gate>
+    </VStack>
   );
 }
 
@@ -197,26 +233,28 @@ function TryRecognize() {
   }, [dq]);
   const qty = res && res.qtyInput != null ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(res.unit ? res.qty : res.qtyInput)} ${res.unit ? unitLabel(res.unit) : res.unitInputText ?? ""}`.trim() : null;
   return (
-    <div className="card flat">
-      <h3 style={{ margin: "0 0 var(--s-3)" }}>Thử nhận dạng</h3>
-      <Input label="Gõ một dòng khách nhắn" placeholder="vd: cải bắp 3 kí" value={txt} onChange={(e) => setTxt(e.target.value)} />
-      <div style={{ marginTop: "var(--s-3)" }} aria-live="polite" data-testid="try-result">
-        {res && res.status === "unparsed" && <div className="bk-try none"><b>Chưa đọc được dòng này</b><div className="why">Thử dạng “Tên : số lượng đơn vị”, vd “Bún : 1,5kg”.</div></div>}
-        {res && res.status !== "unparsed" && (res.productName ? (
-          <div className="bk-try">
-            <b>{res.productName}{qty ? ` · ${qty}` : ""}</b>{res.status === "guess" && <> <span className="bk-tag">đoán</span></>}
-            <div className="why">{res.reason}{res.unitInput && res.unit && res.unitInput !== res.unit ? ` · ${res.unitInputText} → ${unitLabel(res.unit)}` : ""}</div>
-            {res.issueText && <div className="why" style={{ color: "var(--warn)" }}>{res.issueText}</div>}
-          </div>
-        ) : (
-          <div className="bk-try none">
-            <b>{res.status === "choose" ? "Cần chọn" : "Chưa nhận ra"} “{res.name}”</b>
-            <div className="why">{res.reason}</div>
-            {res.candidates?.length > 0 && <div className="bk-chips">{res.candidates.map((c: any) => <span key={c.productId} className="bk-chip" style={{ cursor: "default" }}>{c.name}<small>{c.score}%</small></span>)}</div>}
-          </div>
-        ))}
-      </div>
-    </div>
+    <Card padding={3}>
+      <VStack gap={3}>
+        <Heading level={5}>Thử nhận dạng</Heading>
+        <TextInput label="Gõ một dòng khách nhắn" placeholder="vd: cải bắp 3 kí" value={txt} onChange={setTxt} />
+        <VStack gap={1} aria-live="polite" data-testid="try-result">
+          {res && res.status === "unparsed" && <VStack gap={0}><Text weight="semibold">Chưa đọc được dòng này</Text><Text type="supporting" size="sm">Thử dạng “Tên : số lượng đơn vị”, vd “Bún : 1,5kg”.</Text></VStack>}
+          {res && res.status !== "unparsed" && (res.productName ? (
+            <VStack gap={0}>
+              <HStack gap={2} align="center"><Text weight="semibold">{res.productName}{qty ? ` · ${qty}` : ""}</Text>{res.status === "guess" && <Badge variant="warning" label="đoán" />}</HStack>
+              <Text type="supporting" size="sm">{res.reason}{res.unitInput && res.unit && res.unitInput !== res.unit ? ` · ${res.unitInputText} → ${unitLabel(res.unit)}` : ""}</Text>
+              {res.issueText && <Text size="sm" weight="semibold">{res.issueText}</Text>}
+            </VStack>
+          ) : (
+            <VStack gap={1}>
+              <Text weight="semibold">{res.status === "choose" ? "Cần chọn" : "Chưa nhận ra"} “{res.name}”</Text>
+              <Text type="supporting" size="sm">{res.reason}</Text>
+              {res.candidates?.length > 0 && <HStack gap={1} wrap="wrap">{res.candidates.map((c: any) => <Token key={c.productId} size="sm" label={`${c.name} ${c.score}%`} />)}</HStack>}
+            </VStack>
+          ))}
+        </VStack>
+      </VStack>
+    </Card>
   );
 }
 
@@ -237,24 +275,21 @@ function Rules({ canEdit }: { canEdit: boolean }) {
     catch (e) { r.setData(prev); toast(errMsg(e, "Không đổi được quy tắc"), "error"); }
   };
   return (
-    <div className="card flat">
-      <div className="row between"><h3 style={{ margin: 0 }}>Quy tắc tự hiểu</h3><span className="small muted">áp cho mọi khách</span></div>
-      <div style={{ marginTop: "var(--s-2)" }}>
-        {!r.data ? <Spinner /> : RULES.map((x) => (
-          <label className="bk-switch" key={x.k}>
-            <span><b>{x.title}</b><small>{x.hint}</small></span>
-            <input type="checkbox" role="switch" aria-label={x.title} checked={!!r.data[x.k]} disabled={!canEdit} onChange={(e) => set(x.k, e.target.checked)} />
-          </label>
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack justify="between" align="center"><Heading level={5}>Quy tắc tự hiểu</Heading><Text type="supporting" size="xsm">áp cho mọi khách</Text></HStack>
+        {!r.data ? <Text type="supporting">Đang tải…</Text> : RULES.map((x) => (
+          <Switch key={x.k} label={x.title} description={x.hint} value={!!r.data[x.k]} isDisabled={!canEdit} onChange={(v: boolean) => set(x.k, v)} />
         ))}
-      </div>
-      {!canEdit && <div className="hint">Chỉ chủ / quản lý đổi được.</div>}
-    </div>
+        {!canEdit && <Text type="supporting" size="xsm">Chỉ chủ / quản lý đổi được.</Text>}
+      </VStack>
+    </Card>
   );
 }
 
 // ---------------------------------------------------------------- + Thêm tên gọi
 
-function AddAliasSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function AddAliasDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [prod, setProd] = useState<ProductLite | null>(null);
   const [pick, setPick] = useState(false);
   const [alias, setAlias] = useState("");
@@ -270,17 +305,17 @@ function AddAliasSheet({ onClose, onDone }: { onClose: () => void; onDone: () =>
   };
   return (
     <>
-      <Sheet open onClose={onClose} title="Thêm tên gọi" footer={<Button block loading={busy} disabled={!prod || !alias.trim()} onClick={submit}>Thêm vào từ điển</Button>}>
-        <div className="stack">
-          <div className="field"><span className="lbl">Sản phẩm</span>
-            <div className="row between card flat" style={{ padding: "8px 12px" }}><b>{prod ? prod.name : <span className="muted">Chưa chọn</span>}</b><Button size="sm" variant="ghost" onClick={() => setPick(true)}>{prod ? "Đổi" : "Chọn"}</Button></div>
-          </div>
-          <Input label="Tên khách hay gọi" placeholder="vd: xả, hành bóc tàu" value={alias} onChange={(e) => setAlias(e.target.value)} />
-          <div className="hint">Không cần gõ dấu hay phân biệt hoa thường. Tên gọi dùng chung cho mọi khách.</div>
-        </div>
-      </Sheet>
-      <ProductPicker open={pick} onClose={() => setPick(false)} onPick={(p) => { setProd(p); setPick(false); }} />
+      <FormDialog title="Thêm tên gọi" onClose={onClose} width={480} footer={<HStack justify="end" gap={2}><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Thêm vào từ điển" variant="primary" isLoading={busy} isDisabled={!prod || !alias.trim()} onClick={submit} /></HStack>}>
+        <VStack gap={3}>
+          <VStack gap={1}>
+            <Text weight="semibold" size="sm">Sản phẩm</Text>
+            <HStack justify="between" align="center"><Text>{prod ? prod.name : <Text type="supporting">Chưa chọn</Text>}</Text><Button size="sm" variant="ghost" label={prod ? "Đổi" : "Chọn"} onClick={() => setPick(true)} /></HStack>
+          </VStack>
+          <TextInput label="Tên khách hay gọi" placeholder="vd: xả, hành bóc tàu" value={alias} onChange={setAlias} />
+          <Text type="supporting" size="sm">Không cần gõ dấu hay phân biệt hoa thường. Tên gọi dùng chung cho mọi khách.</Text>
+        </VStack>
+      </FormDialog>
+      <ProductPickDialog open={pick} onClose={() => setPick(false)} onPick={(p) => { setProd(p); setPick(false); }} />
     </>
   );
 }
-

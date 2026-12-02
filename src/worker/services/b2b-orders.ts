@@ -437,7 +437,7 @@ const FACTOR_SQL = `COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE
 export async function loadOrderDetail(db: D1Database, id: number) {
   const o = await db
     .prepare(
-      `SELECT o.*, cu.name AS customer_name, a.label AS address_label, a.address AS address_text, cu.payment_terms_days AS terms_days
+      `SELECT o.*, cu.name AS customer_name, cu.honorific AS customer_honorific, a.label AS address_label, a.address AS address_text, a.print_title AS address_print_title, a.print_note AS address_print_note, cu.payment_terms_days AS terms_days
          FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
         WHERE o.id = ? AND o.channel = 'b2b' AND o.kind = 'sale'`,
     )
@@ -464,13 +464,15 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const shortOf = (lineId: number) => shorts.find((x) => x.orderLineId === lineId && x.status === "open");
   const awaiting = shorts.filter((x) => x.status === "open" && x.qtyMilli > 0);
   return {
-    id: o.id, code: o.code, customerId: o.customer_id, customerName: o.customer_name, status: o.status,
+    id: o.id, code: o.code, customerId: o.customer_id, customerName: o.customer_name, customerHonorific: o.customer_honorific ?? null, status: o.status,
     deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, vatAmount: o.total - o.subtotal, vatByLine: !!o.vat_by_line, note: o.note,
-    addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, quoteId: o.quote_id, paymentTermsDays: o.terms_days ?? 0,
+    addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, addressPrintTitle: o.address_print_title ?? null, addressPrintNote: o.address_print_note ?? null, quoteId: o.quote_id, paymentTermsDays: o.terms_days ?? 0,
     creditOverrideApprovalId: o.credit_override_approval_id, recurringTemplateId: o.recurring_template_id,
     deliveryWindow: o.delivery_window ?? null, receiverName: o.receiver_name ?? null, receiverPhone: o.receiver_phone ?? null,
     discount: o.discount ?? 0, discountReason: o.discount_reason ?? null, isDraft: o.status === "draft",
     createdAt: o.created_at, completedAt: o.completed_at,
+    mergedInto: o.merged_into_order_id ? await db.prepare(`SELECT id, code FROM orders WHERE id = ?`).bind(o.merged_into_order_id).first<{ id: number; code: string }>() : null,
+    mergedFrom: (await db.prepare(`SELECT id, code FROM orders WHERE merged_into_order_id = ? ORDER BY id`).bind(id).all<{ id: number; code: string }>()).results,
     invoiceId: invoices.find((i) => i.kind === "sale")?.id ?? null,
     lines: lines.map((l) => ({
       id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit, qty: l.qty_milli / l.factor, qtyMilli: l.qty_milli,

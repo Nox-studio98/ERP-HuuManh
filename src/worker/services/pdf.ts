@@ -1,7 +1,10 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import type { Env } from "../env";
+import qrcode from "qrcode-generator";
 import { AppError, notFound } from "../lib/errors";
+import { buildVietQr } from "../../shop/worker/lib/vietqr";
+import { ensurePayCode, invoiceState, sepayConfig } from "./sepay";
 
 /**
  * PDF A4 (báo giá / hoá đơn nội bộ). Font Unicode tiếng Việt lấy từ R2 (không commit font vào repo):
@@ -55,6 +58,10 @@ interface DocData {
   lines: DocLine[];
   totals: [string, number][];
   note?: string | null;
+  /** Mã VietQR (chuỗi EMVCo) in cuối hoá đơn kèm các dòng chú thích; chỉ khi còn nợ. */
+  qr?: { payload: string; lines: string[] };
+  /** Ghi chú in riêng của chi nhánh giao (in nổi bật dưới phần khách hàng). */
+  printNote?: string | null;
 }
 
 export async function shopHeader(env: Env) {
@@ -121,6 +128,12 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
       y -= 14;
     }
   }
+  if (d.printNote) {
+    for (const l of wrap(d.printNote, bold, 10, W - 2 * M)) {
+      page.drawText(l, { x: M, y, size: 10, font: bold, color: ink });
+      y -= 14;
+    }
+  }
   y -= 8;
 
   const header = (p: PDFPage, yy: number) => {
@@ -175,6 +188,30 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
       y -= 13;
     }
   }
+  if (d.qr) {
+    const q = qrcode(0, "M");
+    q.addData(d.qr.payload);
+    q.make();
+    const n = q.getModuleCount(), quiet = 2, side = 104, cell = side / (n + quiet * 2);
+    if (y < M + side + 20) {
+      page = pdf.addPage([W, H]);
+      y = H - M;
+    }
+    y -= 12;
+    const top = y;
+    page.drawRectangle({ x: M, y: top - side, width: side, height: side, color: rgb(1, 1, 1), borderColor: line, borderWidth: 0.5 });
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (q.isDark(r, c)) page.drawRectangle({ x: M + (c + quiet) * cell, y: top - (r + quiet + 1) * cell, width: cell + 0.05, height: cell + 0.05, color: rgb(0.07, 0.07, 0.07) });
+    let ty = top - 12;
+    d.qr.lines.forEach((t, k) => {
+      for (const l of wrap(t, k === 0 ? bold : regular, 10, W - 2 * M - side - 16)) {
+        page.drawText(l, { x: M + side + 14, y: ty, size: 10, font: k === 0 ? bold : regular, color: ink });
+        ty -= 14;
+      }
+    });
+    y = top - side - 8;
+  }
   const pages = pdf.getPages();
   pages.forEach((p, i) => p.drawText(`Trang ${i + 1}/${pages.length}`, { x: W - M - 50, y: 22, size: 8, font: regular, color: muted }));
   return pdf.save();
@@ -220,6 +257,19 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
   });
 }
 
+/** QR VietQR đúng số còn nợ + mã thanh toán SePay đang khớp (cùng nguồn với /sepay/invoices/:id/pay-info); đã thu đủ/đóng/không bật SePay → undefined. */
+export async function invoicePayQr(env: Env, invoiceId: number): Promise<DocData["qr"]> {
+  const cfg = await sepayConfig(env.DB);
+  if (!cfg.enabled || !cfg.flow.b2b || !cfg.bank.account) return undefined;
+  const st = await invoiceState(env.DB, "i.id = ?", invoiceId);
+  if (!st || !st.customer_id || st.status !== "open" || st.os <= 0) return undefined;
+  const code = await ensurePayCode(env.DB, "b2b", invoiceId);
+  return {
+    payload: buildVietQr({ bankBin: cfg.bank.bin, accountNo: cfg.bank.account, amount: st.os, content: code }),
+    lines: ["Quét mã để chuyển khoản", `Số tiền còn nợ: ${fmtVnd(st.os)} đ`, `Nội dung: ${code}`, `STK ${cfg.bank.account}${cfg.bank.name ? " — " + cfg.bank.name : ""}`],
+  };
+}
+
 export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uint8Array> {
   const i = await env.DB
     .prepare(`SELECT i.*, c.name AS customer_name, c.code AS customer_code, ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id) WHERE i.id = ?`)
@@ -243,6 +293,7 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
     for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) vatTotals.push([`Thuế GTGT ${bp / 100}%`, v]);
   } else if (i.vat_amount) vatTotals.push([`Thuế GTGT (${i.vat_rate_bp / 100}%)`, i.vat_amount]);
   const buyer = i.buyer_name ?? i.customer_name;
+  const qr = i.kind === "adjustment" ? undefined : await invoicePayQr(env, invoiceId);
   const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
   return render(env, {
     title: kindLabel,
@@ -251,7 +302,8 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
       `Ngày lập: ${fmtDate(i.issue_date)}   Hạn thanh toán: ${fmtDate(i.due_date)}`,
       ...(i.einvoice_no ? [`HĐĐT: ${i.einvoice_series ?? ""} ${i.einvoice_no}${i.einvoice_lookup_code ? `   Mã tra cứu: ${i.einvoice_lookup_code}` : ""}`] : ["(Bản thể hiện nội bộ, không thay thế hoá đơn điện tử)"]),
     ],
-    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : []), ...(i.branch_label ? [`Giao tại: ${i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}`] : [])],
+    partyLines: [`Khách hàng: ${buyer ?? "Khách lẻ"}`, ...(i.buyer_tax_code ? [`MST: ${i.buyer_tax_code}`] : []), ...(i.buyer_address ? [`Địa chỉ: ${i.buyer_address}`] : []), ...(i.branch_label ? [`Giao tại: ${i.print_title ? i.print_title + " — " : i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}`] : [])],
+    printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
     lines,
     totals: [
       ["Cộng tiền hàng", i.subtotal],
@@ -259,5 +311,6 @@ export async function renderInvoicePdf(env: Env, invoiceId: number): Promise<Uin
       ["Tổng thanh toán", i.total],
     ],
     note: i.note,
+    qr,
   });
 }
