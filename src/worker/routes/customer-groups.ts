@@ -29,7 +29,7 @@ function groupView(g: any, extra: Record<string, unknown> = {}) {
   return {
     id: g.id, code: g.code, name: g.name, appliesTo: g.applies_to, discountBp: g.discount_bp, updateMode: g.update_mode, priority: g.priority,
     rule: parseRule(g.auto_rule_json), ownerUserId: g.owner_user_id ?? null, ownerName: g.owner_name ?? null, note: g.note ?? null,
-    createdAt: g.created_at ?? null, lastAutoRunAt: g.last_auto_run_at ?? null,
+    createdAt: g.created_at ?? null, lastAutoRunAt: g.last_auto_run_at ?? null, lastAutoReason: g.last_auto_reason ?? null,
     ...extra,
   };
 }
