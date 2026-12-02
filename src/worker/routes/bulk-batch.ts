@@ -98,7 +98,17 @@ const batchSchema = z.object({
   clientUuid: z.string().min(8).max(40),
   orders: z.array(z.object({
     addressId: z.number().int().positive(),
-    lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1).max(20), qty: z.number().positive().max(1_000_000) })).min(1).max(200),
+    // Màn tạo đơn sỉ (Lưu tất cả các tab chi nhánh) gửi thêm thuế / chiết khấu / ghi chú. Giá luôn do server tính từ bảng giá;
+    // unitPrice chỉ được dùng cho hàng CHƯA có giá bán sỉ (giá gợi ý từ giá nhập), cùng luật quyền như đơn lẻ.
+    lines: z.array(z.object({
+      productId: z.number().int().positive(), unit: z.string().min(1).max(20), qty: z.number().positive().max(1_000_000),
+      vatRateBp: z.number().int().nullable().optional(), discountBp: z.number().int().min(0).max(10000).optional(), note: z.string().trim().max(200).nullish(),
+      unitPrice: z.number().int().positive().max(1_000_000_000).optional(),
+    })).min(1).max(200),
+    deliveryWindow: z.string().trim().max(40).optional(),
+    note: z.string().trim().max(500).optional(),
+    orderDiscount: z.number().int().min(0).max(10_000_000_000).optional(),
+    discountReason: z.string().trim().max(200).optional(),
   })).min(1).max(BATCH_MAX_ORDERS),
   columnsToRemember: z.array(z.object({ columnNorm: z.string().min(1).max(80), columnLabel: z.string().max(80).optional(), addressId: z.number().int().positive().nullable() })).max(60).optional(),
   allowDuplicate: z.boolean().optional(),

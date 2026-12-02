@@ -25,6 +25,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Section } from "@astryxdesign/core/Section";
 import { Calculator, ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Lock, MoreVertical, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
+import { selectAllOnFocus } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
 import { unitLabel } from "../../format";
@@ -52,7 +53,7 @@ function isLow(r: Row, price: number | null | undefined, minBp: number) {
 
 function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; value: number | null; label: string; onCommit: (v: number) => void; readOnly?: boolean; minBp: number }) {
   const bad = isLow(r, value, minBp);
-  return <NumberInput label={label} isLabelHidden size="sm" width={104} min={0} value={value} onFocus={(e) => { const t = e.currentTarget; setTimeout(() => t.select(), 0); }} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
+  return <NumberInput label={label} isLabelHidden size="sm" width={104} min={0} value={value} onFocus={selectAllOnFocus} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
 }
 
 export default function PriceSetup() {

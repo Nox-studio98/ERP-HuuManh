@@ -1,44 +1,41 @@
-// P2: giỏ hàng trên điện thoại (Astryx). Chỉ khác phần hiển thị so với giỏ máy tính: dữ liệu, tính tiền và hành động
-// (sửa dòng, gắn khách, thu khác, thanh toán, giao hàng) đều do màn Pos truyền xuống — không nhân đôi nghiệp vụ.
-import { useEffect, useState } from "react";
-import { ChevronDown, Plus, Scale, X } from "lucide-react";
-import { Avatar } from "@astryxdesign/core/Avatar";
-import { Badge } from "@astryxdesign/core/Badge";
+// P2: giỏ hàng trên điện thoại theo bản thiết kế KiotViet (docs/wip/thiet-ke-kiotviet/Mobile.dc.html): thẻ khách + bảng giá,
+// giỏ dạng thẻ (−/ô khối lượng/+, "kg × giá"), dải khuyến mãi, chân cố định (Tổng tiền hàng, Giảm giá · KM, Khách cần trả,
+// Giao hàng + THANH TOÁN). Chỉ khác phần hiển thị so với giỏ máy tính: dữ liệu, tính tiền và hành động (sửa dòng, gắn khách,
+// thu khác, thanh toán, giao hàng) đều do màn Pos truyền xuống — không nhân đôi nghiệp vụ. Kiểu dáng: lớp `pm-*` trong pos-desk.css.
+import { useEffect, useState, type ReactNode } from "react";
+import { Scale } from "lucide-react";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
-import { Divider } from "@astryxdesign/core/Divider";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Item } from "@astryxdesign/core/Item";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { QtyStepper } from "../../components/ui";
 import { money, unitLabel } from "../../format";
 import { MoneyField } from "./kit";
-import { MScreen, numVi } from "./mobile-kit";
-import { PromoPanel, type PromoEligible, type PromoHint } from "./PromoPanel";
+import { numVi } from "./mobile-kit";
+import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
 
 export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 type Tare = { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] };
 
 export type MobileCartProps = {
-  title: string;
   lines: MCartLine[];
   /** đơn giá theo đơn vị của dòng */ unitPrice: (l: MCartLine) => number;
   /** tiền hàng của dòng sau khi trừ bì, trước giảm giá */ gross: (l: MCartLine) => number;
   overStock: (l: MCartLine) => boolean;
+  /** dòng vừa thêm (hàng cân): tô xanh nhạt như bản thiết kế */ activeKey?: string | null;
   tare?: Tare | null;
   customer: { id: number; name: string; phone?: string | null } | null;
   onPickCustomer: () => void; onClearCustomer: () => void;
   sellers: { id: number; name: string }[] | null; sellerValue: string; onSeller: (id: number) => void;
-  /** Bảng giá áp dụng được (chọn tay); null = ẩn ô */ priceLists?: { items: { id: number; name: string }[]; current: { id: number; name: string } | null; value: number | null } | null; onPriceList?: (id: number | null) => void;
+  /** Bảng giá áp dụng được (chọn tay); null = chỉ ghi tên bảng giá đang áp */ priceLists?: { items: { id: number; name: string }[]; current: { id: number; name: string } | null; value: number | null } | null; onPriceList?: (id: number | null) => void;
+  priceListName?: string | null;
   discount: number; onDiscount: (n: number) => void;
   charges: { key: string; name: string; amount: number }[]; onAddCharge: () => void; onRemoveCharge: (key: string) => void;
   promo?: { eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
@@ -47,12 +44,31 @@ export type MobileCartProps = {
   onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
 };
 
-const Kv = ({ k, v, tone }: { k: string; v: string; tone?: "accent" }) => (
-  <HStack hAlign="between" vAlign="center" gap={3}>
-    <Text color={tone === "accent" ? "accent" : "secondary"}>{k}</Text>
-    <Text weight="medium" color={tone === "accent" ? "accent" : "primary"} hasTabularNumbers>{v}</Text>
-  </HStack>
-);
+/** Số tiền trong thẻ giỏ và chân: dạng "653.800" như bản thiết kế (không kèm ₫). */
+const vnd = (n: number) => (Math.round(n) || 0).toLocaleString("vi-VN");
+
+const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+const IcUser = () => <Svg><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;
+const IcGift = () => <Svg size={16}><path d="M20 12v9H4v-9M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></Svg>;
+
+/** Dải khuyến mãi trong thẻ giỏ: KM đang áp, tối đa 2 gợi ý "mua thêm…", nút chọn KM khi có ≥ 2 KM đủ điều kiện. */
+function MPromoStrip({ promo, applied }: { promo?: MobileCartProps["promo"]; applied: { description: string; amount: number }[] }) {
+  const [pick, setPick] = useState(false);
+  const eligible = promo?.eligible ?? [], hs = (promo?.hints ?? []).slice(0, 2);
+  const canPick = !!promo && (eligible.length > 1 || promo.pickedId != null);
+  if (!applied.length && !hs.length && !canPick) return null;
+  return (
+    <div className="pm-promo" data-testid="pos-promo-panel">
+      {applied.map((d, i) => <div key={i} className="pm-promo-row" data-testid="pos-cart-promo"><IcGift /><span>{d.description} (−{money(d.amount)})</span></div>)}
+      {hs.map((h) => <div key={h.promotionId} className="pm-promo-row" data-testid="pos-promo-hint"><IcGift /><span>{hintText(h)}</span></div>)}
+      {canPick && (
+        <div className="pm-promo-row"><span className="pm-grow">{promo!.pickedId != null ? "Đang chọn khuyến mãi tay" : `${eligible.length} khuyến mãi đủ điều kiện`}</span>
+          <button type="button" className="pm-link" data-testid="pos-promo-pick" onClick={() => setPick(true)}>{promo!.pickedId != null ? "Đổi" : "Chọn khuyến mãi"}</button></div>
+      )}
+      {pick && <PromoPickDialog eligible={eligible} pickedId={promo!.pickedId} onPick={promo!.onPick} onClose={() => setPick(false)} />}
+    </div>
+  );
+}
 
 export function MobileCart(p: MobileCartProps) {
   const [editKey, setEditKey] = useState<string | null>(null);
@@ -60,71 +76,100 @@ export function MobileCart(p: MobileCartProps) {
   const count = p.lines.length;
   useEffect(() => { if (editKey && !cur) setEditKey(null); }, [editKey, cur]);
   const lineTotal = (l: MCartLine) => Math.round(p.gross(l)) - l.discount;
+  const promoSum = p.promoRows.reduce((s, d) => s + d.amount, 0);
+  const off = p.discount + promoSum;
+  const chargeSum = p.charges.reduce((s, c) => s + c.amount, 0);
+  const plName = p.priceLists?.items.find((x) => x.id === p.priceLists?.value)?.name ?? p.priceLists?.current?.name ?? p.priceListName ?? "Bảng giá chung";
   return (
-    <MScreen testId="m-cart" title={p.title} onBack={p.onBack} backLabel="Quay lại chọn hàng"
-      right={count > 0 ? <Button label="Xoá giỏ" variant="ghost" size="sm" onClick={p.onClear} /> : undefined}
-      footer={<>
-        <HStack hAlign="between" vAlign="center"><Text color="secondary">Khách cần trả</Text><span data-testid="m-cart-total"><Text type="display-3" weight="bold" color="accent" hasTabularNumbers>{money(p.total)}</Text></span></HStack>
-        <HStack gap={2}>
-          <span data-testid="pos-delivery-wrap"><Button label="Giao hàng" data-testid="pos-delivery" size="lg" isDisabled={count <= 0} onClick={p.onDelivery} /></span>
-          <Button label={`Thanh toán ${money(p.total)}`} variant="primary" size="lg" width="100%" isDisabled={p.total <= 0} onClick={p.onPay} />
-        </HStack>
-      </>}>
-      <span data-testid="pos-customer">
-        <Card variant="muted" padding={2}>
-          <Item label={p.customer ? p.customer.name : "Khách lẻ"} description={p.customer ? (p.customer.phone ?? "Đã gắn khách") : "Chạm để gắn khách"}
-            startContent={<Avatar name={p.customer?.name ?? "Khách lẻ"} size="md" tooltip={false} />}
-            endContent={p.customer ? <IconButton label="Bỏ khách" icon={<Icon icon={X} />} variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); p.onClearCustomer(); }} /> : <Icon icon={ChevronDown} />}
-            onClick={p.onPickCustomer} />
-        </Card>
-      </span>
-      {!count ? <EmptyState title="Giỏ hàng trống" description="Quay lại danh sách và chọn hàng để thêm." /> : (
-        <VStack gap={0} data-testid="m-cart-lines">
-          {p.lines.map((l) => {
-            const up = p.unitPrice(l);
-            return (
-              <Item key={l.key} aria-label={`Sửa ${l.product.name}`} onClick={() => setEditKey(l.key)}
-                label={<HStack gap={2} vAlign="center"><Text weight="medium" maxLines={2}>{l.product.name}</Text>{p.overStock(l) ? <Badge variant="warning" label="Vượt tồn" /> : null}</HStack>}
-                description={`${numVi(l.qty)} ${unitLabel(l.unit)} × ${money(up)}${l.discount ? ` · giảm ${money(l.discount)}` : ""}${l.note?.trim() ? ` · ${l.note.trim()}` : ""}`}
-                endContent={<Text weight="semibold" hasTabularNumbers>{money(lineTotal(l))}</Text>} />
-            );
-          })}
-        </VStack>
-      )}
-      <Button label="Thêm hàng" icon={<Icon icon={Plus} />} width="100%" onClick={p.onBack} />
+    <div className="pm-cart" data-testid="m-cart">
+      <div className="pm-card pm-cust" data-testid="pos-customer">
+        <button type="button" className={"pm-custbtn" + (p.customer ? " has" : "")} onClick={p.onPickCustomer} aria-label={p.customer ? `Đổi khách ${p.customer.name}` : "Gắn khách hàng"}>
+          <IcUser />
+          <span className="pm-custtext"><b>{p.customer ? p.customer.name : "Khách lẻ"}</b><small>{p.customer ? (p.customer.phone ?? "Đã gắn khách") : "Chạm để gắn khách"}</small></span>
+        </button>
+        {p.customer ? <button type="button" className="pm-x" aria-label="Bỏ khách" onClick={p.onClearCustomer}>×</button> : null}
+        {p.priceLists ? (
+          <label className="pm-pl"><span className="pm-sr">Bảng giá</span>
+            <select data-testid="pos-pricelist" aria-label="Bảng giá" value={String(p.priceLists.value ?? "")} onChange={(e) => p.onPriceList?.(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">{`Tự động${p.priceLists.current ? ` (${p.priceLists.current.name})` : ""}`}</option>
+              {p.priceLists.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+        ) : <span className="pm-pl-t">{plName}</span>}
+      </div>
+
+      <div className="pm-card pm-linescard">
+        {!count ? (
+          <div className="pm-empty"><b>Giỏ hàng trống</b><span>Gõ tên hàng ở ô tìm hoặc quét mã để thêm.</span></div>
+        ) : (
+          <div className="pm-lines" data-testid="m-cart-lines">
+            {p.lines.map((l) => {
+              const up = p.unitPrice(l), byWeight = !!l.product.sellByWeight;
+              const sub = [l.discount ? `giảm ${money(l.discount)}` : "", l.note?.trim() ?? ""].filter(Boolean).join(" · ");
+              return (
+                <div key={l.key} className={"pm-line" + (l.key === p.activeKey ? " on" : "")}>
+                  <div className="pm-line-top">
+                    <button type="button" className="pm-name" aria-label={`Sửa ${l.product.name}`} onClick={() => setEditKey(l.key)}>
+                      <b>{l.product.name}</b>{p.overStock(l) ? <span className="pm-warn">Vượt tồn</span> : null}
+                    </button>
+                    <b className="num">{vnd(lineTotal(l))}</b>
+                  </div>
+                  <div className="pm-line-ctl">
+                    <QtyStepper label={`Số lượng ${l.product.name}`} qtyKey={l.key} value={l.qty} min={byWeight ? 0.001 : 1} step={byWeight ? 0.1 : 1} decimal={byWeight}
+                      onChange={(n) => p.patchLine(l.key, { qty: byWeight ? Math.round(n * 1000) / 1000 : Math.max(1, Math.round(n)) })} />
+                    <span className="pm-up">{unitLabel(l.unit)} × {vnd(up)}</span>
+                  </div>
+                  {sub ? <div className="pm-line-sub">{sub}</div> : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <MPromoStrip promo={count ? p.promo : undefined} applied={p.promoRows} />
+        <div className="pm-tools">
+          <button type="button" className="pm-link" onClick={p.onBack}>+ Thêm hàng</button>
+          {count > 0 ? <button type="button" className="pm-link muted" onClick={p.onClear}>Xoá giỏ</button> : null}
+        </div>
+      </div>
+
       {count > 0 ? (
-        <>
-          <Divider />
-          <VStack gap={2} data-testid="m-cart-totals">
-            <Kv k="Tổng tiền hàng" v={money(p.subtotal)} />
-            {p.discount > 0 ? <Kv k="Giảm giá cả đơn" v={`-${money(p.discount)}`} /> : null}
+        <div className="pm-card pm-more">
+          {p.sellers && p.sellers.length > 0 ? (
+            <label className="pm-field"><span>Người bán</span>
+              <select data-testid="pos-seller" value={p.sellerValue} onChange={(e) => e.target.value && p.onSeller(Number(e.target.value))}>
+                {p.sellers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <MoneyField label="Giảm giá cả đơn (₫)" value={p.discount} onChange={p.onDiscount} width="100%" />
+          <div data-testid="pos-charges" className="pm-charges">
             {p.charges.map((c) => (
-              <HStack key={c.key} hAlign="between" vAlign="center" gap={2} data-testid="pos-charge-row">
-                <HStack gap={1} vAlign="center"><Text color="secondary">{c.name}</Text><IconButton label={`Bỏ ${c.name}`} icon={<Icon icon={X} />} variant="ghost" size="sm" onClick={() => p.onRemoveCharge(c.key)} /></HStack>
-                <Text weight="medium" hasTabularNumbers>+{money(c.amount)}</Text>
-              </HStack>
+              <div key={c.key} className="pm-sumline" data-testid="pos-charge-row">
+                <span>{c.name} <button type="button" className="pm-x" aria-label={`Bỏ ${c.name}`} onClick={() => p.onRemoveCharge(c.key)}>×</button></span>
+                <span className="num">+{money(c.amount)}</span>
+              </div>
             ))}
-            {p.promoRows.map((d, i) => <span key={i} data-testid="pos-cart-promo"><Kv k={d.description} v={`-${money(d.amount)}`} tone="accent" /></span>)}
-          </VStack>
-          {p.promo ? <PromoPanel {...p.promo} /> : null}
-          <Divider />
-          <VStack gap={3}>
-            <MoneyField label="Giảm giá cả đơn (₫)" value={p.discount} onChange={p.onDiscount} width="100%" />
-            {p.priceLists ? (
-              <span data-testid="pos-pricelist"><Selector label="Bảng giá" value={String(p.priceLists.value ?? "auto")} onChange={(v) => p.onPriceList?.(!v || v === "auto" ? null : Number(v))} options={[{ value: "auto", label: `Tự động${p.priceLists.current ? ` (${p.priceLists.current.name})` : ""}` }, ...p.priceLists.items.map((x) => ({ value: String(x.id), label: x.name }))]} width="100%" /></span>
-            ) : null}
-            {p.sellers && p.sellers.length > 0 ? (
-              <span data-testid="pos-seller"><Selector label="Người bán" value={p.sellerValue} onChange={(v) => v && p.onSeller(Number(v))} options={p.sellers.map((s) => ({ value: String(s.id), label: s.name }))} width="100%" /></span>
-            ) : null}
-            <span data-testid="pos-charges"><Button label="Thu khác (phí đóng gói…)" icon={<Icon icon={Plus} />} data-testid="pos-add-charge" width="100%" onClick={p.onAddCharge} /></span>
-          </VStack>
-        </>
+            <button type="button" className="pm-link" data-testid="pos-add-charge" onClick={p.onAddCharge}>+ Thu khác (phí đóng gói…)</button>
+          </div>
+        </div>
       ) : null}
+
+      <div className="pm-foot" data-testid="m-cart-totals">
+        <div className="pm-sumline"><span>Tổng tiền hàng ({count})</span><span className="num">{vnd(p.subtotal)}</span></div>
+        {off > 0 ? <div className="pm-sumline"><span>Giảm giá · KM</span><span className="num">−{vnd(off)}</span></div> : null}
+        {chargeSum > 0 ? <div className="pm-sumline"><span>Thu khác</span><span className="num">+{vnd(chargeSum)}</span></div> : null}
+        <div className="pm-sumline big"><b>Khách cần trả</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(p.total)}</b></div>
+        <div className="pm-actions">
+          <span data-testid="pos-delivery-wrap" className="pm-act-ghost"><button type="button" className="pm-btn ghost" data-testid="pos-delivery" disabled={count <= 0} onClick={p.onDelivery}>Giao hàng</button></span>
+          <button type="button" className="pm-btn solid" disabled={p.total <= 0} onClick={p.onPay}>Thanh toán</button>
+        </div>
+      </div>
+
       <BottomSheet isOpen={!!cur} onOpenChange={(v) => { if (!v) setEditKey(null); }} label="Sửa dòng hàng" height="hug">
         {cur ? <LineEditor key={cur.key} l={cur} up={p.unitPrice(cur)} gross={Math.round(p.gross(cur))} tare={p.tare} patch={(x) => p.patchLine(cur.key, x)}
           onRemove={() => { p.removeLine(cur.key); setEditKey(null); }} onWeigh={() => { const k = cur.key; setEditKey(null); p.onWeigh(k); }} onClose={() => setEditKey(null)} /> : null}
       </BottomSheet>
-    </MScreen>
+    </div>
   );
 }
 

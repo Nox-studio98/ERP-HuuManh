@@ -78,19 +78,31 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor();
+  await page.locator(".grand, [data-testid=m-cart-total]").first().waitFor();
 };
 const tabBadge = async (page, i) => {
   const n = page.getByTestId(`pos-tab-${i}`).locator(".pos-tab-n");
   return (await n.count()) ? parseInt(await n.innerText(), 10) : 0;
 };
 const tabCount = (page) => page.locator('[data-testid^="pos-tab-"]:not([data-testid="pos-tab-add"])').count();
-const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
+/** Máy tính: panel thanh toán luôn hiện bên phải (không có hộp thoại); điện thoại: màn P3. */
+const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
+const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
+async function openPay(page) { if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click(); return payScope(page); }
+/** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */
+async function pickMethod(page, k, label) { if (await isDesk(page)) await page.getByTestId(`pos-method-${k}`).click(); else await page.getByTestId("m-checkout").getByRole("button", { name: label, exact: true }).click(); }
+const payButton = async (page, re) => ((await isDesk(page)) ? page.getByTestId("pos-pay") : page.getByTestId("m-checkout").getByRole("button", { name: re }));
+async function donePay(page, re = /^Hoàn tất/) { await (await payButton(page, re)).click(); }
+/** Thêm hàng: ô ô hàng (điện thoại / Bán thường) hoặc gõ vào ô tìm rồi chọn gợi ý (máy tính, Bán nhanh). */
+const addProduct = async (page, name) => {
+  const b = page.getByRole("button", { name: `Thêm ${name}`, exact: true });
+  if (!(await b.first().isVisible().catch(() => false))) await page.getByLabel("Tìm sản phẩm").fill(name);
+  await b.click();
+};
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
-  await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = page.getByRole("dialog", { name: "Thanh toán" }).or(page.getByTestId("m-checkout"));
-  await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
+  await openPay(page);
+  await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
   const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
@@ -150,12 +162,12 @@ try {
   step("Tem cân sai số kiểm: báo lỗi riêng, không thêm hàng");
   allow(422, /\/products\/lookup$/, "tem cân sai số kiểm");
   const bad = T1.slice(0, 12) + String((Number(T1[12]) + 1) % 10);
-  const nBefore = await o.page.locator(".cartline").count();
+  const nBefore = await o.page.locator(".pk-row").count();
   await swallow(o.page);
   await o.page.keyboard.type(bad, { delay: 5 });
   await o.page.keyboard.press("Enter");
   await toastOk(o.page, /sai số kiểm/);
-  assert((await o.page.locator(".cartline").count()) === nBefore, "tem lỗi không thêm dòng vào giỏ");
+  assert((await o.page.locator(".pk-row").count()) === nBefore, "tem lỗi không thêm dòng vào giỏ");
 
   step("Tem cân thứ hai cùng hàng: có cộng dồn hoặc thêm dòng, tổng khối lượng 1,25 + 0,5");
   await swallow(o.page);

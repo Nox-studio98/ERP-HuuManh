@@ -72,8 +72,8 @@ const SOURCES: { id: SourceId; label: string; el: ComponentType<SourceProps> }[]
 type TabId = "entry" | "naming" | "templates" | "batches";
 const STEPS: Record<SourceId, string[]> = {
   chat: ["Dán tin nhắn", "Duyệt dòng", "Tạo đơn"],
-  sheet: ["Dán bảng", "Duyệt hàng", "Tạo lô đơn"],
-  image: ["Tải ảnh", "Chỉnh vạch & đọc", "Duyệt dòng", "Tạo đơn"],
+  sheet: ["Dán bảng", "Duyệt hàng", "Mở đơn theo chi nhánh"],
+  image: ["Tải ảnh", "Chỉnh vạch & đọc", "Duyệt dòng", "Mở đơn theo chi nhánh"],
 };
 
 export default function BulkImport() {

@@ -80,19 +80,31 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor();
+  await page.locator(".grand, [data-testid=m-cart-total]").first().waitFor();
 };
 const tabBadge = async (page, i) => {
   const n = page.getByTestId(`pos-tab-${i}`).locator(".pos-tab-n");
   return (await n.count()) ? parseInt(await n.innerText(), 10) : 0;
 };
 const tabCount = (page) => page.locator('[data-testid^="pos-tab-"]:not([data-testid="pos-tab-add"])').count();
-const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
+/** Máy tính: panel thanh toán luôn hiện bên phải (không có hộp thoại); điện thoại: màn P3. */
+const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
+const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
+async function openPay(page) { if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click(); return payScope(page); }
+/** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */
+async function pickMethod(page, k, label) { if (await isDesk(page)) await page.getByTestId(`pos-method-${k}`).click(); else await page.getByTestId("m-checkout").getByRole("button", { name: label, exact: true }).click(); }
+const payButton = async (page, re) => ((await isDesk(page)) ? page.getByTestId("pos-pay") : page.getByTestId("m-checkout").getByRole("button", { name: re }));
+async function donePay(page, re = /^Hoàn tất/) { await (await payButton(page, re)).click(); }
+/** Thêm hàng: ô ô hàng (điện thoại / Bán thường) hoặc gõ vào ô tìm rồi chọn gợi ý (máy tính, Bán nhanh). */
+const addProduct = async (page, name) => {
+  const b = page.getByRole("button", { name: `Thêm ${name}`, exact: true });
+  if (!(await b.first().isVisible().catch(() => false))) await page.getByLabel("Tìm sản phẩm").fill(name);
+  await b.click();
+};
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
-  await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = page.getByRole("dialog", { name: "Thanh toán" }).or(page.getByTestId("m-checkout"));
-  await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
+  await openPay(page);
+  await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
   const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
@@ -140,7 +152,7 @@ try {
   await o.page.getByLabel("Tìm sản phẩm").waitFor();
 
   const flowTabs = async (page, tag, big) => {
-    step(`[${tag}] 2 tab hoá đơn (nút + và F3): tab 1 giữ hàng, bán ở tab 2, tải lại vẫn còn`);
+    step(`[${tag}] 2 tab hoá đơn (nút + và F1): tab 1 giữ hàng, bán ở tab 2, tải lại vẫn còn`);
     await go(page, "/pos");
     await page.getByLabel("Tìm sản phẩm").waitFor();
     assert((await tabCount(page)) === 1, "bắt đầu với 1 tab");
@@ -149,7 +161,7 @@ try {
     assert((await tabBadge(page, 1)) === 1, "tab 1 có 1 dòng (Dưa lưới ×2)");
     await page.getByTestId("pos-tab-add").click(); // nút +
     assert((await tabCount(page)) === 2, "bấm + → có tab 2");
-    await page.keyboard.press("F3");               // phím tắt
+    await page.keyboard.press("F1");               // phím tắt
     assert((await tabCount(page)) === 3, "F3 → có tab 3");
     await page.getByRole("button", { name: "Đóng hoá đơn 3" }).click();
     assert((await tabCount(page)) === 2, "đóng tab 3 (trống) → còn 2 tab");
@@ -168,13 +180,9 @@ try {
     await page.getByLabel("Tìm sản phẩm").waitFor();
     assert((await tabBadge(page, 1)) === 1, "tải lại trang: tab 1 còn hàng");
     await showCart(page);
-    if (big) {
-      const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
-      assert((await qtyIn.inputValue()) === "2", "tải lại trang: Dưa lưới số lượng 2");
-    } else {
-      // điện thoại: dòng giỏ (P2) ghi "2 trái × …"; sửa số lượng ở BottomSheet
-      assert(/^2 trái/.test((await page.getByTestId("m-cart-lines").innerText()).split("\n").find((x) => /trái ×/.test(x)) ?? ""), "tải lại trang: Dưa lưới số lượng 2 (giỏ điện thoại)");
-    }
+    // máy tính: ô số lượng trong bảng giỏ; điện thoại (P2, thẻ giỏ): ô khối lượng giữa nút −/+
+    const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
+    assert((await qtyIn.inputValue()) === "2", `tải lại trang: Dưa lưới số lượng 2${big ? "" : " (giỏ điện thoại)"}`);
     // dọn: bỏ giỏ tab 1 để các bước sau bắt đầu sạch
     await page.getByRole("button", { name: "Xoá giỏ" }).click();
     if (!big) await page.getByRole("button", { name: /← Thêm hàng|Quay lại chọn hàng/ }).click().catch(() => {});
@@ -187,25 +195,40 @@ try {
     await page.getByLabel("Tìm sản phẩm").waitFor();
     const groups = (await apiGet(o.ctx, "/product-groups")).items;
     const countApi = async (gid) => (await apiGet(o.ctx, `/products?limit=60&active=1${gid ? "&groupId=" + gid : ""}`)).items.length;
-    const tiles = () => page.locator(".pos-products .ptile");
+    // điện thoại: lưới cuộn một trang; máy tính (Bán thường): phân trang 12 ô → đếm cộng dồn các trang
+    const tileSel = ".pos-products .ptile, .pk-pick .pk-tile", imgSel = ".pos-products .pimg, .pk-pick .pk-img";
+    const tiles = () => page.locator(tileSel);
+    const countAll = async () => {
+      if (!(await page.getByTestId("pos-page").count())) return tiles().count();
+      let n = 0;
+      for (;;) {
+        n += await tiles().count();
+        const nx = page.getByRole("button", { name: "Trang sau" });
+        if (await nx.isDisabled()) break;
+        await nx.click();
+      }
+      while (!(await page.getByRole("button", { name: "Trang trước" }).isDisabled())) await page.getByRole("button", { name: "Trang trước" }).click();
+      return n;
+    };
     await page.getByRole("radio", { name: "Bán thường" }).click();
     await page.getByTestId("pos-photo-grid").waitFor();
-    const all = await tiles().count();
+    await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, tileSel);
+    const all = await countAll();
     assert(all === (await countApi(0)), `lưới ảnh: tất cả ${all} ô`);
-    assert((await page.locator(".pos-products .pimg").count()) === all, "mỗi ô có khung ảnh (ảnh hoặc chữ cái đầu)");
+    assert((await page.locator(imgSel).count()) === (await tiles().count()), "mỗi ô có khung ảnh (ảnh hoặc chữ cái đầu)");
     const nums = new Set([all]);
     for (const g of groups) {
       await page.getByRole("group", { name: "Nhóm hàng" }).getByRole("button", { name: g.name, exact: true }).click();
       const want = await countApi(g.id);
-      await page.waitForFunction((n) => document.querySelectorAll(".pos-products .ptile").length === n, want);
-      assert((await tiles().count()) === want, `chip "${g.name}": ${want} ô`);
+      await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === Math.min(n, document.querySelector('[data-testid="pos-page"]') ? 12 : n), [tileSel, want]);
+      assert((await countAll()) === want, `chip "${g.name}": ${want} ô`);
       nums.add(want);
     }
     assert(nums.size >= 3, "số ô thay đổi theo nhóm");
     await page.getByRole("group", { name: "Nhóm hàng" }).getByRole("button", { name: "Giỏ quà", exact: true }).click();
     await shot(page, `pos-kv-e2e-${tag}-luoi.png`);
     await page.getByRole("group", { name: "Nhóm hàng" }).getByRole("button", { name: "Tất cả", exact: true }).click();
-    await page.waitForFunction((n) => document.querySelectorAll(".pos-products .ptile").length === n, all);
+    await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === Math.min(n, document.querySelector('[data-testid="pos-page"]') ? 12 : n), [tileSel, all]);
     if (tag === "390") await noOverflow(page, "POS lưới ảnh");
     await page.getByRole("radio", { name: "Bán nhanh" }).click();
     assert((await page.getByTestId("pos-photo-grid").count()) === 0, "về dạng danh sách");
@@ -236,23 +259,23 @@ try {
   assert((await tabBadge(o.page, 2)) === 1, "máy quét BẬT: quét mã nhanh thêm đúng 1 dòng");
   await o.page.keyboard.type(BC_DUA, { delay: 5 });
   await o.page.keyboard.press("Enter");
-  await o.page.waitForFunction(() => document.querySelector('.pos-cart input[aria-label="Số lượng Dưa lưới Đài Loan"]')?.value === "2");
+  await o.page.waitForFunction(() => document.querySelector('.pk-cartbox input[aria-label="Số lượng Dưa lưới Đài Loan"]')?.value === "2");
   ok("quét lần 2 → cộng dồn số lượng 2");
   // quét khi ô tìm đang focus: mã không nằm lại trong ô
   await o.page.getByLabel("Tìm sản phẩm").focus();
   await o.page.keyboard.type(BC_LE_THUNG, { delay: 5 });
   await o.page.keyboard.press("Enter");
-  await o.page.waitForFunction(() => /Lê Hàn Quốc/.test(document.querySelector(".pos-cart")?.textContent ?? ""));
+  await o.page.waitForFunction(() => /Lê Hàn Quốc/.test(document.querySelector(".pk-cartbox")?.textContent ?? ""));
   assert((await o.page.getByLabel("Tìm sản phẩm").inputValue()) === "", "quét khi ô tìm đang focus: ô tìm không dính mã");
-  const leLine = o.page.locator(".cartline", { hasText: "Lê Hàn Quốc" });
+  const leLine = o.page.locator(".pk-row", { hasText: "Lê Hàn Quốc" });
   assert((await leLine.locator('select[aria-label="Đơn vị"]').inputValue()) === "thung", "mã vạch đơn vị quy đổi → thêm đúng đơn vị thùng");
   assert((await leLine.getByLabel("Số lượng Lê Hàn Quốc").last().inputValue()) === "1", "Lê thùng số lượng 1");
-  const before = await o.page.locator(".cartline").count();
+  const before = await o.page.locator(".pk-row").count();
   await o.page.evaluate(() => document.activeElement?.blur?.()); // bỏ tiêu điểm khỏi ô nhập (khung Astryx: góc 5,5 là liên kết logo)
   await o.page.keyboard.type(BC_DUA, { delay: 120 }); // gõ tay chậm
   await o.page.keyboard.press("Enter");
   await o.page.waitForTimeout(700);
-  assert((await o.page.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "2" && (await o.page.locator(".cartline").count()) === before, "gõ tay chậm (120ms/phím) + Enter không bị nhận nhầm là quét");
+  assert((await o.page.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "2" && (await o.page.locator(".pk-row").count()) === before, "gõ tay chậm (120ms/phím) + Enter không bị nhận nhầm là quét");
   await o.page.keyboard.type(BC_UNKNOWN, { delay: 5 });
   await o.page.keyboard.press("Enter");
   await toastOk(o.page, new RegExp(`Không có hàng với mã ${BC_UNKNOWN}`));
@@ -296,19 +319,21 @@ try {
     if (mob) { await page.getByTestId("m-order-menu").getByRole("button").click(); await page.getByRole("menuitem", { name: "Sao chép sang hoá đơn mới" }).click(); }
     else await page.getByRole("button", { name: "Sao chép", exact: true }).click();
     await page.waitForURL(/\/pos/);
-    await (mob ? page.getByTestId("m-cart-lines") : page.locator(".cartline").first()).waitFor();
+    await (mob ? page.getByTestId("m-cart-lines") : page.locator(".pk-row").first()).waitFor();
     await toastOk(page, /Đã sao chép hoá đơn/);
     assert((await tabCount(page)) === tabsBefore + 1, "sao chép mở thêm 1 tab mới");
     if (mob) {
-      // điện thoại (P2): mỗi dòng ghi "số lượng đơn vị × giá"; đơn vị quy đổi và số lượng phải đúng
-      const t = await page.getByTestId("m-cart-lines").innerText();
-      assert(/Lê Hàn Quốc\s*\n?\s*2 thùng/.test(t) && /Táo Envy\s*\n?\s*1,25 kg/.test(t) && /Dưa lưới Đài Loan\s*\n?\s*3 trái/.test(t), `giỏ sao chép (ĐT): ${t.replace(/\n/g, " | ")}`);
+      // điện thoại (P2, thẻ giỏ): ô khối lượng + dòng "đơn vị × giá"; đơn vị quy đổi và số lượng phải đúng
+      const cart = page.getByTestId("m-cart-lines");
+      const mline = async (name) => { const card = cart.locator(".pm-line").filter({ has: page.getByRole("textbox", { name: `Số lượng ${name}` }) }); return `${await card.getByRole("textbox", { name: `Số lượng ${name}` }).inputValue()} ${(await card.locator(".pm-up").innerText()).split(" × ")[0]}`; };
+      const got = [await mline("Lê Hàn Quốc"), await mline("Táo Envy"), await mline("Dưa lưới Đài Loan")];
+      assert(got[0] === "2 thùng" && got[1] === "1,25 kg" && got[2] === "3 trái", `giỏ sao chép (ĐT): ${got.join(" | ")}`);
       assert(digits(await page.getByTestId("m-cart-total").innerText()) === fullA.total, `tổng giỏ sao chép = tổng đơn gốc (${fullA.total})`);
       await shot(page, `pos-kv-e2e-${tag}-sao-chep.png`); await noOverflow(page, "POS giỏ sau sao chép");
       return;
     }
-    assert((await page.locator(".cartline").count()) === 3, "tab mới có 3 dòng");
-    const le = page.locator(".cartline", { hasText: "Lê Hàn Quốc" }), tao = page.locator(".cartline", { hasText: "Táo Envy" }), dua = page.locator(".cartline", { hasText: "Dưa lưới" });
+    assert((await page.locator(".pk-row").count()) === 3, "tab mới có 3 dòng");
+    const le = page.locator(".pk-row", { hasText: "Lê Hàn Quốc" }), tao = page.locator(".pk-row", { hasText: "Táo Envy" }), dua = page.locator(".pk-row", { hasText: "Dưa lưới" });
     assert((await le.locator('select[aria-label="Đơn vị"]').inputValue()) === "thung" && (await le.getByLabel("Số lượng Lê Hàn Quốc").last().inputValue()) === "2", "Lê: 2 thùng (đúng đơn vị quy đổi và SỐ LƯỢNG = 2, không phải 20)");
     assert((await tao.locator('select[aria-label="Đơn vị"]').inputValue()) === "kg" && (await tao.getByLabel("Số lượng Táo Envy").last().inputValue()) === "1,25", "Táo: 1,25 kg (bán theo cân)");
     assert((await dua.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "3", "Dưa lưới: 3 trái");

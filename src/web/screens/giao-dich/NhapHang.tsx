@@ -25,6 +25,7 @@ import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
+import { selectAllOnFocus } from "../../components/ui";
 import { loadCatalog, type Prod } from "../d4/shared";
 import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
@@ -345,12 +346,12 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     { key: "ten", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: Line) => <VStack gap={0.5}><Text weight="semibold" maxLines={1}>{l.name}</Text>
       {warnFor(l.productId).map((w: Row) => <Badge key={w.code} variant="warning" label={w.code === "price_change" ? `Giá ${w.pct > 0 ? "tăng" : "giảm"} ${Math.abs(w.pct).toString().replace(".", ",")}% so với lần trước` : w.code === "margin_low" ? "Giá bán thấp hơn giá vốn + biên tối thiểu" : "Giá vốn bằng 0"} />)}
       <Text size="xsm" color="secondary">ĐVT {l.unit}</Text></VStack> },
-    { key: "docQty", header: "SL theo CT", width: pixel(104), align: "end" as const, renderCell: (l: Line) => <NumberInput label="SL theo chứng từ" isLabelHidden size="sm" value={l.docQty} step={0.5} onChange={(v) => upd(l.key, { docQty: v })} /> },
-    { key: "qty", header: "Thực nhận", width: pixel(112), align: "end" as const, renderCell: (l: Line) => <VStack gap={0.5}><NumberInput label="SL thực nhận" isLabelHidden size="sm" value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v })} />
+    { key: "docQty", header: "SL theo CT", width: pixel(104), align: "end" as const, renderCell: (l: Line) => <NumberInput label="SL theo chứng từ" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.docQty} step={0.5} onChange={(v) => upd(l.key, { docQty: v })} /> },
+    { key: "qty", header: "Thực nhận", width: pixel(112), align: "end" as const, renderCell: (l: Line) => <VStack gap={0.5}><NumberInput label="SL thực nhận" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v })} />
       {l.qty !== l.docQty ? <Badge variant="warning" label={`Chênh ${(l.qty - l.docQty).toLocaleString("vi-VN")}`} /> : null}</VStack> },
-    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Đơn giá nhập" isLabelHidden size="sm" isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} /> },
-    { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Giảm giá dòng" isLabelHidden size="sm" isIntegerOnly value={l.discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { discount: v })} /> },
-    { key: "vat", header: "VAT %", width: pixel(84), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Thuế suất VAT (%)" isLabelHidden size="sm" isIntegerOnly min={0} max={30} value={l.vatRateBp == null ? 0 : l.vatRateBp / 100} onChange={(v) => upd(l.key, { vatRateBp: v ? v * 100 : null })} /> },
+    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Đơn giá nhập" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} /> },
+    { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Giảm giá dòng" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly value={l.discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { discount: v })} /> },
+    { key: "vat", header: "VAT %", width: pixel(84), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Thuế suất VAT (%)" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly min={0} max={30} value={l.vatRateBp == null ? 0 : l.vatRateBp / 100} onChange={(v) => upd(l.key, { vatRateBp: v ? v * 100 : null })} /> },
     { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Line) => <Text weight="semibold" hasTabularNumbers>{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString("vi-VN")}</Text> },
     { key: "x", header: "", width: pixel(52), renderCell: (l: Line) => <IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
   ];
