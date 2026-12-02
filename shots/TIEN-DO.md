@@ -56,3 +56,12 @@ Việc của chủ: tạo release v1.2.0, duyệt deploy-production; bật einvo
 - Sidebar: "ẩn" = THU VỀ DẢI ICON MODULE như concept (không mất hẳn); /pos mặc định dải icon. PR #69 đang sửa theo (đã gồm #68 sao lưu).
 - Đơn sỉ: mỗi chi nhánh một đơn/tab, tab ghi tên chi nhánh. Chủ chọn (a): quét ảnh/Excel nhiều chi nhánh → tự mở mỗi chi nhánh một tab, sửa từng tab, nút "Lưu tất cả (N chi nhánh)"; công nợ hiện tổng các đơn so với hạn mức chung.
 - CI GitHub không chạy cho #68/#69 (nghi hết phút Actions) — chủ kiểm Billing.
+
+## TẠM DỪNG theo yêu cầu chủ (2/12/2026 ~22:05 UTC)
+- Đã gộp: #69 (sidebar dải icon + responsive, gồm #68 sao lưu). Chủ cần phát hành v1.2.3.
+- Đang dở (đã đẩy lên GitHub, không còn agent/server nào chạy):
+  - #71 claude/pos-kiotviet (2ef7672) ~50%: bố cục máy tính xong; còn Bán thường, co khi sidebar mở, điện thoại, E2E, ảnh.
+  - #70 claude/donsi-kiotviet (53e3437) ~50%: màn tạo đơn + lô server xong; còn quét nhiều chi nhánh → tab + Lưu tất cả, điện thoại, E2E, ảnh.
+  - claude/sua-o-gia (158eae0) ~70%: đã sửa code ô giá; còn E2E hang-hoa 5/5 (fill), mở PR.
+- Bản thiết kế đã duyệt: https://claude.ai/artifact/6Km4jmfP1CycqGtNxENgtx (nguồn .dc.html: scratchpad pos-design/project — có thể mất khi container thay; đọc lại bằng Artifact read).
+- Tạm dừng khác: audit UX/UI #59/#60/#61 (Bán lẻ/Đơn sỉ sẽ thay bằng thiết kế mới); truy vấn theo từng hàng ở products/products-ext/promotions/competitors.
