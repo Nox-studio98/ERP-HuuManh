@@ -12,6 +12,8 @@ import { looksLikeFormula, normHeader, parseImportFile, IMPORT_MAX_ROWS } from "
 import { listAppliesAt } from "../lib/price-schedule";
 import { vnDate } from "../lib/time";
 import { applyBulkPrices, formulaPrice } from "./prices";
+import { costMaps, listPrices } from "../services/price-data";
+export { costMaps, listPrices };
 import { readUpload } from "./imports";
 
 /**
@@ -24,7 +26,7 @@ type Ctx = Context<AppBindings>;
 
 const ids = (a: number[]) => JSON.stringify(a);
 const csvIds = (s: string | undefined, max: number) => [...new Set((s ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, max);
-const CHUNK = 200;
+const CHUNK = 300;
 const MAX_PRODUCTS = 5000;
 
 type ListRow = {
@@ -45,53 +47,6 @@ const isLocked = (l: ListRow) => !!l.auto_follow && !!l.base_list_id;
 /** Bảng giá "chung" = bảng nền đang áp dụng, ưu tiên kênh all/pos. */
 export async function commonList(db: D1Database) {
   return db.prepare(`SELECT id, name FROM price_lists WHERE kind = 'base' AND active = 1 ORDER BY (channel = 'all') DESC, (channel = 'pos') DESC, id LIMIT 1`).first<{ id: number; name: string }>();
-}
-
-/** Giá hiệu lực hiện tại của một bảng theo hàng. */
-export async function listPrices(db: D1Database, listIds: number[], productIds: number[], at = new Date().toISOString()) {
-  const out = new Map<number, Map<number, { price: number; id: number }>>();
-  if (!listIds.length || !productIds.length) return out;
-  const { results } = await db
-    .prepare(
-      `SELECT id, price_list_id, product_id, unit_price FROM prices
-        WHERE status = 'active' AND effective_from <= ?1 AND (effective_to IS NULL OR effective_to > ?1)
-          AND price_list_id IN (SELECT value FROM json_each(?2)) AND product_id IN (SELECT value FROM json_each(?3)) ORDER BY effective_from, id`,
-    )
-    .bind(at, ids(listIds), ids(productIds))
-    .all<{ id: number; price_list_id: number; product_id: number; unit_price: number }>();
-  for (const r of results) {
-    let m = out.get(r.price_list_id);
-    if (!m) out.set(r.price_list_id, (m = new Map()));
-    m.set(r.product_id, { price: r.unit_price, id: r.id });
-  }
-  return out;
-}
-
-/** Giá vốn bình quân (cùng định nghĩa currentAvgCost) và giá nhập cuối của nhiều hàng. */
-export async function costMaps(db: D1Database, productIds: number[]) {
-  const avg = new Map<number, number>();
-  const last = new Map<number, number>();
-  if (!productIds.length) return { avg, last };
-  const a = await db
-    .prepare(
-      `SELECT l.product_id AS pid, CAST(ROUND(1.0 * SUM(l.unit_cost * l.qty_on_hand_milli) / SUM(l.qty_on_hand_milli)) AS INTEGER) AS c
-         FROM lots l JOIN locations loc ON loc.id = l.location_id
-        WHERE l.product_id IN (SELECT value FROM json_each(?)) AND l.status = 'active' AND loc.sellable = 1 AND l.qty_on_hand_milli > 0
-          AND (l.expires_at IS NULL OR l.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-        GROUP BY l.product_id HAVING SUM(l.qty_on_hand_milli) > 0`,
-    )
-    .bind(ids(productIds))
-    .all<{ pid: number; c: number }>();
-  for (const r of a.results) avg.set(r.pid, r.c);
-  const b = await db
-    .prepare(
-      `SELECT pid, unit_cost FROM (SELECT product_id AS pid, unit_cost, ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY received_at DESC, id DESC) AS rn
-                                     FROM lots WHERE product_id IN (SELECT value FROM json_each(?))) WHERE rn = 1`,
-    )
-    .bind(ids(productIds))
-    .all<{ pid: number; unit_cost: number }>();
-  for (const r of b.results) last.set(r.pid, r.unit_cost);
-  return { avg, last };
 }
 
 const NOW_PRICE = `pr.status = 'active' AND pr.effective_from <= ?NOW AND (pr.effective_to IS NULL OR pr.effective_to > ?NOW)`;

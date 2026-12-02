@@ -4,7 +4,8 @@ import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
-import { currentAvgCost, resolvePrice, suggestFromCost } from "../services/pricing";
+import { resolvePrice, suggestFromCost } from "../services/pricing";
+import { costMaps, currentPosPrices } from "../services/price-data";
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
@@ -233,14 +234,17 @@ priceRoutes.get("/prices/suggested", requirePerm("prices.view_cost"), async (c) 
     .bind(...(groupId ? [groupId] : []))
     .all<any>();
   const items = [];
+  const pids = results.map((p) => p.id);
+  const { avg: avgMap } = await costMaps(db, pids);
+  const posPrice = await currentPosPrices(db, pids);
   for (const p of results) {
-    const avgCost = await currentAvgCost(db, p.id);
+    const avgCost = avgMap.get(p.id) ?? null;
     if (avgCost == null) continue;
     const bp = p.bp ?? 3000;
     items.push({
       productId: p.id, sku: p.sku, name: p.name, groupId: p.groupId, avgCost, targetMarginBp: bp,
       suggestedPrice: Math.round(avgCost * (1 + bp / 10000)),
-      currentPrice: await resolvePrice(db, p.id, { channel: "pos" }).then((r) => r.unitPrice, () => null),
+      currentPrice: posPrice.get(p.id) ?? null,
     });
   }
   return c.json({ items, nextCursor: null });
@@ -301,8 +305,9 @@ export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>, opts:
   const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
   const blocked: { productId: number; unitPrice: number; avgCost: number; minPrice: number }[] = [];
   let skippedBlocked: typeof blocked = [];
+  const { avg: avgMap } = await costMaps(db, ids);
   for (const i of b.items) {
-    const avg = await currentAvgCost(db, i.productId);
+    const avg = avgMap.get(i.productId) ?? null;
     if (avg != null && i.unitPrice < avg) belowCost.push(i.productId);
     if (minBp > 0 && avg != null) {
       const minPrice = Math.ceil((avg * (10000 + minBp)) / 10000);
@@ -442,8 +447,9 @@ priceRoutes.post("/prices/formula-preview", requirePerm("prices.write"), async (
   const names = new Map<number, any>();
   if (ids.length) for (const r of (await db.prepare(`SELECT id, sku, name FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>()).results) names.set(r.id, r);
   const rows = [];
+  const avgMap = seeCost ? (await costMaps(db, ids)).avg : new Map<number, number>();
   for (const i of items) {
-    const avg = seeCost ? await currentAvgCost(db, i.productId) : null;
+    const avg = seeCost ? avgMap.get(i.productId) ?? null : null;
     const warnings: string[] = [];
     if (avg != null) {
       if (i.unitPrice <= avg) warnings.push("at_or_below_cost");
@@ -491,8 +497,9 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
   const items: any[] = [];
   let last = cursor;
   let hasMore = false;
+  const PAGE = 500; // mỗi vòng đọc 500 hàng bằng vài truy vấn tập hợp (không truy vấn theo từng hàng)
   for (let guard = 0; guard < 30 && items.length < limit && !hasMore; guard++) {
-    const { results: prods } = await db.prepare(`SELECT p.id, p.sku, p.name, p.base_unit, g.name AS group_name FROM products p LEFT JOIN product_groups g ON g.id = p.group_id WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT 200`).bind(...binds).all<any>();
+    const { results: prods } = await db.prepare(`SELECT p.id, p.sku, p.name, p.base_unit, g.name AS group_name FROM products p LEFT JOIN product_groups g ON g.id = p.group_id WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT ${PAGE}`).bind(...binds).all<any>();
     if (!prods.length) break;
     const ids = prods.map((p) => p.id);
     const { results: pr } = await db
@@ -501,15 +508,15 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
       .all<any>();
     const byProd = new Map<number, Record<number, number>>();
     for (const r of pr) (byProd.get(r.product_id) ?? byProd.set(r.product_id, {}).get(r.product_id)!)[r.price_list_id] = r.unit_price;
+    const cm = seeCost ? await costMaps(db, ids) : null;
     for (const p of prods) {
       last = p.id;
       binds[0] = p.id;
       const prices = byProd.get(p.id) ?? {};
       const row: any = { productId: p.id, sku: p.sku, name: p.name, baseUnit: p.base_unit, groupName: p.group_name, prices };
       if (seeCost) {
-        const avg = await currentAvgCost(db, p.id);
-        const lastLot = await db.prepare(`SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY received_at DESC, id DESC LIMIT 1`).bind(p.id).first<{ unit_cost: number }>();
-        row.avgCost = avg; row.lastCost = lastLot?.unit_cost ?? null;
+        const avg = cm!.avg.get(p.id) ?? null;
+        row.avgCost = avg; row.lastCost = cm!.last.get(p.id) ?? null;
         row.marginBp = {} as Record<number, number | null>;
         for (const [lid, price] of Object.entries(prices)) row.marginBp[lid] = avg != null && price > 0 ? Math.round(((price - avg) / price) * 10000) : null;
         const ref = review === "below_last_cost" ? row.lastCost : avg;
@@ -518,7 +525,7 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
       items.push(row);
       if (items.length >= limit) { hasMore = true; break; }
     }
-    if (prods.length < 200) break;
+    if (prods.length < PAGE) break;
   }
   return c.json({ lists, items, nextCursor: hasMore ? last : null });
 });
