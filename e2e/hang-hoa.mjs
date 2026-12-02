@@ -198,7 +198,8 @@ try {
   // in tem
   await page.getByRole("button", { name: /In tem Rau muống/ }).click();
   await page.getByText("Xem trước").waitFor();
-  await page.locator(".label-card").first().waitFor();
+  await page.locator(".label-sheet .label-card").first().waitFor({ state: "attached" }); // khối in (ẩn trên màn hình)
+  await page.getByRole("button", { name: /^In \d+ tem/ }).waitFor();
   await shot("m8-in-tem-1440");
   await page.getByRole("radio", { name: "Tem cân" }).click().catch(() => page.getByText("Tem cân").click());
   await page.getByText(/kg ·/).first().waitFor();

@@ -12,9 +12,11 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { useNarrow } from "./kit";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { Plus, Trash2 } from "lucide-react";
+import { Ban, Copy, Merge, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ApiError, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
 import { UNIT_OPTIONS, unitLabel } from "../../format";
@@ -29,10 +31,19 @@ export const groupOptions = (groups: Group[]) => {
   return roots.flatMap((r) => [{ value: String(r.id), label: r.name }, ...groups.filter((c) => c.parentId === r.id).map((c) => ({ value: String(c.id), label: `${r.name} › ${c.name}` }))]);
 };
 
-export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp, onClose, onSaved, onManageGroups }: {
+/** Điện thoại: khối gập; máy tính: hiện thẳng. */
+function Fold({ narrow, title, open, children }: { narrow: boolean; title: string; open: boolean; children: React.ReactNode }) {
+  if (!narrow) return <>{children}</>;
+  return <Collapsible defaultIsOpen={open} trigger={<Heading level={4}>{title}</Heading>}><VStack gap={2} paddingBlockStart={3}>{children}</VStack></Collapsible>;
+}
+
+export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp, onClose, onSaved, onManageGroups, onCopy, onToggle, onMerge }: {
   p: Product | null; mode: "new" | "edit"; kind?: "goods" | "service"; groups: Group[]; locations: { id: number; name: string }[]; defVatBp: number;
   onClose: () => void; onSaved: (id?: number) => void; onManageGroups: () => void;
+  /** Hành động trên hàng đang sửa (chân form): sao chép, ngừng bán / bán lại, gộp mã trùng. */
+  onCopy?: () => void; onToggle?: () => void; onMerge?: () => void;
 }) {
+  const narrow = useNarrow();
   const kind = p?.kind ?? kind0 ?? "goods";
   const service = kind === "service";
   const [f, setF] = useState({
@@ -89,7 +100,11 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
   const baseOpts = [...UNIT_OPTIONS, ...(service ? ["lan"] : [])].map((u) => ({ value: u, label: u === "lan" ? "lần" : unitLabel(u) }));
   return (
     <SideSheet onClose={onClose} width={service ? 560 : 760} title={title} subtitle={p ? `Phiên bản dữ liệu v${p.version}` : "Để trống mã hàng: hệ thống tự sinh"}
-      footer={<><Button label="Bỏ qua" onClick={onClose} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
+      footer={<>
+        {p && onCopy ? <Button variant="ghost" label="Sao chép" icon={<Icon icon={Copy} />} onClick={onCopy} /> : null}
+        {p && !service && onMerge ? <Button variant="ghost" label="Gộp mã trùng" icon={<Icon icon={Merge} />} onClick={onMerge} /> : null}
+        {p && onToggle ? <Button variant="ghost" label={p.active === false ? "Cho bán lại" : "Ngừng bán"} icon={<Icon icon={p.active === false ? RotateCcw : Ban} />} onClick={onToggle} /> : null}
+        <Button label="Bỏ qua" onClick={onClose} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
       {p && !service ? <TabList value={tab} onChange={setTab} hasDivider><Tab value="info" label="Thông tin" /><Tab value="online" label="Bán online" /></TabList> : null}
       {tab === "online" && p ? <ProductOnline productId={p.id} /> : <>
         {Object.values(errs).some(Boolean) && mode === "edit" && errs.version ? <Banner status="error" title="Chưa lưu được" description={errs.version} container="section" collapsible={false} /> : null}
@@ -113,8 +128,9 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
         {service ? <Banner status="info" title="Dịch vụ không có tồn kho" description="Ẩn tồn kho, giá vốn, lô – HSD, vị trí, tem. Dùng cho phí giao hàng, túi, công cắt gọt." container="section" collapsible={false} />
           : <Banner status="info" title="Tồn đầu kỳ nhập qua phiếu nhập" description="Biểu mẫu này không có ô tồn kho / giá vốn. Muốn có tồn đầu, tạo phiếu nhập hoặc phiếu kiểm kê." container="section" collapsible={false} />}
         {!service ? (
+          <Fold narrow={narrow} title={`Đơn vị quy đổi${units.length ? ` (${units.length})` : ""}`} open={units.length > 0}>
           <VStack gap={2}>
-            <HStack hAlign="between" vAlign="center"><Heading level={4}>Đơn vị quy đổi</Heading><Button size="sm" label="Thêm đơn vị" icon={<Icon icon={Plus} />} onClick={() => setUnits([...units, { unit: "thung", factor: undefined, barcode: "" }])} /></HStack>
+            <HStack hAlign="between" vAlign="center">{narrow ? <Text type="supporting">Đơn vị bán khác đơn vị chính</Text> : <Heading level={4}>Đơn vị quy đổi</Heading>}<Button size="sm" label="Thêm đơn vị" icon={<Icon icon={Plus} />} onClick={() => setUnits([...units, { unit: "thung", factor: undefined, barcode: "" }])} /></HStack>
             {units.map((u, i) => (
               <HStack key={i} gap={2} vAlign="end" wrap="wrap">
                 <Selector label="Đơn vị" value={u.unit} onChange={(v: string) => setUnits(units.map((x, j) => (j === i ? { ...x, unit: v } : x)))} options={UNIT_OPTIONS.filter((x) => x !== f.baseUnit).map((x) => ({ value: x, label: unitLabel(x) }))} />
@@ -123,10 +139,15 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
                 <IconButton label="Xoá đơn vị" icon={<Icon icon={Trash2} />} variant="ghost" onClick={() => setUnits(units.filter((_, j) => j !== i))} />
               </HStack>
             ))}
-            {!units.length ? <Text type="supporting">Ví dụ: 1 thùng = 10 kg → nhập 2 thùng được 20 kg trong kho.</Text> : null}
+            {(() => {
+              const u = units.find((x) => x.unit && Number(x.factor) > 0);
+              return u ? <Text type="supporting">{`Ví dụ: 1 ${unitLabel(u.unit)} = ${Number(u.factor)} ${unitLabel(f.baseUnit)} → bán 3 ${unitLabel(u.unit)} trừ ${Math.round(3 * Number(u.factor) * 1000) / 1000} ${unitLabel(f.baseUnit)} khỏi kho.`}</Text>
+                : <Text type="supporting">Ví dụ: 1 thùng = 10 kg → nhập 2 thùng được 20 kg trong kho.</Text>;
+            })()}
           </VStack>
+          </Fold>
         ) : null}
-        <TextArea label="Mô tả" value={f.description} onChange={(v: string) => set("description", v)} />
+        <Fold narrow={narrow} title="Mô tả" open={!!f.description}><TextArea label="Mô tả" value={f.description} onChange={(v: string) => set("description", v)} /></Fold>
         <Button variant="ghost" label="Quản lý nhóm hàng…" onClick={onManageGroups} />
       </>}
     </SideSheet>

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { api, get } from "../api";
+import { ApiError, api, get } from "../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
 import { KpiRow, PageHeader } from "../components/list";
 import { toast } from "../components/toast";
@@ -54,6 +54,8 @@ function Importer({ kind }: { kind: Kind }) {
   const [done, setDone] = useState<Done | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
+  /** Lỗi cả file (quá số dòng, sai định dạng, quá dung lượng): hiện ngay dưới ô chọn file, vẫn giữ tên file. */
+  const [fileErr, setFileErr] = useState<{ name: string; msg: string; code: string } | null>(null);
 
   const send = (step: "preview" | "commit", f: File) => {
     const fd = new FormData();
@@ -61,19 +63,22 @@ function Importer({ kind }: { kind: Kind }) {
     fd.append("mode", mode);
     // N13: chọn cột được ghi đè khi cập nhật hàng đã có (bỏ trống = mọi cột có dữ liệu)
     if (kind === "products" && mode === "update" && overwrite.length < OVERWRITE_COLS.length) fd.append("overwrite", overwrite.join(","));
-    return api(`/imports/${kind}/${step}`, { method: "POST", body: fd, raw: step === "preview" });
+    return api(`/imports/${kind}/${step}`, { method: "POST", body: fd, raw: step === "preview", silent: step === "preview" });
   };
   const pick = async (f: File | undefined | null) => {
     if (!f) return;
-    setFile(f); setPv(null); setDone(null); setFilter("all"); setBusy(true);
+    setFile(f); setPv(null); setDone(null); setFilter("all"); setBusy(true); setFileErr(null);
     try {
       const r = (await send("preview", f)) as Preview;
       setPv(r);
       setFilter(r.summary.error ? "error" : "all");
       setMode("skip");
-    } catch { setFile(null); } finally { setBusy(false); if (input.current) input.current.value = ""; }
+    } catch (e) {
+      setFile(null);
+      setFileErr({ name: f.name, code: e instanceof ApiError ? e.code : "", msg: e instanceof ApiError ? e.message : "Không đọc được file" });
+    } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
-  const reset = () => { setFile(null); setPv(null); setDone(null); setFilter("all"); };
+  const reset = () => { setFile(null); setPv(null); setDone(null); setFilter("all"); setFileErr(null); };
   const willWrite = pv ? pv.summary.create + (mode === "update" ? pv.summary.exists : 0) : 0;
   const commit = async () => {
     if (!file) return;
@@ -111,13 +116,19 @@ function Importer({ kind }: { kind: Kind }) {
             <div className={"imp-drop" + (drag ? " drag" : "")} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
               onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}>
               <input ref={input} id="imp-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => pick(e.target.files?.[0])} data-testid="imp-file" />
-              <div style={{ fontWeight: 600 }}>{file ? file.name : "Kéo thả file vào đây hoặc bấm để chọn"}</div>
+              <div style={{ fontWeight: 600 }}>{file ? file.name : fileErr ? fileErr.name : "Kéo thả file vào đây hoặc bấm để chọn"}</div>
               <div className="small muted">{file ? `${(file.size / 1024).toFixed(0)} KB` : ".xlsx hoặc .csv (UTF-8) · tối đa 2 MB"}</div>
               <div className="row wrap" style={{ justifyContent: "center", marginTop: 8 }}>
                 <Button variant="soft" loading={busy && !pv} onClick={() => input.current?.click()}>{file ? "Chọn file khác" : "Chọn file"}</Button>
                 {file && <Button variant="ghost" onClick={reset}>Bỏ file</Button>}
               </div>
             </div>
+            {fileErr ? (
+              <Banner tone="danger">
+                <b>{fileErr.code === "too_many_rows" ? "File vượt giới hạn số dòng" : "Không dùng được file này"}</b>
+                <div>{fileErr.msg}. Không có gì được ghi vào hệ thống. Chọn file khác hoặc tải lại file mẫu ở Bước 1.</div>
+              </Banner>
+            ) : null}
             <Banner tone="info">Bước này chỉ kiểm tra, chưa ghi gì vào hệ thống. Tồn kho không được nhập ở đây — tồn đầu kỳ nhập qua phiếu nhập kho để có lô, hạn dùng và giá vốn.</Banner>
           </div>
         </Card>

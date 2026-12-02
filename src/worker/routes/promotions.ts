@@ -179,6 +179,8 @@ const clearanceBody = z.object({
   lotIds: z.array(z.number().int().positive()).min(1).max(100),
   pctBp: z.number().int().min(1).max(9000),
   endsAt: z.string().min(8).max(40).optional(),
+  /** Kênh áp dụng: mặc định cả quầy và online. Quầy = POS, online = website. */
+  channels: z.array(z.enum(["pos", "online"])).min(1).default(["pos", "online"]),
   overrideMargin: z.boolean().default(false),
   reason: z.string().trim().max(200).optional(),
 });
@@ -203,12 +205,16 @@ promotionRoutes.post("/promotions/clearance", requirePerm("promotions.write"), a
   const seeCost = can(u.role, "prices.view_cost");
   const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
   const blocked: Record<string, unknown>[] = [];
+  const channelList = [...new Set(b.channels)];
   for (const pid of productIds) {
     const name = usable.find((l) => l.product_id === pid)!.name;
     const avg = await currentAvgCost(db, pid);
     if (avg == null) continue;
-    let sell: number;
-    try { sell = (await resolvePrice(db, pid, { channel: "pos" })).unitPrice; } catch { continue; }
+    // Kênh nào cũng phải giữ biên: lấy giá bán thấp nhất trong các kênh được chọn.
+    const sells: number[] = [];
+    for (const ch of channelList) { try { sells.push((await resolvePrice(db, pid, { channel: ch })).unitPrice); } catch { /* kênh chưa có giá */ } }
+    if (!sells.length) continue;
+    const sell = Math.min(...sells);
     const after = Math.round((sell * (10000 - b.pctBp)) / 10000);
     const minPrice = minBp > 0 ? Math.ceil((avg * (10000 + minBp)) / 10000) : avg + 1;
     if (after <= avg || after < minPrice) blocked.push({ productId: pid, name, priceAfter: after, ...(seeCost ? { avgCost: avg, minPrice } : {}) });
@@ -228,10 +234,10 @@ promotionRoutes.post("/promotions/clearance", requirePerm("promotions.write"), a
   await db.batch([
     db.prepare(
       `INSERT INTO promotions(code, name, kind, channels, value_bp, value_amount, min_order, max_discount, starts_at, ends_at, requires_voucher, stackable, priority, status, created_by)
-       VALUES (?,?,'percent','pos,online',?,NULL,0,NULL,?,?,0,0,0,'draft',?)`,
-    ).bind(code, name, b.pctBp, now, endsAt, u.id),
+       VALUES (?,?,'percent',?,?,NULL,0,NULL,?,?,0,0,0,'draft',?)`,
+    ).bind(code, name, channelList.join(","), b.pctBp, now, endsAt, u.id),
     ...itemStmts(db, null, code, productIds.map((productId) => ({ productId }))),
-    auditStmt(c, { action: "promotion.create_clearance", entity: "promotion", entityId: code, after: { name, lotIds: ids, productIds, pctBp: b.pctBp, endsAt, overrideMargin: overridden }, reason: overridden ? b.reason : undefined }),
+    auditStmt(c, { action: "promotion.create_clearance", entity: "promotion", entityId: code, after: { name, lotIds: ids, productIds, pctBp: b.pctBp, endsAt, channels: channelList, overrideMargin: overridden }, reason: overridden ? b.reason : undefined }),
   ]);
   const row = await db.prepare(`SELECT id FROM promotions WHERE code = ?`).bind(code).first<{ id: number }>();
   const { p, items } = await loadPromo(db, row!.id);

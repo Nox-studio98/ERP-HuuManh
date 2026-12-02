@@ -19,6 +19,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Switch } from "@astryxdesign/core/Switch";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Camera, CheckCircle2, Search, ShieldAlert, Tag, Trash2 } from "lucide-react";
 import { ApiError, del, get, items, post } from "../../api";
@@ -27,7 +28,7 @@ import { useCan } from "../../store";
 import { useUnitMap } from "../../units";
 import { navigate } from "../../router";
 import { fmtDate, fmtDateTime, todayVN, unitLabel } from "../../format";
-import { Dot, Modal, Num, Stat, StatRow, dayBadge, nf, pctBp, useNarrow, vnd, type Group } from "./kit";
+import { Dot, Modal, Num, Stat, StatRow, StickyBar, dayBadge, nf, pctBp, useNarrow, vnd, type Group } from "./kit";
 import { groupOptions } from "./ProductForm";
 
 const SUGGEST: Record<string, { label: string; v: "error" | "warning" | "success" | "accent" }> = {
@@ -42,6 +43,7 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
   const [days, setDays] = useState("5"), [q, setQ] = useState("");
   const [d, setD] = useState<any>(null), [err, setErr] = useState(false), [rev, setRev] = useState(0);
   const [sel, setSel] = useState<Set<any>>(new Set()), [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false); // điện thoại: chế độ chọn nhiều
   const [dlg, setDlg] = useState<"quarantine" | "clearance" | null>(null);
   useEffect(() => {
     setD(null); setErr(false); setSel(new Set());
@@ -72,6 +74,13 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
       if (first) onOpenDoc(first);
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không lập được phiếu huỷ", "error"); } finally { setBusy(false); }
   };
+  const bulkButtons = (<>
+    <Button size="sm" variant="destructive" icon={<Icon icon={Trash2} />} label="Lập phiếu huỷ" isLoading={busy} isDisabled={!picked.length} onClick={() => makeWaste(picked)} />
+    <Button size="sm" icon={<Icon icon={ShieldAlert} />} label="Cách ly" isDisabled={!pickedActive.length} onClick={() => setDlg("quarantine")} />
+    {promoOk ? <Button size="sm" icon={<Icon icon={Tag} />} label="Tạo khuyến mãi xả" isDisabled={!pickedActive.length} onClick={() => setDlg("clearance")} /> : null}
+  </>);
+  const toggle = (id: number) => setSel((s0) => { const n = new Set([...s0].map(Number)); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allOn = rows.length > 0 && picked.length === rows.length;
   const sug = (l: any) => SUGGEST[l.suggestion] ?? SUGGEST.sell_first;
   return (
     <VStack gap={4}>
@@ -92,14 +101,19 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
           {d.kpi.expired > 0 ? <Banner status="error" title={`Có ${d.kpi.expired} lô đã hết hạn`} description="Chỉ được xuất bằng phiếu Huỷ hàng." endContent={writer ? <Button size="sm" label="Huỷ các lô hết hạn" isLoading={busy} onClick={() => makeWaste(rows.filter((l) => l.expired && l.status !== "quarantine"))} /> : undefined} container="section" collapsible={false} /> : null}
           {picked.length && !narrow ? (
             <HStack gap={2} vAlign="center" wrap="wrap"><Text weight="semibold">{`Đã chọn ${picked.length} lô`}</Text>
-              <Button size="sm" variant="destructive" icon={<Icon icon={Trash2} />} label="Lập phiếu huỷ" isLoading={busy} onClick={() => makeWaste(picked)} />
-              <Button size="sm" icon={<Icon icon={ShieldAlert} />} label="Cách ly" isDisabled={!pickedActive.length} onClick={() => setDlg("quarantine")} />
-              {promoOk ? <Button size="sm" icon={<Icon icon={Tag} />} label="Tạo khuyến mãi xả" isDisabled={!pickedActive.length} onClick={() => setDlg("clearance")} /> : null}
+              {bulkButtons}
               <Button size="sm" variant="ghost" label="Bỏ chọn" onClick={() => setSel(new Set())} /></HStack>
+          ) : null}
+          {narrow && writer ? (
+            <HStack gap={2} vAlign="center" hAlign="between">
+              <Text type="supporting">{picking ? "Chạm lô để chọn nhiều" : "Vuốt trái để huỷ từng lô"}</Text>
+              <Button size="sm" variant={picking ? "secondary" : "primary"} label={picking ? "Xong" : "Chọn"} onClick={() => { setPicking(!picking); setSel(new Set()); }} />
+            </HStack>
           ) : null}
           {narrow ? (
             <List hasDividers>{rows.map((l) => (
               <ListItem key={l.lotId} itemKey={String(l.lotId)} label={l.productName} description={<Text type="supporting" size="sm">{`${l.lotCode} · còn ${nf(l.qtyOnHandMilli / 1000)} · ${l.locationName}`}</Text>}
+                {...(picking ? { onClick: () => toggle(Number(l.lotId)), isSelected: sel.has(Number(l.lotId)), startContent: <CheckboxInput label={`Chọn lô ${l.lotCode}`} isLabelHidden value={sel.has(Number(l.lotId))} onChange={() => toggle(Number(l.lotId))} /> } : {})}
                 endContent={<VStack gap={0.5} hAlign="end">{l.status === "quarantine" ? <Dot variant="error" label="Cách ly" /> : dayBadge(l.daysLeft)}<Text type="supporting" size="xsm">{sug(l).label}</Text></VStack>}
                 swipe={writer && l.status !== "quarantine" ? createSwipe({ trailing: [{ id: "huy", label: "Xuất huỷ", icon: <Icon icon={Trash2} />, onActivate: () => makeWaste([l]), variant: "destructive" }] }) : undefined} />
             ))}</List>
@@ -116,6 +130,15 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
               { key: "act", header: "", width: pixel(100), renderCell: (l) => <Button size="sm" variant="ghost" label="Truy vết" onClick={() => navigate(`/inventory?trace=${encodeURIComponent(l.lotCode)}`)} /> },
             ]} />
           )}
+          {narrow && picking ? (
+            <StickyBar label="Thao tác với các lô đã chọn">
+              <HStack hAlign="between" vAlign="center" gap={2}>
+                <CheckboxInput label={picked.length ? `Đã chọn ${picked.length} lô` : "Chọn tất cả"} value={allOn ? true : picked.length ? "indeterminate" : false} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((l) => Number(l.lotId))))} />
+                <Button size="sm" variant="ghost" label="Bỏ chọn" isDisabled={!picked.length} onClick={() => setSel(new Set())} />
+              </HStack>
+              <HStack gap={2} wrap="wrap">{bulkButtons}</HStack>
+            </StickyBar>
+          ) : null}
         </>)}
       {dlg === "quarantine" ? <BulkQuarantineDialog lots={pickedActive} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setRev((x) => x + 1); }} /> : null}
       {dlg === "clearance" ? <ClearanceDialog lots={pickedActive} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setRev((x) => x + 1); }} /> : null}
@@ -156,6 +179,7 @@ function ClearanceDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () =
   const defEnd = earliest ? earliest.slice(0, 10) : undefined;
   const [pct, setPct] = useState<number | undefined>(20), [end, setEnd] = useState<string | undefined>(defEnd);
   const [override, setOverride] = useState(false), [reason, setReason] = useState("");
+  const [chan, setChan] = useState("both");
   const [blocked, setBlocked] = useState<any[] | null>(null), [msg, setMsg] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const products = new Set(lots.map((l) => l.productId)).size;
   const canOverride = can("prices.approve"), costOk = can("prices.view_cost");
@@ -163,7 +187,7 @@ function ClearanceDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () =
   const run = async () => {
     setBusy(true); setMsg(null);
     try {
-      const body: any = { lotIds: lots.map((l) => l.lotId), pctBp: Math.round((pct ?? 0) * 100), ...(end && end !== defEnd ? { endsAt: end } : {}), ...(override ? { overrideMargin: true, reason: reason.trim() } : {}) };
+      const body: any = { lotIds: lots.map((l) => l.lotId), pctBp: Math.round((pct ?? 0) * 100), channels: chan === "pos" ? ["pos"] : chan === "online" ? ["online"] : ["pos", "online"], ...(end && end !== defEnd ? { endsAt: end } : {}), ...(override ? { overrideMargin: true, reason: reason.trim() } : {}) };
       const p: any = await post("/promotions/clearance", body, { silent: true });
       const s: any = await post(`/promotions/${p.id}/submit`, {}, { silent: true });
       toast(s.status === "active" ? `Đã bật ${p.code}: giảm ${pct}% cho ${products} mặt hàng` : `Đã tạo ${p.code}, chờ quản lý duyệt`, "ok");
@@ -179,7 +203,11 @@ function ClearanceDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () =
         <NumberInput label="Giảm giá (%)" value={pct} onChange={(v: number | undefined) => { setPct(v); setBlocked(null); setMsg(null); }} min={1} max={90} width={160} />
         <DateInput label="Hết hạn khuyến mãi" value={end as never} onChange={(v) => setEnd(v as string | undefined)} min={todayVN() as never} />
       </HStack>
-      <Text type="supporting" size="sm">{earliest ? `Mặc định hết hạn theo HSD sớm nhất của lô chọn (${fmtDate(earliest)}). Khuyến mãi áp dụng tại quầy và online, gửi duyệt ngay sau khi tạo.` : "Các lô không có HSD, hãy chọn ngày hết hạn khuyến mãi."}</Text>
+      <Text weight="semibold">Áp dụng cho kênh</Text>
+      <SegmentedControl label="Áp dụng cho kênh" value={chan} onChange={(v) => { setChan(v); setBlocked(null); setMsg(null); }} layout="fill">
+        <SegmentedControlItem value="both" label="Cả hai" /><SegmentedControlItem value="pos" label="Quầy" /><SegmentedControlItem value="online" label="Online" />
+      </SegmentedControl>
+      <Text type="supporting" size="sm">{earliest ? `Mặc định hết hạn theo HSD sớm nhất của lô chọn (${fmtDate(earliest)}). Khuyến mãi gửi duyệt ngay sau khi tạo; chọn "Chỉ quầy" để giữ giá website, "Chỉ online" để giữ giá tại quầy.` : "Các lô không có HSD, hãy chọn ngày hết hạn khuyến mãi."}</Text>
       {msg ? <Banner status="error" title={msg} container="section" collapsible={false}
         description={blocked?.length ? blocked.slice(0, 5).map((b) => `${b.name}: giá sau giảm ${vnd(b.priceAfter)}${costOk && b.avgCost != null ? `, vốn ${vnd(b.avgCost)}` : ""}`).join(" · ") : undefined} /> : null}
       {blocked && canOverride ? (<>

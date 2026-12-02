@@ -180,6 +180,23 @@ tr.bad td { background: var(--warn-soft); }
   .sheet-back { background: none; }
 }
 
+/* Tem hàng hoá (hh/LabelDialog): khối in ẩn trên màn hình, ra đủ số tem theo khổ giấy khi in */
+.label-sheet { display: none; }
+@media print {
+  .print-area.label-sheet { display: grid; padding: 0; }
+  .print-area.label-sheet.paper-50x30 { width: 50mm; grid-template-columns: 1fr; }
+  .print-area.label-sheet.paper-72x22 { width: 72mm; grid-template-columns: 1fr; }
+  .print-area.label-sheet.paper-a4 { width: 190mm; grid-template-columns: repeat(5, 1fr); }
+  .label-sheet .label-card { box-sizing: border-box; overflow: hidden; break-inside: avoid; border: .2mm solid #bbb; border-radius: 0; padding: 1mm; font-size: 7pt; line-height: 1.15; }
+  .label-sheet.paper-50x30 .label-card { width: 50mm; height: 30mm; }
+  .label-sheet.paper-72x22 .label-card { width: 72mm; height: 22mm; }
+  .label-sheet.paper-a4 .label-card { height: 21.2mm; }
+  .label-sheet .label-card .nm { font-weight: 700; font-size: 8pt; }
+  .label-sheet .label-card .price { font-size: 10pt; }
+  .label-sheet .label-card .code { font-size: 7pt; letter-spacing: .04em; }
+  .label-sheet .label-card svg { height: 9mm; }
+}
+
 /* tinh chỉnh */
 .sidebar a { position: relative; }
 .sidebar .dot { position: static; margin-left: auto; }
