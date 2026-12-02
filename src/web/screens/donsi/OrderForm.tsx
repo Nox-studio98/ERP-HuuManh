@@ -8,7 +8,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
-import { ImageUp, FileText, ListPlus, Search } from "lucide-react";
+import { ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { todayVN, fmtDay } from "../../format";
 import { navigate } from "../../router";
@@ -276,6 +276,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
     window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f);
   }, []);
 
+  const themTab = () => { setTabs((a) => [...a, newTab({ date: t.date, customerId: t.customerId })]); setCur(tabs.length); };
   const reviewN = (x: Tab) => x.lines.filter((l) => l.review).length;
   const tabBar = (
     <div className="ds-tabs" role="tablist" aria-label="Các đơn đang soạn">
@@ -285,24 +286,25 @@ export default function OrderForm({ editId }: { editId?: number }) {
             {tabName(x, i)}
             {x.bulkTab ? <span className="n">{x.lines.length} hàng</span> : null}
             {reviewN(x) ? <span className="rev">{reviewN(x)} cần xem</span> : null}
-            {errs[x.key] ? <span className="rev" style={{ background: "var(--danger)", color: "var(--on-accent)" }}>lỗi</span> : null}
+            {errs[x.key] ? <span className="rev err">lỗi</span> : null}
           </button>
         </span>
       ))}
-      {!t.orderId && <button type="button" className="ds-plus" aria-label="Thêm đơn" title="Thêm đơn" onClick={() => { setTabs((a) => [...a, newTab({ date: t.date, customerId: t.customerId })]); setCur(tabs.length); }}>+</button>}
+      {!t.orderId && <button type="button" className="ds-plus" aria-label="Thêm đơn" title="Thêm đơn" onClick={themTab}>+</button>}
     </div>
   );
 
+  const foundList = (
+    <ul className="ds-found" aria-label="Kết quả tìm hàng">
+      {(found.data ?? []).map((p) => <li key={p.id}><button type="button" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span>{p.sku ? <span className="muted"> · {p.sku}</span> : null}</button></li>)}
+    </ul>
+  );
   const tools = nho ? null : (
     <div className="ds-tools">
       <label className="ds-search"><Search size={16} aria-hidden="true" />
         <input aria-label="Tìm hàng" placeholder="Gõ mã hoặc tên hàng (F2)" value={tim} onChange={(e) => setTim(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && found.data?.[0]) { e.preventDefault(); void addProduct(found.data[0]); setTim(""); } if (e.key === "Escape") setTim(""); }} />
-        {tim.trim() && (found.data ?? []).length > 0 && (
-          <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
-            {found.data!.map((p) => <li key={p.id}><button type="button" role="option" aria-selected="false" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span><span className="muted">{p.sku ?? ""}</span></button></li>)}
-          </ul>
-        )}
+        {tim.trim() && (found.data ?? []).length > 0 && foundList}
       </label>
       <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}><ListPlus size={15} aria-hidden="true" />Chọn nhiều</button>
       <button type="button" className="ds-bbtn" onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)}><ImageUp size={15} aria-hidden="true" /><span className="full">Nhập từ ảnh · Zalo · Excel</span><span className="short">Ảnh · Zalo · Excel</span></button>
@@ -310,20 +312,23 @@ export default function OrderForm({ editId }: { editId?: number }) {
     </div>
   );
 
+  /** Nút ≡ trên thanh xanh mở ngăn kéo điều hướng của khung ứng dụng (thanh đầu chung bị ẩn trên màn này ở điện thoại). */
+  const moDieuHuong = () => document.querySelector<HTMLButtonElement>('.astryx-app-shell-header button[aria-label="Mở điều hướng"]')?.click();
   const mobileHead = nho ? (
     <>
       <div className="ds-mhead">
+        <button type="button" className="ds-ham" aria-label="Mở điều hướng" onClick={moDieuHuong}><Menu size={22} aria-hidden="true" /></button>
         <b>{t.orderId ? "Sửa đơn sỉ" : "Đơn sỉ mới"}</b>
         <button type="button" className="ds-ghostwhite" onClick={() => setMenu(true)}>Nhập nhanh</button>
       </div>
+      <button type="button" className="ds-mcust" aria-expanded={moRong || !t.customerId} aria-label={`Khách và giao hàng: ${cust?.name ?? "chưa chọn khách"}. Bấm để ${moRong ? "thu gọn" : "sửa"}`} onClick={() => setMoRong(!moRong)}>
+        <b>{cust?.name ?? "Chọn khách sỉ"}{t.branch ? ` · ${t.branch}` : ""}</b>
+        <span>Giao {fmtDay(t.date).slice(0, 5)}{t.window ? ` · ${t.window}` : ""}{pls.data ? ` · ${pls.data}` : ""}</span>
+      </button>
       <div className="ds-mrow">
-        <label className="ds-search"><Search size={16} aria-hidden="true" />
+        <label className="ds-search"><Search size={18} aria-hidden="true" />
           <input aria-label="Tìm hàng" placeholder="Tìm hàng để thêm" value={tim} onChange={(e) => setTim(e.target.value)} />
-          {tim.trim() && (found.data ?? []).length > 0 && (
-            <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
-              {found.data!.map((p) => <li key={p.id}><button type="button" role="option" aria-selected="false" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span><span className="muted">{p.sku ?? ""}</span></button></li>)}
-            </ul>
-          )}
+          {tim.trim() && (found.data ?? []).length > 0 && foundList}
         </label>
         <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}>Chọn nhiều</button>
       </div>
@@ -372,7 +377,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   );
 
   const mfoot = nho ? (
-    <div className="ds-mfoot">
+    <section className="ds-mfoot" aria-label="Tổng và lưu đơn">
       <div className="row1">
         <span>{cp ? `Nợ ${tr((cp.balance ?? 0) + (cp.openOrders ?? 0))} + ${soDon > 1 ? `${soDon} đơn` : "đơn này"}${cp.creditLimit ? ` / hạn mức ${tr(cp.creditLimit)}` : ""}` : "Chọn khách để xem công nợ"}</span>
         {cp ? <span className={vuot ? "bad" : "ok"}>{vuot ? (cp.overBy > 0 ? "Vượt hạn mức" : "Có nợ quá hạn") : "Trong hạn mức"}</span> : null}
@@ -380,28 +385,24 @@ export default function OrderForm({ editId }: { editId?: number }) {
       <div className="row2"><b>Tổng cộng (gồm VAT)</b><b className="ds-total">{n3(so.total)}</b></div>
       <div className="ds-actions">
         {multi ? (
-          <><Button label="Lưu tab này" size="lg" onClick={() => luu(false)} isDisabled={busy} width="100%" /><span className="ds-save"><Button label="Lưu tất cả" size="lg" variant="primary" onClick={luuTatCa} isDisabled={busy} width="100%" /></span></>
+          <><Button label="Lưu tab này" size="lg" onClick={() => luu(false)} isDisabled={busy} width="100%" /><span className="ds-save"><Button label={`Lưu tất cả (${tabs.length})`} aria-label={allLabel} size="lg" variant="primary" onClick={luuTatCa} isDisabled={busy} width="100%" /></span></>
         ) : (
           <>{(!t.orderId || t.status === "draft") && <Button label="Lưu nháp" size="lg" onClick={() => luu(true)} isDisabled={busy} width="100%" />}<span className="ds-save"><Button label={t.orderId && t.status !== "draft" ? "Lưu thay đổi" : "Lưu và giữ hàng"} size="lg" variant="primary" onClick={luuChinh} isDisabled={busy} width="100%" /></span></>
         )}
       </div>
-    </div>
+    </section>
   ) : null;
 
   return (
     <div className="ds-root">
       <div className="ds-inner">
         <header className="ds-bar">
-          {nho ? <div style={{ width: "100%" }}>{mobileHead}</div> : tools}
-          {tabBar}
+          {nho ? mobileHead : tools}
+          {!nho || tabs.length > 1 ? tabBar : null}
         </header>
         <div className="ds-body">
           {nho ? (
             <>
-              <section className="ds-msum" aria-label="Khách và giao hàng">
-                <div className="row"><b>{cust?.name ?? "Chưa chọn khách"}{t.branch ? ` · ${t.branch}` : ""}</b><Button label={moRong || !t.customerId ? "Thu gọn" : "Sửa"} size="sm" variant="ghost" onClick={() => setMoRong(!moRong)} /></div>
-                <span>Giao {fmtDay(t.date).slice(0, 5)}{t.window ? ` · ${t.window}` : ""}{pls.data ? ` · ${pls.data}` : ""}</span>
-              </section>
               {moRong || !t.customerId ? deliv : null}
               {left}
               {vuot ? credit : null}
@@ -430,6 +431,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
           <VStack gap={2}>
             <Button label="Nhập từ ảnh · Zalo · Excel" icon={<ImageUp size={16} />} onClick={() => { setMenu(false); navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`); }} />
             <Button label="Từ báo giá · đơn cũ · đơn lặp" icon={<FileText size={16} />} onClick={() => { setMenu(false); setNguon(true); }} />
+            {!t.orderId ? <Button label="Thêm đơn cho chi nhánh khác" icon={<Plus size={16} />} onClick={() => { setMenu(false); themTab(); }} /> : null}
           </VStack>
         </BottomSheet>
       )}

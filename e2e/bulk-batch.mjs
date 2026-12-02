@@ -110,6 +110,7 @@ try {
   await d.page.waitForURL(/\/b2b-orders\/bulk(\?|$)/);
   await pickCustomer(d.page);
   await d.page.getByRole("button", { name: "Ảnh bảng" }).click();
+  await d.page.getByText("Kéo ảnh bảng vào đây").waitFor({ timeout: 8000 }).catch(() => {}); // chờ trạng thái AI tải xong
   assert(await d.page.getByText("Kéo ảnh bảng vào đây").isVisible(), "nguồn \"Ảnh bảng\" hiện vùng tải ảnh");
   await d.page.getByRole("button", { name: "Dán từ Excel" }).click();
   await d.page.getByLabel("Bảng dán từ Excel").fill(TSV);
