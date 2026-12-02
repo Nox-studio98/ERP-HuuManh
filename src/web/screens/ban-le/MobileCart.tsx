@@ -174,3 +174,23 @@ function LineEditor({ l, up, gross, tare, patch, onRemove, onWeigh, onClose }: {
     </VStack>
   );
 }
+
+/** Điện thoại: vừa chạm hàng cân ở màn chọn hàng → mở sẵn bảng gõ khối lượng của dòng vừa vào giỏ (không thêm bước). */
+export function QuickWeightSheet({ l, up, onQty, onRemove, onClose }: { l: MCartLine; up: number; onQty: (n: number) => void; onRemove: () => void; onClose: () => void }) {
+  return (
+    <BottomSheet isOpen onOpenChange={(v) => { if (!v) onClose(); }} label={`Khối lượng ${l.product.name}`} height="hug">
+      <VStack gap={3} data-testid="m-weight-quick">
+        <VStack gap={0}>
+          <Heading level={3}>{l.product.name}</Heading>
+          <Text type="supporting" color="secondary">{up > 0 ? `${money(up)}/${unitLabel(l.unit)}` : "Chưa có giá"}</Text>
+        </VStack>
+        <NumberInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} min={0.001} step={0.1} hasAutoFocus formatValue={numVi} onChange={(n) => onQty(Math.round(n * 1000) / 1000)} onEnter={onClose} />
+        <HStack hAlign="between"><Text color="secondary">Thành tiền</Text><Text weight="semibold" hasTabularNumbers>{money(Math.round(l.qty * up) - l.discount)}</Text></HStack>
+        <HStack gap={2}>
+          <Button label="Xoá dòng" variant="destructive" width="100%" onClick={onRemove} />
+          <Button label="Xong" variant="primary" width="100%" onClick={onClose} />
+        </HStack>
+      </VStack>
+    </BottomSheet>
+  );
+}
