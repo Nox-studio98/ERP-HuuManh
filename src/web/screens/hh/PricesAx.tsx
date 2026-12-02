@@ -55,7 +55,7 @@ export default function PricesAx() {
       <LayoutContent padding={0}>
         <VStack gap={4} padding={4}>
           {tab === "setup" ? <PriceSetup /> : null}
-          {tab === "compare" ? <Compare lists={lists} canCost={can("prices.view_cost")} canWrite={can("prices.write")} /> : null}
+          {tab === "compare" ? <Compare lists={lists} canCost={can("prices.view_cost")} canWrite={can("prices.setup")} /> : null}
           {tab === "history" ? <History /> : null}
         </VStack>
       </LayoutContent>
@@ -135,7 +135,7 @@ function CellEdit({ p, list, onClose, onDone }: { p: any; list: any; canOverride
   const [v, setV] = useState<number | undefined>(p.prices[list.id]), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [blocked, setBlocked] = useState<any>(null);
   const run = async (override: boolean) => {
     setBusy(true);
-    try { const r: any = await post("/prices/bulk", { priceListId: list.id, items: [{ productId: p.productId, unitPrice: v }], note: note || undefined, ...(override ? { overrideMargin: true } : {}) }, { silent: true }); toast(r.status === "pending_approval" ? "Đã gửi duyệt giá" : "Đã đổi giá", "ok"); onDone(); }
+    try { const r: any = await post("/price-setup/cells", { priceListId: list.id, items: [{ productId: p.productId, unitPrice: v }], note: note || undefined, ...(override ? { overrideMargin: true } : {}) }, { silent: true }); toast(r.status === "pending_approval" ? "Đã gửi duyệt giá" : "Đã đổi giá", "ok"); onDone(); }
     catch (e) { if (e instanceof ApiError && e.code === "below_min_margin") setBlocked(e.details); else toast(e instanceof ApiError ? e.message : "Không đổi được", "error"); } finally { setBusy(false); }
   };
   return (

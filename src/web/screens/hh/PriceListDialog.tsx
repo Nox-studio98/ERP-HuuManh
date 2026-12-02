@@ -69,6 +69,26 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
   const [scopeGroup, setScopeGroup] = useState(!!pl?.customerGroupId), [scopeChannel, setScopeChannel] = useState((pl?.channel ?? "all") !== "all");
   const [showSched, setShowSched] = useState(hasSch || !!pl?.validFrom), [showFormula, setShowFormula] = useState(!!baseStr);
   useEffect(() => { get("/customer-groups", undefined, { silent: true }).then((r) => setGroups(items<any>(r))).catch(() => {}); }, []);
+  const [full, setFull] = useState<PriceList[]>([]);
+  useEffect(() => { get("/price-lists", undefined, { silent: true }).then((r) => setFull(items<PriceList>(r))).catch(() => {}); }, []);
+  // Cảnh báo (không chặn): nhóm khách đã thuộc bảng giá khác đang áp dụng, trùng kênh và khung giờ
+  const overlaps = (a: NonNullable<PriceList["schedule"]>, b: NonNullable<PriceList["schedule"]> | null | undefined) => {
+    if (!b) return true;
+    const wa = a.windows ?? [], wb = b.windows ?? [];
+    if (wa.length && wb.length && !wa.some((x) => wb.some((y) => x.from < y.to && y.from < x.to))) return false;
+    if (a.weekdays?.length && b.weekdays?.length && !a.weekdays.some((d) => b.weekdays!.includes(d))) return false;
+    return true;
+  };
+  const groupClash = scopeGroup && f.groupId ? full.filter((o) => {
+    if (o.id === pl?.id || !o.active || String(o.customerGroupId ?? "") !== f.groupId) return false;
+    const ch = scopeChannel ? f.channel : "all";
+    if (ch !== "all" && o.channel !== "all" && o.channel !== ch) return false;
+    if (f.from && o.validTo && o.validTo < f.from) return false;
+    if (f.to && o.validFrom && o.validFrom > f.to) return false;
+    const mine = { months: f.months.map(Number), monthDays: f.monthDays.map(Number), weekdays: f.weekdays.map(Number), windows: f.allDay ? [] : f.windows };
+    if (mine.months.length && o.schedule?.months?.length && !mine.months.some((m) => o.schedule!.months!.includes(m))) return false;
+    return overlaps(mine, o.schedule);
+  }) : [];
   useEffect(() => {
     if (f.kind !== "customer") return;
     const t = setTimeout(() => get("/customers", { q: cq.trim(), limit: 20 }, { silent: true }).then((r) => setCusts(items<any>(r))).catch(() => {}), 250);
@@ -205,6 +225,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
         <Block title="Nhóm khách hàng">
           <RadioList label="Nhóm khách hàng" isLabelHidden value={scopeGroup ? "some" : "all"} onChange={(v: string) => { setScopeGroup(v === "some"); if (v === "all") set({ groupId: null }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Nhóm khách hàng cụ thể" /></RadioList>
           {scopeGroup ? <Selector label="Nhóm khách hàng" hasClear value={f.groupId} onChange={(v: string | null) => set({ groupId: v })} placeholder="Chọn nhóm khách" options={groups.map((g) => ({ value: String(g.id), label: g.name }))} /> : null}
+          {groupClash.length ? <Banner status="warning" container="section" collapsible={false} title="Nhóm khách này đã có bảng giá khác đang áp dụng" description={`${groupClash.map((o) => o.name).join(", ")} cũng áp cho nhóm này vào cùng kênh và khung giờ. Bảng có ưu tiên cao hơn sẽ thắng; nên để mỗi nhóm khách một bảng giá.`} /> : null}
         </Block>
         <Block title="Kênh bán">
           <RadioList label="Kênh bán" isLabelHidden value={scopeChannel ? "some" : "all"} onChange={(v: string) => { setScopeChannel(v === "some"); if (v === "all") set({ channel: "all" }); else set({ channel: f.channel === "all" ? "pos" : f.channel }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Kênh bán cụ thể" /></RadioList>

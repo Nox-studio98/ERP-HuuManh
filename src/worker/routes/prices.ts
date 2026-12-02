@@ -96,7 +96,7 @@ async function checkListCustomer(db: D1Database, kind: string, customerId: numbe
   }
 }
 
-priceRoutes.post("/price-lists", requirePerm("prices.write"), async (c) => {
+priceRoutes.post("/price-lists", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const b = await parseBody(c, z.object({ ...listFields, ...formulaFields }));
   if (b.formulaBase && b.formulaBase !== "list" && !can(c.get("user").role, "prices.view_cost")) throw forbidden("cost_forbidden", "Công thức theo giá vốn cần quyền xem giá vốn");
@@ -112,7 +112,7 @@ priceRoutes.post("/price-lists", requirePerm("prices.write"), async (c) => {
   return c.json(listOut(row), 201);
 });
 
-priceRoutes.put("/price-lists/:id", requirePerm("prices.write"), async (c) => {
+priceRoutes.put("/price-lists/:id", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id) || id <= 0) throw notFound("price_list_not_found", "Không tìm thấy bảng giá");
@@ -455,7 +455,7 @@ priceRoutes.post("/prices/formula-preview", requirePerm("prices.write"), async (
 });
 
 /** Áp công thức của bảng giá con (đi qua applyBulkPrices: lịch sử giá, duyệt, chặn biên tối thiểu). */
-priceRoutes.post("/price-lists/:id/apply-formula", requirePerm("prices.write"), async (c) => {
+priceRoutes.post("/price-lists/:id/apply-formula", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await db.prepare(`SELECT * FROM price_lists WHERE id = ?`).bind(id).first<ListRow>();

@@ -363,7 +363,7 @@ describe("N10/N11/N12 bảng giá công thức + biên tối thiểu + so sánh"
     const p2 = await mkProduct();
     await mkLot(p2.id, { cost: 118000 });
     await api("owner", "POST", `${V}/prices/bulk`, { priceListId: 1, items: [{ productId: p1.id, unitPrice: 100000 }, { productId: p2.id, unitPrice: 150000 }] });
-    const sub = await api("manager", "POST", `${V}/price-lists`, { name: uid("Sỉ -10%"), channel: "b2b", kind: "group", priority: 5, customerGroupId: 2, baseListId: 1, formulaPctBp: -1000, roundTo: 1000, roundMode: "down", autoFollow: true, fillMissing: true });
+    const sub = await api("owner", "POST", `${V}/price-lists`, { name: uid("Sỉ -10%"), channel: "b2b", kind: "group", priority: 5, customerGroupId: 2, baseListId: 1, formulaPctBp: -1000, roundTo: 1000, roundMode: "down", autoFollow: true, fillMissing: true });
     expect(sub.status, JSON.stringify(sub.body)).toBe(201);
     expect(sub.body).toMatchObject({ baseListId: 1, formulaPctBp: -1000, roundTo: 1000, autoFollow: true, fillMissing: true });
     const prev = await api("manager", "POST", `${V}/prices/formula-preview`, { priceListId: sub.body.id, productIds: [p1.id, p2.id] });
@@ -373,7 +373,7 @@ describe("N10/N11/N12 bảng giá công thức + biên tối thiểu + so sánh"
     expect(r1).toMatchObject({ basePrice: 100000, unitPrice: 90000, warnings: [] });
     expect(r2).toMatchObject({ basePrice: 150000, unitPrice: 135000, avgCost: 118000 });
     // áp
-    const ap = await api("manager", "POST", `${V}/price-lists/${sub.body.id}/apply-formula`, { productIds: [p1.id, p2.id] });
+    const ap = await api("owner", "POST", `${V}/price-lists/${sub.body.id}/apply-formula`, { productIds: [p1.id, p2.id] });
     expect(ap.status, JSON.stringify(ap.body)).toBe(201);
     const cur = async (pid: number) => (await db().prepare(`SELECT unit_price FROM prices WHERE price_list_id = ? AND product_id = ? AND status='active' AND effective_to IS NULL`).bind(sub.body.id, pid).first<any>())?.unit_price;
     expect(await cur(p1.id)).toBe(90000);
@@ -389,10 +389,10 @@ describe("N10/N11/N12 bảng giá công thức + biên tối thiểu + so sánh"
     await api("owner", "POST", `${V}/prices/bulk`, { priceListId: 1, items: [{ productId: p2.id, unitPrice: 130000 }], overrideMargin: true, note: "test" });
     expect(await cur(p2.id)).toBe(135000); // 117.000 ≤ vốn 118.000 → giữ giá cũ của bảng con
     // vòng lặp
-    const loop = await api("manager", "PUT", `${V}/price-lists/1`, { name: "Giá chung", channel: "all", kind: "base", priority: 0, active: true, version: (await api("manager", "GET", `${V}/price-lists`)).body.items.find((x: any) => x.id === 1).version, baseListId: sub.body.id });
+    const loop = await api("owner", "PUT", `${V}/price-lists/1`, { name: "Giá chung", channel: "all", kind: "base", priority: 0, active: true, version: (await api("manager", "GET", `${V}/price-lists`)).body.items.find((x: any) => x.id === 1).version, baseListId: sub.body.id });
     expect(loop.status).toBe(422);
     expect(loop.body.error.code).toBe("price_list_cycle");
-    expect((await api("manager", "POST", `${V}/price-lists`, { name: uid("x"), channel: "all", kind: "group", priority: 1, customerGroupId: 2, autoFollow: true })).status).toBe(422);
+    expect((await api("owner", "POST", `${V}/price-lists`, { name: uid("x"), channel: "all", kind: "group", priority: 1, customerGroupId: 2, autoFollow: true })).status).toBe(422);
   });
 
   it("so sánh nhiều bảng giá + rà giá ≤ giá vốn; ẩn vốn với người không có quyền", async () => {

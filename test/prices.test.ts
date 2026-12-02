@@ -103,8 +103,8 @@ describe("price lists & bulk", () => {
   it("quote picks the higher-priority list, respects channel and customer group", async () => {
     const pid = await mkProduct("GIA-5");
     await api("manager", "POST", `${V}/prices/bulk`, { priceListId: 1, items: [{ productId: pid, unitPrice: 60000 }] });
-    const promo = await api("manager", "POST", `${V}/price-lists`, { name: "KM cuối tuần", channel: "pos", kind: "promo", priority: 20 });
-    const si = await api("manager", "POST", `${V}/price-lists`, { name: "Sỉ 1", channel: "all", kind: "group", priority: 10, customerGroupId: 2 });
+    const promo = await api("owner", "POST", `${V}/price-lists`, { name: "KM cuối tuần", channel: "pos", kind: "promo", priority: 20 });
+    const si = await api("owner", "POST", `${V}/price-lists`, { name: "Sỉ 1", channel: "all", kind: "group", priority: 10, customerGroupId: 2 });
     expect(promo.status).toBe(201);
     await api("manager", "POST", `${V}/prices/bulk`, { priceListId: si.body.id, items: [{ productId: pid, unitPrice: 50000 }] });
     const q1 = await api("cashier", "GET", `${V}/prices/quote?productId=${pid}&channel=pos`);

@@ -231,7 +231,7 @@ export default function ProductsAx() {
         </HStack>
         <HStack gap={2} wrap="wrap">
           {can("products.write") ? <Button size="sm" label="Đổi nhóm" icon={<Icon icon={FolderInput} />} onClick={() => setDlg({ kind: "bulkGroup" })} /> : null}
-          {can("prices.write") ? <Button size="sm" label="Đặt giá" icon={<Icon icon={Tag} />} onClick={() => navigate(`/prices?ids=${selIds.join(",")}`)} /> : null}
+          {can("prices.setup") ? <Button size="sm" label="Đặt giá" icon={<Icon icon={Tag} />} onClick={() => navigate(`/prices?ids=${selIds.join(",")}`)} /> : null}
           <Button size="sm" label="In tem" icon={<Icon icon={Printer} />} isDisabled={selRows.some((r) => r.kind === "service")} onClick={() => setDlg({ kind: "label" })} />
           {can("purchasing.view") ? <Button size="sm" label="Tạo đơn đặt NCC" icon={<Icon icon={ShoppingBasket} />} onClick={() => setDlg({ kind: "poPlan" })} /> : null}
           {can("products.export") ? <Button size="sm" label="Xuất file" icon={<Icon icon={Download} />} onClick={() => setDlg({ kind: "export" })} /> : null}

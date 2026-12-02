@@ -13,20 +13,20 @@ beforeAll(async () => {
 
 describe("PUT /price-lists/:id", () => {
   it("quản lý sửa bảng giá + audit; thu ngân bị chặn; 404; validate", async () => {
-    const c = await api("manager", "POST", `${V}/price-lists`, { name: "KM G2", channel: "pos", kind: "promo", priority: 5 });
+    const c = await api("owner", "POST", `${V}/price-lists`, { name: "KM G2", channel: "pos", kind: "promo", priority: 5 });
     expect(c.status).toBe(201);
     const body = { name: "KM G2 sửa", channel: "online", kind: "group", priority: 30, customerGroupId: 2, active: false, version: c.body.version };
-    const u = await api("manager", "PUT", `${V}/price-lists/${c.body.id}`, body);
+    const u = await api("owner", "PUT", `${V}/price-lists/${c.body.id}`, body);
     expect(u.status).toBe(200);
     expect(u.body).toMatchObject({ name: "KM G2 sửa", channel: "online", kind: "group", priority: 30, customerGroupId: 2, active: false });
     const a = await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action='price_list.update' AND entity_id=?`).bind(String(c.body.id)).first<{ n: number }>();
     expect(a!.n).toBe(1);
     expect((await api("cashier", "PUT", `${V}/price-lists/${c.body.id}`, body)).status).toBe(403);
-    expect((await api("manager", "PUT", `${V}/price-lists/99999`, body)).status).toBe(404);
-    expect((await api("manager", "PUT", `${V}/price-lists/${c.body.id}`, { ...body, priority: -1 })).status).toBe(422);
+    expect((await api("owner", "PUT", `${V}/price-lists/99999`, body)).status).toBe(404);
+    expect((await api("owner", "PUT", `${V}/price-lists/${c.body.id}`, { ...body, priority: -1 })).status).toBe(422);
   });
   it("không cho tắt bảng giá nền cuối cùng", async () => {
-    const r = await api("manager", "PUT", `${V}/price-lists/1`, { name: "Giá chung", channel: "all", kind: "base", priority: 0, active: false, version: 1 });
+    const r = await api("owner", "PUT", `${V}/price-lists/1`, { name: "Giá chung", channel: "all", kind: "base", priority: 0, active: false, version: 1 });
     expect(r.status).toBe(409);
   });
 });

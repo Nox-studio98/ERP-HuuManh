@@ -8,10 +8,11 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { FileInput } from "@astryxdesign/core/FileInput";
+import { Popover } from "@astryxdesign/core/Popover";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Download } from "lucide-react";
+import { Calculator, Download } from "lucide-react";
 import { ApiError, post, upload } from "../../api";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
@@ -24,11 +25,11 @@ const ROUND = [{ value: "0", label: "Không làm tròn" }, { value: "10", label:
 const skipText = (sk: any[]) => (sk?.length ? ` Bỏ qua ${sk.length} giá vì thấp hơn biên lãi tối thiểu.` : "");
 
 /** "Đặt giá theo công thức": Giá mới = [Giá hiện tại | Giá vốn | Giá nhập cuối | bảng giá khác] ± số tiền / %. */
-export function FormulaDialog({ list, lists, canCost, pageProductIds, onClose, onDone }: { list: PriceList; lists: PriceList[]; canCost: boolean; pageProductIds: number[]; onClose: () => void; onDone: () => void }) {
+export function FormulaDialog({ list, lists, canCost, pageProductIds, onlyProducts, onClose, onDone }: { list: PriceList; lists: PriceList[]; canCost: boolean; pageProductIds: number[]; /** chỉ áp cho các hàng này (công thức tại ô) */ onlyProducts?: number[]; onClose: () => void; onDone: () => void }) {
   const [base, setBase] = useState("current"), [sign, setSign] = useState("+"), [unit, setUnit] = useState("pct"), [amount, setAmount] = useState(10), [round, setRound] = useState("0");
-  const [all, setAll] = useState(true), [busy, setBusy] = useState(false), [pv, setPv] = useState<{ count: number; items: any[] } | null>(null), [err, setErr] = useState<string | null>(null);
+  const [all, setAll] = useState(!onlyProducts), [busy, setBusy] = useState(false), [pv, setPv] = useState<{ count: number; items: any[] } | null>(null), [err, setErr] = useState<string | null>(null);
   const spec = () => ({ base: base === "current" || base === "cost" || base === "last_cost" ? base : "list", ...(/^\d+$/.test(base) ? { baseListId: Number(base) } : {}), sign, amount: amount || 0, unit, roundTo: Number(round), roundMode: "nearest" });
-  const scopeBody = () => (all ? { allInList: true } : { productIds: pageProductIds });
+  const scopeBody = () => (all ? { allInList: true } : { productIds: onlyProducts ?? pageProductIds });
   useEffect(() => {
     setErr(null);
     const t = setTimeout(() => post("/price-lists/" + list.id + "/formula-set", { spec: spec(), ...scopeBody(), preview: true }, { silent: true }).then(setPv).catch((e) => { setPv(null); setErr(e instanceof ApiError ? e.message : "Không xem trước được"); }), 300);
@@ -55,7 +56,7 @@ export function FormulaDialog({ list, lists, canCost, pageProductIds, onClose, o
         <SegmentedControl label="Đơn vị" value={unit} onChange={setUnit}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
       </HStack>
       <Selector label="Làm tròn đến hàng" value={round} onChange={(v: string) => setRound(v)} options={ROUND} />
-      <CheckboxInput label={all ? "Áp dụng công thức cho mọi hàng hóa đang có trong bảng giá" : `Chỉ áp dụng cho ${pageProductIds.length} hàng đang hiển thị`} value={all} onChange={setAll} />
+      {onlyProducts ? null : <CheckboxInput label={all ? "Áp dụng công thức cho mọi hàng hóa đang có trong bảng giá" : `Chỉ áp dụng cho ${pageProductIds.length} hàng đang hiển thị`} value={all} onChange={setAll} />}
       {err ? <Banner status="error" title={err} container="section" collapsible={false} /> : pv ? <Text type="supporting" size="sm">{pv.count} giá sẽ được đặt{first ? `. Ví dụ: ${vnd(first.basePrice)} → ${vnd(first.unitPrice)}` : ""}. Giá thấp hơn biên lãi tối thiểu bị bỏ qua.</Text> : null}
     </Modal>
   );
@@ -121,5 +122,46 @@ export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone:
         </VStack>
       ) : null}
     </Modal>
+  );
+}
+
+/** Công thức tại ô (như KiotViet "Hoặc sử dụng Công thức"): nút ƒ cạnh ô → Giá mới = [nền] ± số, xem trước, áp đúng hàng đó. */
+export function CellFormula({ list, lists, canCost, productId, name, onDone }: { list: PriceList; lists: PriceList[]; canCost: boolean; productId: number; name: string; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [base, setBase] = useState("current"), [sign, setSign] = useState("+"), [unit, setUnit] = useState("pct"), [amount, setAmount] = useState(10);
+  const [pv, setPv] = useState<any>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const spec = () => ({ base: base === "current" || base === "cost" || base === "last_cost" ? base : "list", ...(/^\d+$/.test(base) ? { baseListId: Number(base) } : {}), sign, amount: amount || 0, unit });
+  useEffect(() => {
+    if (!open) return;
+    setErr(null);
+    const t = setTimeout(() => post(`/price-lists/${list.id}/formula-set`, { spec: spec(), productIds: [productId], preview: true }, { silent: true }).then(setPv).catch((e) => { setPv(null); setErr(e instanceof ApiError ? e.message : "Không tính được"); }), 250);
+    return () => clearTimeout(t);
+  }, [open, base, sign, unit, amount]); // eslint-disable-line
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r: any = await post(`/price-lists/${list.id}/formula-set`, { spec: spec(), productIds: [productId] }, { silent: true });
+      toast(r.status === "pending_approval" ? "Đã gửi duyệt giá" : r.applied ? "Đã đặt giá theo công thức" : "Giá thấp hơn biên lãi tối thiểu nên không áp dụng", r.applied || r.status === "pending_approval" ? "ok" : "error");
+      setOpen(false); onDone();
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Không áp dụng được"); } finally { setBusy(false); }
+  };
+  const opts = [{ value: "current", label: "Giá hiện tại" }, ...(canCost ? [{ value: "cost", label: "Giá vốn" }, { value: "last_cost", label: "Giá nhập cuối" }] : []), ...lists.filter((l) => l.id !== list.id).map((l) => ({ value: String(l.id), label: l.name }))];
+  const first = pv?.items?.[0];
+  return (
+    <Popover label={`Đặt giá theo công thức cho ${name}`} isOpen={open} onOpenChange={setOpen} placement="below" alignment="end" width={420} content={
+      <VStack gap={3}>
+        <Text weight="semibold">Đặt giá theo công thức</Text>
+        <HStack gap={2} vAlign="end" wrap="wrap">
+          <Text>Giá mới {first ? <Text weight="semibold" as="span">{`[${vnd(first.unitPrice)}]`}</Text> : null} =</Text>
+          <Selector label="Nền công thức" isLabelHidden value={base} onChange={(v: string) => setBase(v)} options={opts} />
+          <SegmentedControl label="Cộng hay trừ" value={sign} onChange={setSign}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
+          <NumberInput label="Số cộng trừ" isLabelHidden width={100} min={0} value={amount} onChange={(v: number) => setAmount(v)} />
+          <SegmentedControl label="Đơn vị" value={unit} onChange={setUnit}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
+        </HStack>
+        {err ? <Text size="sm" type="supporting">{err}</Text> : first ? <Text type="supporting" size="sm">{`${name}: ${vnd(first.basePrice)} → ${vnd(first.unitPrice)}. Giá thấp hơn biên lãi tối thiểu sẽ không được áp dụng.`}</Text> : null}
+        <HStack gap={2} hAlign="end"><Button size="sm" label="Bỏ qua" onClick={() => setOpen(false)} /><Button size="sm" variant="primary" label="Lưu" isLoading={busy} isDisabled={!first} onClick={run} /></HStack>
+      </VStack>}>
+      <Button isIconOnly size="sm" variant="ghost" label={`Đặt giá ${name} theo công thức`} icon={<Icon icon={Calculator} />} />
+    </Popover>
   );
 }

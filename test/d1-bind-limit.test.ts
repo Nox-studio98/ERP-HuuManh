@@ -22,7 +22,7 @@ beforeAll(async () => {
   }
   for (const id of cids) stmts.push(db().prepare(`INSERT INTO customers(id, code, type, name, phone) VALUES (?,?,'retail',?,?)`).bind(id, `BL-C${id}`, `Khách bind ${id}`, `09${String(id).padStart(8, "0")}`));
   for (let i = 0; i < stmts.length; i += 50) await db().batch(stmts.slice(i, i + 50));
-  const r = await api("manager", "POST", `${V}/price-lists`, { name: "Con bind", channel: "all", kind: "promo", priority: 5, baseListId: 1, formulaPctBp: 1000, fillMissing: true, autoFollow: false });
+  const r = await api("owner", "POST", `${V}/price-lists`, { name: "Con bind", channel: "all", kind: "promo", priority: 5, baseListId: 1, formulaPctBp: 1000, fillMissing: true, autoFollow: false });
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   childList = r.body.id;
 });
@@ -50,7 +50,7 @@ describe("D1 quá 100 tham số", () => {
     expect(cmp.body.items.length).toBeGreaterThan(150);
     const prev = await api("manager", "POST", `${V}/prices/formula-preview`, { priceListId: childList, productIds: pids.slice(0, 150) });
     expect(prev.status, JSON.stringify(prev.body)).toBe(200);
-    const ap = await api("manager", "POST", `${V}/price-lists/${childList}/apply-formula`, { productIds: pids.slice(0, 150) });
+    const ap = await api("owner", "POST", `${V}/price-lists/${childList}/apply-formula`, { productIds: pids.slice(0, 150) });
     expect([201, 202], JSON.stringify(ap.body)).toContain(ap.status);
     const bulk = await api("owner", "POST", `${V}/prices/bulk`, { priceListId: 1, items: pids.slice(0, 150).map((productId) => ({ productId, unitPrice: 31000 })), overrideMargin: true, note: "hồi quy" });
     expect(bulk.status, JSON.stringify(bulk.body)).toBe(201);

@@ -12,6 +12,7 @@ import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Popover } from "@astryxdesign/core/Popover";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -22,7 +23,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Section } from "@astryxdesign/core/Section";
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Lock, MoreVertical, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Calculator, ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Lock, MoreVertical, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
@@ -32,7 +33,7 @@ import { useSearch } from "../../router";
 import { Dot, Num, nf, useNarrow, vnd, type Group } from "./kit";
 import { groupOptions } from "./ProductForm";
 import { PriceListDialog, type PriceList } from "./PriceListDialog";
-import { FormulaDialog, GroupAddDialog, ImportDialog } from "./PriceTools";
+import { CellFormula, FormulaDialog, GroupAddDialog, ImportDialog } from "./PriceTools";
 
 type Cell = { price: number; priceId: number } | null;
 type Row = { productId: number; sku: string; name: string; baseUnit: string; groupName?: string | null; basePrice: number | null; prices: Record<string, Cell>; avgCost?: number | null; lastCost?: number | null };
@@ -56,7 +57,7 @@ function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; va
 
 export default function PriceSetup() {
   const can = useCan();
-  const canWrite = can("prices.write"), canCost = can("prices.view_cost"), canApprove = can("prices.approve");
+  const canWrite = can("prices.setup"), canCost = can("prices.view_cost"), canApprove = can("prices.approve");
   const narrow = useNarrow();
   const ids = new URLSearchParams(useSearch()).get("ids");
   const [sel, setSel] = useState<string[]>(readSel);
@@ -70,6 +71,7 @@ export default function PriceSetup() {
   const [formula, setFormula] = useState<PriceList | null>(null), [groupAdd, setGroupAdd] = useState<PriceList | null>(null), [imp, setImp] = useState(false);
   const [blocked, setBlocked] = useState<{ listId: number; items: any[]; note: string; payload: any } | null>(null);
   const [sheet, setSheet] = useState<{ r: Row; list: Meta | "common" } | null>(null);
+  const [cellFormula, setCellFormula] = useState<{ list: Meta; r: Row } | null>(null);
   const reload = () => setRev((x) => x + 1);
   const sticky = useTableStickyColumns<Row>({ startKeys: ["sku", "name"] }); // mã + tên hàng luôn thấy khi cuộn ngang
   /** Mở hộp thoại sửa: lấy bản đầy đủ của bảng giá (phiên bản, ưu tiên, nhóm khách, khung giờ...). */
@@ -115,7 +117,7 @@ export default function PriceSetup() {
   }, []);
   const send = async (listId: number, items: { productId: number; unitPrice: number }[], extra: Record<string, unknown> = {}) => {
     try {
-      const r: any = await post("/prices/bulk", { priceListId: listId, items, note: "Sửa trực tiếp ở Thiết lập giá", ...extra }, { silent: true });
+      const r: any = await post("/price-setup/cells", { priceListId: listId, items, note: "Sửa trực tiếp ở Thiết lập giá", ...extra }, { silent: true });
       if (r.status === "pending_approval") { toast("Đã gửi duyệt giá", "ok"); reload(); }
       else if (r.followed?.length) { toast(`Đã đổi giá và tự cập nhật ${r.followed.length} bảng giá con`, "ok"); reload(); }
       setBlocked(null);
@@ -190,15 +192,15 @@ export default function PriceSetup() {
 
   const columns = useMemo(() => {
     const c: any[] = [
-      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(112), renderCell: (r: Row) => <Text size="sm">{r.sku}</Text> },
-      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 150 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
+      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(108), renderCell: (r: Row) => <Tooltip content={r.sku}><Text size="sm" maxLines={1}>{r.sku}</Text></Tooltip> },
+      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 130 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
     ];
     if (canCost && show("cost")) c.push({ key: "cost", header: <SortHead k="cost" label="Giá vốn" end />, align: "end", width: pixel(104), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.avgCost, 0)}</Text> });
     if (canCost && show("last")) c.push({ key: "last", header: <SortHead k="lastCost" label="Giá nhập cuối" end />, align: "end", width: pixel(136), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.lastCost, 0)}</Text> });
     if (common && show("common")) c.push({ key: "common", header: <SortHead k="base" label={common.name} end />, align: "end", width: pixel(158), renderCell: (r: Row) => <PriceInput r={r} value={r.basePrice} label={`${common.name} — ${r.name}`} readOnly={!canWrite} minBp={minBp} onCommit={(v) => commit(common.id, r.productId, v)} /> });
     for (const l of lists) {
       c.push({
-        key: `l${l.id}`, align: "end", width: pixel(206),
+        key: `l${l.id}`, align: "end", width: pixel(236),
         header: <HStack gap={0.5} vAlign="center" hAlign="end"><VStack gap={0} hAlign="end"><SortHead k={`l${l.id}`} label={l.name} end />{status(l)}</VStack>{listMenu(l)}</HStack>,
         renderCell: (r: Row) => {
           const v = r.prices[String(l.id)];
@@ -207,6 +209,7 @@ export default function PriceSetup() {
             <HStack gap={1} vAlign="center" hAlign="end">
               {l.locked ? <Icon icon={Lock} label="Giá tự tính theo bảng gốc" /> : null}
               <PriceInput r={r} value={v.price} label={`${l.name} — ${r.name}`} readOnly={!canWrite || l.locked} minBp={minBp} onCommit={(x) => commit(l.id, r.productId, x)} />
+              {canWrite && !l.locked ? <CellFormula list={l} lists={data?.allLists ?? []} canCost={canCost} productId={r.productId} name={r.name} onDone={reload} /> : null}
               {canWrite ? <Button isIconOnly size="sm" variant="ghost" label={`Bỏ ${r.name} khỏi ${l.name}`} icon={<Icon icon={Trash2} />} onClick={() => removeOne(l, r)} /> : null}
             </HStack>
           );
@@ -333,10 +336,11 @@ export default function PriceSetup() {
         onDeleted={() => { setDlg(null); reload(); }} /> : null}
       {formula ? <FormulaDialog list={formula} lists={(data?.allLists ?? [])} canCost={canCost} pageProductIds={(data?.items ?? []).map((r) => r.productId)} onClose={() => setFormula(null)} onDone={() => { setFormula(null); reload(); }} /> : null}
       {groupAdd ? <GroupAddDialog list={groupAdd} groups={groups} onClose={() => setGroupAdd(null)} onDone={() => { setGroupAdd(null); reload(); }} /> : null}
+      {cellFormula ? <FormulaDialog list={cellFormula.list} lists={data?.allLists ?? []} canCost={canCost} pageProductIds={[]} onlyProducts={[cellFormula.r.productId]} onClose={() => setCellFormula(null)} onDone={() => { setCellFormula(null); reload(); }} /> : null}
       {imp ? <ImportDialog onClose={() => setImp(false)} onDone={() => { setImp(false); reload(); }} /> : null}
       <CellSheet sheet={sheet} common={common} minBp={minBp} onClose={() => setSheet(null)}
         onSave={(listId, r, v) => { commit(listId, r.productId, v); setSheet(null); }}
-        onAdd={(l, r) => { setSheet(null); void addOne(l, r); }} onRemove={(l, r) => { setSheet(null); void removeOne(l, r); }} />
+        onFormula={(l, r) => { setSheet(null); setCellFormula({ list: l, r }); }} onAdd={(l, r) => { setSheet(null); void addOne(l, r); }} onRemove={(l, r) => { setSheet(null); void removeOne(l, r); }} />
     </>
   );
 }
@@ -353,9 +357,9 @@ function PriceLine({ label, value, low, locked, onClick }: { label: string; valu
 }
 
 /** BottomSheet sửa giá một ô trên điện thoại. */
-function CellSheet({ sheet, common, minBp, onClose, onSave, onAdd, onRemove }: {
+function CellSheet({ sheet, common, minBp, onClose, onSave, onAdd, onRemove, onFormula }: {
   sheet: { r: Row; list: Meta | "common" } | null; common: { id: number; name: string } | null; minBp: number; onClose: () => void;
-  onSave: (listId: number, r: Row, v: number) => void; onAdd: (l: Meta, r: Row) => void; onRemove: (l: Meta, r: Row) => void;
+  onSave: (listId: number, r: Row, v: number) => void; onAdd: (l: Meta, r: Row) => void; onRemove: (l: Meta, r: Row) => void; onFormula: (l: Meta, r: Row) => void;
 }) {
   const [v, setV] = useState<number | null>(null);
   const isCommon = sheet?.list === "common";
@@ -376,6 +380,7 @@ function CellSheet({ sheet, common, minBp, onClose, onSave, onAdd, onRemove }: {
             <NumberInput label="Giá bán (₫)" width="100%" min={0} value={v} isReadOnly={!!list?.locked} status={isLow(sheet.r, v, minBp) ? { type: "error", message: "Thấp hơn giá vốn hoặc biên lãi tối thiểu" } : undefined} onChange={(x: number) => setV(x)} />
             {sheet.r.avgCost != null ? <Text type="supporting" size="sm">{`Giá vốn ${nf(sheet.r.avgCost, 0)}${sheet.r.lastCost != null ? ` · nhập cuối ${nf(sheet.r.lastCost, 0)}` : ""}`}</Text> : null}
             <Button variant="primary" size="lg" label="Lưu" isDisabled={v == null || v === cur || !!list?.locked || id == null} onClick={() => onSave(id!, sheet.r, v!)} />
+            {list && !list.locked ? <Button variant="secondary" label="Đặt theo công thức" icon={<Icon icon={Calculator} />} onClick={() => onFormula(list, sheet.r)} /> : null}
             {list ? <Button variant="ghost" label="Bỏ khỏi bảng giá" icon={<Icon icon={Trash2} />} onClick={() => onRemove(list, sheet.r)} /> : null}
           </>)}
         </VStack>

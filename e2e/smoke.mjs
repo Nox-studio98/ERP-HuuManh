@@ -189,7 +189,7 @@ try {
   const priceInput = o.page.getByRole("spinbutton", { name: "Giá bán (₫)" });
   await priceInput.fill(String(newPrice));
   await priceInput.blur(); // ô số Astryx ghi nhận giá trị khi rời ô
-  const saved = o.page.waitForResponse((r) => r.url().includes("/api/v1/prices/bulk") && r.request().method() === "POST");
+  const saved = o.page.waitForResponse((r) => r.url().includes("/api/v1/price-setup/cells") && r.request().method() === "POST");
   await o.page.getByRole("button", { name: "Lưu", exact: true }).click();
   assert((await saved).status() === 201, "đổi giá ở Thiết lập giá được ghi (201)");
   const q1 = (await apiGet(o.ctx, "/products?q=" + encodeURIComponent("Dưa lưới"))).items[0];

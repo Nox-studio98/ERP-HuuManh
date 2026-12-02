@@ -246,10 +246,15 @@ try {
   ok("nút + thêm hàng vào bảng giá, giá tự tính theo công thức");
   await shot("m13-thiet-lap-gia-bang-gio-vang-1440");
   const cin = page.getByRole("spinbutton", { name: /^Giá chung — Cà rốt/ }).first();
-  const resp = page.waitForResponse((r) => r.url().includes("/prices/bulk") && r.request().method() === "POST");
+  const resp = page.waitForResponse((r) => r.url().includes("/price-setup/cells") && r.request().method() === "POST");
   await cin.fill("45000");
   await cin.blur();
   assert((await resp).status() === 201, "sửa trực tiếp ô Bảng giá chung ghi giá mới");
+  await page.getByRole("button", { name: /^Đặt giá Cà rốt.* theo công thức/ }).first().click();
+  await page.getByText("Đặt giá theo công thức", { exact: true }).first().waitFor();
+  ok("popover công thức tại ô mở được");
+  await shot("m13-cong-thuc-tai-o-1440");
+  await page.keyboard.press("Escape");
   await tab("compare").click();
   await page.getByText("Giá vốn BQ").first().waitFor();
   await shot("m12-ra-soat-1440");

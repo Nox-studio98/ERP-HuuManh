@@ -242,7 +242,7 @@ const resultOut = (r: { status: string; applied: number; skipped: any[] }, extra
 
 // ---------------------------------------------------------------- thêm hàng vào bảng giá
 /** Thêm hàng (từng hàng / cả nhóm / tất cả / theo ô tìm). Giá khởi tạo: công thức của bảng (nếu có), không thì bằng "Bảng giá chung". */
-priceSetupRoutes.post("/price-lists/:id/products", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-lists/:id/products", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await getList(db, id);
@@ -269,7 +269,7 @@ priceSetupRoutes.post("/price-lists/:id/products", requirePerm("prices.write"), 
 });
 
 /** Bỏ hàng khỏi bảng giá: đóng hiệu lực dòng giá hiện hành (lịch sử giữ nguyên). */
-priceSetupRoutes.post("/price-lists/:id/remove-products", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-lists/:id/remove-products", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await getList(db, id);
@@ -293,7 +293,7 @@ priceSetupRoutes.post("/price-lists/:id/remove-products", requirePerm("prices.wr
 
 // ---------------------------------------------------------------- đặt giá theo công thức
 /** "Đặt giá theo công thức": Giá mới = [Giá hiện tại | Giá vốn | Giá nhập cuối | bảng giá khác] ± số tiền / %. Một hàng hoặc mọi hàng trong bảng giá. */
-priceSetupRoutes.post("/price-lists/:id/formula-set", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-lists/:id/formula-set", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await getList(db, id);
@@ -313,7 +313,7 @@ priceSetupRoutes.post("/price-lists/:id/formula-set", requirePerm("prices.write"
 });
 
 /** Tính lại mọi giá đang có của bảng giá theo công thức đã lưu (sau khi sửa công thức). */
-priceSetupRoutes.post("/price-lists/:id/recalc", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-lists/:id/recalc", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await getList(db, id);
@@ -330,7 +330,7 @@ priceSetupRoutes.post("/price-lists/:id/recalc", requirePerm("prices.write"), as
 
 // ---------------------------------------------------------------- xoá bảng giá
 /** Chỉ xoá khi chưa phát sinh giao dịch (không có dòng đơn dùng bảng giá, không là bảng gốc của bảng khác, không còn giá chờ duyệt / gợi ý giá). */
-priceSetupRoutes.delete("/price-lists/:id", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.delete("/price-lists/:id", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const list = await getList(db, id);
@@ -410,7 +410,7 @@ priceSetupRoutes.get("/price-setup/export", requirePerm("prices.view_sell"), asy
   return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": XLSX_MIME, "content-disposition": `attachment; filename="thiet-lap-gia-${vnDate()}.xlsx"`, "cache-control": "no-store" } });
 });
 
-priceSetupRoutes.get("/price-setup/template.xlsx", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.get("/price-setup/template.xlsx", requirePerm("prices.setup"), async (c) => {
   const db = c.env.DB;
   const common = await commonList(db);
   const lists = (await db.prepare(`SELECT name FROM price_lists WHERE active = 1 AND auto_follow = 0 ORDER BY priority DESC, id LIMIT 5`).all<{ name: string }>()).results;
@@ -492,7 +492,7 @@ async function analyzePriceImport(c: Ctx, bytes: Uint8Array, filename: string, o
   return { rows, ignoredColumns: ignored, warnings, listNames: colLists.map((x) => x.list.name), productIds: new Map([...prod].map(([k, v]) => [k, v.id])) };
 }
 
-priceSetupRoutes.post("/price-setup/import/preview", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-setup/import/preview", requirePerm("prices.setup"), async (c) => {
   const { bytes, filename } = await readUpload(c);
   const a = await analyzePriceImport(c, bytes, filename);
   const ok = a.rows.filter((r) => !r.errors.length && r.changes.length);
@@ -500,7 +500,7 @@ priceSetupRoutes.post("/price-setup/import/preview", requirePerm("prices.write")
 });
 
 /** Nhập ghi đè theo mã hàng. Dòng lỗi bị bỏ, dòng hợp lệ vẫn ghi; qua applyBulkPrices (lịch sử, duyệt, biên tối thiểu). */
-priceSetupRoutes.post("/price-setup/import/commit", requirePerm("prices.write"), async (c) => {
+priceSetupRoutes.post("/price-setup/import/commit", requirePerm("prices.setup"), async (c) => {
   const { bytes, filename } = await readUpload(c);
   const a = await analyzePriceImport(c, bytes, filename);
   const byList = new Map<number, { name: string; items: { productId: number; unitPrice: number }[] }>();
@@ -524,4 +524,18 @@ priceSetupRoutes.post("/price-setup/import/commit", requirePerm("prices.write"),
     skipped.push(...r.skipped.map((s: any) => ({ ...s, listName: e.name })));
   }
   return c.json({ status, applied, skipped, errors: a.rows.filter((r) => r.errors.length).length, errorRows: a.rows.filter((r) => r.errors.length).slice(0, 50) }, status === "active" ? 201 : 202);
+});
+
+/** Sửa giá trực tiếp trong ô lưới Thiết lập giá (chỉ chủ). Đi qua luồng đổi giá chung: lịch sử, duyệt, chặn biên tối thiểu. */
+priceSetupRoutes.post("/price-setup/cells", requirePerm("prices.setup"), async (c) => {
+  const b = await parseBody(c, z.object({
+    priceListId: z.number().int().positive(),
+    items: z.array(z.object({ productId: z.number().int().positive(), unitPrice: z.number().int().min(0).max(10_000_000_000) })).min(1).max(500),
+    note: z.string().trim().max(300).optional(),
+    overrideMargin: z.boolean().optional(),
+  }));
+  const list = await getList(c.env.DB, b.priceListId);
+  if (isLocked(list)) throw conflict("formula_locked", `Bảng giá "${list.name}" tự cập nhật theo bảng giá gốc nên không sửa tay từng giá được. Tắt "Tự động cập nhật" trong bảng giá nếu muốn nhập giá riêng.`);
+  const r = await applyBulkPrices(c, b);
+  return c.json(r, r.status === "active" ? 201 : 202);
 });

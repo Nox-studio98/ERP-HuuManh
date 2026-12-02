@@ -133,6 +133,7 @@ b2bRoutes.get("/b2b/orders/:id", requirePerm("b2b.view"), async (c) => c.json(aw
 
 const createSchema = z.object({
   customerId: z.number().int().positive(),
+  priceListId: z.number().int().positive().optional(),
   quoteId: z.number().int().positive().optional(),
   addressId: z.number().int().positive(),
   deliveryDate: z.string().regex(DATE_RE),
@@ -175,6 +176,7 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
     deliveryDate: z.string().regex(DATE_RE).optional(),
     note: z.string().trim().max(500).optional(),
     lines: z.array(lineIn).min(1).max(200).optional(),
+    priceListId: z.number().int().positive().optional(),
     deliveryWindow: z.string().trim().max(20).nullable().optional(),
     receiverName: z.string().trim().max(100).nullable().optional(),
     receiverPhone: z.string().trim().max(30).nullable().optional(),
@@ -197,7 +199,7 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   if (b.orderDiscount != null && !b.lines) throw new AppError(422, "lines_required", "Đổi chiết khấu đơn phải gửi kèm dòng hàng");
   if (b.lines) {
     const ql = o.quote_id ? (await db.prepare(`SELECT product_id, unit_price FROM quote_lines WHERE quote_id = ?`).bind(o.quote_id).all<any>()).results : undefined;
-    const items = spreadOrderDiscount(await priceLines(c, cust, b.lines as LineIn[], ql), b.orderDiscount ?? 0);
+    const items = spreadOrderDiscount(await priceLines(c, cust, b.lines as LineIn[], ql, b.priceListId), b.orderDiscount ?? 0);
     await assertDiscountAllowed(c, items, b.discountReason ?? o.discount_reason);
     ({ total, subtotal } = orderTotals(items));
     newDiscount = items.reduce((s, i) => s + i.discount, 0);
@@ -224,7 +226,7 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   stmts.push(auditStmt(c, {
     action: "b2b_order.update", entity: "b2b_order", entityId: o.code,
     before: { addressId: o.address_id, deliveryDate: o.delivery_date, total: o.total, status: o.status },
-    after: { addressId: b.addressId ?? o.address_id, deliveryDate: b.deliveryDate ?? o.delivery_date, subtotal, total, relines: !!b.lines },
+    after: { addressId: b.addressId ?? o.address_id, deliveryDate: b.deliveryDate ?? o.delivery_date, subtotal, total, relines: !!b.lines, priceListId: b.priceListId ?? null },
   }));
   await db.batch(stmts);
   if (b.lines && o.status === "confirmed") {

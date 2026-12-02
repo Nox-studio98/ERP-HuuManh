@@ -15,6 +15,8 @@ export const PERMISSIONS = [
   "inventory.view", "inventory.write", "inventory.approve", "products.write", "products.export",
   // M3
   "prices.view_sell", "prices.view_cost", "prices.write", "prices.approve",
+  // Thiết lập giá (tạo/sửa/xoá bảng giá, sửa ô giá, nhập Excel): chỉ chủ cửa hàng
+  "prices.setup",
   // M6
   "finance.view", "finance.write", "finance.approve", "finance.shift_reconcile", "finance.lock_period",
   // M4 B2B (Đợt 2)
