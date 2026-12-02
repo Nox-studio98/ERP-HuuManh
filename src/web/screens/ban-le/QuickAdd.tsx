@@ -1,6 +1,7 @@
-// M8: thêm nhanh khách / hàng ngay trên màn bán hàng (không rời quầy). Khách: tên + SĐT (API `POST /pos/customers`, SĐT trùng → dùng khách cũ).
+// M8: thêm nhanh khách / hàng ngay trên màn bán hàng (không rời quầy). Khách: tên + SĐT, nhóm khách, ngày sinh, giới tính, địa chỉ (API `POST /pos/customers` — mã KL-nnnn, SĐT trùng → dùng khách cũ).
 // Hàng: cần quyền products.write; tạo hàng (mã tự sinh) rồi đặt giá bán nếu có quyền prices.write (không có quyền duyệt giá → giá chờ duyệt như màn Giá).
 import { useEffect, useState } from "react";
+import { DateInput } from "@astryxdesign/core/DateInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -27,12 +28,14 @@ export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach
   // khách
   const [phone, setPhone] = useState(""), [name, setName] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [dup, setDup] = useState<Cust | null>(null);
+  const [cgroup, setCgroup] = useState(""), [birthday, setBirthday] = useState<string | undefined>(), [gender, setGender] = useState(""), [address, setAddress] = useState("");
+  const cgroups = useAsync(() => (isOpen ? get("/pos/customer-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => []) : Promise.resolve([])), [isOpen]);
   // hàng
   const [pname, setPname] = useState(""), [groupId, setGroupId] = useState(""), [unit, setUnit] = useState("kg"), [byWeight, setByWeight] = useState(true), [price, setPrice] = useState(0), [barcode, setBarcode] = useState("");
   const groups = useAsync(() => (isOpen && can("inventory.view") ? get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => []) : Promise.resolve([])), [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
-    setTab(initialTab); setErr(""); setDup(null); setPrice(0); setBarcode("");
+    setTab(initialTab); setErr(""); setDup(null); setPrice(0); setBarcode(""); setCgroup(""); setBirthday(undefined); setGender(""); setAddress("");
     const isPhone = /^[0-9+ ]{8,15}$/.test(seed.trim());
     setPhone(isPhone ? seed.trim() : ""); setName(isPhone ? "" : seed.trim()); setPname(isPhone ? "" : seed.trim());
   }, [isOpen]); // eslint-disable-line
@@ -42,7 +45,7 @@ export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach
   const saveCustomer = async () => {
     setBusy(true); setErr("");
     try {
-      const r: any = await post("/pos/customers", { name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}) }, { silent: true });
+      const r: any = await post("/pos/customers", { name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}), ...(cgroup ? { customerGroupId: Number(cgroup) } : {}), ...(birthday ? { birthday } : {}), ...(gender ? { gender } : {}), ...(address.trim() ? { address: address.trim() } : {}) }, { silent: true });
       const c = { id: r.id, name: r.name, phone: r.phone } as Cust;
       if (r.existing) { setDup(c); return; }
       toast(`Đã thêm khách ${r.name}`, "ok"); setOpen(false); onCustomer(c);
@@ -84,8 +87,12 @@ export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach
           <Grid columns={{ minWidth: 240, max: 2 }} gap={3}>
             <TextInput label="Số điện thoại" type="tel" inputMode="tel" value={phone} onChange={(v) => { setPhone(v); setDup(null); }} status={!phoneOk ? { type: "error", message: "SĐT cần 8–15 số" } : undefined} />
             <TextInput label="Tên khách" isRequired value={name} onChange={setName} autoComplete="off" />
+            <Selector label="Nhóm khách" value={cgroup} placeholder="Khách lẻ (mặc định)" onChange={(v) => setCgroup(String(v ?? ""))} options={(cgroups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }))} />
+            <Selector label="Giới tính" value={gender} placeholder="Không chọn" onChange={(v) => setGender(String(v ?? ""))} options={[{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }]} />
+            <DateInput label="Ngày sinh" isOptional value={birthday as any} onChange={(v) => setBirthday(v as string | undefined)} />
+            <TextInput label="Địa chỉ" value={address} onChange={setAddress} autoComplete="off" />
           </Grid>
-          <Text type="supporting" color="secondary">Khách lẻ mới được tích điểm theo cài đặt. Nhóm khách, ngày sinh, địa chỉ cập nhật ở màn Khách hàng.</Text>
+          <Text type="supporting" color="secondary">Khách lẻ mới được tích điểm theo cài đặt. Mã khách tự sinh (KL-…). SĐT đã có thì dùng khách cũ.</Text>
         </>
       ) : !canProduct ? (
         <Banner status="warning" title="Bạn không có quyền thêm hàng" description="Cần quyền products.write. Nhờ quản lý thêm hàng, hoặc chọn hàng có sẵn." />

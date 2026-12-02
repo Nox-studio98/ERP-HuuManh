@@ -92,7 +92,7 @@ const pick = async (page, scope, label, opt) => { await scope.getByRole("combobo
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = page.getByRole("dialog", { name: "Thanh toán" });
+  const sheet = page.getByRole("dialog", { name: "Thanh toán" }).or(page.getByTestId("m-checkout"));
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();

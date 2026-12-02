@@ -89,7 +89,7 @@ const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${nam
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 async function payCash(page) {
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = page.getByRole("dialog", { name: "Thanh toán" });
+  const sheet = page.getByRole("dialog", { name: "Thanh toán" }).or(page.getByTestId("m-checkout"));
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
@@ -113,6 +113,7 @@ try {
   step("Chuẩn bị: nhập kho Táo Envy (bán theo cân), tạo hàng Dịch vụ + đặt giá");
   const o = await newPage(desktop, "owner");
   await login(o.page, OWNER.u, OWNER.p);
+  await apiPost(o.ctx, "/shifts/open", { openingCash: 0 }).catch(() => {}); // POS chỉ hiện ô tìm sản phẩm khi đã mở ca
   const doc = await apiPost(o.ctx, "/stock-docs", { type: "receipt", locationId: 1 });
   const exp = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
   await apiPost(o.ctx, `/stock-docs/${doc.id}/lines`, { productId: 1, unit: "kg", qty: 100, unitCost: 100000, expiresAt: exp });
