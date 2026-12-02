@@ -183,19 +183,20 @@ function Shell() {
   const k = useCommandK();
   const desktop = useDesktop();
   const uid = user?.id ?? 0;
-  // Ẩn hẳn sidebar (chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo), phím tắt Ctrl+B.
-  // Nhớ RIÊNG cho màn Bán hàng (/pos, mặc định ẩn cho rộng như KiotViet) và cho các trang khác (mặc định hiện).
+  // Thu sidebar về dải icon module (chế độ collapsed của Astryx SideNav, cùng trạng thái với nút "<" ở chân sidebar).
+  // Chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo. Phím tắt Ctrl+B.
+  // Nhớ RIÊNG cho màn Bán hàng (/pos, mặc định dải icon cho rộng như KiotViet) và cho các trang khác (mặc định mở rộng).
   const isPos = path === "/pos" || path.startsWith("/pos/");
-  const hidKey = (pos: boolean) => `hm_sb_hidden_${pos ? "pos_" : ""}${uid}`;
-  const readHid = (pos: boolean) => { const v = lsGet(hidKey(pos)); return v === null ? pos : v === "1"; };
-  const [hid, setHid] = useState(() => ({ pos: readHid(true), other: readHid(false) }));
-  const sbHidden = isPos ? hid.pos : hid.other;
-  const toggleSb = () => setHid((h) => {
-    const k = isPos ? "pos" : "other";
-    const v = !h[k];
-    lsSet(hidKey(isPos), v ? "1" : "0");
-    return { ...h, [k]: v };
-  });
+  const railKey = (pos: boolean) => `hm_sb_rail_${pos ? "pos_" : ""}${uid}`;
+  const readRail = (pos: boolean) => { const v = lsGet(railKey(pos)); return v === null ? pos : v === "1"; };
+  const [rails, setRails] = useState(() => ({ pos: readRail(true), other: readRail(false) }));
+  const rail = isPos ? rails.pos : rails.other;
+  const setRail = (v: boolean) => {
+    if (v === rail) return;
+    lsSet(railKey(isPos), v ? "1" : "0");
+    setRails((r) => (isPos ? { ...r, pos: v } : { ...r, other: v }));
+  };
+  const toggleSb = () => setRail(!rail);
   const toggleRef = useRef(toggleSb);
   toggleRef.current = toggleSb;
   useEffect(() => {
@@ -244,7 +245,7 @@ function Shell() {
   const sideNav = (
     <SideNav
       aria-label="Điều hướng"
-      collapsible={{ defaultIsCollapsed: lsGet("hm_sb_collapsed") === "1", onCollapsedChange: (c: boolean) => lsSet("hm_sb_collapsed", c ? "1" : "0") }}
+      collapsible={{ isCollapsed: desktop && rail, onCollapsedChange: (c: boolean) => { if (desktop) setRail(c); } }}
       resizable={{ defaultWidth: 240, minWidth: 220, maxWidth: 320, autoSaveId: "hm-sidenav" }}
       header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
       {groups.map(({ g, items }) => {
@@ -252,9 +253,9 @@ function Shell() {
         const isOpen = !!open[g];
         const sum = items.some((n) => n.path === "/approvals") ? pending : 0;
         return (
-          <SideNavItem key={g} label={g} icon={GROUP_ICON[g]} isSelected={false}
+          <SideNavItem key={g} label={g} icon={GROUP_ICON[g]} isSelected={g === curGroup}
             collapsible={{ isCollapsed: !isOpen, onCollapsedChange: (c: boolean) => setGroup(g, !c) }}
-            endContent={!isOpen && sum > 0 ? <AxBadge label={String(sum)} variant="warning" /> : undefined}>
+            endContent={(!isOpen || rail) && sum > 0 ? <AxBadge label={String(sum)} variant="warning" /> : undefined}>
             {items.map(item)}
           </SideNavItem>
         );
@@ -266,9 +267,9 @@ function Shell() {
     <AppShell
       height="auto"
       variant="surface"
-      sideNav={desktop && sbHidden ? undefined : sideNav}>
+      sideNav={sideNav}>
       <header className="topbar">
-        {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={sbHidden ? "Hiện thanh điều hướng" : "Ẩn thanh điều hướng"} aria-pressed={!sbHidden} title={(sbHidden ? "Hiện" : "Ẩn") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
+        {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={rail ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng về dải biểu tượng"} aria-pressed={!rail} title={(rail ? "Mở rộng" : "Thu về biểu tượng") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
         <h1>{cur?.label ?? "Rau Huy Hùng"}</h1>
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
         <ShiftIndicator path={path} />
@@ -281,7 +282,7 @@ function Shell() {
           <UserMenu />
         </div>
       </header>
-      <div className={"main" + (desktop && sbHidden ? " main-full" : "")} id="main">
+      <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
         <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}

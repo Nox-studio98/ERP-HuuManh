@@ -1,4 +1,4 @@
-// E2E thanh điều hướng trái: nhóm thu gọn bấm nhiều lần luôn đúng, nút hiện lại khi ẩn, nội dung chiếm trọn bề ngang, Ctrl+B, /pos mặc định ẩn.
+// E2E thanh điều hướng trái: nhóm thu gọn bấm nhiều lần luôn đúng, nút hiện lại khi ẩn, nội dung chiếm trọn bề ngang, Ctrl+B, /pos mặc định dải icon.
 //   npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/sb-1 9626
 //   BASE=http://localhost:9626 SHOTS=1 OUT=<thư mục ảnh> node e2e/sidebar.mjs
 import { createRequire } from "node:module";
@@ -71,52 +71,73 @@ await page.goto(BASE + "/dashboard"); await page.locator(".topbar").waitFor();
 await page.locator("nav a[href='/customers']").first().waitFor({ state: "attached" }).catch(() => {});
 void cur;
 
-console.log("\n[2] Ẩn sidebar ở 1280 / 1440 / 1920");
+const navW = () => page.evaluate(() => document.querySelector("nav")?.getBoundingClientRect().width ?? 0);
+const isRail = async () => (await navW()) > 0 && (await navW()) < 80;
+const isWide = async () => (await navW()) > 180;
+const toggleBtn = (name) => page.getByRole("button", { name });
+
+console.log("\n[2] Thu về dải icon ở 1280 / 1440 / 1920");
 await go("/products");
 await page.evaluate(() => { try { localStorage.clear(); } catch {} });
 await page.reload(); await page.locator(".topbar").waitFor(); await page.waitForTimeout(500);
 for (const w of [1280, 1440, 1920]) {
   await page.setViewportSize({ width: w, height: 1000 }); await page.waitForTimeout(300);
-  if ((await page.locator("nav").count()) === 0 || !(await page.locator("nav").first().isVisible())) await page.keyboard.press("Control+b");
-  check(await page.locator("nav").first().isVisible(), `${w}: mặc định /products hiện sidebar`);
+  if (await isRail()) await page.keyboard.press("Control+b");
+  await page.waitForTimeout(300);
+  check(await isWide(), `${w}: mặc định /products mở rộng`);
+  check((await toggleBtn(/Thu gọn thanh điều hướng/).count()) === 1, `${w}: nút ở thanh trên có aria-label "Thu gọn…"`);
   if (w === 1440) await shot("1440-hien");
-  await page.keyboard.press("Control+b"); await page.waitForTimeout(400);
-  check((await page.locator("nav").count()) === 0 || !(await page.locator("nav").first().isVisible()), `${w}: Ctrl+B ẩn sidebar`);
-  check(await toggleVisible(), `${w}: nút hiện lại thấy được`);
-  const b = await box(".sidebar-toggle");
-  check(b && b.l >= 0 && b.r <= b.vw, `${w}: nút nằm trong khung (l=${b?.l})`);
+  await page.keyboard.press("Control+b"); await page.waitForTimeout(500);
+  check(await isRail(), `${w}: Ctrl+B thu về dải icon (rộng ${Math.round(await navW())}px)`);
+  check((await toggleBtn(/Mở rộng thanh điều hướng/).count()) === 1 && (await toggleBtn(/Mở rộng thanh điều hướng/).isVisible()), `${w}: nút mở rộng thấy được`);
+  const groups = await groupBtns().count();
+  check(groups >= 5, `${w}: dải icon có ${groups} icon nhóm`);
   const m = await box(".main"), t = await box(".topbar");
-  check(m && Math.abs(m.l) < 1 && Math.abs(m.r - m.vw) < 1, `${w}: nội dung chiếm trọn bề ngang (l=${m?.l}, r=${m?.r}/${m?.vw})`);
-  check(t && Math.abs(t.l) < 1 && Math.abs(t.r - t.vw) < 1, `${w}: thanh trên chiếm trọn bề ngang`);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  check(overflow <= 0, `${w}: không tràn ngang`);
-  if (w === 1440) await shot("1440-an");
-  if (w === 1920) await shot("1920-an");
-  // bấm nút để hiện lại
-  await page.getByRole("button", { name: "Hiện thanh điều hướng" }).click(); await page.waitForTimeout(400);
-  check(await page.locator("nav").first().isVisible(), `${w}: bấm nút hiện lại sidebar`);
-  check((await page.getByRole("button", { name: "Ẩn thanh điều hướng" }).count()) === 1, `${w}: aria-label đổi thành "Ẩn thanh điều hướng"`);
+  check(m && Math.abs(m.r - m.vw) < 1, `${w}: nội dung chạm lề phải (r=${m?.r}/${m?.vw})`);
+  check(m && Math.abs(m.l - (await navW())) < 1.5, `${w}: nội dung liền sát dải icon (l=${m?.l})`);
+  check(t && Math.abs(t.r - t.vw) < 1, `${w}: thanh trên chạm lề phải`);
+  check((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, `${w}: không tràn ngang`);
+  // icon nhóm của trang hiện tại được tô sáng; hover mở flyout; bấm mục điều hướng được
+  await groupBtns().nth(1).hover(); await page.waitForTimeout(700);
+  const link = page.getByRole("link", { name: "Khách sỉ" }).first();
+  check(await link.isVisible().catch(() => false), `${w}: rê icon "Khách hàng" mở flyout danh sách mục`);
+  if (w === 1440) await shot("1440-icon-flyout");
+  if (w === 1920) await shot("1920-icon");
+  await link.click(); await page.waitForTimeout(700);
+  check(page.url().includes("/khach-hang"), `${w}: bấm mục trong flyout điều hướng được (${new URL(page.url()).pathname})`);
+  check(await isRail(), `${w}: vẫn ở dải icon sau điều hướng`);
+  await toggleBtn(/Mở rộng thanh điều hướng/).click(); await page.waitForTimeout(500);
+  check(await isWide(), `${w}: bấm nút thanh trên mở rộng lại`);
+  await go("/products");
 }
+// một nguồn trạng thái: nút "<" ở chân sidebar cũng đổi cùng trạng thái
 await page.setViewportSize({ width: 1440, height: 900 });
+await toggleBtn("Thu gọn thanh bên").click(); await page.waitForTimeout(500);
+check(await isRail(), "nút \"<\" của Astryx thu về dải icon");
+check((await toggleBtn(/Mở rộng thanh điều hướng/).count()) === 1, "nút thanh trên đồng bộ với nút \"<\"");
+await page.keyboard.press("Control+b"); await page.waitForTimeout(500);
+check(await isWide(), "Ctrl+B mở rộng lại");
+await page.reload(); await page.locator(".topbar").waitFor(); await page.waitForTimeout(500);
+check(await isWide(), "reload giữ trạng thái");
 
-console.log("\n[3] /pos mặc định ẩn, nhớ riêng");
+console.log("\n[3] /pos mặc định dải icon, nhớ riêng");
 await go("/pos");
-check((await page.locator("nav").count()) === 0 || !(await page.locator("nav").first().isVisible()), "/pos mặc định ẩn sidebar");
-check(await toggleVisible(), "/pos: nút hiện lại thấy được");
-await shot("1440-pos-an");
-await page.keyboard.press("Control+b"); await page.waitForTimeout(300);
-check(await page.locator("nav").first().isVisible(), "/pos: bật lại sidebar");
-await page.reload(); await page.locator(".topbar").waitFor(); await page.waitForTimeout(400);
-check(await page.locator("nav").first().isVisible(), "/pos: nhớ đã bật sau reload");
+check(await isRail(), "/pos mặc định dải icon");
+check(await toggleBtn(/Mở rộng thanh điều hướng/).isVisible(), "/pos: nút mở rộng thấy được");
+await shot("1440-pos-icon");
+await page.keyboard.press("Control+b"); await page.waitForTimeout(400);
+check(await isWide(), "/pos: mở rộng");
+await page.reload(); await page.locator(".topbar").waitFor(); await page.waitForTimeout(500);
+check(await isWide(), "/pos: nhớ đã mở rộng sau reload");
 await go("/products");
-check(await page.locator("nav").first().isVisible(), "trang khác vẫn hiện (khoá riêng)");
-await page.keyboard.press("Control+b"); await page.waitForTimeout(300);
+check(await isWide(), "trang khác vẫn mở rộng (khoá riêng)");
+await page.keyboard.press("Control+b"); await page.waitForTimeout(400);
 await go("/pos");
-check(await page.locator("nav").first().isVisible(), "ẩn ở trang khác không ảnh hưởng /pos");
-await page.keyboard.press("Control+b"); await page.waitForTimeout(300);
+check(await isWide(), "thu gọn ở trang khác không ảnh hưởng /pos");
+await page.keyboard.press("Control+b"); await page.waitForTimeout(400);
 await go("/products");
-check((await page.locator("nav").count()) === 0 || !(await page.locator("nav").first().isVisible()), "trang khác nhớ đã ẩn");
-const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("hm_sb_hidden")));
+check(await isRail(), "trang khác nhớ đã thu gọn");
+const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("hm_sb_rail")));
 check(keys.length === 2, `hai khoá localStorage riêng (${keys.join(", ")})`);
 
 await browser.close();
