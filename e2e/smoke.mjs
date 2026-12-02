@@ -226,12 +226,13 @@ try {
   assert((await c.page.locator(".grand, [data-testid=m-cart-total]").first().innerText()).replace(/\D/g, "") === String(total), `tổng giỏ = ${vnd(total)} (Táo 1,25kg ${vnd(taoAmt)} + Dưa 2 trái ${vnd(duaAmt)})`);
   await shot(c.page, "pos-gio-m.png");
   await c.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = c.page.getByRole("dialog", { name: "Thanh toán" });
-  await sheet.getByLabel("Số tiền (Tiền mặt)").fill("300000");
-  await sheet.getByRole("button", { name: "Điền thiếu" }).first().click(); // bảng phương thức cố định: điền phần còn thiếu vào dòng đầu có nút (QR)
+  // điện thoại: thanh toán là màn P3 riêng (ban-le/MobileCheckout), phương thức chọn bằng chip
+  const sheet = c.page.getByTestId("m-checkout");
+  await sheet.getByLabel("Khách đưa").fill("300000");
+  await sheet.getByRole("button", { name: "QR", exact: true }).click(); // chip QR nhận phần còn thiếu
   assert(parseVnd(await sheet.getByLabel(/Số tiền \(QR\)/).inputValue()) === total - 300000, "dòng QR được điền phần còn thiếu");
   // khách đưa thêm tiền mặt 50.000 → tiền thừa 50.000
-  await sheet.getByLabel("Số tiền (Tiền mặt)").fill("350000");
+  await sheet.getByLabel("Khách đưa").fill("350000");
   await sheet.getByText("Tiền thừa trả khách").waitFor();
   const changeTxt = await sheet.getByText("Tiền thừa trả khách").locator("xpath=..").innerText();
   assert(parseVnd(changeTxt) === 50000, "UI hiển thị tiền thừa 50.000");

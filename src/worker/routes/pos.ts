@@ -279,6 +279,7 @@ const checkoutSchema = z.object({
   approvalId: z.number().int().positive().optional(),
   voucherCode: z.string().trim().min(1).max(40).optional(), // Đợt 4: voucher khuyến mãi
   redeemPoints: z.number().int().positive().max(1_000_000_000).optional(), // Đợt 4: đổi điểm tích luỹ
+  promotionId: z.number().int().positive().optional(), // chọn tay một khuyến mãi tự động (máy chủ kiểm lại điều kiện)
   // A-09: đơn lập offline gửi kèm thời điểm bán gốc, ca và giá đã hiển thị cho khách
   soldAt: z.string().datetime({ offset: true }).optional(),
   shiftId: z.number().int().positive().optional(),
@@ -483,6 +484,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     subtotal: items.reduce((s, i) => s + i.lineTotal, 0),
     voucherCode: body.voucherCode,
     redeemPoints: body.redeemPoints,
+    promotionId: body.promotionId,
     at: soldAt ?? undefined,
     strict: true,
   });
@@ -757,7 +759,9 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
                 o.created_at, o.completed_at, o.created_by AS cashier_id, u.full_name AS cashier_name,
                 COALESCE(o.seller_id, o.created_by) AS seller_id, COALESCE(sl.full_name, u.full_name) AS seller_name, o.note,
                 COALESCE(cu.name, o.receiver_name) AS customer_name, COALESCE(cu.phone, o.receiver_phone) AS customer_phone,
-                (SELECT GROUP_CONCAT(DISTINCT pm.method) FROM payments pm WHERE pm.order_id = o.id AND pm.status = 'confirmed') AS methods
+                (SELECT GROUP_CONCAT(DISTINCT pm.method) FROM payments pm WHERE pm.order_id = o.id AND pm.status = 'confirmed') AS methods,
+                -- Còn nợ thật của hoá đơn ghi nợ (sau thu nợ/QR/trả hàng); paid_total chỉ là phần thu lúc bán nên KHÔNG dùng để suy ra nợ
+                (SELECT COALESCE(SUM(MAX(0, ${INVOICE_OUTSTANDING_SQL})), 0) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS debt_outstanding
            ${join} ${cursorCond} ORDER BY o.id ${asc ? "ASC" : "DESC"} LIMIT ?`,
       )
       .bind(...params, ...(q.cursor ? [Number(q.cursor)] : []), limit + 1)

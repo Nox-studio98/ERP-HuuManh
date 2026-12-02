@@ -29,6 +29,33 @@ export interface EngineInput {
   at?: string;
   /** A-19: tính lại cho đơn ĐÃ dùng voucher (sau cân/đóng gói) — không xét lại lượt dùng/giới hạn khách (lượt đã tính cho chính đơn này). */
   reprice?: boolean;
+  /** Thu ngân chọn tay một khuyến mãi (thay vì "tốt nhất"). Phải nằm trong danh sách đủ điều kiện, không thì bị loại và rơi về tự động. */
+  pickedPromotionId?: number | null;
+  /** Tính thêm danh sách đủ điều kiện + gợi ý "mua thêm … để được khuyến mãi" (chỉ xem trước). */
+  withHints?: boolean;
+}
+
+export interface EligiblePromo {
+  promotionId: number;
+  name: string;
+  amount: number;
+  stackable: boolean;
+  /** Có đang được áp (tự động hoặc do chọn tay). */
+  applied: boolean;
+}
+
+export interface PromoHint {
+  promotionId: number;
+  name: string;
+  /** Ví dụ "giảm 10%", "giảm 20.000đ". */
+  benefit: string;
+  kind: "amount" | "product" | "combo";
+  /** kind=amount: số tiền hàng còn thiếu để đạt ngưỡng. */
+  missingAmount?: number;
+  /** Hàng/nhóm hàng cần mua (tên). */
+  targets?: string[];
+  /** kind=combo: thành phần còn thiếu. */
+  missing?: { name: string; qtyMilli: number }[];
 }
 
 export interface AppliedDiscount {
@@ -48,6 +75,9 @@ export interface EngineResult {
   rejected: { code: string; reason: string }[];
   /** Tổng giảm theo từng dòng (cùng thứ tự `lines`). */
   lineDiscounts: number[];
+  /** Các khuyến mãi tự động đang đủ điều kiện (để thu ngân chọn tay). */
+  eligible?: EligiblePromo[];
+  hints?: PromoHint[];
 }
 
 interface PromoRow {
@@ -216,6 +246,54 @@ function clip(shares: number[], remaining: number[], floors: number[]) {
 
 const sum = (a: number[]) => a.reduce((s, x) => s + x, 0);
 
+const vnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
+function benefitText(p: PromoRow) {
+  if (p.kind === "percent" || p.kind === "end_of_day") return `giảm ${(p.value_bp ?? 0) / 100}%`;
+  if (p.kind === "amount") return `giảm ${vnd(p.value_amount ?? 0)}`;
+  if (p.kind === "fixed_price") return `đồng giá ${vnd(p.value_amount ?? 0)}`;
+  return `giá combo ${vnd(p.value_amount ?? 0)}`;
+}
+
+/** Gợi ý "mua thêm … để được khuyến mãi": chỉ với khuyến mãi tự động đang hiệu lực mà giỏ hiện chưa đạt điều kiện. */
+async function buildHints(db: D1Database, cands: { p: PromoRow; amount: number }[], itemRows: ItemRow[], lines: EngineLine[], subtotal: number): Promise<PromoHint[]> {
+  const names = new Map<string, string>();
+  const nameOf = async (it: ItemRow) => {
+    const key = it.product_id != null ? `p${it.product_id}` : `g${it.product_group_id}`;
+    if (!names.has(key)) {
+      const r = it.product_id != null
+        ? await db.prepare(`SELECT name FROM products WHERE id = ?`).bind(it.product_id).first<{ name: string }>()
+        : await db.prepare(`SELECT name FROM product_groups WHERE id = ?`).bind(it.product_group_id).first<{ name: string }>();
+      names.set(key, r?.name ?? "hàng khuyến mãi");
+    }
+    return names.get(key)!;
+  };
+  const out: PromoHint[] = [];
+  for (const { p, amount } of cands) {
+    if (amount > 0) continue;
+    const items = itemRows.filter((i) => i.promotion_id === p.id);
+    const base = { promotionId: p.id, name: p.name, benefit: benefitText(p) };
+    if (p.kind === "combo") {
+      const comps = items.filter((it) => (it.qty_milli ?? 0) > 0);
+      const missing: { name: string; qtyMilli: number }[] = [];
+      for (const it of comps) {
+        const have = lines.reduce((s, l) => s + (matches(it, l) ? l.qtyMilli : 0), 0);
+        if (have < it.qty_milli!) missing.push({ name: await nameOf(it), qtyMilli: it.qty_milli! - have });
+      }
+      if (missing.length) out.push({ ...base, kind: "combo", missing });
+      continue;
+    }
+    const scoped = items.length > 0;
+    const hasApplicable = !scoped || lines.some((l) => items.some((it) => matches(it, l)));
+    if (!hasApplicable) {
+      out.push({ ...base, kind: "product", targets: await Promise.all(items.slice(0, 3).map(nameOf)) });
+    } else if (subtotal < p.min_order) {
+      out.push({ ...base, kind: "amount", missingAmount: p.min_order - subtotal, ...(scoped ? { targets: await Promise.all(items.slice(0, 3).map(nameOf)) } : {}) });
+    }
+  }
+  const rank = (h: PromoHint) => (h.kind === "amount" ? h.missingAmount! : h.kind === "combo" ? 1e12 : 2e12);
+  return out.sort((a, b) => rank(a) - rank(b) || a.promotionId - b.promotionId).slice(0, 5);
+}
+
 export async function evaluatePromotions(db: D1Database, input: EngineInput): Promise<EngineResult> {
   const at = input.at ?? new Date().toISOString();
   const atMs = Date.parse(at);
@@ -326,10 +404,39 @@ export async function evaluatePromotions(db: D1Database, input: EngineInput): Pr
       }
     }
   }
+  // Chọn tay: phải thuộc danh sách đủ điều kiện (server tự kiểm, không tin client); không hợp lệ → loại + giữ lựa chọn tự động
+  if (input.pickedPromotionId != null) {
+    const pe = live.find((e) => e.p.id === input.pickedPromotionId);
+    if (!pe) rejected.push({ code: `promo:${input.pickedPromotionId}`, reason: "promotion_not_eligible" });
+    else {
+      chosen = [toApplied(pe)];
+      const stacking = (await getSettingInt(db, "promo.allow_stacking", 0)) === 1;
+      if (stacking && pe.p.stackable) {
+        // giữ quy tắc chồng: khuyến mãi được chọn đi trước, rồi cộng dồn các khuyến mãi chồng được còn lại trên số tiền còn lại
+        const rem = [...base];
+        const seq: AppliedDiscount[] = [];
+        for (const s of [pe, ...live.filter((e) => e.p.stackable && e.p.id !== pe.p.id).sort(order)]) {
+          const e = evalOne(s.p, rem);
+          if (e.amount <= 0) continue;
+          e.shares.forEach((x, i) => (rem[i] -= x));
+          seq.push(toApplied(e));
+        }
+        chosen = seq;
+      }
+    }
+  }
   if (voucher && voucherPromo && !chosen.some((d) => d.voucherId === voucher!.id)) {
     rejected.push({ code: voucher.code, reason: "not_best_promotion" });
   }
 
   const lineDiscounts = lines.map((_, i) => chosen.reduce((s, d) => s + d.lineShares[i], 0));
-  return { discounts: chosen, total: sum(lineDiscounts), rejected, lineDiscounts };
+  const res: EngineResult = { discounts: chosen, total: sum(lineDiscounts), rejected, lineDiscounts };
+  if (input.withHints) {
+    res.eligible = live
+      .filter((e) => e.p.id !== voucherPromo?.id)
+      .sort(better)
+      .map((e) => ({ promotionId: e.p.id, name: e.p.name, amount: e.amount, stackable: !!e.p.stackable, applied: chosen.some((d) => d.promotionId === e.p.id) }));
+    res.hints = await buildHints(db, evaluated.filter((e) => e.p.id !== voucherPromo?.id), itemRows, lines, input.subtotal);
+  }
+  return res;
 }
