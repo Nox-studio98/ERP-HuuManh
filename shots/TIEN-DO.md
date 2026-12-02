@@ -50,3 +50,9 @@ Việc của chủ: tạo release v1.2.0, duyệt deploy-production; bật einvo
 4. Đơn sỉ: dòng hàng lệch cột; hộp "Chọn nhiều" tick rồi đóng không vào đơn (claude/uu-donsi).
 - Môi trường mới "ERP-HuuManh" (personal): cho phép www.kiotviet.vn, cdn-kvweb.kiotviet.vn, rauhuyhung.com, www.rauhuyhung.com, app.rauhuyhung.com. Production /api/health = 200.
 - 6 agent audit UX/UI (PR #60 GD, #61 Bán lẻ, + hàng hoá, khách hàng, bán sỉ, website) đang dừng do giới hạn 5 giờ — gọi lại sau khi xong ưu tiên.
+
+## Thiết kế lại Bán hàng + Đơn sỉ (2/12 tối) — artifact https://claude.ai/artifact/6Km4jmfP1CycqGtNxENgtx
+- Bố cục KiotViet (ảnh tham khảo đã tải ở /home/user/kv-docs/pos/). Chủ duyệt trước rồi mới làm code.
+- Sidebar: "ẩn" = THU VỀ DẢI ICON MODULE như concept (không mất hẳn); /pos mặc định dải icon. PR #69 đang sửa theo (đã gồm #68 sao lưu).
+- Đơn sỉ: mỗi chi nhánh một đơn/tab, tab ghi tên chi nhánh. Chủ chọn (a): quét ảnh/Excel nhiều chi nhánh → tự mở mỗi chi nhánh một tab, sửa từng tab, nút "Lưu tất cả (N chi nhánh)"; công nợ hiện tổng các đơn so với hạn mức chung.
+- CI GitHub không chạy cho #68/#69 (nghi hết phút Actions) — chủ kiểm Billing.
