@@ -361,7 +361,7 @@ async function decideCollect(env: Env, ev: EventRow, code: string, r: CollectRow
 async function decidePos(env: Env, ev: EventRow, code: string, requestId: number, cfg: Cfg): Promise<Outcome> {
   if (!cfg.flow.pos) return park("unmatched", "flow_disabled");
   const db = env.DB;
-  const q = await db.prepare(`SELECT id, amount, status, expires_at, manual_by, event_id FROM pos_qr_requests WHERE id = ?`).bind(requestId).first<any>();
+  const q = await db.prepare(`SELECT id, amount, status, expires_at, manual_by, event_id, partial_event_id, received_amount FROM pos_qr_requests WHERE id = ?`).bind(requestId).first<any>();
   if (!q) return park("unmatched", "unknown_code");
   const ref = { kind: "pos" as const, refId: q.id as number, refCode: code };
   // N1: QR đã được quản lý xác nhận thủ công mà giao dịch thật chưa về → khớp đúng số tiền thì gắn sự kiện vào QR, KHÔNG ghi quỹ lần nữa (đơn đã ghi tiền)
@@ -378,6 +378,10 @@ async function decidePos(env: Env, ev: EventRow, code: string, requestId: number
       },
     };
   }
+  // Giao dịch THỨ HAI vào cùng một mã đã nhận tiền (đã nhận thiếu lần đầu: chưa chốt hoặc đã chốt theo số nhận): không tự gạch, không đổi trạng thái QR →
+  // khoản chờ gán tay (tiền vào "Chuyển khoản chờ xử lý" đúng một lần cho giao dịch này; quản lý/kế toán gán vào hoá đơn hoặc ghi thu khác)
+  if (q.partial_event_id != null && q.partial_event_id !== ev.id && (q.status === "paid" || q.status === "used" || (q.status === "pending" && q.received_amount > 0 && !(ev.txn_at && ev.txn_at > q.expires_at))))
+    return park("unmatched", "qr_second_payment", ref);
   if (q.status === "paid" || q.status === "used") return park("refund_pending", "already_paid", ref);
   if (q.status === "cancelled") return park("refund_pending", "qr_cancelled", ref);
   if (q.status === "expired" || (ev.txn_at && ev.txn_at > q.expires_at)) return park("refund_pending", "qr_expired", ref);
@@ -460,7 +464,7 @@ export async function redriveReceived(env: Env, olderThanMs = 120_000) {
 }
 
 // ------------------------------------------------------------------ xử lý tay (route ERP)
-export async function assignEvent(c: Ctx, eventId: number, target: { kind: "web"; code: string } | { kind: "b2b"; code: string }, note: string) {
+export async function assignEvent(c: Ctx, eventId: number, target: { kind: "web" | "b2b" | "pos"; code: string }, note: string) {
   const db = c.env.DB;
   const user = c.get("user");
   const ev = await db.prepare(`SELECT * FROM sepay_events WHERE id = ?`).bind(eventId).first<EventRow>();
@@ -485,17 +489,21 @@ export async function assignEvent(c: Ctx, eventId: number, target: { kind: "web"
     });
     return o.code as string;
   }
-  const inv = await invoiceState(db, "UPPER(i.code) = ?", code);
+  // pos: hoá đơn ghi nợ của đơn bán lẻ — nhập mã hoá đơn (HDB…) hoặc mã đơn POS; chỉ nhận tối đa số còn nợ (không để dư thành số dư có của khách lẻ)
+  const inv = target.kind === "pos"
+    ? await invoiceState(db, "i.kind = 'sale' AND (UPPER(i.code) = ?1 OR i.order_id IN (SELECT id FROM orders WHERE UPPER(code) = ?1)) AND EXISTS (SELECT 1 FROM orders po WHERE po.id = i.order_id AND po.channel = 'pos')", code)
+    : await invoiceState(db, "UPPER(i.code) = ?", code);
   if (!inv || !inv.customer_id) throw new AppError(422, "unknown_code", MANUAL_MSG.unknown_code);
   if (inv.status !== "open" || inv.kind === "adjustment") throw new AppError(422, "invoice_closed", MANUAL_MSG.invoice_closed);
   if (inv.os <= 0) throw new AppError(422, "already_paid", MANUAL_MSG.already_paid);
+  if (target.kind === "pos" && ev.amount > inv.os) throw new AppError(422, "amount_exceeds_debt", `Số tiền ${ev.amount.toLocaleString("vi-VN")}đ lớn hơn số còn nợ ${inv.os.toLocaleString("vi-VN")}đ của hoá đơn này`, { debt: inv.os });
   const rel = await holdOutStmts(db, ev, { userId: user.id, note: `Gán giao dịch SePay #${ev.id} vào hoá đơn ${inv.code}`, state: { i: ev.hold_in_voucher_id, o: ev.hold_out_voucher_id } });
   await payInvoice(
     c, ev, inv, ev.amount,
     [
-      ...claimStmts(db, ev, from, { status: "matched", verdict: 1, reason: "manual", kind: "b2b", refId: inv.id, refCode: inv.code, resolution: note, resolvedBy: user.id }),
+      ...claimStmts(db, ev, from, { status: "matched", verdict: 1, reason: "manual", kind: target.kind === "pos" ? "pos" : "b2b", refId: inv.id, refCode: inv.code, resolution: note, resolvedBy: user.id }),
       ...rel.stmts,
-      auditStmt(c, { action: "sepay.assign", entity: "sepay_event", entityId: ev.id, after: { kind: "b2b", invoice: inv.code, amount: ev.amount, holdRelease: rel.code }, reason: note }),
+      auditStmt(c, { action: "sepay.assign", entity: "sepay_event", entityId: ev.id, after: { kind: target.kind, invoice: inv.code, amount: ev.amount, holdRelease: rel.code }, reason: note }),
     ],
   );
   return inv.code;

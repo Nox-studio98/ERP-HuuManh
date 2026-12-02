@@ -6,11 +6,12 @@ import { toast } from "../components/toast";
 import { fmtDateTime, money } from "../format";
 import { useCan } from "../store";
 
-type St = "pending" | "unmatched" | "refund_pending" | "pos_unused" | "matched" | "refunded" | "ignored";
+type St = "pending" | "pos_waiting" | "unmatched" | "refund_pending" | "pos_unused" | "matched" | "refunded" | "ignored";
 const TABS: { v: St; label: string }[] = [
   { v: "pending", label: "Cần xử lý" },
   { v: "unmatched", label: "Chưa khớp" },
   { v: "refund_pending", label: "Chờ hoàn" },
+  { v: "pos_waiting", label: "QR quầy chờ gán" },
   { v: "pos_unused", label: "QR quầy chưa tạo đơn" },
   { v: "matched", label: "Đã khớp" },
   { v: "refunded", label: "Đã hoàn" },
@@ -28,7 +29,7 @@ const REASON: Record<string, string> = {
   amount_mismatch: "Sai số tiền", unknown_code: "Mã không có trong hệ thống", no_code: "Không có mã thanh toán", wrong_account: "Vào tài khoản khác",
   account_not_configured: "Chưa cấu hình tài khoản nhận", not_money_in: "Không phải tiền vào", sepay_disabled: "SePay đang tắt", flow_disabled: "Luồng này đang tắt",
   already_paid: "Đã được thanh toán (chuyển thừa)", order_closed: "Đơn đã huỷ / đã đóng", order_expired: "Đơn quá hạn thanh toán", invoice_closed: "Hoá đơn đã đóng",
-  qr_expired: "Mã QR hết hạn", qr_cancelled: "Mã QR đã bị thay", not_prepaid: "Đơn thanh toán khi nhận hàng", manual: "Gán tay",
+  qr_expired: "Mã QR hết hạn", qr_cancelled: "Mã QR đã bị thay", qr_second_payment: "Khách chuyển thêm lần hai vào cùng mã QR quầy", not_prepaid: "Đơn thanh toán khi nhận hàng", manual: "Gán tay",
 };
 const reasonText = (r?: string | null) => (!r ? "" : r.startsWith("error:") ? `Lỗi xử lý (${r.slice(6)})` : REASON[r] ?? r);
 const KIND: Record<string, string> = { web: "Đơn website", b2b: "Hoá đơn sỉ", pos: "QR tại quầy" };
@@ -82,7 +83,7 @@ export default function Sepay() {
             { key: "a", label: "Số tiền", num: true, sort: (r: any) => r.amount, render: (r: any) => <b className="money">{money(r.amount)}</b> },
             { key: "c", label: "Mã", render: (r: any) => <span className="num">{r.code ?? "—"}</span> },
             { key: "s", label: "Trạng thái", render: (r: any) => <div className="st-badges"><Badge tone={STATUS[r.status]?.tone}>{STATUS[r.status]?.label ?? r.status}</Badge></div> },
-            { key: "r", label: "Lý do / xử lý", render: (r: any) => <span className="small">{reasonText(r.reason)}{r.refCode && r.kind ? ` · ${KIND[r.kind] ?? r.kind} ${r.refCode}` : ""}{r.resolution ? ` — ${r.resolution}` : ""}</span> },
+            { key: "r", label: "Lý do / xử lý", render: (r: any) => <span className="small">{reasonText(r.reason)}{r.refCode && r.kind ? ` · ${KIND[r.kind] ?? r.kind} ${r.refCode}` : ""}{r.qrAmount != null ? ` · QR cần ${money(r.qrAmount)}, đã nhận ${money(r.qrReceived ?? 0)}${r.qrCashier ? `, thu ngân ${r.qrCashier}` : ""}` : ""}{r.resolution ? ` — ${r.resolution}` : ""}</span> },
             { key: "h", label: "Sổ quỹ", hideBelow: 1280, render: (r: any) => <span className="small">{r.holdInCode ? <>Chờ xử lý {r.holdInCode}{r.holdOutCode ? ` → ra ${r.holdOutCode}` : <Badge tone="warn">đang ở khoản chờ</Badge>}</> : r.status === "matched" ? "Ghi thẳng vào chứng từ" : "—"}</span> },
             { key: "n", label: "Nội dung CK", hideBelow: 1600, render: (r: any) => <span className="small clip" title={r.content ?? ""}>{r.content ?? ""}</span> },
             { key: "f", label: "Tham chiếu", hideBelow: 1600, render: (r: any) => <span className="num small">{r.referenceCode ?? ""}</span> },
@@ -100,11 +101,11 @@ export default function Sepay() {
 }
 
 function ActionSheet({ act, onClose, onDone }: { act: { kind: "assign" | "refunded" | "ignored"; row: any }; onClose: () => void; onDone: () => void }) {
-  const [kind, setKind] = useState<"web" | "b2b">("web");
+  const r0 = act.row, r = r0;
+  const [kind, setKind] = useState<"web" | "b2b" | "pos">(r0.kind === "pos" ? "pos" : "web");
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const r = act.row;
   const assign = act.kind === "assign";
   const ok = note.trim().length >= 3 && (!assign || code.trim().length >= 3);
   const ignoring = act.kind === "ignored";
@@ -137,8 +138,9 @@ function ActionSheet({ act, onClose, onDone }: { act: { kind: "assign" | "refund
             <Select label="Gán vào" value={kind} onChange={(e) => setKind(e.target.value as any)}>
               <option value="web">Đơn website (mã DH…, phải đúng số tiền)</option>
               <option value="b2b">Hoá đơn sỉ (mã hoá đơn, thu nợ)</option>
+              <option value="pos">Hoá đơn bán lẻ còn nợ (mã hoá đơn HDB… hoặc mã đơn POS)</option>
             </Select>
-            <Input label={kind === "web" ? "Mã đơn" : "Mã hoá đơn"} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder={kind === "web" ? "DH202611250001" : "HDB-20261125-0001"} />
+            <Input label={kind === "web" ? "Mã đơn" : kind === "pos" ? "Mã hoá đơn / mã đơn POS" : "Mã hoá đơn"} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder={kind === "web" ? "DH202611250001" : "HDB-20261125-0001"} />
           </>
         )}
         {assign && inHold && <Banner tone="info">Tiền đang nằm ở “Chuyển khoản chờ xử lý” trong quỹ: khi gán, hệ thống chuyển ra khỏi khoản chờ và ghi thanh toán thật (quỹ không đổi thêm).</Banner>}

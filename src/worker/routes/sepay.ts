@@ -15,7 +15,7 @@ import { bankByBin, bankByGateway } from "../lib/vn-banks";
 /** SePay: danh sách giao dịch chưa khớp / chờ hoàn, gán tay, đánh dấu đã hoàn / bỏ qua; mã thanh toán nợ sỉ; QR POS. Webhook công khai nằm ở routes/webhooks.ts. */
 export const sepayRoutes = new Hono<AppBindings>();
 
-const STATUSES = ["pending", "unmatched", "refund_pending", "matched", "refunded", "ignored", "pos_unused", "all"] as const;
+const STATUSES = ["pending", "unmatched", "refund_pending", "matched", "refunded", "ignored", "pos_unused", "pos_waiting", "all"] as const;
 
 sepayRoutes.get("/sepay/events", requirePerm("finance.view"), async (c) => {
   const q = c.req.query();
@@ -25,6 +25,7 @@ sepayRoutes.get("/sepay/events", requirePerm("finance.view"), async (c) => {
   const params: unknown[] = [];
   if (st === "pending") conds.push(`e.status IN ('unmatched','refund_pending')`);
   else if (st === "pos_unused") conds.push(`e.kind = 'pos' AND e.status = 'matched' AND EXISTS (SELECT 1 FROM pos_qr_requests r WHERE r.event_id = e.id AND r.status = 'paid')`);
+  else if (st === "pos_waiting") conds.push(`e.kind = 'pos' AND e.status IN ('unmatched','refund_pending')`); // khoản chờ gán tay của QR quầy (nhận thiếu / lần hai / hết hạn…)
   else if (st !== "all") { conds.push(`e.status = ?`); params.push(st); }
   if (q.q?.trim()) {
     conds.push(`(e.code LIKE ? ESCAPE '\\' OR e.reference_code LIKE ? ESCAPE '\\' OR e.content LIKE ? ESCAPE '\\' OR e.ref_code LIKE ? ESCAPE '\\')`);
@@ -36,8 +37,11 @@ sepayRoutes.get("/sepay/events", requirePerm("finance.view"), async (c) => {
     .prepare(
       `SELECT e.id, e.sepay_id, e.source, e.txn_at, e.account_number, e.gateway, e.code, e.amount, e.reference_code, e.content, e.status, e.reason, e.kind, e.ref_id, e.ref_code,
               e.resolution, e.resolved_at, e.created_at, u.full_name AS resolved_by_name,
-              e.hold_in_voucher_id, e.hold_out_voucher_id, hi.code AS hold_in_code, ho.code AS hold_out_code
+              e.hold_in_voucher_id, e.hold_out_voucher_id, hi.code AS hold_in_code, ho.code AS hold_out_code,
+              CASE WHEN e.kind = 'pos' THEN pq.amount END AS qr_amount, CASE WHEN e.kind = 'pos' THEN pq.received_amount END AS qr_received, CASE WHEN e.kind = 'pos' THEN pq.status END AS qr_status,
+              CASE WHEN e.kind = 'pos' THEN qu.full_name END AS qr_cashier
          FROM sepay_events e LEFT JOIN users u ON u.id = e.resolved_by
+         LEFT JOIN pos_qr_requests pq ON e.kind = 'pos' AND pq.id = e.ref_id LEFT JOIN users qu ON qu.id = pq.user_id
          LEFT JOIN cash_vouchers hi ON hi.id = e.hold_in_voucher_id LEFT JOIN cash_vouchers ho ON ho.id = e.hold_out_voucher_id ${where} ORDER BY e.id DESC LIMIT ?`,
     )
     .bind(...params, limit + 1)
@@ -46,11 +50,13 @@ sepayRoutes.get("/sepay/events", requirePerm("finance.view"), async (c) => {
   const sum = await c.env.DB
     .prepare(`SELECT status, COUNT(*) AS n, COALESCE(SUM(amount),0) AS amount FROM sepay_events WHERE status IN ('unmatched','refund_pending') GROUP BY status`)
     .all<{ status: string; n: number; amount: number }>();
+  const posWait = await c.env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS amount FROM sepay_events WHERE kind = 'pos' AND status IN ('unmatched','refund_pending')`).first<{ n: number; amount: number }>();
   const by = (s: string) => sum.results.find((r) => r.status === s) ?? { n: 0, amount: 0 };
   return c.json({
     items,
     nextCursor: results.length > limit ? String(items[items.length - 1].id) : null,
     summary: {
+      posWaiting: { count: posWait?.n ?? 0, amount: posWait?.amount ?? 0 },
       unmatched: { count: by("unmatched").n, amount: by("unmatched").amount }, refundPending: { count: by("refund_pending").n, amount: by("refund_pending").amount },
       hold: await holdSummary(c.env.DB),
     },
@@ -77,7 +83,7 @@ sepayRoutes.post("/sepay/ledger/backfill", requirePerm("finance.write"), async (
 });
 
 sepayRoutes.post("/sepay/events/:id/assign", requirePerm("finance.write"), async (c) => {
-  const body = await parseBody(c, z.object({ kind: z.enum(["web", "b2b"]), code: z.string().trim().min(3).max(40), note: z.string().trim().min(3).max(300) }));
+  const body = await parseBody(c, z.object({ kind: z.enum(["web", "b2b", "pos"]), code: z.string().trim().min(3).max(40), note: z.string().trim().min(3).max(300) }));
   const ref = await assignEvent(c, Number(c.req.param("id")), body, body.note);
   return c.json({ ok: true, ref });
 });
