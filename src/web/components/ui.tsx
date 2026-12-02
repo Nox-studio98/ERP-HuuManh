@@ -51,14 +51,15 @@ export function DecInput({ label, value, onChange, ...p }: { label: string; valu
   );
 }
 
-export function QtyStepper({ value, onChange, step = 1, min = 0, decimal, label }: { value: number; onChange: (n: number) => void; step?: number; min?: number; decimal?: boolean; label: string }) {
+export function QtyStepper({ value, onChange, step = 1, min = 0, decimal, label, qtyKey, onEnter }: { value: number; onChange: (n: number) => void; step?: number; min?: number; decimal?: boolean; label: string; /** gắn data-qty-key để nơi khác tìm và focus ô */ qtyKey?: string; /** Enter trong ô số lượng */ onEnter?: () => void }) {
   const [txt, setTxt] = useState(String(value).replace(".", ","));
   useEffect(() => { if (parseDec(txt) !== value) setTxt(String(value).replace(".", ",")); }, [value]); // eslint-disable-line
   const round = (n: number) => Math.round(n * 1000) / 1000;
   return (
     <div className="qty" role="group" aria-label={label}>
       <button type="button" aria-label="Giảm" onClick={() => onChange(Math.max(min, round(value - step)))}>−</button>
-      <input aria-label={label} inputMode={decimal ? "decimal" : "numeric"} value={txt}
+      <input aria-label={label} data-qty-key={qtyKey} inputMode={decimal ? "decimal" : "numeric"} value={txt}
+        onKeyDown={onEnter ? (e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } } : undefined}
         onChange={(e) => { setTxt(e.target.value); const v = parseDec(e.target.value); onChange(decimal ? Math.max(min, v) : Math.max(min, Math.floor(v))); }}
         onFocus={(e) => e.target.select()} />
       <button type="button" aria-label="Tăng" onClick={() => onChange(round(value + step))}>+</button>

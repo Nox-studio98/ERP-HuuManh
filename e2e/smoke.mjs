@@ -213,9 +213,11 @@ try {
   await shot(c.page, "pos-m.png");
   await c.page.getByLabel("Tìm sản phẩm").fill("Táo Envy");
   await c.page.getByRole("button", { name: "Thêm Táo Envy" }).click();
-  await c.page.getByLabel(/^Khối lượng/).fill("1,25");
+  // hàng cân vào giỏ ngay, mở sẵn bảng sửa dòng để gõ khối lượng (không còn hộp thoại "Khối lượng" riêng)
+  await c.page.getByTestId("m-weight-quick").waitFor();
+  await c.page.getByLabel(/^Số lượng \(kg\)/).fill("1,25");
   await shot(c.page, "pos-can-m.png");
-  await c.page.getByRole("button", { name: /^Thêm 1,25 kg/ }).click();
+  await c.page.getByRole("button", { name: "Xong", exact: true }).click();
   await c.page.getByLabel("Tìm sản phẩm").fill("Dưa lưới");
   await c.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await c.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
@@ -362,9 +364,14 @@ try {
   await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await d.page.getByLabel("Tìm sản phẩm").waitFor();
   await d.page.getByRole("button", { name: "Thêm Táo Envy" }).click();
-  await d.page.getByLabel(/^Khối lượng/).fill("2");
+  // hàng cân vào giỏ ngay, ô khối lượng của dòng được focus sẵn: gõ số cân rồi Enter → quay về ô tìm
+  const wIn = d.page.getByRole("textbox", { name: "Số lượng Táo Envy" });
+  await wIn.waitFor();
+  assert(await wIn.evaluate((el) => el === document.activeElement), "ô khối lượng dòng Táo Envy được focus sẵn");
+  await wIn.fill("2");
   await shot(d.page, "pos-can-d.png");
-  await d.page.getByRole("button", { name: /^Thêm 2 kg/ }).click();
+  await wIn.press("Enter");
+  assert(await d.page.getByLabel("Tìm sản phẩm").evaluate((el) => el === document.activeElement), "Enter ở ô khối lượng → focus về ô tìm");
   await d.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await d.page.getByLabel("Giảm giá dòng Dưa lưới Đài Loan").fill(String(Math.round(dua.price * 0.6)));
   const total2 = Math.round(tao.price * 2) + dua.price - Math.round(dua.price * 0.6);
