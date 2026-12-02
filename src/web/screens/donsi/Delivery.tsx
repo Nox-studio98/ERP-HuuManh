@@ -32,6 +32,8 @@ export default function Delivery() {
   return m ? <DeliveryDetail id={Number(m[1])} /> : <DeliveryList />;
 }
 
+const escH = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
 /** In một tài liệu HTML đơn giản (phiếu soạn / phiếu giao) bằng cửa sổ in của trình duyệt. */
 function printDoc(title: string, body: string) {
   const w = window.open("", "_blank", "width=800,height=900");
@@ -113,7 +115,7 @@ function DeliveryList() {
 function PickList({ date, setDate, win }: { date: string; setDate: (d: string) => void; win: string }) {
   const r = useAsync(() => get("/b2b/pick-list", { date, ...(win ? { window: win } : {}) }), [date, win]);
   const d: any = r.data;
-  const inPhieu = () => printDoc(`Phiếu soạn gộp ${fmtDay(date)}${win ? " · " + win : ""}`, `<table><tr><th>Mặt hàng</th><th class="r">Tổng cần lấy</th><th>Chia theo chi nhánh</th><th>Lô</th></tr>${(d?.items ?? []).map((i: any) => `<tr><td>${i.productName}</td><td class="r">${i.totalMilli / 1000} ${i.unit}</td><td>${i.orders.map((o: any) => `${o.branchLabel ?? o.customerName}${o.deliveryWindow ? " (" + o.deliveryWindow + ")" : ""}: ${o.qtyMilli / 1000}${o.note ? " — " + o.note : ""}`).join("<br>")}</td><td>${[...new Set(i.orders.flatMap((o: any) => o.lots.map((l: any) => l.lotCode)))].join(", ")}</td></tr>`).join("")}</table>`);
+  const inPhieu = () => printDoc(`Phiếu soạn gộp ${fmtDay(date)}${win ? " · " + win : ""}`, `<table><tr><th>Mặt hàng</th><th class="r">Tổng cần lấy</th><th>Chia theo chi nhánh</th><th>Lô</th></tr>${(d?.items ?? []).map((i: any) => `<tr><td>${i.productName}</td><td class="r">${i.totalMilli / 1000} ${i.unit}</td><td>${i.orders.map((o: any) => `${escH(o.printTitle ?? o.branchLabel ?? o.customerName)}${o.deliveryWindow ? " (" + o.deliveryWindow + ")" : ""}: ${o.qtyMilli / 1000}${o.note ? " — " + escH(o.note) : ""}${o.printNote ? `<br><b>Lưu ý: ${escH(o.printNote)}</b>` : ""}`).join("<br>")}</td><td>${[...new Set(i.orders.flatMap((o: any) => o.lots.map((l: any) => l.lotCode)))].join(", ")}</td></tr>`).join("")}</table>`);
   return (
     <VStack gap={3}>
       <HStack gap={3} align="end" wrap="wrap">
@@ -129,7 +131,7 @@ function PickList({ date, setDate, win }: { date: string; setDate: (d: string) =
                 <HStack justify="between" align="center"><Heading level={5}>{i.productName}</Heading><Text weight="semibold" hasTabularNumbers>{q3(i.totalMilli / 1000)} {unitLabel(i.unit)}</Text></HStack>
                 {i.orders.map((o: any) => (
                   <HStack key={o.orderId} justify="between" align="start" gap={3} wrap="wrap">
-                    <VStack gap={0}><Text size="sm">{o.branchLabel ?? o.customerName} · {o.orderCode}</Text><Text type="supporting" size="xsm">{o.customerName}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}{o.note ? ` · ${o.note}` : ""}</Text></VStack>
+                    <VStack gap={0}><Text size="sm">{o.printTitle ?? o.branchLabel ?? o.customerName} · {o.orderCode}</Text><Text type="supporting" size="xsm">{o.customerName}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}{o.note ? ` · ${o.note}` : ""}</Text>{o.printNote ? <Text size="xsm" weight="semibold">Lưu ý: {o.printNote}</Text> : null}</VStack>
                     <VStack gap={0} align="end"><Text size="sm" hasTabularNumbers>{q3(o.qtyMilli / 1000)} {unitLabel(i.unit)}</Text><Text type="supporting" size="xsm">{o.lots.map((l: any) => `${l.lotCode} (${q3(l.qtyMilli / 1000)})`).join(", ")}</Text></VStack>
                   </HStack>
                 ))}
@@ -189,12 +191,13 @@ function DeliveryDetail({ id }: { id: number }) {
       if (e instanceof ApiError) { if (e.code === "reason_required") { setMode("ready"); toast("Số soạn lệch so với đơn: nhập lý do", "error"); } else toast(e.message, "error"); }
     } finally { setBusy(false); }
   };
-  const inPhieu = (gia: boolean) => printDoc(`Phiếu giao ${del.code}`, `<p>Khách: ${order.data ? (order.data as any).customerName : ""} · ${(order.data as any)?.addressLabel ?? ""}${(order.data as any)?.address ? " — " + (order.data as any).address : ""}</p><p>Giao ${fmtDay((order.data as any)?.deliveryDate)} ${del.deliveryWindow ?? ""}</p><table><tr><th>Hàng</th><th class="r">SL đặt</th>${gia ? '<th class="r">Đơn giá</th>' : ""}<th>Ghi chú</th></tr>${del.lines.map((l: any) => { const ol = (order.data as any)?.lines?.find((x: any) => x.id === l.orderLineId); return `<tr><td>${l.productName}</td><td class="r">${q3(l.qty)} ${unitLabel(l.unit)}</td>${gia ? `<td class="r">${vnd(ol?.unitPrice)}</td>` : ""}<td>${l.note ?? ""}</td></tr>`; }).join("")}</table><p>Người nhận ký: ______________________</p>`);
+  const inPhieu = (gia: boolean) => printDoc(`Phiếu giao ${del.code}`, `${(order.data as any)?.addressPrintTitle ? `<h2>${escH((order.data as any).addressPrintTitle)}</h2>` : ""}${(order.data as any)?.addressPrintNote ? `<p><b>Lưu ý giao hàng: ${escH((order.data as any).addressPrintNote)}</b></p>` : ""}<p>Khách: ${order.data ? (order.data as any).customerName : ""} · ${(order.data as any)?.addressLabel ?? ""}${(order.data as any)?.address ? " — " + (order.data as any).address : ""}</p><p>Giao ${fmtDay((order.data as any)?.deliveryDate)} ${del.deliveryWindow ?? ""}</p><table><tr><th>Hàng</th><th class="r">SL đặt</th>${gia ? '<th class="r">Đơn giá</th>' : ""}<th>Ghi chú</th></tr>${del.lines.map((l: any) => { const ol = (order.data as any)?.lines?.find((x: any) => x.id === l.orderLineId); return `<tr><td>${l.productName}</td><td class="r">${q3(l.qty)} ${unitLabel(l.unit)}</td>${gia ? `<td class="r">${vnd(ol?.unitPrice)}</td>` : ""}<td>${l.note ?? ""}</td></tr>`; }).join("")}</table><p>Người nhận ký: ______________________</p>`);
 
   return (
     <Trang title={`Phiếu ${del.code}`} hint={`Đơn #${del.orderId}${del.shipper ? ` · Người giao: ${del.shipper}` : ""}${del.receiverName ? ` · Nhận: ${del.receiverName}` : ""}${del.deliveryWindow ? ` · ${del.deliveryWindow}` : ""}`}
       actions={<HStack gap={2} wrap="wrap"><Button label="Soạn & giao" variant="ghost" onClick={() => navigate("/deliveries")} /><Button label="In phiếu giao" icon={<Printer size={16} />} onClick={() => inPhieu(false)} /><Button label="In có giá" variant="ghost" onClick={() => inPhieu(true)} /><Badge variant={del.status === "delivered" ? "success" : del.status === "failed" ? "error" : "info"} label={DELIVERY_STATUS[del.status] ?? del.status} /></HStack>}>
       <VStack gap={4}>
+        {(order.data as any)?.addressPrintNote && <Banner status="info" title={(order.data as any).addressPrintTitle ?? "Lưu ý giao hàng"} description={(order.data as any).addressPrintNote} />}
         <Card padding={3}><VStack gap={2}><HStack justify="between"><Text weight="semibold">Đã soạn {pct}%</Text><Text type="supporting" size="sm">{del.lines.filter((l: any) => l.pickedMilli >= l.qtyMilli).length}/{del.lines.length} mặt hàng đủ</Text></HStack><ProgressBar label="Tiến độ soạn" isLabelHidden value={pct} variant="success" /></VStack></Card>
         {picking && (
           <Card padding={3}><VStack gap={3}>

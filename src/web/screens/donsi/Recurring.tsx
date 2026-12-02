@@ -19,6 +19,7 @@ import { qtyU } from "../b2b/kit";
 import { gridPayload, lineFor, vatLabel, type GridLine } from "../b2b/OrderLines";
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Trang, VStack, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
+import RecurringPreview from "./RecurringPreview";
 
 const WD: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 const wdText = (w: number[]) => (w.length === 7 ? "Hằng ngày" : WD.filter(([n]) => w.includes(n)).map(([, l]) => l).join(", "));
@@ -32,6 +33,7 @@ export default function Recurring() {
   const rows = all.filter((r) => (!cust || String(r.customerId) === cust) && (!act || (act === "1") === !!r.active) && (!q.trim() || `${r.customerName} ${r.lines.map((l: any) => l.productName ?? "").join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
   const [edit, setEdit] = useState<any | "new" | null>(null);
   const [gen, setGen] = useState<any | null>(null);
+  const [pre, setPre] = useState<{ id?: number; title?: string } | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const toggle = async (r: any) => {
     setBusy(r.id);
@@ -44,7 +46,7 @@ export default function Recurring() {
     { key: "lines", header: "Hàng", width: proportional(3, { minWidth: 220 }), renderCell: (r: any) => <Text size="sm" type="supporting" maxLines={2}>{moTa(r)}</Text> },
     { key: "last", header: "Sinh gần nhất", width: pixel(120), renderCell: (r: any) => <Text>{r.lastGeneratedFor ? fmtDay(r.lastGeneratedFor) : "—"}</Text> },
     { key: "active", header: "Bật", width: pixel(70), renderCell: (r: any) => <Switch label={`Bật ${r.customerName}`} isLabelHidden value={!!r.active} isDisabled={busy === r.id} onChange={() => toggle(r)} /> },
-    { key: "act", header: "", width: pixel(150), renderCell: (r: any) => <Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /> },
+    { key: "act", header: "", width: pixel(230), renderCell: (r: any) => <HStack gap={1}><Button label="Xem trước" size="sm" isDisabled={!r.active} onClick={() => setPre({ id: r.id, title: r.customerName })} /><Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /></HStack> },
   ];
   const loc = (
     <VStack gap={4}>
@@ -55,7 +57,7 @@ export default function Recurring() {
   return (
     <>
       <Trang title="Đơn lặp" hint="Mẫu đơn tự sinh lúc 08:00 cho ngày giao hôm sau theo các thứ đã chọn." loc={loc}
-        actions={<HStack gap={2}><Button label="Đơn sỉ" variant="ghost" href="/b2b-orders" /><Button label="Tạo mẫu lặp" icon={<Plus size={16} />} variant="primary" onClick={() => setEdit("new")} /></HStack>}>
+        actions={<HStack gap={2}><Button label="Đơn sỉ" variant="ghost" href="/b2b-orders" /><Button label="Xem trước 7 ngày" onClick={() => setPre({})} /><Button label="Tạo mẫu lặp" icon={<Plus size={16} />} variant="primary" onClick={() => setEdit("new")} /></HStack>}>
         <VStack gap={4} data-testid="recurring">
           <KpiRow min={140}><Kpi nhan="Mẫu đơn lặp" gia={String(all.length)} /><Kpi nhan="Đang chạy" gia={String(all.filter((r) => r.active).length)} /><Kpi nhan="Đã tắt" gia={String(all.filter((r) => !r.active).length)} /></KpiRow>
           <TextInput label="Tìm mẫu đơn lặp" isLabelHidden startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Tên khách, mặt hàng…" />
@@ -67,13 +69,14 @@ export default function Recurring() {
                   <HStack justify="between" align="center"><Text weight="semibold">{r.customerName}</Text><Switch label={`Bật ${r.customerName}`} isLabelHidden value={!!r.active} onChange={() => toggle(r)} /></HStack>
                   <Text type="supporting" size="xsm">{wdText(r.weekdays)} · {r.lines.length} mặt hàng{r.lastGeneratedFor ? ` · sinh gần nhất ${fmtDay(r.lastGeneratedFor)}` : ""}</Text>
                   <Text type="supporting" size="xsm" maxLines={2}>{moTa(r)}</Text>
-                  <HStack gap={2}><Button label="Sửa" size="sm" onClick={() => setEdit(r)} /><Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /></HStack>
+                  <HStack gap={2}><Button label="Sửa" size="sm" onClick={() => setEdit(r)} /><Button label="Xem trước" size="sm" isDisabled={!r.active} onClick={() => setPre({ id: r.id, title: r.customerName })} /><Button label="Tạo đơn ngay" size="sm" isDisabled={!r.active} onClick={() => setGen(r)} /></HStack>
                 </VStack></Card>))}</VStack>
             ) : <BangDT data={rows} columns={cols} idKey="id" />}
           </Gate>
         </VStack>
       </Trang>
       {edit && <RecurForm tpl={edit === "new" ? null : edit} custs={custs.data ?? []} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
+      {pre && <RecurringPreview recurringId={pre.id} title={pre.title} onClose={() => setPre(null)} onChanged={() => list.reload()} />}
       {gen && <GenDialog tpl={gen} onClose={() => setGen(null)} onDone={() => { setGen(null); list.reload(); }} />}
     </>
   );

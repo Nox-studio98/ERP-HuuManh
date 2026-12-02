@@ -95,7 +95,7 @@ async function renderTable(browser) {
 
 const d_poll = async (fn) => { for (let i = 0; i < 20; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 500)); } };
 const stateOf = async (page) => ({
-  review: await page.locator(".bs-desk td.st-review").count(),
+  review: await page.getByTestId("bs-desk").getByRole("button", { name: /^Cần xem:/ }).count(),
   barDisabled: await page.getByRole("region", { name: "Tóm tắt đơn" }).getByRole("button", { name: /^Tạo/ }).isDisabled(),
 });
 
@@ -161,8 +161,8 @@ try {
   await d.page.getByRole("button", { name: /^Đọc ảnh/ }).click();
   assert((await readResp).status() === 200, "POST /bulk-import/read-image → 200");
   await d.page.getByText("Bảng đọc từ ảnh").waitFor();
-  const desk = d.page.locator(".bs-desk");
-  await desk.locator("table.bs-g").waitFor();
+  const desk = d.page.getByTestId("bs-desk");
+  await desk.getByTestId("bs-col").first().waitFor();
 
   step("Duyệt: dòng lệch TỔNG và ô máy điền theo TỔNG đều 'cần xem'; nút Tạo đơn khoá");
   await d.page.getByRole("button", { name: /Cần xem: Bí xanh, Xã Đàn/ }).waitFor();
@@ -170,8 +170,8 @@ try {
   assert(s.review === 4, `4 ô 'cần xem' (3 ô Bí xanh lệch TỔNG + 1 ô Khoai tây điền theo TỔNG) — thấy ${s.review}`);
   assert(s.barDisabled, "còn ô cần xem → nút Tạo đơn khoá");
   assert((await d.page.getByText("Không còn ô cần xem").count()) === 0, "không báo 'Không còn ô cần xem'");
-  assert((await desk.locator("tbody tr", { hasText: "Cà chua" }).locator("td.st-review").count()) === 0, "dòng khớp TỔNG (Cà chua) không bị đánh dấu");
-  await d.page.locator(".bs-layout").evaluate((e) => e.scrollIntoView({ block: "start" }));
+  assert((await desk.getByRole("row").filter({ hasText: "Cà chua" }).getByRole("button", { name: /^Cần xem:/ }).count()) === 0, "dòng khớp TỔNG (Cà chua) không bị đánh dấu");
+  await d.page.getByTestId("bs").evaluate((e) => e.scrollIntoView({ block: "start" }));
   await d.page.evaluate(() => window.scrollBy(0, -120));
   await shot(d.page, "c-desktop-duyet-can-xem.png");
 
@@ -195,7 +195,7 @@ try {
   await dlg2.getByTestId("rv-pick-suggest").click();
   await d.page.getByText("Không còn ô cần xem").waitFor();
   const createBtn = bar(d.page).getByRole("button", { name: /^Tạo \d+ đơn/ });
-  await d.page.waitForFunction(() => !/≥/.test(document.querySelector(".bs-g tfoot")?.textContent ?? ""));
+  await d.page.waitForFunction(() => !/≥/.test([...document.querySelectorAll('[data-testid="bs-foot"]')].map((e) => e.textContent).join(" ") ?? ""));
   assert(await createBtn.isEnabled(), "đã duyệt hết → nút Tạo đơn bật");
   await shot(d.page, "e-desktop-san-sang.png");
 
@@ -236,9 +236,9 @@ try {
   await shot(m.page, "b-mobile-chinh-vach.png");
   await m.page.getByRole("button", { name: /^Đọc ảnh/ }).click();
   await m.page.getByText("Bảng đọc từ ảnh").waitFor();
-  await m.page.locator(".bs-chips").waitFor();
+  await m.page.getByTestId("bs-chips").waitFor();
   assert((await bar(m.page).count()) === 1, "thanh dưới hiện");
-  await m.page.locator(".bs-mob").evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await m.page.getByTestId("bs-mob").evaluate((e) => e.scrollIntoView({ block: "start" }));
   await m.page.evaluate(() => window.scrollBy(0, -120));
   await shot(m.page, "c-mobile-duyet-can-xem.png");
   const sw = await m.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
@@ -249,7 +249,7 @@ try {
   await m.page.getByRole("dialog").getByTestId("rv-suggest").waitFor();
   await shot(m.page, "d-mobile-khung-duyet-o.png");
   await m.page.getByRole("dialog").getByTestId("rv-pick-suggest").click();
-  await m.page.locator(".bs-chips button", { hasText: "Láng Hạ" }).click();
+  await m.page.getByTestId("bs-chips").getByRole("button", { name: /Láng Hạ/ }).click();
   await m.page.getByRole("button", { name: /Cần xem: Khoai tây/ }).first().click();
   await m.page.getByRole("dialog").getByTestId("rv-pick-suggest").click();
   await m.page.getByText("Không còn ô cần xem").waitFor();

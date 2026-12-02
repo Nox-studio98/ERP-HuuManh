@@ -101,6 +101,8 @@ export default function OrderDetail({ id }: { id: number }) {
       <Gate loading={o.loading} error={!!o.err && !d} onRetry={o.reload}>
         {d && (
           <VStack gap={4}>
+            {d.mergedInto && <Banner status="info" title={`Đã gộp vào đơn ${d.mergedInto.code}`} description="Đơn này không còn hiệu lực; hàng và giữ tồn nằm ở đơn gộp." endContent={<Button label="Mở đơn gộp" size="sm" onClick={() => navigate(`/b2b-orders/${d.mergedInto.id}`)} />} />}
+            {d.mergedFrom?.length > 0 && <Banner status="info" title={`Gộp từ ${d.mergedFrom.map((x: any) => x.code).join(", ")}`} />}
             {d.status === "draft" && <Banner status="info" title="Đơn nháp" description="Chưa giữ hàng, chưa tính vào hạn mức. Bấm “Giữ hàng” khi khách chốt." />}
             {(blocked || (d.status === "new" && d.credit && (d.credit.overdueCount > 0 || d.credit.available < d.total))) && !blocked && <Banner status="warning" title="Đơn chưa giữ hàng" description={`Khách ${d.credit.overdueCount > 0 ? "đang có nợ quá hạn" : "có thể vượt hạn mức"}: nếu bị chặn, đơn sẽ được gửi chủ duyệt.`} />}
             {blocked && <Banner data-testid="credit-blocked" status="error" title="Đơn bị chặn công nợ" description={`Đã gửi chủ duyệt${blocked.approvalId ? ` — yêu cầu #${blocked.approvalId}` : ""}. Sau khi chủ duyệt, bấm “Giữ hàng lại”.`} />}
