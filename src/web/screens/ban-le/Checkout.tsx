@@ -24,7 +24,7 @@ import type { PromoEligible, PromoHint } from "./PromoPanel";
 import { PinApprovalPanel } from "./PinApproval";
 import { QrManualDialog, QrPartialPanel } from "./QrExtras";
 
-export type Cust = { id: number; name: string; phone?: string | null };
+export type Cust = { id: number; name: string; phone?: string | null; code?: string | null; groupName?: string | null; points?: number | null };
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
 export type Charge = { key: string; chargeTypeId?: number; name: string; amount: number };
 export type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
@@ -123,6 +123,7 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
   const lkey = JSON.stringify([lbody.lines, customer?.id, voucher, redeem, lbody.promotionId ?? 0]);
   useEffect(() => {
     let live = true;
+    if (!lbody.lines.length) { setPrev(null); setPromoErr(""); return; } // giỏ trống: không có gì để xem trước
     (async () => {
       try {
         const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}), ...(lbody.promotionId ? { promotionId: lbody.promotionId } : {}) }, { silent: true });
@@ -204,7 +205,7 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
     } finally { setBusy(false); }
   };
 
-  return { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, lbody, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal };
+  return { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, lbody, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal };
 }
 
 export function CheckoutDialog(props: CheckoutProps) {

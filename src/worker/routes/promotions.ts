@@ -96,7 +96,7 @@ async function nextPromoCode(db: D1Database) {
 
 // ---- POS: tra cứu / tạo nhanh khách lẻ để tích & đổi điểm (thu ngân không có quyền b2b.view) ----
 const posCustomerView = (c: any, role: Parameters<typeof maskPhone>[1]) => ({
-  id: c.id, code: c.code, name: c.name, type: c.type, phone: maskPhone(c.phone, role), points: c.points,
+  id: c.id, code: c.code, name: c.name, type: c.type, phone: maskPhone(c.phone, role), points: c.points, group_name: c.group_name ?? null,
 });
 
 promotionRoutes.get("/pos/customers", requirePerm("pos.sell"), async (c) => {
@@ -106,9 +106,10 @@ promotionRoutes.get("/pos/customers", requirePerm("pos.sell"), async (c) => {
   const digits = q.replace(/\D/g, "");
   // SĐT: chỉ khớp chính xác hoặc đuôi ≥ 4 số (tránh liệt kê danh bạ khách); tên/mã: khớp một phần
   const { results } = await c.env.DB.prepare(
-    `SELECT id, code, name, type, phone, points FROM customers
-      WHERE active = 1 AND (name LIKE ?1 OR code LIKE ?1 OR (?2 <> '' AND length(?2) >= 4 AND phone LIKE ?3))
-      ORDER BY type = 'retail' DESC, name LIMIT 10`,
+    `SELECT c.id, c.code, c.name, c.type, c.phone, c.points, g.name AS group_name FROM customers c
+        LEFT JOIN customer_groups g ON g.id = c.customer_group_id
+      WHERE c.active = 1 AND (c.name LIKE ?1 OR c.code LIKE ?1 OR (?2 <> '' AND length(?2) >= 4 AND c.phone LIKE ?3))
+      ORDER BY c.type = 'retail' DESC, c.name LIMIT 10`,
   ).bind(`%${q}%`, digits, `%${digits}`).all<any>();
   return c.json({ items: results.map((r) => posCustomerView(r, role)) });
 });
