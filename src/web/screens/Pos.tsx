@@ -386,6 +386,99 @@ function Sell({ shift }: { shift: any }) {
   // Điện thoại: thanh toán là màn P3 riêng (cùng useCheckout với hộp thoại máy tính); "Giao hàng" đóng màn này rồi mở form giao hàng
   if (mobile && checkout) return <MobileCheckout {...checkoutProps} onDelivery={() => { setCheckout(false); setDelivery(true); }} />;
 
+  const tableMode = !mobile && pview === "list"; // "Bán nhanh" (máy tính): bảng giỏ như KiotViet; lưới sản phẩm thuộc "Bán thường"
+  const over = (l: Line) => l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli;
+  const sug = q.trim() ? (prods.data ?? []).slice(0, 8) : [];
+  const pickSug = (pr: Product) => { add(pr); setQ(""); (document.querySelector("[data-pos-search]") as HTMLInputElement | null)?.focus(); };
+  const panel = (
+              <div className="stack" style={{ marginTop: tableMode ? 0 : 12 }}>
+                <div className="row between" data-testid="pos-customer">
+                  {customer ? <span><b>{customer.name}</b>{customer.phone ? <span className="small muted"> · {customer.phone}</span> : null}</span> : <span className="muted">Khách lẻ</span>}
+                  <div className="row"><Button size="sm" variant="soft" onClick={() => setPickCustomer(true)}>{customer ? "Đổi khách" : "Gắn khách"}</Button>{customer && <Button size="sm" variant="ghost" aria-label="Bỏ khách" onClick={() => setCustomer(null)}>✕</Button>}</div>
+                </div>
+                {sellers.data && sellers.data.length > 0 && (
+                  <Select label="Người bán" data-testid="pos-seller" value={String(sellerId ?? auth.user?.id ?? "")} onChange={(e) => setSellerId(Number(e.target.value) === auth.user?.id ? null : Number(e.target.value))}>
+                    {!sellers.data.some((x) => x.id === auth.user?.id) && auth.user && <option value={auth.user.id}>{auth.user.fullName}</option>}
+                    {sellers.data.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === auth.user?.id ? " (bạn)" : ""}</option>)}
+                  </Select>
+                )}
+                <MoneyInput label="Giảm giá cả đơn (₫)" value={discount} onChange={setDiscount} />
+                <div className="row between" data-testid="pos-charges">
+                  <span className="small muted">Thu khác (phí đóng gói…)</span>
+                  <Button size="sm" variant="soft" data-testid="pos-add-charge" style={{ whiteSpace: "nowrap" }} onClick={() => setChargeSheet(true)}>+ Thu khác</Button>
+                </div>
+                <PromoPanel eligible={cartPromo?.eligible} hints={cartPromo?.hints} pickedId={promoPick} onPick={setPromoPick} />
+                <div className="totals">
+                  <div><span className="muted">Tạm tính</span><span className="money">{money(subtotal)}</span></div>
+                  {discount > 0 && <div><span className="muted">Giảm giá</span><span className="money">-{money(discount)}</span></div>}
+                  {charges.map((ch) => (
+                    <div key={ch.key} data-testid="pos-charge-row"><span className="muted">{ch.name} <button className="link-btn" aria-label={`Bỏ ${ch.name}`} onClick={() => setCharges((cs) => cs.filter((x) => x.key !== ch.key))} style={{ background: "none", border: 0, cursor: "pointer", color: "var(--muted)", padding: "0 4px" }}>✕</button></span><span className="money">+{money(ch.amount)}</span></div>
+                  ))}
+                  {promoRows.map((d, i) => <div key={i} data-testid="pos-cart-promo" style={{ color: "var(--accent)" }}><span>🎁 {d.description}</span><span className="money">-{money(d.amount)}</span></div>)}
+                  <div className="grand"><span>Tổng</span><span className="money">{money(shownTotal)}</span></div>
+                </div>
+                {tableMode && (
+                  <div className="stack" style={{ gap: 6 }} data-testid="pos-tender">
+                    <MoneyInput label="Khách đưa (₫)" value={tendered} onChange={setTendered} />
+                    <div className="chips" role="group" aria-label="Gợi ý mệnh giá">
+                      <button className="chip" aria-pressed={tendered === shownTotal} onClick={() => setTendered(shownTotal)}>Vừa đủ</button>
+                      {cashHints(shownTotal).map((v) => <button key={v} className="chip" aria-pressed={tendered === v} onClick={() => setTendered(v)}>{new Intl.NumberFormat("vi-VN").format(v)}</button>)}
+                    </div>
+                    {tendered > 0 && <div className="row between" data-testid="pos-change"><span className="muted">{tendered >= shownTotal ? "Tiền thừa trả khách" : "Còn thiếu"}</span><b className="money" style={{ color: tendered >= shownTotal ? "var(--accent)" : "var(--warn)" }}>{money(Math.abs(tendered - shownTotal))}</b></div>}
+                  </div>
+                )}
+                <div className="pos-paybar stack">
+                  <Button size="lg" block disabled={total <= 0} onClick={() => setCheckout(true)}>Thanh toán {money(shownTotal)}<span className="kbd-hint"> F9</span></Button>
+                  <Button block variant="soft" data-testid="pos-delivery" disabled={count <= 0} onClick={() => setDelivery(true)}>Giao hàng</Button>
+                </div>
+              </div>
+  );
+  const linesTable = (
+    <div className="pos-lines tablewrap" data-testid="pos-lines">
+      <table className="tbl">
+        <thead><tr><th>#</th><th>Tên hàng</th><th>Số lượng</th><th className="right">Đơn giá</th><th className="right">Giảm giá</th><th className="right">Thành tiền</th><th><span className="sr-only">Xoá</span></th></tr></thead>
+        <tbody>
+          {shown.length === 0 && <tr><td colSpan={7}><EmptyState title="Chưa có hàng trong hoá đơn" hint="Gõ tên hoặc mã vào ô tìm (F2), quét mã (F4) hoặc chuyển sang “Bán thường” để chọn trên lưới." /></td></tr>}
+          {shown.map((l, i) => {
+            const up = unitPrice(l.product, l.unit);
+            const opts = [l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit).filter((u) => u !== l.product.baseUnit)];
+            return (
+                    <tr className="cartline" key={l.key}>
+                      <td className="num muted">{i + 1}</td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{l.product.name}</div>
+                        <div className="small muted">{l.product.sku}{over(l) && <span style={{ color: "var(--warn)" }}> · vượt tồn</span>}</div>
+                        {tare.data?.enabled && l.product.sellByWeight && (
+                          <select className="input" style={{ width: 120, marginTop: 4 }} aria-label={`Trừ bì ${l.product.name}`} value={l.tareId ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, tareId: e.target.value ? Number(e.target.value) : undefined } : x)))}>
+                            <option value="">Không trừ bì</option>{tare.data.items.map((t: any) => <option key={t.id} value={t.id}>{t.name} −{t.tareMilli}g</option>)}
+                          </select>)}
+                        <input className="input" style={{ width: "100%", minHeight: 32, marginTop: 4 }} maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="Ghi chú (chọn quả to…)" value={l.note ?? ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, note: e.target.value } : x)))} />
+                      </td>
+                      <td>
+                        <div className="row wrap" style={{ gap: 6 }}>
+                          <QtyStepper label={`Số lượng ${l.product.name}`} value={l.qty} step={l.product.sellByWeight ? 0.1 : 1} decimal={!!l.product.sellByWeight} onChange={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: n } : x)))} />
+                          {opts.length > 1 ? (
+                            <select className="input" style={{ width: 90 }} aria-label="Đơn vị" value={l.unit} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit: e.target.value } : x)))}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
+                          ) : <span className="muted">{unitLabel(l.unit)}</span>}
+                          {l.product.sellByWeight && <Button size="sm" variant="ghost" aria-label={`Cân ${l.product.name}`} data-testid="pos-weigh" onClick={() => setWeighKey(l.key)}>Cân</Button>}
+                        </div>
+                      </td>
+                      <td className="right num">{money(up)}</td>
+                      <td>
+                        <div className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
+                          <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
+                          <Button size="sm" variant="ghost" aria-label={`Giảm % ${l.product.name}`} data-testid="pos-disc-pct" onClick={() => setDiscKey(l.key)}>%</Button>
+                        </div>
+                      </td>
+                      <td className="right money" style={{ fontWeight: 700 }}>{money(Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * up) - l.discount)}</td>
+                      <td><Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button></td>
+                    </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
   return (
     <div className={"pos" + (view === "cart" ? " show-cart" : "")}>
       <div className="pos-tabs" role="tablist" aria-label="Hoá đơn đang lập" data-testid="pos-tabs">
@@ -500,37 +593,7 @@ function Sell({ shift }: { shift: any }) {
                   );
                 })}
               </div>
-              <div className="stack" style={{ marginTop: 12 }}>
-                <div className="row between" data-testid="pos-customer">
-                  {customer ? <span><b>{customer.name}</b>{customer.phone ? <span className="small muted"> · {customer.phone}</span> : null}</span> : <span className="muted">Khách lẻ</span>}
-                  <div className="row"><Button size="sm" variant="soft" onClick={() => setPickCustomer(true)}>{customer ? "Đổi khách" : "Gắn khách"}</Button>{customer && <Button size="sm" variant="ghost" aria-label="Bỏ khách" onClick={() => setCustomer(null)}>✕</Button>}</div>
-                </div>
-                {sellers.data && sellers.data.length > 0 && (
-                  <Select label="Người bán" data-testid="pos-seller" value={String(sellerId ?? auth.user?.id ?? "")} onChange={(e) => setSellerId(Number(e.target.value) === auth.user?.id ? null : Number(e.target.value))}>
-                    {!sellers.data.some((x) => x.id === auth.user?.id) && auth.user && <option value={auth.user.id}>{auth.user.fullName}</option>}
-                    {sellers.data.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === auth.user?.id ? " (bạn)" : ""}</option>)}
-                  </Select>
-                )}
-                <MoneyInput label="Giảm giá cả đơn (₫)" value={discount} onChange={setDiscount} />
-                <div className="row between" data-testid="pos-charges">
-                  <span className="small muted">Thu khác (phí đóng gói…)</span>
-                  <Button size="sm" variant="soft" data-testid="pos-add-charge" style={{ whiteSpace: "nowrap" }} onClick={() => setChargeSheet(true)}>+ Thu khác</Button>
-                </div>
-                <PromoPanel eligible={cartPromo?.eligible} hints={cartPromo?.hints} pickedId={promoPick} onPick={setPromoPick} />
-                <div className="totals">
-                  <div><span className="muted">Tạm tính</span><span className="money">{money(subtotal)}</span></div>
-                  {discount > 0 && <div><span className="muted">Giảm giá</span><span className="money">-{money(discount)}</span></div>}
-                  {charges.map((ch) => (
-                    <div key={ch.key} data-testid="pos-charge-row"><span className="muted">{ch.name} <button className="link-btn" aria-label={`Bỏ ${ch.name}`} onClick={() => setCharges((cs) => cs.filter((x) => x.key !== ch.key))} style={{ background: "none", border: 0, cursor: "pointer", color: "var(--muted)", padding: "0 4px" }}>✕</button></span><span className="money">+{money(ch.amount)}</span></div>
-                  ))}
-                  {promoRows.map((d, i) => <div key={i} data-testid="pos-cart-promo" style={{ color: "var(--accent)" }}><span>🎁 {d.description}</span><span className="money">-{money(d.amount)}</span></div>)}
-                  <div className="grand"><span>Tổng</span><span className="money">{money(shownTotal)}</span></div>
-                </div>
-                <div className="pos-paybar stack">
-                  <Button size="lg" block disabled={total <= 0} onClick={() => setCheckout(true)}>Thanh toán {money(shownTotal)}<span className="kbd-hint"> F9</span></Button>
-                  <Button block variant="soft" data-testid="pos-delivery" disabled={count <= 0} onClick={() => setDelivery(true)}>Giao hàng</Button>
-                </div>
-              </div>
+              {panel}
             </>
           )}
         </Card>
