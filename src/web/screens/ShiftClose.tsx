@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/list";
 import { ApiError, get, post } from "../api";
 import { Badge, Banner, Button, Card, DataTable, MoneyInput, Spinner, TextArea, useAsync } from "../components/ui";
@@ -6,16 +6,12 @@ import { CHANNELS, METHODS, fmtDateTime, fmtTime, money, qtyText } from "../form
 import { toast } from "../components/toast";
 import { navigate } from "../router";
 import { syncQueue, useQueue } from "../offline";
-import { PayTable } from "../components/pay-breakdown";
+import { PAY_LABEL, PayTable, payTotals, type PayRow } from "../components/pay-breakdown";
 import { PrintButtons, usePrintDoc } from "../components/report-print";
 import { ShiftHandoverDoc } from "../components/shift-detail";
-import { VStack, HStack } from "@astryxdesign/core/Stack";
-import { Text } from "@astryxdesign/core/Text";
-import { Switch } from "@astryxdesign/core/Switch";
 import { Selector } from "@astryxdesign/core/Selector";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Button as AxButton } from "@astryxdesign/core/Button";
-import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
+import { DENOMS, denomsTotal, type Denoms } from "./ban-le/kit";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { MobileShiftClose } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
@@ -31,11 +27,20 @@ export default function ShiftClose() {
   const [counted, setCounted] = useState(0), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   const [report, setReport] = useState<any>(null);
   // N8: đếm theo mệnh giá, giữ lại két, nộp phần còn lại về quỹ; N9: thu/chi két
-  const [byDenom, setByDenom] = useState(mobile), [denoms, setDenoms] = useState<Denoms>({}), [keep, setKeep] = useState<number | null>(null), [fundId, setFundId] = useState(""), [moveOpen, setMoveOpen] = useState(false);
+  const [byDenom, setByDenom] = useState(true), [denoms, setDenoms] = useState<Denoms>({}), [keep, setKeep] = useState<number | null>(null), [fundId, setFundId] = useState(""), [moveOpen, setMoveOpen] = useState(false);
   const funds = useAsync(async () => { try { return (await get("/shifts/deposit-funds", undefined, { silent: true })).items as { id: number; name: string }[]; } catch { return []; } }, []);
   const [srvExpected, setSrvExpected] = useState<number | undefined>();
   // Tổng kết theo hình thức thanh toán ngay trên màn chốt ca để đối chiếu máy POS thẻ / sao kê chuyển khoản
   const sum = useAsync(async () => (cur.data?.id ? get(`/shifts/${cur.data.id}/summary`, undefined, { silent: true }).catch(() => null) : null), [cur.data?.id]);
+  const { paper, print } = usePrintDoc();
+  // F9 = chốt ca (máy bàn); ref luôn trỏ tới hàm chốt của lần vẽ mới nhất, null khi chưa được phép chốt
+  const closeRef = useRef<null | (() => void)>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "F9" && closeRef.current) { e.preventDefault(); closeRef.current(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  closeRef.current = null;
   if (cur.loading) return <Spinner />;
   const s = cur.data;
   if (report) return <Summary r={report} />;
@@ -72,67 +77,109 @@ export default function ShiftClose() {
       </>
     );
   }
+  const exp = expected ?? sum.data?.cashFormula?.expected;
+  const f = sum.data?.cashFormula;
+  const vouchers: any[] = sum.data?.vouchers?.items ?? [];
+  const pays: PayRow[] = (sum.data?.byPayment ?? []).filter((r: PayRow) => r.sold || r.refunded || r.net);
+  const dDiff = exp != null ? counted - exp : undefined;
+  const reasonNeeded = dDiff !== undefined ? dDiff !== 0 : needReason;
+  const canClose = !(queue.length > 0 || (reasonNeeded && reason.trim().length < 3) || (deposit > 0 && !fundId));
+  closeRef.current = canClose && !busy ? close : null;
+  const setMode = (v: boolean) => { setByDenom(v); setCounted(v ? denomsTotal(denoms) : counted); };
   return (
-    <div className="hero-panel" style={{ maxWidth: 980 }}>
-     <div className="hero-grid">
-      <Card title={`Chốt ca #${s.id}`} className="hero-main">
-        <div className="stack">
-          <div className="grid2">
-            <div className="kpi"><div className="l">Tiền đầu ca</div><div className="v">{money(s.openingCash)}</div></div>
-            <div className="kpi"><div className="l">Dự kiến trong két</div><div className="v">{expected != null ? money(expected) : sum.data ? money(sum.data.cashFormula.expected) : "Tính khi chốt"}</div></div>
-          </div>
-          {queue.length > 0 && (
-            <Banner tone="danger">
-              Còn {queue.length} đơn bán offline chưa đồng bộ — phải đồng bộ xong mới chốt ca, nếu không tiền mặt của các đơn này sẽ lệch.{" "}
-              <Button size="sm" variant="soft" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button>
-            </Banner>
-          )}
-          <VStack gap={3}>
-            <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-              <Switch label="Đếm theo mệnh giá" value={byDenom} onChange={(v) => { setByDenom(v); if (v) setCounted(denomsTotal(denoms)); }} />
-              <AxButton label="Thu / chi két trong ca" size="sm" onClick={() => setMoveOpen(true)} />
-            </HStack>
-            {byDenom ? <DenomCounter value={denoms} onChange={(d) => { setDenoms(d); setCounted(denomsTotal(d)); }} /> : <MoneyInput label="Tiền mặt kiểm đếm thực tế (₫)" value={counted} onChange={setCounted} />}
-            <NumberInput label="Giữ lại trong két cho ca sau (₫)" min={0} max={counted} isIntegerOnly value={keptCash} onChange={(n) => setKeep(Math.max(0, n || 0))} />
-            {deposit > 0 && (
-              <VStack gap={2} data-testid="deposit-block">
-                <Text type="supporting" color="secondary">Nộp {money(deposit)} về quỹ (cặp phiếu chuyển quỹ, ghi cùng lúc chốt ca):</Text>
-                <Selector label="Quỹ nhận tiền nộp" value={fundId} onChange={(v) => setFundId(String(v ?? ""))} options={(funds.data ?? []).map((f) => ({ value: String(f.id), label: f.name }))} />
-              </VStack>
-            )}
-          </VStack>
-          <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
-          {diff !== undefined && <div className={"banner " + (diff === 0 ? "info" : "")}>{diff === 0 ? "Khớp, không chênh lệch." : `Chênh lệch ${diff > 0 ? "thừa" : "thiếu"} ${money(Math.abs(diff))}`}</div>}
-          <TextArea label={needReason ? "Lý do chênh lệch (bắt buộc)" : "Lý do chênh lệch (nếu có)"} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <Button size="lg" block loading={busy} disabled={queue.length > 0 || (needReason && reason.trim().length < 3) || (deposit > 0 && !fundId)} onClick={close}>Chốt ca</Button>
-        </div>
-      </Card>
-      <Card title="Thông tin ca">
-        <div className="stack">
-          <div className="kv-row"><span className="muted">Mở lúc</span><b>{fmtDateTime(s.openedAt)}</b></div>
-          <div className="kv-row"><span className="muted">Tiền đầu ca</span><b className="money">{money(s.openingCash)}</b></div>
-          {sum.data?.cashFormula && (
-            <>
-              <div className="kv-row"><span className="muted">+ Thu tiền mặt bán hàng</span><span className="num">{money(sum.data.cashFormula.cashSold)}</span></div>
-              {sum.data.cashFormula.cashRefunded > 0 && <div className="kv-row"><span className="muted">− Hoàn tiền mặt trả hàng</span><span className="num">{money(sum.data.cashFormula.cashRefunded)}</span></div>}
-              {sum.data.cashFormula.deposits !== 0 && <div className="kv-row"><span className="muted">± Cọc đặt trước</span><span className="num">{money(sum.data.cashFormula.deposits)}</span></div>}
-              <div className="kv-row" data-testid="shift-debt-collected"><span className="muted">+ Thu nợ khách lẻ bằng tiền mặt</span><span className="num">{money(sum.data.cashFormula.debtCollected ?? 0)}</span></div>
-              {sum.data.cashFormula.voidRefunds > 0 && <div className="kv-row"><span className="muted">− Hoàn tiền mặt khi huỷ đơn</span><span className="num">{money(sum.data.cashFormula.voidRefunds)}</span></div>}
-            </>
-          )}
-          <div className="hint">Hệ thống tự tính tiền dự kiến trong két từ các đơn tiền mặt của ca. Đếm tiền thực tế rồi nhập vào ô bên cạnh; nếu lệch cần ghi lý do.</div>
-        </div>
-      </Card>
-
-     </div>
-      {sum.data && (
-        <div style={{ marginTop: "var(--s-4)" }}>
-          <Card title="Bán theo hình thức thanh toán (tính đến lúc này)">
-            <PayTable rows={sum.data.byPayment} />
-            <div className="hint">Đối chiếu số thẻ với máy POS thẻ, số chuyển khoản với sao kê. Chỉ tiền mặt được đếm trong két.</div>
-          </Card>
-        </div>
+    <div className="sc-wrap">
+      {queue.length > 0 && (
+        <Banner tone="danger">
+          Còn {queue.length} đơn bán offline chưa đồng bộ — phải đồng bộ xong mới chốt ca, nếu không tiền mặt của các đơn này sẽ lệch.{" "}
+          <Button size="sm" variant="soft" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button>
+        </Banner>
       )}
+      <div className="sc-grid">
+        <section className="card flat sc-col" aria-labelledby="sc-info">
+          <div>
+            <h2 id="sc-info" className="sc-h">Ca #{s.id}{sum.data?.shift?.cashierName ? ` · ${sum.data.shift.cashierName}` : ""}</h2>
+            <div className="muted small">Mở {fmtTime(s.openedAt)} · két đầu ca {money(s.openingCash)}{sum.data ? ` · ${sum.data.sales.saleCount} hoá đơn` : ""}</div>
+          </div>
+          <div className="sc-sec">
+            <h3 className="sc-h3">Bán theo hình thức thanh toán</h3>
+            {pays.length === 0 ? <div className="muted small">Chưa có đơn bán trong ca.</div> : pays.map((r) => (
+              <div key={r.method} className="sc-line"><span>{PAY_LABEL[r.method] ?? r.method}{r.method === "credit" ? <span className="muted small"> (chưa thu)</span> : null}</span><b className="num">{money(r.net)}</b></div>
+            ))}
+            {pays.length > 0 && <div className="sc-line sc-total"><span>Tổng thu tiền</span><b className="num">{money(payTotals(pays).net)}</b></div>}
+          </div>
+          <div className="sc-sec">
+            <div className="row between"><h3 className="sc-h3">Thu / chi két trong ca</h3><Button size="sm" variant="ghost" aria-label="Thu / chi két trong ca" onClick={() => setMoveOpen(true)}>+ Lập phiếu</Button></div>
+            {vouchers.length === 0 ? <div className="muted small">Chưa có phiếu thu / chi.</div> : vouchers.map((v) => (
+              <div key={v.code + v.direction} className="sc-line"><span>{v.direction === "in" ? "Thu" : "Chi"} · {v.category}</span><b className={"num " + (v.direction === "in" ? "sc-in" : "sc-out")}>{v.direction === "in" ? "+" : "−"}{money(v.amount)}</b></div>
+            ))}
+          </div>
+          {f && (
+            <div className="sc-sec">
+              <h3 className="sc-h3">Tiền mặt trong két</h3>
+              <div className="sc-line"><span className="muted">Tiền đầu ca</span><span className="num">{money(f.opening ?? s.openingCash)}</span></div>
+              <div className="sc-line"><span className="muted">+ Thu tiền mặt bán hàng</span><span className="num">{money(f.cashSold)}</span></div>
+              {f.cashRefunded > 0 && <div className="sc-line"><span className="muted">− Hoàn tiền mặt trả hàng</span><span className="num">{money(f.cashRefunded)}</span></div>}
+              {f.deposits !== 0 && <div className="sc-line"><span className="muted">± Cọc đặt trước</span><span className="num">{money(f.deposits)}</span></div>}
+              <div className="sc-line" data-testid="shift-debt-collected"><span className="muted">+ Thu nợ khách lẻ bằng tiền mặt</span><span className="num">{money(f.debtCollected ?? 0)}</span></div>
+              {f.voidRefunds > 0 && <div className="sc-line"><span className="muted">− Hoàn tiền mặt khi huỷ đơn</span><span className="num">{money(f.voidRefunds)}</span></div>}
+            </div>
+          )}
+        </section>
+
+        <section className="card flat sc-col" aria-labelledby="sc-count">
+          <div className="row between wrap">
+            <h2 id="sc-count" className="sc-h">{byDenom ? "Đếm theo mệnh giá" : "Tiền mặt kiểm đếm"}</h2>
+            <button type="button" className="linkbtn" onClick={() => setMode(!byDenom)}>{byDenom ? "Nhập tổng tiền thay vì đếm" : "Đếm theo mệnh giá"}</button>
+          </div>
+          {byDenom ? (
+            <div className="sc-denoms" role="group" aria-label="Bảng kê mệnh giá">
+              <span className="muted small">Mệnh giá</span><span className="muted small">Số tờ</span><span className="muted small right">Thành tiền</span>
+              {DENOMS.map((d) => {
+                const n = denoms[String(d)] ?? 0;
+                return (
+                  <Fragment key={d}>
+                    <b className="num">{money(d).replace(/\s*₫/, "")}</b>
+                    <NumberInput label={`Số tờ ${money(d)}`} isLabelHidden size="sm" min={0} max={100000} isIntegerOnly value={n}
+                      onChange={(v) => { const nd = { ...denoms, [String(d)]: Math.max(0, v || 0) }; setDenoms(nd); setCounted(denomsTotal(nd)); }} />
+                    <span className={"num right" + (n ? "" : " muted")}>{n ? money(d * n) : "—"}</span>
+                  </Fragment>
+                );
+              })}
+            </div>
+          ) : (
+            <MoneyInput label="Tiền mặt kiểm đếm thực tế (₫)" value={counted} onChange={setCounted} hint="Đếm toàn bộ tiền mặt trong két rồi nhập tổng." />
+          )}
+          <div className="sc-line sc-total sc-big"><span>Tổng kiểm đếm</span><b className="num" data-testid="denoms-total">{money(counted)}</b></div>
+        </section>
+
+        <section className="card flat sc-col" aria-labelledby="sc-sum">
+          <h2 id="sc-sum" className="sc-h">Tổng kết cuối ca</h2>
+          <div className="sc-line"><span>Tiền mặt dự kiến</span><b className="num">{exp != null ? money(exp) : "Tính khi chốt"}</b></div>
+          <div className="sc-line"><span>Kiểm đếm thực tế</span><b className="num">{money(counted)}</b></div>
+          {dDiff !== undefined && (
+            <div className={"sc-diff " + (dDiff === 0 ? "ok" : "warn")} role="status">
+              <span>{dDiff === 0 ? "Khớp, không chênh lệch" : `Chênh lệch (${dDiff > 0 ? "thừa" : "thiếu"})`}</span>
+              <b className="num">{dDiff === 0 ? money(0) : (dDiff > 0 ? "+" : "−") + money(Math.abs(dDiff))}</b>
+            </div>
+          )}
+          <TextArea label={reasonNeeded ? "Lý do chênh lệch (bắt buộc khi lệch)" : "Lý do chênh lệch (nếu có)"} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
+          <NumberInput label="Giữ lại trong két cho ca sau (₫)" min={0} max={counted} isIntegerOnly value={keptCash} onChange={(n) => setKeep(Math.max(0, n || 0))} />
+          <div className="sc-line"><span>Nộp về quỹ{deposit > 0 && fundId ? <span className="muted"> ({(funds.data ?? []).find((x) => String(x.id) === fundId)?.name})</span> : null}</span><b className="num sc-in">{money(deposit)}</b></div>
+          {deposit > 0 && (
+            <div data-testid="deposit-block">
+              <Selector label="Quỹ nhận tiền nộp" value={fundId} onChange={(v) => setFundId(String(v ?? ""))} options={(funds.data ?? []).map((x) => ({ value: String(x.id), label: x.name }))} />
+              <div className="hint">Ghi cặp phiếu chuyển quỹ cùng lúc chốt ca.</div>
+            </div>
+          )}
+          <div className="sc-actions">
+            <Button variant="soft" size="lg" disabled={!sum.data} onClick={() => print("a4")}>In báo cáo ca</Button>
+            <Button size="lg" loading={busy} disabled={!canClose} onClick={close} aria-keyshortcuts="F9" aria-label="Chốt ca" title="Phím tắt F9">Chốt ca (F9)</Button>
+          </div>
+          <div className="hint">Phím tắt F9 để chốt ca. Hệ thống tự tính tiền dự kiến từ các đơn tiền mặt; lệch thì cần ghi lý do.</div>
+        </section>
+      </div>
+      <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
+      {sum.data && <ShiftHandoverDoc s={sum.data} paper={paper} />}
     </div>
   );
 }

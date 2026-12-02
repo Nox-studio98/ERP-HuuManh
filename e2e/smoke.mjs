@@ -406,9 +406,10 @@ try {
   assert(ap && ap.ref_type === "order", "backend gắn approval vào đơn (ref_type=order)");
   // chốt ca desktop (tiền mặt khớp)
   await go(d.page, "/shift-close");
+  await d.page.getByRole("button", { name: "Nhập tổng tiền thay vì đếm" }).click(); // máy bàn mặc định đếm theo mệnh giá (concept Ca bán hàng)
   await d.page.getByLabel(/Tiền mặt kiểm đếm/).fill(String(total2));
   await d.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
-  await d.page.getByText("Tổng kết cuối ca", { exact: true }).waitFor();
+  await d.page.getByRole("button", { name: "Xong" }).waitFor(); // màn tổng kết sau khi chốt
   ok("chốt ca không chênh lệch (không cần lý do) thành công");
 
   // ============ 11. Hộp duyệt, Kho cảnh báo, truy vết lô ============

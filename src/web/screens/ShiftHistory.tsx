@@ -4,8 +4,9 @@ import { Badge, Banner, Button, EmptyState, DataTable, Spinner, useAsync } from 
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SplitLayout, rangeOf, usePagedList, type DateRange } from "../components/list";
 import { PrintButtons, usePrintDoc, type Paper } from "../components/report-print";
 import { ShiftDetailBody, ShiftHandoverDoc } from "../components/shift-detail";
-import { fmtDateTime, money } from "../format";
-import { setQuery } from "../router";
+import { fmtDateTime, fmtTime, money } from "../format";
+import { navigate, setQuery } from "../router";
+import { useMobile } from "./ban-le/mobile-kit";
 import { useCan } from "../store";
 
 /** Lịch sử ca: thu ngân thấy ca của mình, quản lý/chủ/kế toán thấy mọi ca. Bấm một ca để xem chi tiết và in / in lại phiếu bàn giao. */
@@ -22,6 +23,9 @@ export default function ShiftHistory() {
   // Dữ liệu + khổ in nằm ở màn cha: khung chi tiết bị dựng lại khi bề rộng đổi (kể cả lúc mở hộp thoại in) nên không giữ state trong đó
   const detail = useAsync(async () => (sel != null ? get(`/shifts/${sel}/summary`) : null), [sel]);
   const { paper, print } = usePrintDoc();
+  const mobile = useMobile();
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const openShift = rows.find((r) => r.status === "open");
   const open = (id: number | null) => { setSel(id); setQuery({ open: id ? String(id) : undefined }); };
   return (
     <div className="stack">
@@ -30,11 +34,11 @@ export default function ShiftHistory() {
           { label: "Ca", value: (r) => r.id }, { label: "Thu ngân", value: (r) => r.cashierName }, { label: "Giờ mở", value: (r) => r.openedAt }, { label: "Giờ đóng", value: (r) => r.closedAt ?? "" },
           { label: "Tiền đầu ca", value: (r) => r.openingCash }, { label: "Doanh thu thuần", value: (r) => r.revenue }, { label: "Dự kiến", value: (r) => r.expectedCash }, { label: "Kiểm đếm", value: (r) => r.countedCash }, { label: "Chênh lệch", value: (r) => r.diffCash }, { label: "Lý do chênh lệch", value: (r) => r.diffReason ?? "" },
         ]} />} />
-      <KpiRow cols={3} items={[
+      {!mobile && <KpiRow cols={3} items={[
         { label: "Số ca", value: rows.length, sub: list.hasMore ? "đã tải, còn nữa" : undefined },
         { label: "Doanh thu thuần", value: money(total) },
         { label: "Tổng chênh lệch", value: money(diff), tone: diff ? "warn" : undefined, sub: "ca đã chốt" },
-      ]} />
+      ]} />}
       <FilterBar dirty={!!(userId || status)} onReset={() => { setUserId(""); setStatus(""); }} advanced={<>
         {seeAll && <FilterSelect label="Thu ngân" value={userId} onChange={setUserId} options={(cashiers.data ?? []).map((u: any) => ({ v: String(u.id), label: u.name }))} />}
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={[{ v: "open", label: "Đang mở" }, { v: "closed", label: "Đã chốt" }]} />
@@ -42,7 +46,27 @@ export default function ShiftHistory() {
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "yesterday", "7d", "month", "lastMonth", "custom"]} />
       </FilterBar>
       {list.error && <Banner tone="danger">Không tải được lịch sử ca.</Banner>}
-      <SplitLayout open={sel != null} panel={sel != null ? <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} /> : null}>
+      {mobile && (
+        <div className="row wrap" role="group" aria-label="Lọc nhanh">
+          <button type="button" className="chip" aria-pressed={onlyDiff} onClick={() => setOnlyDiff(!onlyDiff)}>Chỉ ca lệch</button>
+        </div>
+      )}
+      {mobile ? (list.loading ? <Spinner /> : (
+        <div className="sh-cards">
+          {rows.filter((r) => !onlyDiff || (r.status === "closed" && r.diffCash)).map((r) => (
+            <button key={r.id} type="button" className="card flat sh-card" onClick={() => open(r.id)}>
+              <span className="row between"><b>Ca #{r.id} · {r.cashierName}</b>
+                {r.status === "open" ? <Badge tone="info">Đang mở</Badge> : r.diffCash ? <Badge tone="warn">Lệch {r.diffCash > 0 ? "+" : "−"}{money(Math.abs(r.diffCash))}</Badge> : <Badge tone="ok">Khớp</Badge>}</span>
+              <span className="muted small">{fmtDateTime(r.openedAt)}{r.closedAt ? ` → ${fmtTime(r.closedAt)}` : ""}</span>
+              <span className="small">Doanh thu <b className="num">{money(r.revenue)}</b>{r.status === "closed" ? <> · Tiền mặt <b className="num">{money(r.countedCash)}</b></> : null}</span>
+            </button>
+          ))}
+          {rows.length === 0 && <EmptyState title="Chưa có ca nào trong khoảng này" hint="Đổi khoảng ngày hoặc bộ lọc." />}
+          {list.hasMore && <Button variant="soft" loading={list.loadingMore} onClick={list.loadMore}>Tải thêm</Button>}
+          {openShift && can("pos.shift") && <div className="sh-sticky"><Button block size="lg" onClick={() => navigate("/shift-close")}>Chốt ca #{openShift.id} đang mở</Button></div>}
+        </div>
+      )) : null}
+      {!mobile && <SplitLayout open={sel != null} panel={sel != null ? <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} /> : null}>
         {list.loading ? <Spinner /> : (
           <DataTable rows={rows} rowKey={(r: any) => r.id} selectedKey={sel} onRowClick={(r: any) => open(r.id)} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
             emptyState={<EmptyState title="Chưa có ca nào trong khoảng này" hint="Đổi khoảng ngày hoặc bộ lọc." action={<Button variant="soft" onClick={() => setRange(rangeOf("month"))}>Xem tháng này</Button>} />}
@@ -59,7 +83,8 @@ export default function ShiftHistory() {
               { key: "st", label: "Trạng thái", render: (r: any) => <Badge tone={r.status === "open" ? "info" : "ok"}>{r.status === "open" ? "Đang mở" : "Đã chốt"}</Badge> },
             ]} />
         )}
-      </SplitLayout>
+      </SplitLayout>}
+      {mobile && sel != null && <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} />}
       {sel != null && detail.data && <ShiftHandoverDoc s={detail.data} paper={paper} />}
     </div>
   );
