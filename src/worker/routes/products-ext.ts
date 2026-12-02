@@ -14,6 +14,7 @@ import { encodeWeightBarcode } from "../lib/weight-barcode";
 import { internalBarcode } from "../lib/codes";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Hàng hoá — phần mở rộng theo đối chiếu KiotViet (HH-): tóm tắt, tác động ngừng bán, hàng loạt, xoá có kiểm tra,
  * sao chép, xuất file, tồn theo vị trí, phân tích, in tem, kế hoạch đặt NCC.
@@ -165,8 +166,7 @@ productExtRoutes.post("/products/bulk", requirePerm("products.write"), async (c)
   const db = c.env.DB;
   const b = await parseBody(c, bulkBody);
   const ids = [...new Set(b.ids)];
-  const ph = ids.map(() => "?").join(",");
-  const { results: rows } = await db.prepare(`SELECT id, sku, active, group_id, merged_into FROM products WHERE id IN (${ph})`).bind(...ids).all<any>();
+  const { results: rows } = await db.prepare(`SELECT id, sku, active, group_id, merged_into FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>();
   if (rows.length !== ids.length) throw new AppError(422, "invalid_product", "Có mặt hàng không tồn tại");
   if (rows.some((r) => r.merged_into != null)) throw new AppError(422, "invalid_product", "Có mặt hàng đã gộp sang mã khác");
   if (b.action === "set_group") {
@@ -175,7 +175,7 @@ productExtRoutes.post("/products/bulk", requirePerm("products.write"), async (c)
       if (!g) throw new AppError(422, "invalid_group", "Nhóm hàng không tồn tại");
     }
     await db.batch([
-      db.prepare(`UPDATE products SET group_id = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id IN (${ph})`).bind(b.groupId, ...ids),
+      db.prepare(`UPDATE products SET group_id = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id ${IN_J}`).bind(b.groupId, jarr(ids)),
       auditStmt(c, { action: "product.bulk_set_group", entity: "product", entityId: "bulk", before: rows.map((r) => ({ id: r.id, groupId: r.group_id })), after: { ids, groupId: b.groupId } }),
     ]);
     return c.json({ updated: ids.length });
@@ -183,10 +183,9 @@ productExtRoutes.post("/products/bulk", requirePerm("products.write"), async (c)
   const active = b.action === "activate";
   const targets = rows.filter((r) => !!r.active !== active);
   if (!targets.length) return c.json({ updated: 0 });
-  const tph = targets.map(() => "?").join(",");
   await db.batch([
-    assertStmt(db, `product.bulk_${b.action}`, `SELECT COUNT(*) = ${targets.length} FROM products WHERE id IN (${tph}) AND active = ${active ? 0 : 1}`, targets.map((t) => t.id)),
-    db.prepare(`UPDATE products SET active = ?, ${active ? "" : "published_online = 0,"} version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id IN (${tph})`).bind(active ? 1 : 0, ...targets.map((t) => t.id)),
+    assertStmt(db, `product.bulk_${b.action}`, `SELECT COUNT(*) = ${targets.length} FROM products WHERE id ${IN_J} AND active = ${active ? 0 : 1}`, [jarr(targets.map((t) => t.id))]),
+    db.prepare(`UPDATE products SET active = ?, ${active ? "" : "published_online = 0,"} version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id ${IN_J}`).bind(active ? 1 : 0, jarr(targets.map((t) => t.id))),
     auditStmt(c, { action: `product.bulk_${b.action}`, entity: "product", entityId: "bulk", before: targets.map((t) => ({ id: t.id, active: !!t.active })), after: { ids: targets.map((t) => t.id), active }, reason: b.reason }),
   ]);
   return c.json({ updated: targets.length });
@@ -421,13 +420,12 @@ productExtRoutes.post("/products/po-plan", requirePerm("purchasing.view"), async
   const db = c.env.DB;
   const b = await parseBody(c, z.object({ productIds: z.array(z.number().int().positive()).min(1).max(200), coverDays: z.number().int().min(1).max(60).default(7) }));
   const ids = [...new Set(b.productIds)];
-  const ph = ids.map(() => "?").join(",");
   const window = await coverWindowDays(db);
   const cover = await coverFor(db, ids, window);
-  const { results: prods } = await db.prepare(`SELECT id, name, base_unit, kind, active FROM products WHERE id IN (${ph})`).bind(...ids).all<any>();
+  const { results: prods } = await db.prepare(`SELECT id, name, base_unit, kind, active FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>();
   const { results: links } = await db
-    .prepare(`SELECT ps.*, s.name AS supplier_name FROM product_suppliers ps JOIN suppliers s ON s.id = ps.supplier_id AND s.active = 1 WHERE ps.product_id IN (${ph}) ORDER BY ps.preferred DESC, ps.lead_time_days, ps.supplier_id`)
-    .bind(...ids)
+    .prepare(`SELECT ps.*, s.name AS supplier_name FROM product_suppliers ps JOIN suppliers s ON s.id = ps.supplier_id AND s.active = 1 WHERE ps.product_id ${IN_J} ORDER BY ps.preferred DESC, ps.lead_time_days, ps.supplier_id`)
+    .bind(jarr(ids))
     .all<any>();
   const link = new Map<number, any>();
   for (const l of links) if (!link.has(l.product_id)) link.set(l.product_id, l);

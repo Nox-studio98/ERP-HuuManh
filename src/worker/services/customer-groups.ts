@@ -4,6 +4,7 @@ import { vnDate } from "../lib/time";
 import { DEBT_CTE } from "./customer-query";
 import { sysAuditStmt } from "./sysaudit";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Nhóm khách tự động (N3). Mỗi khách thuộc ĐÚNG MỘT nhóm (customers.customer_group_id); nhóm quyết định bảng giá.
  * Điều kiện = danh sách điều kiện AND, dạng JSON: {"all":[{"field":"spend","op":"gte","value":5000000}],"windowDays":90}.
@@ -170,16 +171,15 @@ export async function runGroup(db: D1Database, g: GroupRow): Promise<{ added: nu
     const idList = [...ids];
     for (let i = 0; i < idList.length; i += 400) {
       const chunk = idList.slice(i, i + 400);
-      const ph = chunk.map(() => "?").join(",");
       const rows = (
         await db
           .prepare(
             `SELECT cu.id, cu.customer_group_id AS gid, cg.priority AS gprio, cg.update_mode AS gmode
                FROM customers cu LEFT JOIN customer_groups cg ON cg.id = cu.customer_group_id
-              WHERE cu.id IN (${ph}) AND cu.group_locked = 0
+              WHERE cu.id ${IN_J} AND cu.group_locked = 0
                 AND NOT EXISTS (SELECT 1 FROM customer_group_exclusions e WHERE e.group_id = ? AND e.customer_id = cu.id)`,
           )
-          .bind(...chunk, g.id)
+          .bind(jarr(chunk), g.id)
           .all<{ id: number; gid: number | null; gprio: number | null; gmode: string | null }>()
       ).results;
       for (const r of rows) {

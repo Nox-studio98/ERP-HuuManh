@@ -5,6 +5,7 @@ import { sysAuditStmt } from "./sysaudit";
 import { enqueueJobStmt } from "./outbox";
 import { getSettingInt } from "./settings";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Phần thiếu của SO (docs/PO-NCC.md mục 3.1, 4.1): xác nhận SO khi thiếu hàng không bị từ chối —
  * giữ FEFO phần có tồn, ghi phần còn lại vào `so_shortages` TRONG CÙNG batch. Khi hàng về (nhận theo PO) phần thiếu được giữ
@@ -149,8 +150,8 @@ export async function fillShortagesFromStock(
   const binds: unknown[] = [];
   if (opts.productIds) {
     if (!opts.productIds.length) return filled;
-    where.push(`s.product_id IN (${opts.productIds.map(() => "?").join(",")})`);
-    binds.push(...opts.productIds);
+    where.push(`s.product_id ${IN_J}`);
+    binds.push(jarr(opts.productIds));
   }
   if (opts.orderId != null) (where.push(`s.order_id = ?`), binds.push(opts.orderId));
   const { results } = await db
@@ -233,7 +234,7 @@ export async function allocateReceivedToShortages(
  */
 export async function linkCoveredShortages(db: D1Database, actorUserId: number | null, productIds?: number[]) {
   if (productIds && !productIds.length) return;
-  const pf = productIds ? ` AND pl.product_id IN (${productIds.map(() => "?").join(",")})` : "";
+  const pf = productIds ? ` AND pl.product_id ${IN_J}` : "";
   const lines = (
     await db
       .prepare(
@@ -242,13 +243,13 @@ export async function linkCoveredShortages(db: D1Database, actorUserId: number |
            FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.po_id
           WHERE po.status IN (${IN_FLIGHT_PO_SQL})${pf} ORDER BY pl.id`,
       )
-      .bind(...(productIds ?? []))
+      .bind(...(productIds ? [jarr(productIds)] : []))
       .all<{ id: number; product_id: number; remaining: number }>()
   ).results;
   const cap = new Map<number, { id: number; free: number }[]>();
   for (const l of lines) cap.set(l.product_id, [...(cap.get(l.product_id) ?? []), { id: l.id, free: l.remaining }]);
   if (!cap.size) return;
-  const sf = productIds ? ` AND s.product_id IN (${productIds.map(() => "?").join(",")})` : "";
+  const sf = productIds ? ` AND s.product_id ${IN_J}` : "";
   const shorts = (
     await db
       .prepare(
@@ -256,7 +257,7 @@ export async function linkCoveredShortages(db: D1Database, actorUserId: number |
           WHERE s.status = 'open' AND s.qty_milli > 0 AND o.status IN (${OPEN_ORDER_SQL})${sf}
           ORDER BY s.product_id, (s.need_by IS NULL), s.need_by, s.created_at, s.id`,
       )
-      .bind(...(productIds ?? []))
+      .bind(...(productIds ? [jarr(productIds)] : []))
       .all<{ id: number; product_id: number; qty_milli: number }>()
   ).results;
   // Gán lại từ đầu theo thứ tự ngày giao: đơn giao sớm được phủ trước, liên kết cũ lệch thứ tự (hoặc cũ do hàng đã về) được sắp lại
@@ -265,9 +266,9 @@ export async function linkCoveredShortages(db: D1Database, actorUserId: number |
     const stmts: D1PreparedStatement[] = [
       db
         .prepare(
-          `DELETE FROM po_shortage_links WHERE po_line_id IN (${slots.map(() => "?").join(",")}) AND shortage_id IN (SELECT id FROM so_shortages WHERE status = 'open')`,
+          `DELETE FROM po_shortage_links WHERE po_line_id ${IN_J} AND shortage_id IN (SELECT id FROM so_shortages WHERE status = 'open')`,
         )
-        .bind(...slots.map((x) => x.id)),
+        .bind(jarr(slots.map((x) => x.id))),
     ];
     for (const s of shorts.filter((x) => x.product_id === productId)) {
       let need = s.qty_milli;
@@ -297,9 +298,9 @@ export async function openShortLinesFor(db: D1Database, orderIds: number[]) {
   const { results } = await db
     .prepare(
       `SELECT s.order_id, s.qty_milli, p.name, p.base_unit FROM so_shortages s JOIN products p ON p.id = s.product_id
-        WHERE s.status = 'open' AND s.qty_milli > 0 AND s.order_id IN (${orderIds.map(() => "?").join(",")}) ORDER BY s.id`,
+        WHERE s.status = 'open' AND s.qty_milli > 0 AND s.order_id ${IN_J} ORDER BY s.id`,
     )
-    .bind(...orderIds)
+    .bind(jarr(orderIds))
     .all<{ order_id: number; qty_milli: number; name: string; base_unit: string }>();
   for (const r of results) out.set(r.order_id, [...(out.get(r.order_id) ?? []), { productName: r.name, qtyMilli: r.qty_milli, baseUnit: r.base_unit }]);
   return out;

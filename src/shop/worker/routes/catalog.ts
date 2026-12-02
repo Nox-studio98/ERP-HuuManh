@@ -34,7 +34,7 @@ catalogRoutes.get("/home", optionalAuth, async (c) => {
   ]);
   const gids = [...new Set(all.map((x) => x.row.group_id).filter((x) => x != null))] as number[];
   const grp = gids.length
-    ? (await db.prepare(`SELECT id, name FROM product_groups WHERE id IN (${gids.map(() => "?").join(",")}) ORDER BY name`).bind(...gids).all<any>()).results
+    ? (await db.prepare(`SELECT id, name FROM product_groups WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`).bind(JSON.stringify(gids)).all<any>()).results
     : [];
   const bannerList = banners.results.map((b) => ({ id: b.id, title: b.title, imageUrl: imageUrl(b.image_key), linkUrl: safeLink(b.link_url) }));
   const groupList = grp.map((g) => ({ id: g.id, name: g.name }));

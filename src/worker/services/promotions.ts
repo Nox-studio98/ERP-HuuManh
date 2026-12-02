@@ -2,6 +2,7 @@ import { lineAmount } from "../lib/money";
 import { currentAvgCost } from "./pricing";
 import { getSettingInt } from "./settings";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Engine khuyến mãi dùng chung POS + website + đơn online (M1-08, M3-08, M8-11).
  * Chỉ ĐỌC DB (không ghi) và xác định (cùng đầu vào + cùng dữ liệu → cùng kết quả).
@@ -353,7 +354,7 @@ export async function evaluatePromotions(db: D1Database, input: EngineInput): Pr
   const cands: PromoRow[] = all.filter((p) => !p.requires_voucher && timeOk(p) && channelOk(p) && p.id !== voucherPromo?.id);
   if (voucherPromo) cands.push(voucherPromo);
   if (!cands.length) return empty;
-  const itemRows = (await db.prepare(`SELECT * FROM promotion_items WHERE promotion_id IN (${cands.map(() => "?").join(",")})`).bind(...cands.map((c) => c.id)).all<ItemRow>()).results;
+  const itemRows = (await db.prepare(`SELECT * FROM promotion_items WHERE promotion_id ${IN_J}`).bind(jarr(cands.map((c) => c.id))).all<ItemRow>()).results;
   const floors = await costFloors(db, lines);
   const base = lines.map((l) => l.lineTotal);
 

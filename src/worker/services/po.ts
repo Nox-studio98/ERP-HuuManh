@@ -14,6 +14,7 @@ import { enqueueJobStmt } from "./outbox";
 import { unitFactor } from "./http";
 import { allocateReceivedToShortages, fillShortagesFromStock, linkCoveredShortages, sweepDeadShortagesStmt } from "./shortages";
 
+import { NOT_IN_J, jarr } from "../lib/sql-in";
 /**
  * Đơn đặt NCC (PO) — docs/PO-NCC.md.
  * Nguồn nhu cầu: so_shortages (phần thiếu khi xác nhận SO). Job chốt đêm gom thành PO nháp theo NCC; quản lý duyệt → gửi;
@@ -438,8 +439,8 @@ export async function updateDraftPo(
     const lines = await normalizeLines(db, po.supplier_id, b.lines);
     const keep = lines.map((l) => l.productId);
     stmts.push(
-      db.prepare(`DELETE FROM po_shortage_links WHERE po_line_id IN (SELECT id FROM purchase_order_lines WHERE po_id = ? AND product_id NOT IN (${keep.map(() => "?").join(",")}))`).bind(poId, ...keep),
-      db.prepare(`DELETE FROM purchase_order_lines WHERE po_id = ? AND product_id NOT IN (${keep.map(() => "?").join(",")})`).bind(poId, ...keep),
+      db.prepare(`DELETE FROM po_shortage_links WHERE po_line_id IN (SELECT id FROM purchase_order_lines WHERE po_id = ? AND product_id ${NOT_IN_J})`).bind(poId, jarr(keep)),
+      db.prepare(`DELETE FROM purchase_order_lines WHERE po_id = ? AND product_id ${NOT_IN_J}`).bind(poId, jarr(keep)),
     );
     for (const l of lines)
       stmts.push(

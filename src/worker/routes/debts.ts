@@ -19,6 +19,7 @@ import { getSettingInt } from "../services/settings";
 import { guarded, parseBody } from "../services/http";
 import { debtByBranch } from "./debt-collect";
 import { statementEvents } from "../services/debt-statement";
+import { IN_J, jarr } from "../lib/sql-in";
 import {
   allocStmt, camel, categoryId, createPayment, normDate, openDocs, parseAmount, parseCsv, partnerInfo, paymentResult,
   planExplicit, planOldestFirst, toCsv, voucherStmt, type PartnerType,
@@ -880,7 +881,7 @@ debtRoutes.get("/bank-transactions/:id/sepay-candidates", requirePerm("debt.view
   if (!t) throw notFound("bank_txn_not_found", "Không tìm thấy giao dịch ngân hàng");
   const ids = t.status === "unmatched" ? await sepayCandidates(db, { fund_id: t.fund_id, amount: t.amount, txn_date: t.txn_date, bank_ref: t.bank_ref }) : [];
   if (!ids.length) return c.json({ items: [] });
-  const { results } = await db.prepare(`SELECT id, txn_at, code, reference_code, amount, status FROM sepay_events WHERE id IN (${ids.map(() => "?").join(",")}) ORDER BY id`).bind(...ids).all<any>();
+  const { results } = await db.prepare(`SELECT id, txn_at, code, reference_code, amount, status FROM sepay_events WHERE id ${IN_J} ORDER BY id`).bind(jarr(ids)).all<any>();
   return c.json({ items: results.map(camel) });
 });
 

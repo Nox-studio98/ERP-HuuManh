@@ -8,6 +8,7 @@ import { resolvePrice } from "./pricing";
 import { chatUnitOf, parseChat, UNIT_TEXT, WEIGHT_TO_KG, type ChatLine, type ChatUnit } from "./chat-parse";
 import { matchNames, type MatchCandidate, type MatchStatus, type MatchVia } from "./name-match";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export interface BulkCustomer { id: number; customer_group_id: number | null }
 
 export async function loadBulkCustomer(db: D1Database, customerId: number): Promise<BulkCustomer> {
@@ -21,10 +22,9 @@ export interface ProductInfo { id: number; name: string; baseUnit: string; units
 export async function loadProducts(db: D1Database, ids: number[]): Promise<Map<number, ProductInfo>> {
   const m = new Map<number, ProductInfo>();
   if (!ids.length) return m;
-  const ph = ids.map(() => "?").join(",");
-  for (const p of (await db.prepare(`SELECT id, name, base_unit FROM products WHERE id IN (${ph})`).bind(...ids).all<any>()).results)
+  for (const p of (await db.prepare(`SELECT id, name, base_unit FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>()).results)
     m.set(p.id, { id: p.id, name: p.name, baseUnit: p.base_unit, units: [] });
-  for (const u of (await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id IN (${ph})`).bind(...ids).all<any>()).results)
+  for (const u of (await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id ${IN_J}`).bind(jarr(ids)).all<any>()).results)
     m.get(u.product_id)?.units.push({ unit: u.unit, factorMilli: u.factor_milli });
   return m;
 }

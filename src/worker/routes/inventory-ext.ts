@@ -13,6 +13,7 @@ import { uploadImage } from "../services/online-media";
 import { groupIdsWithChildren } from "../services/product-meta";
 import { docShape, loadDoc, loadLines, requireDraft } from "./inventory";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Kho — phần mở rộng theo đối chiếu KiotViet (HH-): Lô – HSD, gộp/sao chép phiếu kiểm kê, đếm theo nhóm,
  * ảnh chứng từ xuất huỷ, báo cáo hao hụt. Tồn kho chỉ đổi qua chứng từ (post) như cũ.
@@ -171,8 +172,8 @@ inventoryExtRoutes.post("/stock-docs/:id/lines/bulk-count", requirePerm("invento
   if (!b.groupId && !b.productIds?.length) throw new AppError(422, "validation_error", "Chọn nhóm hàng hoặc danh sách hàng");
   const where = [`l.location_id = ?`, `l.qty_on_hand_milli > 0`, `l.status <> 'closed'`, `p.kind = 'goods'`, `l.id NOT IN (SELECT lot_id FROM stock_doc_lines WHERE doc_id = ? AND lot_id IS NOT NULL)`];
   const binds: unknown[] = [doc.location_id, doc.id];
-  if (b.groupId) { const g = await groupIdsWithChildren(db, b.groupId); where.push(`p.group_id IN (${g.map(() => "?").join(",")})`); binds.push(...g); }
-  if (b.productIds?.length) { where.push(`p.id IN (${b.productIds.map(() => "?").join(",")})`); binds.push(...b.productIds); }
+  if (b.groupId) { const g = await groupIdsWithChildren(db, b.groupId); where.push(`p.group_id ${IN_J}`); binds.push(jarr(g)); }
+  if (b.productIds?.length) { where.push(`p.id ${IN_J}`); binds.push(jarr(b.productIds)); }
   const { results } = await db.prepare(`SELECT l.id, l.product_id, l.qty_on_hand_milli, l.unit_cost, p.base_unit FROM lots l JOIN products p ON p.id = l.product_id WHERE ${where.join(" AND ")} ORDER BY p.name, l.received_at, l.id LIMIT 501`).bind(...binds).all<any>();
   if (results.length > 500) throw new AppError(422, "too_many_rows", "Quá 500 lô — hãy chọn nhóm nhỏ hơn");
   if (!results.length) return c.json({ added: 0, ...docShape(doc), lines: await loadLines(db, doc.id, c.get("user").role) });

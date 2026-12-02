@@ -15,6 +15,7 @@ import { currentAvgCost, resolvePrice, suggestFromCost } from "./pricing";
 import { unitFactor } from "./http";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export type Ctx = Context<AppBindings>;
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -64,7 +65,7 @@ export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
 export async function serviceIdSet(db: D1Database, productIds: number[]): Promise<Set<number>> {
   const ids = [...new Set(productIds)];
   if (!ids.length) return new Set();
-  const { results } = await db.prepare(`SELECT id FROM products WHERE kind = 'service' AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: number }>();
+  const { results } = await db.prepare(`SELECT id FROM products WHERE kind = 'service' AND id ${IN_J}`).bind(jarr(ids)).all<{ id: number }>();
   return new Set(results.map((r) => r.id));
 }
 
