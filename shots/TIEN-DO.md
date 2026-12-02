@@ -42,3 +42,11 @@ Việc của chủ: tạo release v1.2.0, duyệt deploy-production; bật einvo
 - Chủ tạo release v1.2.0 (58d1e5f). deploy-production: migrations 0057–0086, prod-base, R2 font, deploy ERP + website, secrets đều thành công; Smoke test đỏ vì Cloudflare chặn bot (403 "Just a moment…"), không phải lỗi ứng dụng.
 - E2E toàn bộ trên 58d1e5f: mọi bộ đạt; 2 bộ (d4, giao-dich) sửa selector/thời điểm chờ (#57, chỉ e2e, đã gộp). Không có lỗi thật trong code. Migration 0001–0086 + prod-base áp sạch trên DB trống.
 - Không cần v1.2.1 (thay đổi sau release chỉ ở e2e/).
+
+## Ưu tiên cao của chủ (2/12/2026 ~11:10 UTC) — làm trước audit
+1. POS: chọn hàng cân vào giỏ ngay, sửa khối lượng trong giỏ (claude/uu-pos).
+2. Hàng hoá production lỗi "Không tải được danh sách": log Cloudflare = D1_ERROR too many SQL variables (D1 tối đa 100 tham số; IN (?,?,…) theo 100–200 hàng). Sửa toàn hệ thống bằng json_each (claude/uu-hanghoa).
+3. Giá: làm theo KiotViet "Thiết lập giá" (đã tải trang + 15 ảnh vào /home/user/kv-docs/) (claude/uu-gia).
+4. Đơn sỉ: dòng hàng lệch cột; hộp "Chọn nhiều" tick rồi đóng không vào đơn (claude/uu-donsi).
+- Môi trường mới "ERP-HuuManh" (personal): cho phép www.kiotviet.vn, cdn-kvweb.kiotviet.vn, rauhuyhung.com, www.rauhuyhung.com, app.rauhuyhung.com. Production /api/health = 200.
+- 6 agent audit UX/UI (PR #60 GD, #61 Bán lẻ, + hàng hoá, khách hàng, bán sỉ, website) đang dừng do giới hạn 5 giờ — gọi lại sau khi xong ưu tiên.
