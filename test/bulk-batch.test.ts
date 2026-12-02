@@ -297,6 +297,38 @@ describe("danh sách / chi tiết / huỷ lô", () => {
   });
 });
 
+describe("lô: hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)", () => {
+  it("không gửi giá → 422 no_price nói rõ chi nhánh, không tạo đơn nào; gửi đúng giá gợi ý → lưu giá đó; hàng có bảng giá vẫn bỏ giá client", async () => {
+    const now = new Date().toISOString();
+    const soon = new Date(Date.now() + 10 * 86400_000).toISOString();
+    await db().batch([
+      db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (913,'XOAI-GY','Xoài gợi ý','kg')`),
+      db().prepare(`INSERT OR IGNORE INTO lots(id, lot_code, product_id, location_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES (913,'LOT-XG-1',913,1,?1,?2,30000,100000,100000)`).bind(now, soon),
+    ]);
+    const c = await chain("Chuỗi GY", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
+    const sug = await api("manager", "GET", `/api/v1/prices/quote?productId=913&channel=b2b&customerId=${c.id}`);
+    expect(sug.body.source).toBe("suggested");
+    const price = sug.body.suggested as number;
+    const thieu = body(c);
+    thieu.orders[1].lines.push({ productId: 913, unit: "kg", qty: 2 } as any);
+    const r1 = await post(thieu);
+    expect(r1.status).toBe(422);
+    expect(r1.body.error.code).toBe("no_price");
+    expect(r1.body.error.details.addressId).toBe(c.addr["Láng Hạ"]);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<{ n: number }>())!.n).toBe(0);
+    const du = body(c);
+    du.orders[1].lines.push({ productId: 913, unit: "kg", qty: 2, unitPrice: price } as any);
+    (du.orders[0].lines[0] as any).unitPrice = 1; // hàng đã có bảng giá: giá client bị bỏ
+    const r2 = await post(du);
+    expect(r2.status).toBe(201);
+    const lh = r2.body.orders.find((o: any) => o.addressId === c.addr["Láng Hạ"]);
+    const xg = await db().prepare(`SELECT unit_price FROM order_lines WHERE order_id = ? AND product_id = 913`).bind(lh.id).first<{ unit_price: number }>();
+    expect(xg!.unit_price).toBe(price);
+    const bc = await db().prepare(`SELECT ol.unit_price FROM order_lines ol JOIN orders o ON o.id = ol.order_id WHERE o.customer_id = ? AND o.address_id = ? AND ol.product_id = 910`).bind(c.id, c.addr["Xã Đàn"]).first<{ unit_price: number }>();
+    expect(bc!.unit_price).toBe(50000);
+  });
+});
+
 describe("quyền", () => {
   it("chỉ vai trò có b2b.write được đọc bảng / tạo / huỷ lô; b2b.view xem được danh sách", async () => {
     const c = await chain("Chuỗi M", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);

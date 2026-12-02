@@ -215,7 +215,8 @@ export default function OrderForm({ editId }: { editId?: number }) {
         customerId: Number(tabs[0].customerId), deliveryDate: tabs[0].date, source: b.source, clientUuid: b.clientUuid, allowDuplicate,
         orders: tabs.map((x) => ({
           addressId: Number(x.addressId),
-          lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+          // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
+          lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
           ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
           ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
         })),
