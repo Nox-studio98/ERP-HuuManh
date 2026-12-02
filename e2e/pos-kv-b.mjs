@@ -76,9 +76,22 @@ const noOverflow = async (page, what) => {
 const showCart = async (page) => {
   const b = page.getByRole("button", { name: /^Xem giỏ/ });
   if (await b.isVisible().catch(() => false)) await b.click();
-  await page.locator(".pos-cart .grand, [data-testid=m-cart-total]").first().waitFor(); // điện thoại: giỏ là màn riêng (MobileCart)
+  await page.locator(".grand, [data-testid=m-cart-total]").first().waitFor(); // điện thoại: giỏ là màn riêng (MobileCart)
 };
-const addProduct = (page, name) => page.getByRole("button", { name: `Thêm ${name}`, exact: true }).click();
+/** Máy tính: panel thanh toán luôn hiện bên phải (không có hộp thoại); điện thoại: màn P3. */
+const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
+const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
+async function openPay(page) { if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click(); return payScope(page); }
+/** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */
+async function pickMethod(page, k, label) { if (await isDesk(page)) await page.getByTestId(`pos-method-${k}`).click(); else await page.getByTestId("m-checkout").getByRole("button", { name: label, exact: true }).click(); }
+const payButton = async (page, re) => ((await isDesk(page)) ? page.getByTestId("pos-pay") : page.getByTestId("m-checkout").getByRole("button", { name: re }));
+async function donePay(page, re = /^Hoàn tất/) { await (await payButton(page, re)).click(); }
+/** Thêm hàng: ô ô hàng (điện thoại / Bán thường) hoặc gõ vào ô tìm rồi chọn gợi ý (máy tính, Bán nhanh). */
+const addProduct = async (page, name) => {
+  const b = page.getByRole("button", { name: `Thêm ${name}`, exact: true });
+  if (!(await b.first().isVisible().catch(() => false))) await page.getByLabel("Tìm sản phẩm").fill(name);
+  await b.click();
+};
 const digits = (s) => parseInt(String(s).replace(/\D/g, ""), 10);
 const findOrder = async (ctx, code) => {
   const list = (await apiGet(ctx, "/orders?limit=100")).items;
@@ -172,7 +185,7 @@ try {
   step("[PC 1440] B2 Thu khác: chọn loại có sẵn + nhập tay → tổng đơn, phiếu in, báo cáo");
   await addProduct(o.page, "Dưa lưới Đài Loan");
   await showCart(o.page);
-  const goods = digits(await o.page.locator(".pos-cart .grand").innerText());
+  const goods = digits(await o.page.locator(".grand").innerText());
   assert(goods > 0, `tiền hàng ${goods}`);
   await o.page.getByTestId("pos-add-charge").click();
   const chs = o.page.getByRole("dialog", { name: "Thu khác" });
@@ -186,15 +199,14 @@ try {
   await shot(o.page, "pos-kv-b-1440-thu-khac-sheet.png");
   await chs.getByRole("button", { name: "Xong" }).click();
   await o.page.locator(".sheet-back").waitFor({ state: "detached" });
-  assert((await o.page.locator(".pos-cart").getByTestId("pos-charge-row").count()) === 3, "giỏ có 3 dòng thu khác");
-  const total1 = digits(await o.page.locator(".pos-cart .grand").innerText());
+  assert((await o.page.getByTestId("pos-panel").getByTestId("pos-charge-row").count()) === 3, "giỏ có 3 dòng thu khác");
+  const total1 = digits(await o.page.locator(".grand").innerText());
   assert(total1 === goods + 5000 + 15000 + 7000, `tổng giỏ = hàng ${goods} + 5.000 + 15.000 + 7.000 = ${goods + 27000}`);
   await shot(o.page, "pos-kv-b-1440-gio-thu-khac.png");
-  await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
+  const sheet = await openPay(o.page);
   assert((await sheet.getByTestId("pos-charge-row").count()) === 3, "màn thanh toán hiện 3 dòng thu khác");
   assert(digits(await sheet.getByTestId("pos-total").innerText()) === total1, "cần thanh toán = tổng giỏ (thu khác không bị giảm)");
-  await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
+  await donePay(o.page);
   const r1 = o.page.getByRole("dialog", { name: "Hoá đơn" });
   await r1.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
   assert((await r1.getByTestId("receipt-charge").count()) === 3, "phiếu in có 3 dòng thu khác");
@@ -212,8 +224,8 @@ try {
   await addProduct(o.page, "Dưa lưới Đài Loan");
   await showCart(o.page);
   await attachCustomer(o.page, NAME_A);
-  await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh2 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
+  const sh2 = await openPay(o.page);
+  await pickMethod(o.page, "credit", "Ghi nợ");
   await sh2.getByTestId("pos-credit").waitFor();
   const total2 = digits(await sh2.getByTestId("pos-total").innerText());
   assert(/2\.000\.000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
@@ -221,7 +233,7 @@ try {
   await sh2.getByTestId("pos-credit-row").waitFor();
   assert(digits(await sh2.getByTestId("pos-credit-row").innerText()) === total2, `Ghi nợ = toàn bộ ${total2}`);
   await shot(o.page, "pos-kv-b-1440-ghi-no.png");
-  await sh2.getByRole("button", { name: /^Ghi nợ & hoàn tất/ }).click();
+  await donePay(o.page, /^Ghi nợ & hoàn tất/);
   const r2 = o.page.getByRole("dialog", { name: "Hoá đơn" });
   await r2.getByTestId("receipt-credit").waitFor();
   await r2.getByTestId("receipt-credit-qr").waitFor();
@@ -240,15 +252,15 @@ try {
   await addProduct(o.page, "Dưa lưới Đài Loan");
   await showCart(o.page);
   await attachCustomer(o.page, NAME_A);
-  await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh3 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
+  const sh3 = await openPay(o.page);
+  await pickMethod(o.page, "credit", "Ghi nợ");
   await sh3.getByTestId("pos-credit").waitFor();
   const total3 = digits(await sh3.getByTestId("pos-total").innerText());
   await setMoney(sh3, "Số tiền (Tiền mặt)", 40000);
   await sh3.getByRole("button", { name: "Nợ phần còn thiếu" }).click();
   await sh3.getByTestId("pos-credit-row").waitFor();
   assert(digits(await sh3.getByTestId("pos-credit-row").innerText()) === total3 - 40000, `Ghi nợ = ${total3 - 40000}`);
-  await sh3.getByRole("button", { name: /^Ghi nợ & hoàn tất/ }).click();
+  await donePay(o.page, /^Ghi nợ & hoàn tất/);
   const r3 = o.page.getByRole("dialog", { name: "Hoá đơn" });
   await r3.getByTestId("receipt-credit").waitFor();
   const code3 = await receiptCode(r3);
@@ -260,12 +272,12 @@ try {
   await addProduct(o.page, "Dưa lưới Đài Loan");
   await showCart(o.page);
   await attachCustomer(o.page, NAME_B);
-  await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh4 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
+  const sh4 = await openPay(o.page);
+  await pickMethod(o.page, "credit", "Ghi nợ");
   await sh4.getByTestId("pos-credit").waitFor();
   await sh4.getByTestId("pos-credit-all").click();
   await sh4.getByText(/Khách chưa được đặt hạn mức nợ/).waitFor();
-  assert(await sh4.getByRole("button", { name: /^Ghi nợ & hoàn tất/ }).isDisabled(), "nút Ghi nợ & hoàn tất bị khoá khi vượt hạn mức (0)");
+  assert(await (await payButton(o.page, /^Ghi nợ & hoàn tất/)).isDisabled(), "nút Ghi nợ & hoàn tất bị khoá khi vượt hạn mức (0)");
   await shot(o.page, "pos-kv-b-1440-vuot-han-muc.png");
   await o.page.keyboard.press("Escape");
   await o.page.locator(".sheet-back").waitFor({ state: "detached" });
@@ -342,16 +354,15 @@ try {
   await attachCustomer(m.page, NAME_A);
   await noOverflow(m.page, "giỏ có thu khác");
   await shot(m.page, "pos-kv-b-390-gio.png");
-  await m.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const msh = m.page.getByRole("dialog", { name: "Thanh toán" }).or(m.page.getByTestId("m-checkout"));
-  if (await m.page.getByTestId("m-checkout").count()) await m.page.getByTestId("m-checkout").getByRole("button", { name: "Ghi nợ", exact: true }).click(); // P3: Ghi nợ là chip phương thức
+  const msh = await openPay(m.page);
+  await pickMethod(m.page, "credit", "Ghi nợ"); // P3: Ghi nợ là chip phương thức
   await msh.getByTestId("pos-credit").waitFor();
   const mtotal = digits(await msh.getByTestId("pos-total").innerText());
   await msh.getByTestId("pos-credit-all").click();
   await msh.getByTestId("pos-credit-row").waitFor();
   await noOverflow(m.page, "thanh toán ghi nợ");
   await shot(m.page, "pos-kv-b-390-ghi-no.png");
-  await msh.getByRole("button", { name: /^Ghi nợ & hoàn tất/ }).click();
+  await donePay(m.page, /^Ghi nợ & hoàn tất/);
   const mr = m.page.getByRole("dialog", { name: "Hoá đơn" });
   await mr.getByTestId("receipt-credit-qr").waitFor();
   const mcode = await receiptCode(mr);

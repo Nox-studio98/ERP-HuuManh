@@ -404,7 +404,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
 
       <div className="pk-pay-box">
         <div className="pk-line"><b>Khách thanh toán</b>
-          <MoneyField label={`Số tiền (${mainLabel})`} isLabelHidden value={amt[mainRow] ?? 0} onChange={(n) => set(mainRow, n)} width={148} onEnter={() => { if (!payBlocked) pay(); }} /></div>
+          <MoneyField label={`Số tiền (${mainLabel})`} isLabelHidden value={amt[mainRow] ?? 0} onChange={(n) => { set(mainRow, n); if (method === "credit") setCredit(Math.max(0, total - (paid - (amt[mainRow] ?? 0) + n))); }} width={148} onEnter={() => { if (!payBlocked) pay(); }} /></div>
         <div className="pk-methods" role="radiogroup" aria-label="Phương thức thanh toán">
           {METHOD_OPTS.filter((m) => m.k !== "credit" || creditCard).map((m) => (
             <button key={m.k} type="button" role="radio" aria-checked={method === m.k && !split} className={"pk-radio" + (method === m.k ? " on" : "")} data-testid={`pos-method-${m.k}`} onClick={() => resetTo(m.k)}><i />{m.label}</button>
@@ -423,7 +423,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
               <input className="pk-uline" inputMode="numeric" aria-label="Ghi nợ (₫)" placeholder="0" value={credit ? new Intl.NumberFormat("vi-VN").format(credit) : ""} onChange={(e) => setCredit(Math.max(0, Math.min(total, parseInt(e.target.value.replace(/\D/g, "") || "0", 10))))} /></div>
             <div className="pk-btnrow">
               <span data-testid="pos-credit-all"><button type="button" className="pk-mini" onClick={() => setCredit(total)}>Nợ toàn bộ</button></span>
-              {paid < need && <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>}
+              <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>
               {credit > 0 && <button type="button" className="pk-mini ghost" onClick={() => setCredit(0)}>Bỏ ghi nợ</button>}
             </div>
             {credit > 0 && limit <= 0 && <Banner status="error" title="Khách chưa được đặt hạn mức nợ" description="Nhờ quản lý đặt ở màn Khách lẻ." />}
