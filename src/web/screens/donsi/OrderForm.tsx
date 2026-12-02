@@ -30,7 +30,7 @@ import { useAsync, useDebounced } from "../../components/ui";
 import { gridAmount, gridPrice, gridTotals, lineFor, VAT_OPTIONS, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
-import { HStack, VStack, Tien, Trang, useNarrow, vnd } from "./kit";
+import { FormDialog, HStack, VStack, Tien, Trang, useNarrow, vnd } from "./kit";
 
 type FLine = GridLine & { disc: number; note: string };
 type Tab = {
@@ -124,6 +124,29 @@ export default function OrderForm({ editId }: { editId?: number }) {
     if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested; // hàng chưa có bảng giá: dùng giá gợi ý từ giá nhập
     setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, { ...g, disc: 0, note: "" }] } : x)));
   };
+  const focusFrom = useRef<number | null>(null);
+  /** Thêm nhiều hàng một lượt (bỏ hàng đã có / trùng), rồi đưa con trỏ vào ô số lượng dòng đầu tiên vừa thêm. */
+  const addMany = async (ps: ProductLite[]) => {
+    const have = new Set(t.lines.map((l) => Number(l.product.id)));
+    const moi = ps.filter((p) => { if (have.has(Number(p.id))) return false; have.add(Number(p.id)); return true; });
+    if (!moi.length) { toast("Các hàng đã chọn đều có trong đơn", "info"); return; }
+    const gs: FLine[] = [];
+    for (const p of moi) {
+      const g = await lineFor(p, { groupId: cust?.customerGroupId, customerId: cust?.id }, { qty: 0 });
+      if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+      gs.push({ ...g, disc: 0, note: "" });
+    }
+    focusFrom.current = t.lines.length;
+    setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, ...gs] } : x)));
+  };
+  useEffect(() => {
+    if (focusFrom.current == null) return;
+    const n = focusFrom.current; focusFrom.current = null;
+    // hộp thoại trả focus về nút mở khi đóng → thử lại vài lần cho tới khi ô số lượng nhận focus
+    const qty = () => [...document.querySelectorAll<HTMLInputElement>("main input, #main input")].filter((el) => el.labels?.[0]?.textContent?.trim() === "Số lượng" || el.getAttribute("aria-label") === "Số lượng");
+    let k = 0;
+    const id = setInterval(() => { const el = qty()[n]; el?.focus(); if ((el && document.activeElement === el) || ++k > 12) clearInterval(id); }, 120);
+  }, [t.lines.length]);
   const dat = (i: number, p: Partial<FLine>) => set({ lines: t.lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
   const bo = (i: number) => set({ lines: t.lines.filter((_, k) => k !== i) });
 
@@ -167,17 +190,23 @@ export default function OrderForm({ editId }: { editId?: number }) {
   type R = typeof rows[number] & Record<string, unknown>;
   const cols: TableColumn<R>[] = [
     { key: "i", header: "#", width: pixel(36), renderCell: (r) => <Text>{r.i + 1}</Text> },
-    { key: "ten", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text>{r.l.product.name}</Text><Text type="supporting" size="xsm">{r.l.product.sku}{r.l.product.kind === "service" ? " · Dịch vụ" : r.l.product.availableMilli != null ? ` · tồn ${r.l.product.availableMilli / 1000}` : ""}</Text><TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={r.l.note} onChange={(v) => dat(r.i, { note: v })} placeholder="Ghi chú (chín vừa…)" /></VStack> },
-    { key: "sl", header: "Số lượng", align: "end", width: pixel(176), renderCell: (r) => (
-      <HStack gap={1} align="center"><NumberInput label="Số lượng" isLabelHidden size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={86} />
-        {(r.l.product.units?.length ?? 0) > 0 ? <Selector label="Đơn vị" isLabelHidden size="sm" value={r.l.unit} onChange={(v) => dat(r.i, { unit: v })} options={[r.l.product.baseUnit, ...(r.l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={84} /> : <Text type="supporting">{unitLabel(r.l.unit)}</Text>}</HStack>) },
-    { key: "gia", header: "Đơn giá", align: "end", width: pixel(150), renderCell: (r) => {
+    { key: "ten", header: "Hàng", width: proportional(3, { minWidth: 150 }), renderCell: (r) => {
       const lp = lastP.data?.[String(r.l.product.id)]; const g = gridPrice(r.l); const lech = lp && g && Math.abs(g - lp.unitPrice) / lp.unitPrice > 0.15;
-      return <VStack gap={0} align="end"><Text hasTabularNumbers>{vnd(g)}</Text>{lp ? <Text size="xsm" type="supporting" hasTabularNumbers>Lần trước {vnd(lp.unitPrice)} ({fmtDay(lp.date).slice(0, 5)}){lech ? " · lệch >15%" : ""}</Text> : null}{r.l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</VStack>; } },
-    { key: "ck", header: "CK %", width: pixel(80), renderCell: (r) => <NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={r.l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => dat(r.i, { disc: Math.round((v || 0) * 100) })} width={72} /> },
-    { key: "thue", header: "Thuế", width: pixel(84), renderCell: (r) => <Selector label="Thuế" isLabelHidden size="sm" value={String(r.l.vatRateBp)} onChange={(v) => dat(r.i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} /> },
+      return (
+        <VStack gap={0.5} width="100%">
+          <Text weight="semibold">{r.l.product.name}</Text>
+          <Text type="supporting" size="xsm">{[r.l.product.sku, r.l.product.kind === "service" ? "Dịch vụ" : r.l.product.availableMilli != null ? `tồn ${r.l.product.availableMilli / 1000}` : "", lp ? `lần trước ${vnd(lp.unitPrice)} (${fmtDay(lp.date).slice(0, 5)})${lech ? " · lệch >15%" : ""}` : ""].filter(Boolean).join(" · ")}</Text>
+          <TextInput label="Ghi chú dòng" isLabelHidden size="sm" value={r.l.note} onChange={(v) => dat(r.i, { note: v })} placeholder="Ghi chú (chín vừa…)" width="100%" />
+        </VStack>); } },
+    { key: "sl", header: "Số lượng", align: "end", width: pixel(168), renderCell: (r) => (
+      <HStack gap={1} align="center" justify="end" wrap="nowrap"><NumberInput label="Số lượng" isLabelHidden size="sm" value={r.l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(r.i, { qty: v || 0 })} width={80} />
+        {(r.l.product.units?.length ?? 0) > 0 ? <Selector label="Đơn vị" isLabelHidden size="sm" value={r.l.unit} onChange={(v) => dat(r.i, { unit: v })} options={[r.l.product.baseUnit, ...(r.l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={76} /> : <Text type="supporting">{unitLabel(r.l.unit)}</Text>}</HStack>) },
+    { key: "gia", header: "Đơn giá", align: "end", width: pixel(108), renderCell: (r) => (
+      <VStack gap={0.5} align="end"><Text hasTabularNumbers>{vnd(gridPrice(r.l))}</Text>{r.l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</VStack>) },
+    { key: "ck", header: "CK %", align: "end", width: pixel(80), renderCell: (r) => <NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={r.l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => dat(r.i, { disc: Math.round((v || 0) * 100) })} width={68} /> },
+    { key: "thue", header: "Thuế", align: "end", width: pixel(92), renderCell: (r) => <Selector label="Thuế" isLabelHidden size="sm" value={String(r.l.vatRateBp)} onChange={(v) => dat(r.i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={80} /> },
     { key: "tt", header: "Thành tiền", align: "end", width: pixel(104), renderCell: (r) => <Tien v={vnd(lineNet(r.l))} bold /> },
-    { key: "x", header: "", width: pixel(40), renderCell: (r) => <IconButton label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(r.i)} /> },
+    { key: "x", header: "", width: pixel(36), renderCell: (r) => <IconButton label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(r.i)} /> },
   ];
 
   const phai = (
@@ -276,35 +305,57 @@ export default function OrderForm({ editId }: { editId?: number }) {
           <TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} />
         </Grid>
       </VStack>
-      <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={async (ps) => { for (const p of ps) await addProduct(p); }} />
+      <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={addMany} />
       {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: [...t.lines, ...ls.map((l) => ({ ...l, disc: 0, note: "" }))], ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
       <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
     </Trang>
   );
 }
 
-function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () => void; onAdd: (p: ProductLite[]) => void; have: Set<number> }) {
-  const nho = useNarrow();
+function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () => void; onAdd: (p: ProductLite[]) => unknown; have: Set<number> }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 200);
   const [sel, setSel] = useState<string[]>([]);
+  const [hoi, setHoi] = useState(false); // đang hỏi "Thêm N hàng đã chọn?"
   const known = useRef(new Map<string, ProductLite>()); // nhớ hàng đã thấy để chọn xuyên qua nhiều lần tìm
   const r = useAsync(() => (open ? get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((x) => items<ProductLite>(x)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dq, open]);
-  useEffect(() => { if (open) { setSel([]); setQ(""); known.current.clear(); } }, [open]);
+  useEffect(() => { if (open) { setSel([]); setQ(""); setHoi(false); known.current.clear(); } }, [open]);
   (r.data ?? []).forEach((p) => known.current.set(String(p.id), p));
   const shown = new Map((r.data ?? []).map((p) => [String(p.id), p] as const));
   for (const k of sel) if (!shown.has(k) && known.current.has(k)) shown.set(k, known.current.get(k)!);
-  const noi = (
-    <VStack gap={3}>
-      <Heading level={4}>Chọn hàng cho đơn</Heading>
-      <TextInput label="Tìm hàng" isLabelHidden startIcon="search" value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" width="100%" />
-      <CheckboxList label="Hàng" isLabelHidden value={sel} onChange={setSel}>
-        {[...shown.values()].map((p) => <CheckboxListItem key={p.id} value={String(p.id)} label={`${p.name}${p.sku ? " · " + p.sku : ""}${have.has(p.id) ? " (đã có trong đơn)" : ""}`} />)}
-      </CheckboxList>
-      <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label={`Thêm ${sel.length} hàng`} variant="primary" isDisabled={!sel.length} onClick={() => { onAdd(sel.map((k) => known.current.get(k)!).filter(Boolean)); onClose(); }} /></HStack>
+  if (!open) return null;
+  // Astryx trả khoá dạng chuỗi: luôn so/ tra bằng String()
+  const chon = () => sel.map((k) => known.current.get(String(k))).filter((p): p is ProductLite => !!p);
+  const them = () => { const ps = chon(); onClose(); void onAdd(ps); };
+  const dong = () => { if (sel.length) setHoi(true); else onClose(); };
+  const chan = hoi ? (
+    <VStack gap={2}>
+      <Text weight="semibold">Thêm {sel.length} hàng đã chọn vào đơn?</Text>
+      <HStack gap={2} justify="end" wrap="wrap">
+        <Button label="Quay lại chọn" variant="ghost" onClick={() => setHoi(false)} />
+        <Button label="Bỏ, không thêm" onClick={onClose} />
+        <Button label={`Thêm ${sel.length} hàng`} variant="primary" onClick={them} />
+      </HStack>
     </VStack>
+  ) : (
+    <HStack gap={2} justify="between" align="center" wrap="wrap">
+      <Text type="supporting" size="sm">Đã chọn {sel.length} hàng</Text>
+      <HStack gap={2}>
+        <Button label="Huỷ" variant="ghost" onClick={dong} />
+        <Button label={sel.length ? `Thêm ${sel.length} hàng vào đơn` : "Thêm hàng vào đơn"} variant="primary" isDisabled={!sel.length} onClick={them} />
+      </HStack>
+    </HStack>
   );
-  return nho ? <BottomSheet isOpen={open} onOpenChange={(o) => !o && onClose()} label="Chọn hàng" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
+  return (
+    <FormDialog title="Chọn hàng cho đơn" subtitle="Tick nhiều hàng rồi bấm Thêm. Số lượng nhập ngay trên đơn." onClose={dong} footer={chan} tall width={560}>
+      <VStack gap={3}>
+        <TextInput label="Tìm hàng" isLabelHidden startIcon="search" value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" width="100%" />
+        <CheckboxList label="Hàng" isLabelHidden value={sel} onChange={(v: string[]) => setSel(v.map(String))}>
+          {[...shown.values()].map((p) => <CheckboxListItem key={p.id} value={String(p.id)} label={`${p.name}${p.sku ? " · " + p.sku : ""}${have.has(Number(p.id)) ? " (đã có trong đơn)" : ""}`} />)}
+        </CheckboxList>
+      </VStack>
+    </FormDialog>
+  );
 }
 
 function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => void; customerId: string; cp: any }) {

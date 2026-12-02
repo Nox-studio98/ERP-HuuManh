@@ -413,12 +413,19 @@ try {
     const pk = pg.getByRole("dialog").last();
     await pk.getByLabel("Tìm hàng").fill("Táo Envy");
     await pk.getByRole("checkbox", { name: /Táo Envy/ }).first().check();
+    // đóng khi còn hàng đã tick → hỏi, không mất lựa chọn
+    await pg.keyboard.press("Escape");
+    await pg.getByText("Thêm 1 hàng đã chọn vào đơn?").waitFor();
+    assert(true, "đóng hộp chọn nhiều khi còn hàng tick → hỏi 'Thêm 1 hàng đã chọn vào đơn?'");
+    await pg.getByRole("button", { name: "Quay lại chọn" }).click();
     await pk.getByLabel("Tìm hàng").fill("Nho xanh");
     await pk.getByRole("checkbox", { name: /Nho xanh Úc/ }).first().check();
     await dsShot(pg, "chon-nhieu-1440.png");
-    await pk.getByRole("button", { name: "Thêm 2 hàng" }).click();
+    await pk.getByRole("button", { name: "Thêm 2 hàng vào đơn" }).click();
     const qtyAt = (i) => pg.getByLabel("Số lượng", { exact: true }).nth(i);
     await qtyAt(1).waitFor();
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Số lượng");
+    assert(true, "sau khi thêm, con trỏ vào ô số lượng dòng vừa thêm");
     assert((await pg.getByLabel("Số lượng", { exact: true }).count()) === 2, "2 dòng hàng được thêm cùng lúc");
     assert((await qtyAt(0).inputValue()) === "", "số lượng dòng mới để TRỐNG");
     await dsShot(pg, "don-si-thieu-so-luong-1440.png");
