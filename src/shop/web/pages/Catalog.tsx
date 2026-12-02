@@ -5,15 +5,15 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
-import { TextInput } from "@astryxdesign/core/TextInput";
 import { Divider } from "@astryxdesign/core/Divider";
-import { SlidersHorizontal, X } from "lucide-react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { api, type Card, type Home } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { useSite } from "../lib/site";
 import { s, Crumbs, Empty, ErrorBox, Loading, Page, ProductCard, useAsync, useMobile } from "../kit";
 import { Notice } from "../kit-more";
+import { Field } from "../kit-field";
 
 const FilterSheet = lazy(() => import("./FilterSheet"));
 
@@ -131,9 +131,9 @@ export function Catalog() {
           {PRICES.map((r, i) => chip(r.t, pf.price === i, () => setPf((f) => ({ ...f, price: f.price === i ? null : i, pmin: "", pmax: "" }))))}
         </HStack>
         <HStack gap={2} vAlign="center">
-          <TextInput label="Giá thấp nhất" isLabelHidden placeholder="Từ" inputMode="numeric" value={pf.pmin} onChange={(v) => setPf((f) => ({ ...f, pmin: v.replace(/\D/g, ""), price: null }))} />
+          <Field label="Giá thấp nhất" placeholder="Từ" inputMode="numeric" value={pf.pmin} onChange={(v) => setPf((f) => ({ ...f, pmin: v.replace(/\D/g, ""), price: null }))} />
           <Text color="secondary">–</Text>
-          <TextInput label="Giá cao nhất" isLabelHidden placeholder="Đến" inputMode="numeric" value={pf.pmax} onChange={(v) => setPf((f) => ({ ...f, pmax: v.replace(/\D/g, ""), price: null }))} />
+          <Field label="Giá cao nhất" placeholder="Đến" inputMode="numeric" value={pf.pmax} onChange={(v) => setPf((f) => ({ ...f, pmax: v.replace(/\D/g, ""), price: null }))} />
         </HStack>
       </VStack>
       <Divider />
@@ -144,7 +144,7 @@ export function Catalog() {
   const toolbar = (
     <VStack gap={3}>
       <HStack gap={3} vAlign="end" wrap="wrap">
-        <TextInput label="Tìm trong cửa hàng" isLabelHidden type="search" placeholder="Tìm rau, củ, quả…" value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} hasAutoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
+        <Field label="Tìm trong cửa hàng" type="search" placeholder="Tìm rau, củ, quả…" startIcon={<Icon icon={Search} />} value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} autoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
         {mobile && <Button label={`Bộ lọc${nFilters ? ` (${nFilters})` : ""}`} icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} />}
         <HStack gap={1} wrap="wrap" role="group" aria-label="Sắp xếp">{SORTS.map((o) => <Button key={o.value} label={o.label} size="sm" variant={sort === o.value ? "secondary" : "ghost"} aria-pressed={sort === o.value} onClick={() => set("sort", o.value === "popular" ? "" : o.value)} />)}</HStack>
       </HStack>

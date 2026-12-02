@@ -169,7 +169,7 @@ export function Crumbs({ items }: { items: { label: string; href?: string }[] })
 export function Page({ children, width = 1200, gap = 8 }: { children: ReactNode; width?: number; gap?: 4 | 5 | 6 | 8 | 10 }) {
   return (
     <Center>
-      <VStack gap={gap} width="100%" maxWidth={width} padding={5} paddingBlockEnd={8} role="main">{children}</VStack>
+      <VStack gap={gap} width="100%" maxWidth={width} padding={5} paddingBlockEnd={8} role="main" xstyle={s.pageFill}>{children}</VStack>
     </Center>
   );
 }

@@ -15,6 +15,8 @@ export const s = stylex.create({
   midIcon: { width: spacingVars["--spacing-6"], height: spacingVars["--spacing-6"] },
   slide: { width: "min(100%, 520px)", flexShrink: 0 },
   loadingFill: { minHeight: "70vh" },
+  // Giữ chân trang dưới mép màn hình lúc đang tải (đầu trang ≈ 93px): nội dung đổi chiều cao thì chân trang không nhảy trong khung nhìn (CLS).
+  pageFill: { minHeight: "calc(100svh - 5rem)" },
   noShrink: { flexShrink: 0 },
   slideWide: { width: "100%" },
   errorText: { color: colorVars["--color-error"] },
