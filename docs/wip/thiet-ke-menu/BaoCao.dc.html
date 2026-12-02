@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Báo cáo — Bán hàng</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="12"><div style="{{n.s}}"><span>{{n.l}}</span><span style="font-size:10px;color:#5b665f">{{n.a}}</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Báo cáo</h1>
+      <div role="tablist" aria-label="Báo cáo" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Xuất Excel</button>
+      <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">In</button>
+    </header>
+
+    <div style="flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;padding:16px 20px">
+      <aside style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:16px;align-self:start">
+        <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600">Kiểu hiển thị</span>
+          <div style="display:flex;border:1px solid #cfd6d1;border-radius:8px;overflow:hidden"><span style="flex:1;text-align:center;padding:7px 0;font-size:13px;background:#1d7f46;color:#fff;font-weight:600">Biểu đồ</span><span style="flex:1;text-align:center;padding:7px 0;font-size:13px">Báo cáo</span></div></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600">Mối quan tâm</span>
+          <sc-for list="{{moi}}" as="m" hint-placeholder-count="5"><label style="font-size:14px;display:flex;gap:8px;align-items:center"><span style="{{m.r}}"></span>{{m.l}}</label></sc-for></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600">Thời gian</span>
+          <span style="height:36px;border:1px solid #cfd6d1;border-radius:6px;font-size:14px;padding:0 10px;display:flex;align-items:center;justify-content:space-between">Tháng này <span style="color:#5b665f">▾</span></span>
+          <span style="font-size:12px;color:#5b665f">01/12 – 02/12/2026, so với cùng kỳ tháng trước</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:13px;font-weight:600">Kênh bán</span>
+          <label style="font-size:14px;display:flex;gap:8px"><input type="checkbox" checked> Tại quầy</label>
+          <label style="font-size:14px;display:flex;gap:8px"><input type="checkbox" checked> Website</label>
+          <label style="font-size:14px;display:flex;gap:8px"><input type="checkbox" checked> Bán sỉ</label></div>
+      </aside>
+
+      <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+          <sc-for list="{{kpi}}" as="k" hint-placeholder-count="4"><div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;color:#5b665f">{{k.l}}</span><b style="font-size:20px">{{k.v}}</b><span style="{{k.ds}}">{{k.d}}</span></div></sc-for>
+        </div>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:15px">Doanh thu thuần theo ngày</h2><span style="font-size:12px;color:#5b665f">nghìn đồng</span></div>
+          <div style="height:200px;display:flex;align-items:flex-end;gap:10px;border-bottom:1px solid #cfd6d1;padding:0 4px">
+            <sc-for list="{{bars}}" as="b" hint-placeholder-count="14"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:flex-end;height:100%"><span style="font-size:10px;color:#5b665f">{{b.v}}</span><div style="{{b.s}}"></div></div></sc-for>
+          </div>
+          <div style="display:flex;gap:10px;padding:0 4px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="14"><span style="flex:1;text-align:center;font-size:11px;color:#5b665f">{{b.d}}</span></sc-for></div>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden">
+          <table style="width:100%;border-collapse:collapse;font-size:14px">
+            <thead><tr style="background:#f5f7f5;color:#46514a;font-size:12px;text-align:left"><th style="padding:9px 14px">Ngày</th><th style="padding:9px 8px;text-align:right">Số HĐ</th><th style="padding:9px 8px;text-align:right">Doanh thu</th><th style="padding:9px 8px;text-align:right">Giảm giá</th><th style="padding:9px 8px;text-align:right">Trả hàng</th><th style="padding:9px 14px;text-align:right">Doanh thu thuần</th></tr></thead>
+            <tbody><sc-for list="{{rows}}" as="r" hint-placeholder-count="4"><tr style="border-top:1px solid #eef1ee"><td style="padding:9px 14px">{{r.d}}</td><td style="padding:9px 8px;text-align:right">{{r.n}}</td><td style="padding:9px 8px;text-align:right">{{r.dt}}</td><td style="padding:9px 8px;text-align:right">{{r.gg}}</td><td style="padding:9px 8px;text-align:right">{{r.th}}</td><td style="padding:9px 14px;text-align:right;font-weight:600">{{r.tt}}</td></tr></sc-for></tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = ['Tổng quan', 'Bán lẻ', 'Đối tác', 'Kho & hàng', 'Giao dịch', 'Bán sỉ', 'Bán online', 'Tài chính', 'Báo cáo', 'Nhân sự', 'Quản trị'];
+    var nav = G.map(function (g) {
+      var single = g === 'Tổng quan' || g === 'Báo cáo', sel = g === 'Báo cáo';
+      return { l: g, a: single ? '' : '▼', s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 8px;border-radius:6px;' + (sel ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') };
+    });
+    var tabs = ['Tổng hợp', 'Cuối ngày', 'Bán hàng', 'Tài chính', 'Xuất Excel'].map(function (l) { var s = l === 'Bán hàng'; return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') }; });
+    var moi = ['Thời gian', 'Lợi nhuận', 'Hàng hoá', 'Nhân viên', 'Khách hàng'].map(function (l, i) { return { l: l, r: 'width:16px;height:16px;border-radius:50%;box-sizing:border-box;' + (i === 0 ? 'border:5px solid #1d7f46' : 'border:1.5px solid #9aa59e') }; });
+    var kpi = [['Doanh thu thuần', '36.920.000', '▲ 8,4% cùng kỳ', 'color:#1d7f46'], ['Số hoá đơn', '142', '▲ 5,2%', 'color:#1d7f46'], ['Giá trị TB/hoá đơn', '260.000', '▲ 3,0%', 'color:#1d7f46'], ['Trả hàng', '410.000', '▼ 12 đơn', 'color:#a8221b']].map(function (k) { return { l: k[0], v: k[1], d: k[2], ds: 'font-size:12px;' + k[3] }; });
+    var vals = [17260, 19660, 15800, 18100, 21400, 24900, 22300, 16900, 18800, 17500, 19200, 23100, 18420, 18600];
+    var max = Math.max.apply(null, vals);
+    var bars = vals.map(function (v, i) { return { v: (v / 1000).toFixed(1).replace('.', ','), d: String(i + 19 > 30 ? i - 11 : i + 19) + (i + 19 > 30 ? '/12' : '/11'), s: 'width:100%;border-radius:4px 4px 0 0;height:' + Math.round(v / max * 160) + 'px;background:' + (i >= 12 ? '#1d7f46' : '#8cc9a2') }; });
+    var rows = [['02/12/2026', '68', '18.920.000', '210.000', '110.000', '18.600.000'], ['01/12/2026', '74', '19.020.000', '300.000', '300.000', '18.420.000'], ['30/11/2026', '81', '23.640.000', '420.000', '120.000', '23.100.000'], ['29/11/2026', '66', '19.480.000', '180.000', '100.000', '19.200.000']].map(function (r) { return { d: r[0], n: r[1], dt: r[2], gg: r[3], th: r[4], tt: r[5] }; });
+    return { nav: nav, tabs: tabs, moi: moi, kpi: kpi, bars: bars, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

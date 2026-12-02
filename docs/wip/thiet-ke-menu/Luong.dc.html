@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lương — Bảng lương kỳ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="15"><div style="{{n.s}}"><span>{{n.l}}</span><span style="font-size:10px;color:#5b665f">{{n.a}}</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Lương</h1>
+      <div role="tablist" aria-label="Lương" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <span style="height:38px;border:1px solid #cfd6d1;border-radius:8px;font-size:14px;padding:0 12px;display:flex;align-items:center;gap:8px;font-weight:600">Kỳ 11/2026 <span style="color:#5b665f;font-weight:400">▾</span></span>
+    </header>
+
+    <div style="flex:1;min-height:0;padding:16px 20px;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 16px;display:flex;align-items:center;gap:0">
+        <sc-for list="{{steps}}" as="s" hint-placeholder-count="4"><div style="display:flex;align-items:center;gap:8px;flex:1"><span style="{{s.dot}}">{{s.n}}</span><div style="display:flex;flex-direction:column"><b style="font-size:14px;font-weight:600">{{s.l}}</b><span style="font-size:12px;color:#5b665f">{{s.d}}</span></div><span style="{{s.line}}"></span></div></sc-for>
+        <div style="display:flex;gap:8px;flex:none;margin-left:12px">
+          <button type="button" style="height:40px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Tính lại</button>
+          <button type="button" style="height:40px;padding:0 18px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:700">Duyệt bảng lương</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+        <sc-for list="{{kpi}}" as="k" hint-placeholder-count="4"><div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;color:#5b665f">{{k.l}}</span><b style="font-size:20px">{{k.v}}</b></div></sc-for>
+      </div>
+      <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden">
+        <table style="width:100%;border-collapse:collapse;font-size:14px">
+          <thead><tr style="background:#f5f7f5;color:#46514a;font-size:12px;text-align:left">
+            <th style="padding:10px 14px">Nhân viên</th><th style="padding:10px 8px;text-align:right">Công</th><th style="padding:10px 8px;text-align:right">Lương theo công</th><th style="padding:10px 8px;text-align:right">Hoa hồng</th><th style="padding:10px 8px;text-align:right">Phụ cấp</th><th style="padding:10px 8px;text-align:right">Phạt / trừ</th><th style="padding:10px 8px;text-align:right">Tạm ứng</th><th style="padding:10px 14px;text-align:right">Thực lĩnh</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="7"><tr style="border-top:1px solid #eef1ee">
+              <td style="padding:10px 14px"><div style="display:flex;flex-direction:column"><b style="font-weight:600">{{r.ten}}</b><span style="font-size:12px;color:#5b665f">{{r.vt}}</span></div></td>
+              <td style="padding:10px 8px;text-align:right">{{r.cong}}</td><td style="padding:10px 8px;text-align:right">{{r.lc}}</td><td style="padding:10px 8px;text-align:right">{{r.hh}}</td><td style="padding:10px 8px;text-align:right">{{r.pc}}</td><td style="padding:10px 8px;text-align:right;color:#a8221b">{{r.tru}}</td><td style="padding:10px 8px;text-align:right">{{r.tu}}</td><td style="padding:10px 14px;text-align:right;font-weight:700">{{r.tl}}</td>
+            </tr></sc-for>
+            <tr style="border-top:2px solid #dde3de;background:#f9fbf9;font-weight:700"><td style="padding:10px 14px">Tổng 7 người</td><td style="padding:10px 8px;text-align:right">177</td><td style="padding:10px 8px;text-align:right">63.520.000</td><td style="padding:10px 8px;text-align:right">4.860.000</td><td style="padding:10px 8px;text-align:right">2.100.000</td><td style="padding:10px 8px;text-align:right;color:#a8221b">−250.000</td><td style="padding:10px 8px;text-align:right">3.000.000</td><td style="padding:10px 14px;text-align:right">67.230.000</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <span style="font-size:12px;color:#5b665f">Màn này chỉ hiện với vai trò có quyền xem lương. Nhân viên chỉ thấy phiếu lương của chính mình ở "Chấm công của tôi".</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = [['Tổng quan'], ['Bán lẻ'], ['Đối tác'], ['Kho & hàng'], ['Giao dịch'], ['Bán sỉ'], ['Bán online'], ['Tài chính'], ['Báo cáo'], ['Nhân sự', ['Chấm công của tôi', 'Nhân viên', 'Chấm công', 'Lương']], ['Quản trị']];
+    var SEL = 'Lương', OPEN = 'Nhân sự', nav = [];
+    G.forEach(function (g) {
+      var single = g[0] === 'Tổng quan' || g[0] === 'Báo cáo';
+      nav.push({ l: g[0], a: single ? '' : (g[0] === OPEN ? '▲' : '▼'), s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 8px;' + (g[0] === OPEN ? 'font-weight:600' : '') });
+      if (g[0] === OPEN) g[1].forEach(function (it) { nav.push({ l: it, a: '', s: 'display:flex;padding:7px 8px 7px 18px;border-radius:6px;' + (it === SEL ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') }); });
+    });
+    var tabs = ['Bảng lương', 'Hoa hồng'].map(function (l) { var s = l === 'Bảng lương'; return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') }; });
+    var steps = [['1', 'Chốt công', 'xong 01/12', 'done'], ['2', 'Tính lương', 'xong 02/12 08:10', 'done'], ['3', 'Duyệt', 'chờ chủ duyệt', 'cur'], ['4', 'Chi lương', 'tạo phiếu chi từ Sổ quỹ', 'todo']].map(function (s, i) {
+      var st = s[3]; return { n: st === 'done' ? '✓' : s[0], l: s[1], d: s[2], dot: 'width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none;' + (st === 'done' ? 'background:#1d7f46;color:#fff' : st === 'cur' ? 'background:#fff;color:#1d7f46;box-shadow:inset 0 0 0 2px #1d7f46' : 'background:#eef1ee;color:#5b665f'), line: i < 3 ? 'flex:1;height:2px;margin:0 10px;background:' + (st === 'done' ? '#1d7f46' : '#dde3de') : 'display:none' };
+    });
+    var kpi = [['Tổng thực lĩnh', '67.230.000'], ['Lương theo công', '63.520.000'], ['Hoa hồng', '4.860.000'], ['Đã tạm ứng', '3.000.000']].map(function (k) { return { l: k[0], v: k[1] }; });
+    var rows = [
+      ['Phương', 'Quản lý', '26', '12.000.000', '0', '500.000', '0', '0', '12.500.000'],
+      ['Lan', 'Thu ngân', '26', '8.320.000', '1.240.000', '300.000', '0', '1.000.000', '8.860.000'],
+      ['Hoa', 'Thu ngân', '25', '8.000.000', '1.180.000', '300.000', '−50.000', '0', '9.430.000'],
+      ['Minh', 'Thu ngân (bán thời gian)', '24', '4.800.000', '420.000', '0', '0', '0', '5.220.000'],
+      ['Tuấn', 'Kho', '26', '9.100.000', '0', '400.000', '0', '1.000.000', '8.500.000'],
+      ['Dũng', 'Giao hàng', '24', '8.400.000', '0', '600.000', '−200.000', '1.000.000', '7.800.000'],
+      ['Trang', 'Bán sỉ', '26', '12.900.000', '2.020.000', '0', '0', '0', '14.920.000']
+    ].map(function (d) { return { ten: d[0], vt: d[1], cong: d[2], lc: d[3], hh: d[4], pc: d[5], tru: d[6], tu: d[7], tl: d[8] }; });
+    return { nav: nav, tabs: tabs, steps: steps, kpi: kpi, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

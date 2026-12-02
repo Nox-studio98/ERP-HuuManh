@@ -99,8 +99,8 @@ for (const w of [1280, 1440, 1920]) {
   check((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, `${w}: không tràn ngang`);
   // icon nhóm của trang hiện tại được tô sáng; hover mở flyout; bấm mục điều hướng được
   await groupBtns().nth(1).hover(); await page.waitForTimeout(700);
-  const link = page.getByRole("link", { name: "Khách sỉ" }).first();
-  check(await link.isVisible().catch(() => false), `${w}: rê icon "Khách hàng" mở flyout danh sách mục`);
+  const link = page.getByRole("link", { name: "Khách hàng", exact: true }).first();
+  check(await link.isVisible().catch(() => false), `${w}: rê icon "Đối tác" mở flyout danh sách mục`);
   if (w === 1440) await shot("1440-icon-flyout");
   if (w === 1920) await shot("1920-icon");
   await link.click(); await page.waitForTimeout(700);

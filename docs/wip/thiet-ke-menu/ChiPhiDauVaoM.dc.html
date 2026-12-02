@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chi phí đầu vào — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Chi phí đầu vào</h1>
+  </header>
+  <div role="tablist" aria-label="Chi phí đầu vào" style="display:flex;background:#fff;border-bottom:1px solid #dde3de;padding:0 8px;flex:none">
+    <button type="button" role="tab" aria-selected="true" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 14px;border-bottom:3px solid #1d7f46;color:#145c32;font-weight:600">Hoá đơn đầu vào</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 14px;border-bottom:3px solid transparent;color:#46514a">Dịch vụ mua ngoài</button>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:#5b665f">VAT khấu trừ Q4</span><b style="font-size:17px;color:#1d7f46">20.634.000</b></div>
+      <div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:#5b665f">Chưa khớp phiếu nhập</span><b style="font-size:17px;color:#944a05">3</b></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #1d7f46;background:#dcf3e3;color:#145c32;font:inherit;font-size:13px;font-weight:600">Quý 4 ▾</button>
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Chưa khớp</button>
+      <button type="button" style="height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Lệch tiền</button>
+    </div>
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+      <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.nb}}</b><b style="font-size:15px;flex:none">{{r.tong}}</b></div>
+        <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;color:#5b665f">HĐ {{r.so}} · {{r.ngay}} · {{r.loai}}</span><span style="{{r.bs}}">{{r.dc}}</span></div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="flex:none;background:#fff;border-top:1px solid #dde3de;padding:10px 12px;display:flex;gap:8px">
+    <button type="button" style="flex:1;height:46px;border-radius:10px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Nhập XML</button>
+    <button type="button" style="flex:1.6;height:46px;border-radius:10px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:15px;font-weight:700">+ Hoá đơn</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var B = { ok: 'background:#dcf3e3;color:#145c32', warn: 'background:#fdf1e3;color:#944a05', no: 'background:#fbe9e7;color:#a8221b' };
+    var rows = [
+      ['Cty TNHH Hưng Phát', '0001284', '01/12', 'Hàng hoá', '50.610.000', 'Khớp PN0412', 'ok'],
+      ['Cty TNHH Hưng Phát', '0001279', '29/11', 'Hàng hoá', '38.325.000', 'Lệch 120.000', 'warn'],
+      ['HTX Bình Thuận', '0000931', '28/11', 'Hàng hoá', '13.440.000', 'Khớp PN0405', 'ok'],
+      ['Điện lực Hà Nội', '0045112', '27/11', 'Dịch vụ', '3.762.000', 'Chi phí', 'ok'],
+      ['Cty Bao bì Minh Long', '0002210', '26/11', 'Vật tư', '6.160.000', 'Chưa có PN', 'no']
+    ].map(function (d) { return { nb: d[0], so: d[1], ngay: d[2], loai: d[3], tong: d[4], dc: d[5], bs: B[d[6]] + ';font-size:12px;padding:2px 10px;border-radius:999px;font-weight:600' }; });
+    return { rows: rows };
+  }
+}
+</script>
+</body>
+</html>

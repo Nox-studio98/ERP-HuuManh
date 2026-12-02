@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Cài đặt — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Cài đặt</h1>
+  </header>
+  <div role="tablist" aria-label="Cài đặt" style="display:flex;background:#fff;border-bottom:1px solid #dde3de;padding:0 8px;flex:none">
+    <button type="button" role="tab" aria-selected="true" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid #1d7f46;color:#145c32;font-weight:600">Cài đặt chung</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a">Mua hàng</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a">Mẫu tin Zalo</button>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px">
+    <input aria-label="Tìm cài đặt" placeholder="Tìm cài đặt…" style="height:44px;border:1px solid #cfd6d1;border-radius:10px;padding:0 12px;font:inherit;font-size:15px;background:#fff">
+    <span style="font-size:12px;color:#5b665f">Chạm một nhóm để mở danh sách cài đặt</span>
+    <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;overflow:hidden">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="9"><div style="display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 14px;border-bottom:1px solid #eef1ee"><div style="display:flex;flex-direction:column"><span style="font-size:15px">{{g.l}}</span><span style="font-size:12px;color:#5b665f">{{g.d}}</span></div><span style="color:#9aa59e;font-size:18px">›</span></div></sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var groups = [['Cửa hàng & hoá đơn', 'Tên, địa chỉ, mẫu in'], ['Bán hàng tại quầy', 'Giảm giá, làm tròn, chốt ca'], ['Bán sỉ & công nợ', 'Hạn mức, kỳ hạn, báo giá'], ['Kho & lô hàng', 'Hạn dùng, cảnh báo tồn'], ['Khách hàng thân thiết', 'Tích điểm, hạng'], ['Thanh toán & SePay', 'Tài khoản nhận, QR'], ['Website', 'Đơn tối thiểu, giờ nhận'], ['Nhân sự & chấm công', 'Vùng chấm, ca, phạt muộn'], ['Thông báo', 'Zalo, email']].map(function (g) { return { l: g[0], d: g[1] }; });
+    return { groups: groups };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chấm công — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Chấm công</h1>
+  </header>
+  <div role="tablist" aria-label="Chấm công" style="display:flex;background:#fff;border-bottom:1px solid #dde3de;padding:0 8px;flex:none">
+    <button type="button" role="tab" aria-selected="true" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid #1d7f46;color:#145c32;font-weight:600">Bảng chấm công</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a">Bảng công</button>
+    <button type="button" role="tab" aria-selected="false" style="height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid transparent;color:#46514a">Lịch ca</button>
+  </div>
+  <div style="background:#fff;border-bottom:1px solid #dde3de;display:flex;gap:4px;padding:8px;flex:none">
+    <sc-for list="{{days}}" as="d" hint-placeholder-count="7"><div style="{{d.s}}"><span style="font-size:11px">{{d.t}}</span><b style="font-size:15px">{{d.n}}</b></div></sc-for>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:8px">
+    <span style="font-size:13px;color:#46514a">Thứ Tư 02/12 · 7 người có ca · <b style="color:#1d4f9a">4 chờ duyệt</b></span>
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+      <div style="{{r.box}}">
+        <div style="display:flex;flex-direction:column;gap:2px;flex:1;min-width:0"><b style="font-size:15px;font-weight:600">{{r.ten}} <span style="font-weight:400;font-size:12px;color:#5b665f">· {{r.ca}}</span></b><span style="font-size:13px;color:#46514a">{{r.gio}}</span></div>
+        <span style="{{r.bs}}">{{r.tt}}</span>
+      </div>
+    </sc-for>
+  </div>
+  <div style="flex:none;background:#fff;border-top:1px solid #dde3de;padding:10px 12px">
+    <button type="button" style="width:100%;height:46px;border-radius:10px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:15px;font-weight:700">Duyệt 4 công chờ</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var days = [['T2', '30'], ['T3', '1'], ['T4', '2'], ['T5', '3'], ['T6', '4'], ['T7', '5'], ['CN', '6']].map(function (d, i) { return { t: d[0], n: d[1], s: 'flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:8px;' + (i === 2 ? 'background:#1d7f46;color:#fff' : 'color:#46514a') }; });
+    var B = { ok: ['background:#dcf3e3;color:#145c32', 'Đúng giờ'], late: ['background:#fdf1e3;color:#944a05', 'Đi muộn'], wait: ['background:#e4edfb;color:#1d4f9a', 'Chờ duyệt'] };
+    var rows = [
+      ['Tuấn', 'HC', 'Vào 06:31 · ngoài vùng 180 m', 'wait'],
+      ['Trang', 'HC', 'Quên chấm vào · xin chấm bù 08:00', 'wait'],
+      ['Phương', 'HC', 'Chấm hộ lúc 07:48', 'wait'],
+      ['Hoa', 'Chiều (hôm qua)', 'Chấm bù ra 21:30', 'wait'],
+      ['Lan', 'Sáng', 'Vào 06:55', 'ok'],
+      ['Minh', 'Sớm', '04:59 – 07:00', 'ok'],
+      ['Dũng', 'HC', 'Vào 07:25 · muộn 25 phút', 'late']
+    ].map(function (d) { var w = d[3] === 'wait'; return { ten: d[0], ca: d[1], gio: d[2], tt: B[d[3]][1], bs: B[d[3]][0] + ';font-size:12px;padding:3px 10px;border-radius:999px;font-weight:600;flex:none', box: 'background:#fff;border:1px solid ' + (w ? '#9db8e6' : '#dde3de') + ';border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px' }; });
+    return { days: days, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Menu mới — đối chiếu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:1440px;min-height:1700px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420">
+  <nav aria-label="Điều hướng (bản đề xuất)" style="width:240px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:8px 10px;gap:2px;flex:1">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="40">
+        <sc-if value="{{n.isGroup}}" hint-placeholder-val="{{false}}">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px 4px;font-size:14px;font-weight:600;color:#1c2420">{{n.label}}<span style="font-size:10px;color:#5b665f">▲</span></div>
+        </sc-if>
+        <sc-if value="{{n.isTop}}" hint-placeholder-val="{{false}}">
+          <div style="padding:9px 8px;font-size:14px;font-weight:600;color:#1c2420">{{n.label}}</div>
+        </sc-if>
+        <sc-if value="{{n.isItem}}" hint-placeholder-val="{{true}}">
+          <div style="{{n.rowStyle}}"><span>{{n.label}}</span><span style="{{n.tagStyle}}">{{n.tag}}</span></div>
+        </sc-if>
+      </sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+
+  <main style="flex:1;min-width:0;padding:28px 32px;display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <h1 style="margin:0;font-size:28px;font-weight:700">Menu mới: ~50 mục → 34 mục</h1>
+      <p style="margin:0;font-size:14px;color:#46514a;max-width:860px">Không bỏ chức năng nào. Trang cũ thành <strong>tab</strong> trong một màn chung hoặc <strong>nút</strong> trên danh sách. Đường dẫn cũ tự chuyển sang tab mới. Mỗi tab giữ đúng quyền của màn cũ, người không có quyền không thấy tab.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;margin-top:4px">
+        <span style="background:#dcf3e3;color:#145c32;padding:3px 10px;border-radius:999px">Gộp thành tab</span>
+        <span style="background:#e4edfb;color:#1d4f9a;padding:3px 10px;border-radius:999px">Chuyển nhóm</span>
+        <span style="background:#fdf1e3;color:#944a05;padding:3px 10px;border-radius:999px">Thành nút / vào Cài đặt</span>
+        <span style="background:#eef0ef;color:#46514a;padding:3px 10px;border-radius:999px">Đổi tên</span>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="11">
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;border-bottom:1px solid #e6ebe7;background:#f7f9f7">
+            <h2 style="margin:0;font-size:16px;font-weight:700">{{g.name}}</h2>
+            <span style="font-size:12px;color:#5b665f">{{g.count}}</span>
+          </div>
+          <div style="display:flex;flex-direction:column">
+            <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+              <div style="display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;padding:9px 16px;border-top:1px solid #f0f2f0;font-size:13px">
+                <div style="display:flex;flex-direction:column;gap:4px"><strong style="font-weight:600">{{r.muc}}</strong><span style="{{r.tagStyle}}">{{r.tag}}</span></div>
+                <span style="color:#46514a;line-height:1.45">{{r.gom}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      tab: 'background:#dcf3e3;color:#145c32',
+      move: 'background:#e4edfb;color:#1d4f9a',
+      btn: 'background:#fdf1e3;color:#944a05',
+      ren: 'background:#eef0ef;color:#46514a',
+      keep: 'background:transparent;color:#8a948e'
+    };
+    var pill = function (k) { return (T[k] || T.keep) + ';align-self:flex-start;font-size:11px;padding:1px 8px;border-radius:999px;font-weight:500'; };
+    var G = [
+      { name: 'Tổng quan', top: true, rows: [{ muc: 'Tổng quan', k: 'keep', tag: 'Giữ', gom: 'Kết quả hôm nay, biểu đồ, việc cần duyệt.' }] },
+      { name: 'Bán lẻ', rows: [
+        { muc: 'Bán hàng', k: 'keep', tag: 'Giữ', gom: 'POS kiểu KiotViet (#71).' },
+        { muc: 'Hoá đơn', k: 'ren', tag: 'Đổi tên', gom: 'Trước là "Đơn hàng". Làm lại kiểu KiotViet: lọc trái, bảng, mở dòng xem chi tiết.' },
+        { muc: 'Khuyến mãi', k: 'keep', tag: 'Giữ', gom: 'Khuyến mãi.' },
+        { muc: 'Ca bán hàng', k: 'tab', tag: 'Gộp tab', gom: 'Lịch sử ca + Chốt ca (đang ẩn).' } ] },
+      { name: 'Đối tác', rows: [
+        { muc: 'Khách hàng', k: 'tab', tag: 'Gộp tab', gom: 'Khách hàng + "Khách lẻ", "Khách sỉ" (đang chỉ chuyển hướng) thành bộ lọc + tab Tài khoản website (quyền customers.view_pii).' },
+        { muc: 'Nhóm khách hàng', k: 'keep', tag: 'Giữ', gom: 'Nhóm khách hàng.' },
+        { muc: 'Nhà cung cấp', k: 'move', tag: 'Chuyển nhóm', gom: 'Từ Giao dịch sang Đối tác, giống KiotViet.' } ] },
+      { name: 'Kho & hàng', rows: [
+        { muc: 'Hàng hoá', k: 'btn', tag: 'Thêm nút', gom: 'Hàng hoá + nút "Nhập file" (thay mục Nhập Excel).' },
+        { muc: 'Thiết lập giá', k: 'ren', tag: 'Đổi tên', gom: 'Trước là "Giá": bảng giá, giờ vàng.' },
+        { muc: 'Giá đối thủ', k: 'keep', tag: 'Giữ riêng', gom: 'Giữ mục riêng, không gộp vào Thiết lập giá.' },
+        { muc: 'Kho', k: 'btn', tag: 'Thêm nút', gom: 'Tồn kho, kiểm kho + nút "Nhập file" kiểm kê.' } ] },
+      { name: 'Giao dịch', rows: [
+        { muc: 'Nhập hàng', k: 'keep', tag: 'Giữ', gom: 'Phiếu nhập.' },
+        { muc: 'Trả hàng nhập', k: 'keep', tag: 'Giữ', gom: 'Trả hàng nhập.' },
+        { muc: 'Đặt hàng NCC', k: 'tab', tag: 'Gộp tab', gom: 'Gợi ý đặt hàng · Đơn đặt NCC · Từ nhà cung cấp.' },
+        { muc: 'Chi phí đầu vào', k: 'tab', tag: 'Gộp tab', gom: 'Hoá đơn đầu vào · Mua dịch vụ. "Cài đặt mua hàng" chuyển vào Cài đặt.' } ] },
+      { name: 'Bán sỉ', rows: [
+        { muc: 'Báo giá', k: 'keep', tag: 'Giữ', gom: 'Báo giá.' },
+        { muc: 'Đơn sỉ', k: 'keep', tag: 'Giữ', gom: 'Đơn sỉ kiểu KiotViet (#70). "Mẫu tin Zalo" chuyển vào Cài đặt.' },
+        { muc: 'Soạn & giao', k: 'keep', tag: 'Giữ', gom: 'Soạn & giao.' } ] },
+      { name: 'Bán online', rows: [
+        { muc: 'Đơn online', k: 'keep', tag: 'Giữ', gom: 'Đơn online.' },
+        { muc: 'Website', k: 'tab', tag: 'Gộp tab', gom: 'Nội dung website · Khu vực giao. "Tài khoản khách" sang Khách hàng.' } ] },
+      { name: 'Tài chính', rows: [
+        { muc: 'Sổ quỹ', k: 'tab', tag: 'Gộp tab', gom: 'Thu chi (tiền mặt) · Ngân hàng · Giao dịch SePay · Tổng quỹ.' },
+        { muc: 'Công nợ', k: 'keep', tag: 'Giữ', gom: 'Công nợ.' },
+        { muc: 'Hoá đơn bán sỉ', k: 'ren', tag: 'Đổi tên', gom: 'Trước là "Hoá đơn". Đổi tên để không trùng Hoá đơn bán lẻ.' } ] },
+      { name: 'Báo cáo', top: true, rows: [
+        { muc: 'Báo cáo', k: 'tab', tag: 'Gộp tab', gom: 'Một màn, chọn loại bên trái: Cuối ngày · Bán hàng · Tài chính · Tổng hợp. "Xuất Excel" thành nút trong màn.' } ] },
+      { name: 'Nhân sự', rows: [
+        { muc: 'Chấm công của tôi', k: 'ren', tag: 'Đổi tên', gom: 'Trước là "Chấm công".' },
+        { muc: 'Nhân viên', k: 'keep', tag: 'Giữ', gom: 'Nhân viên.' },
+        { muc: 'Chấm công', k: 'tab', tag: 'Gộp tab', gom: 'Bảng chấm công · Bảng công · Lịch ca · Duyệt chấm công.' },
+        { muc: 'Lương', k: 'tab', tag: 'Gộp tab', gom: 'Bảng lương · Hoa hồng (đều cần hr.sensitive).' } ] },
+      { name: 'Quản trị', rows: [
+        { muc: 'Duyệt', k: 'keep', tag: 'Giữ', gom: 'Duyệt.' },
+        { muc: 'Người dùng', k: 'keep', tag: 'Giữ', gom: 'Người dùng.' },
+        { muc: 'Cửa hàng', k: 'move', tag: 'Chuyển nhóm', gom: 'Từ Nhân sự sang Quản trị.' },
+        { muc: 'Tích hợp', k: 'keep', tag: 'Giữ', gom: 'Tích hợp.' },
+        { muc: 'Cài đặt', k: 'btn', tag: 'Thêm tab', gom: 'Cài đặt + tab Mua hàng + tab Mẫu tin Zalo.' } ] }
+    ];
+    var nav = [];
+    var groups = G.map(function (g) {
+      if (g.top) nav.push({ isTop: true, label: g.name });
+      else {
+        nav.push({ isGroup: true, label: g.name });
+        g.rows.forEach(function (r) {
+          var sel = r.muc === 'Sổ quỹ';
+          nav.push({ isItem: true, label: r.muc, tag: r.k === 'keep' ? '' : '•',
+            rowStyle: 'display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 18px;border-radius:6px;font-size:13.5px;' + (sel ? 'background:#dcf3e3;color:#145c32;font-weight:600' : 'color:#2c3631'),
+            tagStyle: 'font-size:14px;line-height:1;' + (r.k === 'tab' ? 'color:#1d7f46' : r.k === 'move' ? 'color:#1d4f9a' : r.k === 'btn' ? 'color:#c0700f' : 'color:#8a948e') });
+        });
+      }
+      return { name: g.name, count: g.rows.length + ' mục', rows: g.rows.map(function (r) { return { muc: r.muc, tag: r.tag, gom: r.gom, tagStyle: pill(r.k) }; }) };
+    });
+    return { nav: nav, groups: groups };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sổ quỹ — điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <header style="background:#1d7f46;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px;flex:none">
+    <button type="button" aria-label="Mở điều hướng" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+    <h1 style="margin:0;font-size:17px;font-weight:700;flex:1">Sổ quỹ</h1>
+    <button type="button" aria-label="Tìm phiếu" style="width:44px;height:44px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-4-4"></path></svg></button>
+  </header>
+  <div role="tablist" aria-label="Loại quỹ" style="display:flex;gap:2px;background:#fff;border-bottom:1px solid #dde3de;padding:0 8px;overflow-x:auto;flex:none">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+  </div>
+
+  <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px">
+    <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:13px;color:#5b665f">Tồn quỹ tiền mặt</span><span style="font-size:12px;color:#5b665f">Tháng này</span></div>
+      <strong style="font-size:26px;font-weight:700">30.070.000</strong>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px">
+        <div style="display:flex;flex-direction:column"><span style="color:#5b665f">Đầu kỳ</span><b style="font-size:13px">12.450.000</b></div>
+        <div style="display:flex;flex-direction:column"><span style="color:#5b665f">Thu</span><b style="font-size:13px;color:#1d7f46">+48.920.000</b></div>
+        <div style="display:flex;flex-direction:column"><span style="color:#5b665f">Chi</span><b style="font-size:13px;color:#a8221b">−31.300.000</b></div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;overflow-x:auto">
+      <button type="button" style="flex:none;height:36px;padding:0 12px;border-radius:999px;border:1px solid #1d7f46;background:#dcf3e3;color:#145c32;font:inherit;font-size:13px;font-weight:600">Tháng này ▾</button>
+      <button type="button" style="flex:none;height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Thu &amp; chi ▾</button>
+      <button type="button" style="flex:none;height:36px;padding:0 12px;border-radius:999px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">Bộ lọc · 1</button>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+        <div style="background:#fff;border:1px solid #dde3de;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;gap:10px;min-height:44px">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span style="font-size:14px;font-weight:600">{{r.loai}}</span>
+            <span style="font-size:12px;color:#5b665f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.ma}} · {{r.tg}} · {{r.ng}}</span>
+          </div>
+          <b style="{{r.valStyle}}">{{r.gt}}</b>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="flex:none;background:#fff;border-top:1px solid #dde3de;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+    <button type="button" style="height:46px;border-radius:10px;border:1px solid #1d7f46;background:#fff;color:#145c32;font:inherit;font-size:15px;font-weight:600">+ Phiếu thu</button>
+    <button type="button" style="height:46px;border-radius:10px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:15px;font-weight:600">+ Phiếu chi</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var tabs = ['Tiền mặt', 'Ngân hàng', 'SePay', 'Tổng quỹ'].map(function (l, i) {
+      var s = i === 0;
+      return { label: l, sel: s ? 'true' : 'false', style: 'flex:none;height:44px;border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') };
+    });
+    var rows = [
+      ['Trả NCC', 'PC-0418', '16:40', 'Vựa rau Đà Lạt', '−4.200.000'],
+      ['Thu nợ khách sỉ', 'PT-0911', '15:05', 'Nhà hàng Sen Tây Hồ', '+6.800.000'],
+      ['Nộp tiền ca', 'PT-0910', '14:00', 'Ca #1 · Minh', '+9.350.000'],
+      ['Chi phí vận chuyển', 'PC-0417', '11:20', 'Xe giao sáng', '−350.000'],
+      ['Mua văn phòng phẩm', 'PC-0416', '09:10', 'Giấy in hoá đơn', '−180.000']
+    ].map(function (d) {
+      return { loai: d[0], ma: d[1], tg: d[2], ng: d[3], gt: d[4], valStyle: 'flex:none;font-size:15px;align-self:center;' + (d[4].charAt(0) === '+' ? 'color:#1d7f46' : 'color:#a8221b') };
+    });
+    return { tabs: tabs, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

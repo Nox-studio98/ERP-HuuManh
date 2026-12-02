@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Khách hàng</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="14"><div style="{{n.s}}"><span>{{n.l}}</span><span style="font-size:10px;color:#5b665f">{{n.a}}</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Khách hàng</h1>
+      <div role="tablist" aria-label="Khách hàng" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <span style="font-size:14px;font-weight:600">Lan</span>
+    </header>
+    <div style="flex:1;min-height:0;display:flex;gap:16px;padding:16px 20px">
+      <aside aria-label="Bộ lọc" style="width:228px;flex:none;display:flex;flex-direction:column;gap:12px">
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:13px;font-weight:700">Loại khách</h2><button type="button" style="border:0;background:none;color:#1d7f46;font:inherit;font-size:12px">Ẩn bộ lọc ‹</button></div>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="radio" name="lk" checked> Tất cả</label>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="radio" name="lk"> Khách lẻ</label>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="radio" name="lk"> Khách sỉ (công ty mẹ)</label>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Nhóm khách</h2>
+          <label for="nk" style="font-size:12px;color:#5b665f">Chọn nhóm</label>
+          <select id="nk" style="height:34px;border:1px solid #cfd6d1;border-radius:6px;font:inherit;font-size:13px;padding:0 8px"><option>Tất cả nhóm</option></select>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Công nợ</h2>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="checkbox"> Đang có nợ</label>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="checkbox"> Có hoá đơn quá hạn</label>
+          <label style="display:flex;gap:8px;font-size:13px"><input type="checkbox"> Vượt hạn mức</label>
+        </section>
+      </aside>
+      <main style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;gap:10px;align-items:center">
+          <label for="tk" style="position:absolute;left:-9999px">Tìm khách</label>
+          <input id="tk" placeholder="Theo mã, tên, điện thoại, mã số thuế" style="flex:1;height:38px;border:1px solid #cfd6d1;border-radius:8px;padding:0 12px;font:inherit;font-size:14px;background:#fff">
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:600">+ Khách hàng</button>
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Nhập file</button>
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Xuất file</button>
+        </div>
+        <div style="flex:1;min-height:0;background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden;display:flex;flex-direction:column">
+          <div style="display:grid;grid-template-columns:28px 96px minmax(0,1fr) 120px 130px 120px 120px 70px;gap:12px;padding:11px 16px;background:#f7f9f7;border-bottom:1px solid #e6ebe7;font-size:13px;font-weight:600;color:#46514a">
+            <input type="checkbox" aria-label="Chọn tất cả"><span>Mã KH</span><span>Tên khách hàng</span><span>Điện thoại</span><span>Nhóm</span><span style="text-align:right">Nợ hiện tại</span><span style="text-align:right">Tổng bán</span><span style="text-align:right">Điểm</span>
+          </div>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+            <div style="{{r.rowStyle}}">
+              <input type="checkbox" aria-label="Chọn {{r.ten}}"><span style="color:#1d7f46;font-weight:600">{{r.ma}}</span>
+              <span style="display:flex;gap:8px;align-items:center;min-width:0"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.ten}}</span><sc-if value="{{r.si}}" hint-placeholder-val="{{false}}"><span style="background:#e4edfb;color:#1d4f9a;font-size:11px;padding:1px 8px;border-radius:999px;flex:none">Sỉ · {{r.cn}} chi nhánh</span></sc-if></span>
+              <span>{{r.sdt}}</span><span>{{r.nhom}}</span><span style="{{r.noStyle}}">{{r.no}}</span><span style="text-align:right">{{r.ban}}</span><span style="text-align:right">{{r.diem}}</span>
+            </div>
+            <sc-if value="{{r.open}}" hint-placeholder-val="{{false}}">
+              <div style="padding:10px 16px 14px 56px;background:#f3faf5;border-bottom:1px solid #e6ebe7;display:flex;flex-direction:column;gap:10px">
+                <div style="display:flex;gap:18px;font-size:13px;border-bottom:1px solid #dde3de"><b style="padding-bottom:6px;border-bottom:2px solid #1d7f46;color:#145c32">Thông tin</b><span>Chi nhánh</span><span>Lịch sử đơn</span><span>Công nợ</span><span>Bảng giá</span></div>
+                <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;font-size:13px">
+                  <div style="display:flex;flex-direction:column;gap:2px"><span style="color:#5b665f">Mã số thuế</span><b style="font-weight:600">0109876543</b></div>
+                  <div style="display:flex;flex-direction:column;gap:2px"><span style="color:#5b665f">Hạn mức chung</span><b style="font-weight:600">20.000.000</b></div>
+                  <div style="display:flex;flex-direction:column;gap:2px"><span style="color:#5b665f">Bảng giá</span><b style="font-weight:600">Giá sỉ nhà hàng</b></div>
+                  <div style="display:flex;flex-direction:column;gap:2px"><span style="color:#5b665f">Phụ trách</span><b style="font-weight:600">Minh</b></div>
+                </div>
+              </div>
+            </sc-if>
+          </sc-for>
+          <div style="flex:1"></div>
+          <div style="display:flex;justify-content:space-between;padding:10px 16px;border-top:1px solid #e6ebe7;font-size:13px;color:#5b665f"><span>1–9 / 312 khách · tổng nợ 48.300.000</span><span>Trang 1 / 35</span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = [['Tổng quan'], ['Bán lẻ'], ['Đối tác', ['Khách hàng', 'Nhóm khách hàng', 'Nhà cung cấp']], ['Kho & hàng'], ['Giao dịch'], ['Bán sỉ'], ['Bán online'], ['Tài chính'], ['Báo cáo'], ['Nhân sự'], ['Quản trị']];
+    var SEL = 'Khách hàng', OPEN = 'Đối tác', nav = [];
+    G.forEach(function (g) {
+      var single = g[0] === 'Tổng quan' || g[0] === 'Báo cáo';
+      nav.push({ l: g[0], a: single ? '' : (g[0] === OPEN ? '▲' : '▼'), s: 'display:flex;justify-content:space-between;align-items:center;padding:9px 8px;' + (g[0] === OPEN ? 'font-weight:600' : '') });
+      if (g[0] === OPEN) g[1].forEach(function (it) { nav.push({ l: it, a: '', s: 'display:flex;padding:7px 8px 7px 18px;border-radius:6px;' + (it === SEL ? 'background:#dcf3e3;color:#145c32;font-weight:600' : '') }); });
+    });
+    var tabs = ['Khách hàng', 'Tài khoản website'].map(function (l, i) { var s = i === 0; return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') }; });
+    var cols = 'display:grid;grid-template-columns:28px 96px minmax(0,1fr) 120px 130px 120px 120px 70px;gap:12px;padding:10px 16px;border-bottom:1px solid #f0f2f0;font-size:13.5px;align-items:center;';
+    var rows = [
+      ['KS0012', 'Nhà hàng Sen (công ty mẹ)', '024 3719 2233', 'Nhà hàng', '11.600.000', '182.400.000', '—', true, 3, true],
+      ['KH0841', 'Chị Hương', '0912 345 678', 'Khách quen', '0', '8.920.000', '120', false],
+      ['KS0009', 'Bếp ăn Trường Ánh Sao', '0243 822 1100', 'Bếp ăn', '4.200.000', '96.300.000', '—', true, 2],
+      ['KH0839', 'Anh Tuấn', '0988 112 233', 'Khách lẻ', '0', '1.240.000', '18', false],
+      ['KH0837', 'Cô Mai', '0903 456 789', 'Khách quen', '350.000', '6.410.000', '85', false],
+      ['KS0007', 'Quán Bún Chả Hàng Mành', '0904 222 818', 'Quán ăn', '2.150.000', '41.700.000', '—', true, 1],
+      ['KH0832', 'Chị Thu', '0977 654 321', 'Khách lẻ', '0', '540.000', '6', false],
+      ['KH0830', 'Anh Dũng', '0868 777 999', 'Khách quen', '0', '3.180.000', '44', false]
+    ].map(function (d) {
+      var no = d[4] !== '0';
+      return { ma: d[0], ten: d[1], sdt: d[2], nhom: d[3], no: d[4], ban: d[5], diem: d[6], si: d[7], cn: d[8] || 0, open: !!d[9],
+        rowStyle: cols + (d[9] ? 'background:#dcf3e3' : ''), noStyle: 'text-align:right;font-weight:600;' + (no ? 'color:#a8221b' : 'color:#8a948e') };
+    });
+    return { nav: nav, tabs: tabs, rows: rows };
+  }
+}
+</script>
+</body>
+</html>
