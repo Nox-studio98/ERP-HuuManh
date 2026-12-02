@@ -19,7 +19,81 @@ Tài liệu bàn giao cho phiên Claude Code tiếp theo. Chủ đã **duyệt b
 | `DonSiMobile.dc.html` | Tạo đơn bán sỉ, điện thoại |
 | `DonSiNhieuCN.dc.html` | Quét ảnh/Excel nhiều chi nhánh → tự mở mỗi chi nhánh một tab, "Lưu tất cả (N chi nhánh)" |
 
+- Ảnh dựng từ bản thiết kế (deviceScaleFactor 2): `docs/wip/thiet-ke-kiotviet/anh/*.png` — xem mục 1A. Dựng lại ảnh: lấy `dc-runtime.js` của artifact (Artifact `read` path `artifact-type/dc-runtime.js`), thay dòng `<script src="./support.js">` trong `.dc.html` bằng `dc-runtime.js`, mở bằng Playwright.
 - Ảnh tham khảo KiotViet (màn Bán hàng, Thiết lập giá) đã tải ở máy phiên cũ (`/home/user/kv-docs/`), **không** có trong repo. Tải lại từ `https://www.kiotviet.vn/huong-dan-su-dung-kiotviet/retail-ban-hang/ban-hang/` (môi trường cloud phải cho phép `www.kiotviet.vn` và `cdn-kvweb.kiotviet.vn`).
+
+## 1A. Chi tiết từng màn (kèm ảnh concept)
+
+Màu: xanh thương hiệu `#1d7f46` (thanh trên, nút chính), xanh nhạt `#dcf3e3` (chọn), nền `#eef1ee`, vàng cảnh báo `#fdf1e3`/`#944a05`, đỏ giảm giá/xoá `#a8221b`. Khi làm code: dùng token theme `rauhuyhung` gần nhất, không hex cứng. Font Be Vietnam Pro. Số tiền định dạng `653.800`, khối lượng `1,25 kg`.
+
+### Bán nhanh — máy tính, sidebar dải icon (`Main.dc.html`)
+
+![Bán nhanh](wip/thiet-ke-kiotviet/anh/Main.png)
+
+| Vùng | Chi tiết | Nguồn dữ liệu / hành vi |
+|---|---|---|
+| Dải icon trái (56px) | Logo, 1 icon mỗi module (Tổng quan, Bán lẻ đang sáng, Khách hàng, Kho & hàng, Giao dịch, Bán sỉ, Bán online, Tài chính, Nhân sự, Quản trị), nút `»` mở rộng | Đã có ở #69 (`SideNav collapsible`), `/pos` mặc định dải icon, Ctrl+B |
+| Thanh trên (xanh, 52px) | Ô **Tìm hàng hoá (F3)** có gợi ý thả xuống (+ Thêm mới hàng hoá), nút **Quét mã (F4)**, **tab hoá đơn** có tổng tiền + `×` + nút `+`, nút Trả hàng, In lại, chip **Ca #2 · mở 07:00**, tên thu ngân | Tab = nhiều giỏ song song (đã có); máy quét chịu nhịp giật; tem cân EAN-13 |
+| Bảng giỏ | Cột `# · xoá · Mã hàng · Tên hàng · lô · Số lượng + ĐVT · Đơn giá · Giảm giá · Thành tiền · ⋮`. Dưới tên: lô, còn N ngày, ghi chú dòng. Dòng hàng cân vừa thêm: nền xanh nhạt, ô số lượng viền xanh, chọn sẵn để gõ | Giảm giá dòng: ₫ hoặc %, có lý do; ⋮ = ghi chú, bì, cân, xoá |
+| Dải khuyến mãi | "Khuyến mãi hoá đơn: … — mua thêm X ₫ để được giảm Y ₫" | KM tự động + gợi ý (#54) |
+| Chân giỏ | Ô **Ghi chú đơn hàng**, "4 dòng · 7,5 kg" | |
+| Panel phải (420px, luôn hiện) | Người bán ▾, **Bảng giá** ▾, ngày giờ; ô khách (F4) + nút `+`; chip mã KL + nhóm, điểm, nợ/hạn mức; Tổng tiền hàng (số dòng), **Giảm giá (F8)** + nhãn KM, Thu khác, Mã voucher; **Khách cần trả** (lớn, xanh); Điểm (công tắc dùng điểm); **Khách thanh toán** + chọn Tiền mặt / Chuyển khoản–QR / Thẻ / Ví / Ghi nợ; gợi ý mệnh giá (Vừa đủ, 700.000, 800.000, 1.000.000); **Tiền thừa trả khách**; nút **Giao hàng (F10)** + **THANH TOÁN (F9)** | Thay hộp thoại thanh toán trên máy tính. Chia nhiều phương thức vẫn làm được. VietQR/PIN/xác nhận QR mở hộp thoại riêng. Bảng giá theo quyền (#64) |
+| Thanh dưới | Bán nhanh / Bán thường / Bán giao hàng; dải phím tắt F2 Tìm · F3 Hàng · F4 Khách · F6 Nhập nhanh · F8 Giảm giá · F9 Thanh toán · F10 Giao hàng | |
+
+### Bán thường — lưới ảnh (`BanThuong.dc.html`)
+
+![Bán thường](wip/thiet-ke-kiotviet/anh/BanThuong.png)
+
+- Trái (560px): giỏ dạng danh sách (tên, giá/ĐVT, ô khối lượng, ĐVT, thành tiền, xoá); dòng vừa thêm chọn sẵn ô khối lượng; chân: ghi chú đơn + Tổng tiền hàng.
+- Phải: ô tìm khách (F4) + `+`; **chip nhóm hàng** (Tất cả, Rau ăn lá, Rau gia vị, Củ, Quả, Nấm, Trái cây — lấy từ nhóm hàng thật, không ghi cứng); **lưới 4 cột** ô hàng (khung "Ảnh minh hoạ"/chữ cái đầu, tên, tồn, giá/ĐVT); "Trang 1/4"; nút **THANH TOÁN 256.500 (F9)**.
+- Chạm ô hàng cân → vào giỏ 1 kg ngay, ô khối lượng chọn sẵn.
+
+### Bán nhanh — sidebar mở (`SidebarMo.dc.html`)
+
+![Bán nhanh khi sidebar mở](wip/thiet-ke-kiotviet/anh/SidebarMo.png)
+
+- Sidebar 232px: nhóm thu gọn, chỉ "Bán lẻ" mở, mục **Bán hàng** tô sáng; chân "Ctrl+B để ẩn/hiện".
+- Màn tự co cho vừa 1440: ô tìm ngắn hơn, tab ghi gọn "HĐ 1"; **gộp mã hàng vào cột tên** (bỏ cột Mã hàng); cột Giảm ngắn; panel phải **360px**, phương thức 4 lựa chọn, **gợi ý mệnh giá 2 cột**; mọi nút và tổng vẫn hiện, không cuộn.
+
+### Bán hàng — điện thoại 390 (`Mobile.dc.html`)
+
+![Bán hàng điện thoại](wip/thiet-ke-kiotviet/anh/Mobile.png)
+
+- Thanh xanh: nút mở điều hướng (ngăn kéo), "Hoá đơn 1", nút "+ HĐ mới"; ô tìm + nút quét.
+- Thẻ khách (tên, SĐT, điểm) + "Bảng giá chung ▾".
+- Giỏ dạng thẻ: tên + thành tiền; nút `−` / ô khối lượng / `+`; "kg × giá". Dải gợi ý KM.
+- Chân cố định: Tổng tiền hàng, Giảm giá · KM, **Khách cần trả**, nút **Giao hàng** + **THANH TOÁN**.
+
+### Tạo đơn bán sỉ — máy tính (`DonSi.dc.html`)
+
+![Tạo đơn bán sỉ](wip/thiet-ke-kiotviet/anh/DonSi.png)
+
+| Vùng | Chi tiết | Nguồn dữ liệu / hành vi |
+|---|---|---|
+| Thanh trên (xanh) | Ô tìm hàng (F2), **Chọn nhiều**, **Nhập từ ảnh · Zalo · Excel**, **Từ báo giá · đơn cũ · đơn lặp**; **tab đơn ghi tên chi nhánh** ("Đơn 1 · Tây Hồ", "Đơn 2 · Cầu Giấy") + `+` | Mỗi tab = một đơn = một chi nhánh. Chọn nhiều có chân hộp thoại "Thêm N hàng" (#63) |
+| Bảng dòng hàng | Cột `# · xoá · Hàng hoá (mã, tồn, giá lần trước) · Số lượng + ĐVT (một khối) · Đơn giá · CK % · Thuế · Thành tiền`; **ghi chú dòng ở hàng phụ bên dưới** (không làm lệch cột); dòng thiếu tồn tô vàng "thiếu 1 kg — chờ hàng về"; dòng **dịch vụ** (phí vận chuyển, không lô, VAT 8%) | Chặn giá ≤ vốn/biên; CK có lý do; thuế theo dòng; giữ tồn/chờ hàng (#45, #49) |
+| Chân bảng | **Chiết khấu cả đơn** (₫), ghi chú đơn / ghi chú in phiếu giao, "5 dòng · 33 kg" | |
+| Panel phải (400px) | **Khách mẹ** (tên, mã KS); **Chi nhánh giao**, **Ngày giao**, **Khung giờ**, **Bảng giá** (xám, "chỉ chủ đổi"); ghi chú in chi nhánh | `prices.setup` mới đổi bảng giá (#64); ghi chú in theo chi nhánh (#49) |
+| Công nợ công ty mẹ | Thanh hạn mức 2 màu (đang nợ / + đơn này), "Đang nợ … · + đơn này …", "Hạn mức chung … · Còn …", dòng trạng thái (trong hạn mức / có hoá đơn quá hạn) | API công nợ theo chi nhánh + hạn mức chung (#45) |
+| Khách hay đặt (90 ngày) | Danh sách "+ tên hàng · lần trước giá" bấm để thêm | Đã có API "khách hay đặt" (#45) |
+| Tổng + nút | Tiền hàng trước thuế, Thuế GTGT, **Tổng cộng**; **Lưu nháp** + **LƯU VÀ GIỮ HÀNG (F9)** | |
+
+### Đơn sỉ từ ảnh bảng — nhiều chi nhánh (`DonSiNhieuCN.dc.html`)
+
+![Đơn sỉ nhiều chi nhánh](wip/thiet-ke-kiotviet/anh/DonSiNhieuCN.png)
+
+- Sau bước duyệt lưới của nhập hàng loạt (ảnh bảng / dán Excel có nhiều cột chi nhánh): **tự mở mỗi chi nhánh một tab** — "Tây Hồ · 5 hàng", "Cầu Giấy · 4 hàng", "Đống Đa · **2 cần xem**" (nhãn cam khi còn dòng chưa khớp chắc).
+- Dải xanh nhạt trên bảng: "**Từ ảnh bảng 03/12** · đã tách thành **3 đơn theo chi nhánh** (…). Kiểm từng tab rồi lưu." + nút **Xem ảnh gốc**.
+- Panel công nợ cộng **tất cả tab**: "+ 3 đơn 5.910.000", "Còn 2.490.000", cảnh báo nếu vượt hạn mức trước khi lưu.
+- Nút **Lưu tab này** và **LƯU TẤT CẢ (3 CHI NHÁNH)** — cách lưu đã làm ở #70: xem mục 4.
+
+### Tạo đơn bán sỉ — điện thoại 390 (`DonSiMobile.dc.html`)
+
+![Đơn sỉ điện thoại](wip/thiet-ke-kiotviet/anh/DonSiMobile.png)
+
+- Thanh xanh: mở điều hướng, "Đơn sỉ mới", "Nhập nhanh"; thẻ trắng: **khách · chi nhánh**, "Giao 03/12 · 05:00–07:00 · Giá sỉ nhà hàng"; ô tìm hàng.
+- Thẻ dòng: tên + thành tiền; ô số lượng; "kg × giá · VAT"; dòng phụ (ghi chú / CK / cảnh báo thiếu tồn màu cam).
+- Chân cố định: "Nợ 11,6tr + đơn này / hạn mức 20tr · Trong hạn mức", **Tổng cộng (gồm VAT)**, **Lưu nháp** + **LƯU VÀ GIỮ HÀNG**. Nhiều chi nhánh: tab cuộn ngang ở đầu.
 
 ## 2. Quyết định của chủ liên quan
 
