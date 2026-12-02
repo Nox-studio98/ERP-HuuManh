@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth, loadMe, logout, useCan } from "./store";
 import { navigate, onLink, usePath, useSearch } from "./router";
 import { Toaster } from "./components/toast";
@@ -183,16 +183,28 @@ function Shell() {
   const k = useCommandK();
   const desktop = useDesktop();
   const uid = user?.id ?? 0;
-  // Ẩn hẳn sidebar (chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo): nhớ theo người dùng, phím tắt Ctrl+B
-  const [sbHidden, setSbHidden] = useState(() => lsGet(`hm_sb_hidden_${uid}`) === "1");
-  const toggleSb = () => setSbHidden((h) => { lsSet(`hm_sb_hidden_${uid}`, h ? "0" : "1"); return !h; });
+  // Ẩn hẳn sidebar (chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo), phím tắt Ctrl+B.
+  // Nhớ RIÊNG cho màn Bán hàng (/pos, mặc định ẩn cho rộng như KiotViet) và cho các trang khác (mặc định hiện).
+  const isPos = path === "/pos" || path.startsWith("/pos/");
+  const hidKey = (pos: boolean) => `hm_sb_hidden_${pos ? "pos_" : ""}${uid}`;
+  const readHid = (pos: boolean) => { const v = lsGet(hidKey(pos)); return v === null ? pos : v === "1"; };
+  const [hid, setHid] = useState(() => ({ pos: readHid(true), other: readHid(false) }));
+  const sbHidden = isPos ? hid.pos : hid.other;
+  const toggleSb = () => setHid((h) => {
+    const k = isPos ? "pos" : "other";
+    const v = !h[k];
+    lsSet(hidKey(isPos), v ? "1" : "0");
+    return { ...h, [k]: v };
+  });
+  const toggleRef = useRef(toggleSb);
+  toggleRef.current = toggleSb;
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSb(); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); toggleRef.current(); }
     };
     document.addEventListener("keydown", f);
     return () => document.removeEventListener("keydown", f);
-  }, [uid]); // eslint-disable-line
+  }, []);
   const nav = NAV.filter((n) => can(...n.perms));
   const visible = nav.filter((n) => !n.hidden);
   const cur = nav.find((n) => path === n.path || path.startsWith(n.path + "/"));
@@ -211,8 +223,17 @@ function Shell() {
   const openKey = `hm_sb_open_${uid}`;
   const [open, setOpen] = useState<Record<string, boolean>>(() => lsJson<Record<string, boolean>>(openKey, {}));
   const curGroup = cur?.group ?? "";
+  // Tự mở nhóm chứa trang khi ĐỔI trang (hoặc lần đầu vào mà nhóm chưa có trạng thái lưu); không ép mở lại mỗi lần render
+  const prevGroup = useRef<string | null>(null);
   useEffect(() => {
-    if (curGroup && !open[curGroup]) setOpen((o) => { const n = { ...o, [curGroup]: true }; lsSet(openKey, JSON.stringify(n)); return n; });
+    const first = prevGroup.current === null;
+    const changed = prevGroup.current !== curGroup;
+    prevGroup.current = curGroup;
+    if (!curGroup || !changed) return;
+    setOpen((o) => {
+      if (o[curGroup] || (first && o[curGroup] === false)) return o;
+      const n = { ...o, [curGroup]: true }; lsSet(openKey, JSON.stringify(n)); return n;
+    });
   }, [curGroup]); // eslint-disable-line
   const setGroup = (g: string, v: boolean) => setOpen((o) => { const n = { ...o, [g]: v }; lsSet(openKey, JSON.stringify(n)); return n; });
   const item = (n: Nav) => (
@@ -228,7 +249,7 @@ function Shell() {
       header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
       {groups.map(({ g, items }) => {
         if (!g) return <SideNavSection key="_" title="Tổng quan" isHeaderHidden>{items.map(item)}</SideNavSection>;
-        const isOpen = !!open[g] || g === curGroup;
+        const isOpen = !!open[g];
         const sum = items.some((n) => n.path === "/approvals") ? pending : 0;
         return (
           <SideNavItem key={g} label={g} icon={GROUP_ICON[g]} isSelected={false}
@@ -260,7 +281,7 @@ function Shell() {
           <UserMenu />
         </div>
       </header>
-      <div className="main" id="main">
+      <div className={"main" + (desktop && sbHidden ? " main-full" : "")} id="main">
         <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
