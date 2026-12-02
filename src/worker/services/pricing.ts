@@ -1,29 +1,49 @@
 import { AppError } from "../lib/errors";
 import { getSettingInt } from "./settings";
+import { listAppliesAt } from "../lib/price-schedule";
 
 export type Channel = "pos" | "online" | "b2b";
 
 export interface ResolvedPrice {
   unitPrice: number;
   priceListId: number;
+  priceListName: string;
   priceId: number;
   kind: string;
+  /** true khi người bán chọn tay bảng giá (POS) */
+  manual?: boolean;
 }
 
 /**
- * Chọn giá áp dụng tại thời điểm `at` (EC-13): ưu tiên theo price_lists.priority giảm dần
- * (mặc định: customer > promo > group > base), cùng ưu tiên thì bản hiệu lực mới nhất.
+ * Chọn giá áp dụng tại thời điểm `at` (EC-13): bảng giá phải đang "Áp dụng", đúng kênh, đúng phạm vi (nhóm khách / khách riêng),
+ * trong hiệu lực VÀ khung thời gian (tháng / ngày / thứ / khung giờ theo giờ VN). Nhiều bảng cùng hợp lệ → ưu tiên theo
+ * price_lists.priority giảm dần (mặc định: customer > promo > group > base), cùng ưu tiên thì dòng giá hiệu lực mới nhất.
+ * `priceListId`: người bán chọn tay một bảng giá (POS) — dùng giá bảng đó nếu có, không có thì quay lại tự chọn.
  * Đơn đã chốt lưu unit_price vào order_lines nên không bị ảnh hưởng khi bảng giá đổi (M3 quy tắc).
  */
 export async function resolvePrice(
   db: D1Database,
   productId: number,
-  opts: { channel: Channel; customerGroupId?: number | null; customerId?: number | null; at?: string },
+  opts: { channel: Channel; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
 ): Promise<ResolvedPrice> {
   const at = opts.at ?? new Date().toISOString();
-  const row = await db
+  type Row = { id: number; unit_price: number; price_list_id: number; kind: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
+  if (opts.priceListId) {
+    const m = await db
+      .prepare(
+        `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
+           FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
+          WHERE p.product_id = ?1 AND p.price_list_id = ?2 AND p.status = 'active' AND pl.active = 1 AND pl.channel IN (?3, 'all')
+            AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
+          ORDER BY p.effective_from DESC, p.id DESC LIMIT 1`,
+      )
+      .bind(productId, opts.priceListId, opts.channel, at)
+      .first<Row>();
+    if (m && listAppliesAt(m, at)) return { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, manual: true };
+  }
+  const { results } = await db
     .prepare(
-      `SELECT p.id, p.unit_price, p.price_list_id, pl.kind
+      `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
          FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
         WHERE p.product_id = ?1 AND p.status = 'active' AND pl.active = 1
           AND pl.channel IN (?2, 'all')
@@ -31,12 +51,13 @@ export async function resolvePrice(
           AND (pl.customer_id IS NULL OR pl.customer_id = ?5)
           AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
         ORDER BY pl.priority DESC, p.effective_from DESC, p.id DESC
-        LIMIT 1`,
+        LIMIT 40`,
     )
     .bind(productId, opts.channel, opts.customerGroupId ?? null, at, opts.customerId ?? null)
-    .first<{ id: number; unit_price: number; price_list_id: number; kind: string }>();
+    .all<Row>();
+  const row = results.find((r) => listAppliesAt(r, at));
   if (!row) throw new AppError(422, "no_price", "Mặt hàng chưa có giá bán hiệu lực", { productId });
-  return { unitPrice: row.unit_price, priceListId: row.price_list_id, priceId: row.id, kind: row.kind };
+  return { unitPrice: row.unit_price, priceListId: row.price_list_id, priceListName: row.name, priceId: row.id, kind: row.kind };
 }
 
 /** Giá vốn tham chiếu hiện tại (bình quân gia quyền các lô còn tồn) — dùng cảnh báo bán dưới vốn (M3-06). */
