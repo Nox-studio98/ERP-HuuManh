@@ -1,7 +1,8 @@
 // M5 Gợi ý đặt hàng: nhóm theo NCC, tick dòng, sửa số lượng, tạo PO / phiếu nhập nháp; popup "Thiết lập đề xuất"; cột Đang chờ về + SO đang thiếu; NCC theo sản phẩm.
 import { useEffect, useMemo, useState } from "react";
-import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
-import { Text } from "@astryxdesign/core/Text";
+import type { ReactNode } from "react";
+import { HStack, VStack, StackItem, Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
@@ -19,7 +20,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "./catalog";
-import { FormDialog, KpiRow, LoadingBody, Note, PageShell, Pick, useCompact, vnd } from "./kit";
+import { FormDialog, LoadingBody, Note, Pick, useCompact, vnd } from "./kit";
 
 type Sug = {
   productId: number; name: string; baseUnit: string; onHandMilli: number; reservedMilli: number; expiringMilli: number; incomingMilli: number; shortageMilli: number;
@@ -31,6 +32,7 @@ const q3 = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDi
 export default function GoiYDatHang() {
   const can = useCan();
   const compact = useCompact();
+  const seeCost = can("prices.view_cost");
   const [cfg, setCfg] = useState<Cfg>({ supplierId: "", needOnly: true, stockCond: "all", method: "system", days: 5 });
   const [cfgOpen, setCfgOpen] = useState(false);
   const [rows, setRows] = useState<Sug[] | null>(null);
@@ -39,13 +41,16 @@ export default function GoiYDatHang() {
   const [qty, setQty] = useState<Record<number, number>>({});
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
-  const [made, setMade] = useState<{ code: string; total: number } | null>(null);
+  const [made, setMade] = useState<{ codes: string[]; total: number } | null>(null);
   const [psOpen, setPsOpen] = useState(false);
   const [rev, setRev] = useState(0);
+  const [sups, setSups] = useState<Row[]>([]);
+  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   useEffect(() => {
     setRows(null); setErr(false);
     get("/purchasing/suggestions", { supplierId: cfg.supplierId, onlyNeeded: cfg.method === "system" && cfg.needOnly ? 1 : "" }).then((r) => setRows(items<Sug>(r))).catch(() => setErr(true));
   }, [cfg.supplierId, cfg.needOnly, cfg.method, rev]);
+  const apply = (c: Cfg) => { setCfg(c); setSel(new Set()); setQty({}); };
 
   // Cách tính số lượng: theo hệ thống (bán × (giao + dự trữ) − khả dụng − hàng chờ về) hoặc "đủ N ngày bán"
   const suggestedOf = (r: Sug) => {
@@ -72,72 +77,129 @@ export default function GoiYDatHang() {
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const needCount = (rows ?? []).filter((r) => suggestedOf(r) > 0).length;
   const low = (rows ?? []).filter((r) => r.daysCover != null && r.daysCover < r.leadTimeDays).length;
+  const isLow = (r: Sug) => r.daysCover != null && r.daysCover < r.leadTimeDays;
+  // Dòng đã chọn và có số lượng > 0, gom theo NCC: mỗi NCC một đơn
+  const picked = groups.map(([id, g]) => [id, g.rows.filter((r) => sel.has(r.productId) && orderQtyOf(r) > 0)] as const).filter(([, l]) => l.length);
+  const pickedCount = picked.reduce((a, [, l]) => a + l.length, 0);
+  const estimate = picked.reduce((a, [, l]) => a + l.reduce((b, r) => b + (r.lastCost ? Math.round((orderQtyOf(r) * f(r) * r.lastCost) / 1000) : 0), 0), 0);
+  const pickNeeded = () => setSel((s) => { const n = new Set(s); shown.forEach((r) => { if (suggestedOf(r) > 0) n.add(r.productId); }); return n; });
 
-  const create = async (kind: "po" | "receipt", supplierId: number, g: Sug[]) => {
-    const lines = g.filter((r) => sel.has(r.productId) && orderQtyOf(r) > 0);
-    if (!lines.length) return toast("Chọn ít nhất một dòng có số lượng > 0", "error");
-    setBusy(kind + supplierId);
+  const create = async (kind: "po" | "receipt") => {
+    if (!picked.length) return toast("Chọn ít nhất một dòng có số lượng > 0", "error");
+    setBusy(kind);
+    const done: { id: number; code: string; total: number }[] = [];
     try {
-      if (kind === "po") {
-        const r = await post("/purchase-orders", { supplierId, lines: lines.map((l) => ({ productId: l.productId, qty: orderQtyOf(l), unit: l.orderUnit, ...(l.lastCost ? { unitCost: l.lastCost } : {}) })) }, { silent: true });
-        toast(`Đã tạo ${r.code} (nháp)`, "ok"); navigate(`/purchase-orders?open=${r.id}`);
-      } else {
-        const r = await post("/purchasing/suggestions/to-receipt", { supplierId, lines: lines.map((l) => ({ productId: l.productId, qtyMilli: Math.round(orderQtyOf(l) * f(l)) })) }, { silent: true });
-        setMade({ code: r.code, total: r.totalAmount }); setSel((s) => { const n = new Set(s); lines.forEach((l) => n.delete(l.productId)); return n; });
-        toast(`Đã tạo phiếu nhập nháp ${r.code}`, "ok");
+      for (const [supplierId, lines] of picked) {
+        if (kind === "po") {
+          const r = await post("/purchase-orders", { supplierId, lines: lines.map((l) => ({ productId: l.productId, qty: orderQtyOf(l), unit: l.orderUnit, ...(l.lastCost ? { unitCost: l.lastCost } : {}) })) }, { silent: true });
+          done.push({ id: r.id, code: r.code, total: 0 });
+        } else {
+          const r = await post("/purchasing/suggestions/to-receipt", { supplierId, lines: lines.map((l) => ({ productId: l.productId, qtyMilli: Math.round(orderQtyOf(l) * f(l)) })) }, { silent: true });
+          done.push({ id: r.id, code: r.code, total: r.totalAmount });
+          setSel((s) => { const n = new Set(s); lines.forEach((l) => n.delete(l.productId)); return n; });
+        }
       }
-    } catch (e) { if (e instanceof ApiError) toast(e.code === "missing_cost" ? "Có mặt hàng chưa có giá nhập — nhập thủ công ở màn Nhập hàng." : e.message, "error"); } finally { setBusy(""); }
+    } catch (e) { if (e instanceof ApiError) toast(e.code === "missing_cost" ? "Có mặt hàng chưa có giá nhập — nhập thủ công ở màn Nhập hàng." : e.message, "error"); }
+    finally { setBusy(""); }
+    if (!done.length) return;
+    if (kind === "po") {
+      toast(done.length === 1 ? `Đã tạo ${done[0].code} (nháp)` : `Đã tạo ${done.length} đơn đặt NCC (nháp)`, "ok");
+      navigate(done.length === 1 ? `/purchase-orders?open=${done[0].id}` : "/purchase-orders");
+    } else {
+      setMade({ codes: done.map((d) => d.code), total: done.reduce((a, d) => a + d.total, 0) });
+      toast(`Đã tạo phiếu nhập nháp ${done.map((d) => d.code).join(", ")}`, "ok");
+    }
   };
 
-  return (
-    <PageShell note="Đề xuất đặt hàng theo tốc độ bán, tồn khả dụng, hàng đã đặt chưa về và thời gian giao của từng nhà cung cấp."
-      actions={<>
-        <Button label="Thiết lập đề xuất" icon={<Icon icon={Settings2} />} variant="secondary" onClick={() => setCfgOpen(true)} />
-        <Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />
-      </>}>
-      <VStack gap={4}>
-        <KpiRow items={[{ label: "Mặt hàng cần đặt", value: String(needCount) }, { label: "Sắp hết trước khi hàng về", value: String(low) }, { label: "Đang chọn", value: String(sel.size) }, { label: "Nhà cung cấp", value: String(groups.length) }]} />
-        <TextInput label="Tìm sản phẩm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm tên sản phẩm" value={q} onChange={setQ} hasClear />
-        {made ? <Banner status="success" title={`Đã tạo phiếu nhập nháp ${made.code} (${vnd(made.total)})`} endContent={<Button label="Mở Nhập hàng" size="sm" variant="secondary" onClick={() => navigate("/nhap-hang")} />} /> : null}
-        {err ? <Banner status="error" title="Không tải được gợi ý" endContent={<Button label="Thử lại" size="sm" variant="secondary" onClick={() => setRev((x) => x + 1)} />} /> : !rows ? <LoadingBody /> : groups.length === 0 ? (
-          <EmptyState title="Không có mặt hàng cần đặt" description="Hàng đủ tồn theo tốc độ bán gần đây, hoặc chưa gắn nhà cung cấp cho sản phẩm." actions={<Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />} />
-        ) : groups.map(([id, g]) => {
-          const chosen = g.rows.filter((r) => sel.has(r.productId));
-          return (
-            <Card key={id} padding={3} variant="muted"><VStack gap={3}>
-              <HStack gap={2} vAlign="center"><StackItem size="fill"><Text weight="semibold">{g.name}</Text></StackItem><Note>{g.rows.length} mặt hàng</Note></HStack>
-              {compact ? (
-                <VStack gap={2}>{g.rows.map((r) => (
-                  <Card key={r.productId} padding={3}><VStack gap={2}>
-                    <CheckboxInput label={r.name} value={sel.has(r.productId)} onChange={() => toggle(r.productId)} />
-                    <Note>Tồn {q3(r.onHandMilli)} · giữ {q3(r.reservedMilli)} · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""} · bán/ngày {q3(r.avgDailySalesMilli)}</Note>
-                    <NumberInput label={`Số lượng đặt (${r.orderUnit})`} size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} />
-                  </VStack></Card>))}</VStack>
-              ) : (
-                <Table<Sug> data={g.rows} idKey="productId" density="compact" dividers="rows" verticalAlign="middle" columns={[
-                  { key: "c", header: "", width: pixel(44), renderCell: (r) => <CheckboxInput label={`Chọn ${r.name}`} isLabelHidden value={sel.has(r.productId)} onChange={() => toggle(r.productId)} /> },
-                  { key: "n", header: "Sản phẩm", width: proportional(2, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>Về sau {r.leadTimeDays} ngày{r.lastCost ? ` · giá nhập ${vnd(r.lastCost)}` : " · chưa có giá nhập"}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
-                  { key: "t", header: "Tồn", width: pixel(80), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.onHandMilli)}</Text> },
-                  { key: "g", header: "Giữ", width: pixel(72), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.reservedMilli)}</Text> },
-                  { key: "w", header: "Đang chờ về", width: pixel(104), align: "end", renderCell: (r) => <Text hasTabularNumbers>{r.incomingMilli ? q3(r.incomingMilli) : "—"}</Text> },
-                  { key: "s", header: "SO đang thiếu", width: pixel(112), align: "end", renderCell: (r) => r.shortageMilli ? <Badge variant="warning" label={q3(r.shortageMilli)} /> : <Text color="secondary">—</Text> },
-                  { key: "b", header: "Bán/ngày", width: pixel(90), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
-                  { key: "d", header: "Còn đủ", width: pixel(90), renderCell: (r) => r.daysCover == null ? <Text color="secondary">—</Text> : <Badge variant={r.daysCover < r.leadTimeDays ? "error" : r.daysCover < r.leadTimeDays + 2 ? "warning" : "success"} label={`${r.daysCover} ngày`} /> },
-                  { key: "q", header: "Đề xuất", width: pixel(190), align: "end", renderCell: (r) => <HStack gap={1} vAlign="center"><NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /><Text size="sm" color="secondary">{r.orderUnit}</Text></HStack> },
-                ]} />
-              )}
-              <HStack gap={2} vAlign="center" wrap="wrap"><StackItem size="fill"><Note>{chosen.length ? `Đã chọn ${chosen.length} dòng` : "Tick các dòng cần đặt"}</Note></StackItem>
-                <Button label="Chọn dòng cần đặt" variant="ghost" size="sm" onClick={() => setSel((s) => { const n = new Set(s); g.rows.forEach((r) => { if (suggestedOf(r) > 0) n.add(r.productId); }); return n; })} />
-                {can("purchasing.write") ? <Button label="Tạo PO" variant="primary" size="sm" isLoading={busy === "po" + id} isDisabled={!chosen.length} onClick={() => void create("po", id, g.rows)} /> : null}
-                <Button label="Tạo phiếu nhập nháp" variant="secondary" size="sm" isLoading={busy === "receipt" + id} isDisabled={!can("inventory.write") || !chosen.length} onClick={() => void create("receipt", id, g.rows)} /></HStack>
-            </VStack></Card>
-          );
-        })}
-        <Note>Đề xuất hệ thống = tốc độ bán × (thời gian giao + số ngày dự trữ) − tồn khả dụng − hàng đã đặt chưa về, làm tròn lên theo đơn vị đặt. Hàng sắp hết hạn trước khi hàng mới về không tính vào tồn.</Note>
+  const filters = (
+    <VStack gap={5}>
+      <Pick label="Nhà cung cấp" hasSearch value={cfg.supplierId} onChange={(v) => apply({ ...cfg, supplierId: v })} placeholder={`Tất cả (${sups.length})`} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+      <RadioList label="Cách tính số lượng" value={cfg.method} onChange={(v) => apply({ ...cfg, method: v })}>
+        <RadioListItem value="system" label="Theo hệ thống" description="Bán × (giao + dự trữ) − tồn − hàng chờ về" />
+        <RadioListItem value="days" label="Đủ N ngày bán" />
+      </RadioList>
+      {cfg.method === "days" ? <NumberInput label="Đủ bán trong (ngày)" isIntegerOnly min={1} max={60} value={cfg.days} onChange={(v) => apply({ ...cfg, days: v })} /> : null}
+      <RadioList label="Điều kiện tồn" value={cfg.stockCond} onChange={(v) => apply({ ...cfg, stockCond: v })}>
+        <RadioListItem value="all" label="Tất cả mặt hàng" />
+        <RadioListItem value="low" label="Sắp hết trước khi hàng về" />
+        <RadioListItem value="shortage" label="Đơn sỉ / online đang thiếu" />
+      </RadioList>
+      <CheckboxInput label="Chỉ hiện hàng cần đặt" value={cfg.needOnly} onChange={(v) => apply({ ...cfg, needOnly: v })} />
+    </VStack>
+  );
+
+  const summary = `${shown.length} mặt hàng · ${groups.length} nhà cung cấp · ${low} sắp hết trước khi hàng về`;
+  const header = (
+    <LayoutHeader hasDivider label="Công cụ gợi ý">
+      <VStack gap={3} padding={compact ? 3 : 4}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <StackItem size="fill"><TextInput label="Tìm sản phẩm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm tên sản phẩm" value={q} onChange={setQ} hasClear /></StackItem>
+          {compact ? <Button label="Thiết lập đề xuất" icon={<Icon icon={Settings2} />} variant="secondary" onClick={() => setCfgOpen(true)} /> : null}
+          <Button label="Chọn hàng cần đặt" variant="ghost" isDisabled={!needCount} onClick={pickNeeded} />
+          <Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />
+        </HStack>
+        {rows && !err ? <Note>{summary}</Note> : null}
+        {made ? <Banner status="success" title={`Đã tạo phiếu nhập nháp ${made.codes.join(", ")} (${vnd(made.total)})`} endContent={<Button label="Mở Nhập hàng" size="sm" variant="secondary" onClick={() => navigate("/nhap-hang")} />} /> : null}
       </VStack>
-      {cfgOpen ? <ConfigDialog cfg={cfg} onClose={() => setCfgOpen(false)} onApply={(c) => { setCfg(c); setSel(new Set()); setQty({}); setCfgOpen(false); }} /> : null}
+    </LayoutHeader>
+  );
+
+  let body: ReactNode;
+  if (err) body = <VStack padding={4}><Banner status="error" title="Không tải được gợi ý" endContent={<Button label="Thử lại" size="sm" variant="secondary" onClick={() => setRev((x) => x + 1)} />} /></VStack>;
+  else if (!rows) body = <LoadingBody />;
+  else if (groups.length === 0) body = <EmptyState title="Không có mặt hàng cần đặt" description="Hàng đủ tồn theo tốc độ bán gần đây, hoặc chưa gắn nhà cung cấp cho sản phẩm." actions={<Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />} />;
+  else if (compact) {
+    body = (
+      <VStack gap={3}>{groups.map(([id, g]) => (
+        <VStack key={id} gap={2}>
+          <HStack gap={2} vAlign="center"><StackItem size="fill"><Text type="label" weight="semibold" color="secondary">{g.name}</Text></StackItem><Note>{g.rows.length} mặt hàng</Note></HStack>
+          {g.rows.map((r) => (
+            <Card key={r.productId} padding={3}><VStack gap={2}>
+              <CheckboxInput label={r.name} value={sel.has(r.productId)} onChange={() => toggle(r.productId)} />
+              <Note>Tồn {q3(r.onHandMilli)}{isLow(r) ? " (sắp hết)" : ""} · bán {q3(r.avgDailySalesMilli)}/ngày · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}</Note>
+              <NumberInput label={`Số lượng đặt (${r.orderUnit})`} size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} />
+            </VStack></Card>))}
+        </VStack>))}
+      </VStack>
+    );
+  } else {
+    body = (
+      <Card padding={0}>
+        <Table<Sug> data={shown} idKey="productId" density="compact" dividers="rows" verticalAlign="middle" hasHover columns={[
+          { key: "c", header: "", width: pixel(44), renderCell: (r) => <CheckboxInput label={`Chọn ${r.name}`} isLabelHidden value={sel.has(r.productId)} onChange={() => toggle(r.productId)} /> },
+          { key: "n", header: "Hàng hoá", width: proportional(2, { minWidth: 170 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>Về sau {r.leadTimeDays} ngày{r.incomingMilli ? ` · chờ về ${q3(r.incomingMilli)}` : ""}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
+          { key: "ncc", header: "NCC", width: proportional(1, { minWidth: 100 }), renderCell: (r) => <Text maxLines={1}>{r.supplierName}</Text> },
+          { key: "t", header: "Tồn", width: pixel(80), align: "end", renderCell: (r) => isLow(r) ? <Badge variant="error" label={q3(r.onHandMilli)} /> : <Text hasTabularNumbers>{q3(r.onHandMilli)}</Text> },
+          { key: "b", header: "Bán TB/ngày", width: pixel(104), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
+          { key: "d", header: "Còn đủ", width: pixel(90), renderCell: (r) => r.daysCover == null ? <Text color="secondary">—</Text> : <Badge variant={r.daysCover < r.leadTimeDays ? "error" : r.daysCover < r.leadTimeDays + 2 ? "warning" : "success"} label={`${r.daysCover} ngày`} /> },
+          { key: "q", header: "SL đặt", width: pixel(140), align: "end", renderCell: (r) => <NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} units={r.orderUnit} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /> },
+          ...(seeCost ? [{ key: "g", header: "Giá nhập gần nhất", width: pixel(130), align: "end" as const, renderCell: (r: Sug) => <Text hasTabularNumbers color={r.lastCost ? undefined : "secondary"}>{r.lastCost ? vnd(r.lastCost) : "—"}</Text> }] : []),
+        ]} />
+      </Card>
+    );
+  }
+
+  const footer = rows && groups.length ? (
+    <LayoutFooter hasDivider padding={3}>
+      <HStack gap={3} vAlign="center" wrap="wrap" width="100%">
+        <StackItem size="fill"><Text>{pickedCount ? <><b>{pickedCount}</b> mặt hàng đã chọn → <b>{picked.length}</b> đơn (mỗi NCC một đơn)</> : "Tick các dòng cần đặt"}</Text></StackItem>
+        {seeCost && estimate > 0 ? <HStack gap={2} vAlign="center"><Text color="secondary" size="sm">Tạm tính</Text><Text type="large" weight="bold" hasTabularNumbers>{vnd(estimate)}</Text></HStack> : null}
+        <Button label="Tạo phiếu nhập nháp" variant="secondary" isLoading={busy === "receipt"} isDisabled={!can("inventory.write") || !pickedCount || !!busy} onClick={() => void create("receipt")} />
+        {can("purchasing.write") ? <Button label="Tạo đơn đặt NCC" variant="primary" isLoading={busy === "po"} isDisabled={!pickedCount || !!busy} onClick={() => void create("po")} /> : null}
+      </HStack>
+    </LayoutFooter>
+  ) : undefined;
+
+  return (
+    <>
+      <Layout height="fill" padding={0}
+        start={compact ? undefined : <LayoutPanel hasDivider width={240} label="Thiết lập đề xuất"><VStack gap={5} padding={1}><Heading level={3}>Thiết lập đề xuất</Heading>{filters}</VStack></LayoutPanel>}
+        content={<Layout height="fill" padding={0} header={header}
+          content={<LayoutContent padding={compact ? 3 : 4} label="Gợi ý đặt hàng"><VStack gap={3}>{body}<Note>Đề xuất hệ thống = tốc độ bán × (thời gian giao + số ngày dự trữ) − tồn khả dụng − hàng đã đặt chưa về, làm tròn lên theo đơn vị đặt. Hàng sắp hết hạn trước khi hàng mới về không tính vào tồn.</Note></VStack></LayoutContent>}
+          footer={footer} />} />
+      {cfgOpen ? <ConfigDialog cfg={cfg} onClose={() => setCfgOpen(false)} onApply={(c) => { apply(c); setCfgOpen(false); }} /> : null}
       {psOpen ? <ProductSuppliers onClose={() => setPsOpen(false)} onSaved={() => { setPsOpen(false); setRev((x) => x + 1); }} /> : null}
-    </PageShell>
+    </>
   );
 }
 
