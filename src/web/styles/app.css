@@ -1072,3 +1072,8 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 }
 /* Nhập hàng loạt: thanh tóm tắt nằm trong chân trang của khung (dính đáy), bỏ viền/bóng riêng của thanh cũ */
 .astryx-layout-footer .bk-bar { position: static; border: 0; box-shadow: none; padding: 0; background: transparent; }
+
+/* nút ẩn/hiện thanh điều hướng trên thanh trên (màn >= 768px) */
+.topbar .sidebar-toggle { width: 32px; height: 32px; border-radius: var(--r-sm); border: 0; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; flex: none; padding: 0; }
+.topbar .sidebar-toggle:hover { background: var(--surface-2); color: var(--text); }
+.topbar .sidebar-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
