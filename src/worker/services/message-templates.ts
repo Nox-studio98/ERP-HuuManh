@@ -4,7 +4,7 @@
  */
 export const TEMPLATE_VARS: { name: string; label: string }[] = [
   { name: "ten_khach", label: "Tên khách (công ty mẹ)" },
-  { name: "xung_ho", label: "Cách xưng hô (anh/chị)" },
+  { name: "xung_ho", label: "Ngôn xưng theo khách (anh, chị, quý khách…)" },
   { name: "ma_don", label: "Mã đơn" },
   { name: "ngay_giao", label: "Ngày giao" },
   { name: "khung_gio", label: "Khung giờ giao" },
@@ -41,10 +41,18 @@ export function unknownVars(text: string): string[] {
   return [...bad];
 }
 
-/** Thay {biến}; biến chưa có giá trị bị bỏ (kèm dọn khoảng trắng thừa). */
+/** Ngôn xưng mặc định khi khách chưa chọn. */
+export const DEFAULT_HONORIFIC = "quý khách";
+export const honorificOf = (v: string | null | undefined) => v?.trim() || DEFAULT_HONORIFIC;
+
+/** Thay {biến}; biến chưa có giá trị bị bỏ (kèm dọn khoảng trắng thừa). {xung_ho} đứng đầu câu thì viết hoa chữ đầu ("Quý khách"). */
 export function renderTemplate(text: string, vars: Record<string, string | number | null | undefined>): string {
   return text
-    .replace(/\{([a-z_]+)\}/g, (_, k) => (ALLOWED.has(k) && vars[k] != null ? String(vars[k]) : ""))
+    .replace(/\{([a-z_]+)\}/g, (_, k, off: number, all: string) => {
+      if (!ALLOWED.has(k) || vars[k] == null) return "";
+      const v = String(vars[k]);
+      return k === "xung_ho" && (off === 0 || /(^|[.!?:]\s+|\n\s*)$/.test(all.slice(0, off))) ? v.charAt(0).toUpperCase() + v.slice(1) : v;
+    })
     .replace(/[ \t]+([,.;:!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]+\n/g, "\n")

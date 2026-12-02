@@ -74,12 +74,13 @@ export async function invoiceStmts(
     db
       .prepare(
         `INSERT INTO invoices(code, kind, original_invoice_id, customer_id, order_id, delivery_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total,
-                              einvoice_status, buyer_name, buyer_tax_code, buyer_address, buyer_email, note, created_by, vat_by_line, address_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, (SELECT address_id FROM orders WHERE id = ?))`,
+                              einvoice_status, buyer_name, buyer_tax_code, buyer_address, buyer_email, note, created_by, vat_by_line, address_id, print_title, print_note)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, (SELECT address_id FROM orders WHERE id = ?),
+                 (SELECT a.print_title FROM orders o JOIN customer_addresses a ON a.id = o.address_id WHERE o.id = ?), (SELECT a.print_note FROM orders o JOIN customer_addresses a ON a.id = o.address_id WHERE o.id = ?))`,
       )
       .bind(
         code, p.kind, p.originalInvoiceId ?? null, p.customerId, p.orderId, p.deliveryId ?? null, issueDate, dueDate, subtotal, vatBp, vat, total,
-        auto ? "queued" : "none", cu?.name ?? null, cu?.tax_code ?? null, cu?.billing_address ?? addr?.address ?? null, cu?.email ?? null, p.note ?? null, user.id, byLine ? 1 : 0, p.orderId,
+        auto ? "queued" : "none", cu?.name ?? null, cu?.tax_code ?? null, cu?.billing_address ?? addr?.address ?? null, cu?.email ?? null, p.note ?? null, user.id, byLine ? 1 : 0, p.orderId, p.orderId, p.orderId,
       ),
     ...lines.map((l) =>
       db

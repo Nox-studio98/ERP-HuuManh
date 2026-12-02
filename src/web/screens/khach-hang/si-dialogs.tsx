@@ -18,11 +18,11 @@ type Dlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 
 /** Thêm / sửa chi nhánh giao (customer_addresses). `a` = chi nhánh đang sửa, rỗng = thêm mới. */
 export function ChiNhanhDialog({ isOpen, onOpenChange, d, a, onDone }: Dlg & { d: any; a?: any; onDone: () => void }) {
-  const [f, setF] = useState({ code: "", label: "", address: "", note: "", recv: "", newName: "", newPhone: "", isDefault: false, active: true });
+  const [f, setF] = useState({ code: "", label: "", address: "", note: "", printTitle: "", printNote: "", recv: "", newName: "", newPhone: "", isDefault: false, active: true });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
-    setF({ code: a?.code ?? "", label: a?.label ?? "", address: a?.address ?? "", note: a?.deliveryNote ?? "", recv: a?.receiverContactId ? String(a.receiverContactId) : "", newName: "", newPhone: "", isDefault: !!a?.isDefault, active: a ? !!a.active : true });
+    setF({ code: a?.code ?? "", label: a?.label ?? "", address: a?.address ?? "", note: a?.deliveryNote ?? "", printTitle: a?.printTitle ?? "", printNote: a?.printNote ?? "", recv: a?.receiverContactId ? String(a.receiverContactId) : "", newName: "", newPhone: "", isDefault: !!a?.isDefault, active: a ? !!a.active : true });
   }, [isOpen, a?.id]); // eslint-disable-line
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const contacts = (d.contacts ?? []).filter((c: any) => c.active);
@@ -34,7 +34,7 @@ export function ChiNhanhDialog({ isOpen, onOpenChange, d, a, onDone }: Dlg & { d
         const r = await post<any>(`/customers/${d.id}/contacts`, { name: f.newName.trim(), phone: f.newPhone.trim() || undefined, role: "Nhận hàng", isReceiver: true });
         recv = r.contacts[r.contacts.length - 1].id;
       }
-      const body: any = { label: f.label.trim(), address: f.address.trim(), deliveryNote: f.note.trim() || null, isDefault: f.isDefault, ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}) };
+      const body: any = { label: f.label.trim(), address: f.address.trim(), deliveryNote: f.note.trim() || null, printTitle: f.printTitle.trim() || null, printNote: f.printNote.trim() || null, isDefault: f.isDefault, ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}) };
       if (recv) body.receiverContactId = recv;
       if (a) await put(`/customers/${d.id}/addresses/${a.id}`, { ...body, active: f.active });
       else await post(`/customers/${d.id}/addresses`, body);
@@ -59,6 +59,10 @@ export function ChiNhanhDialog({ isOpen, onOpenChange, d, a, onDone }: Dlg & { d
         </Grid>
       ) : null}
       <TextInput label="Ghi chú giao hàng" isOptional value={f.note} onChange={(v) => set({ note: v })} />
+      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+        <TextInput label="Tiêu đề in trên phiếu" isOptional value={f.printTitle} onChange={(v) => set({ printTitle: v })} description="Thay tên chi nhánh ở dòng “Giao tại”." />
+        <TextInput label="Ghi chú in trên phiếu" isOptional value={f.printNote} onChange={(v) => set({ printNote: v })} description="Ví dụ: giao cổng sau, gặp bếp trưởng. In ra phiếu soạn, phiếu giao, PDF hoá đơn." />
+      </Grid>
       <VStack gap={2}>
         <Switch label="Địa chỉ mặc định" value={f.isDefault} onChange={(v) => set({ isDefault: v })} />
         {a ? <Switch label="Đang hoạt động" value={f.active} onChange={(v) => set({ active: v })} description="Khách phải còn ít nhất 1 chi nhánh hoạt động." /> : null}

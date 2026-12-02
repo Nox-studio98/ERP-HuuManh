@@ -40,6 +40,9 @@ const addressSchema = z.object({
   address: z.string().trim().min(3).max(300),
   receiverContactIndex: z.number().int().min(0).optional(),
   deliveryNote: z.string().trim().max(300).nullish(),
+  /** Tiêu đề / ghi chú in riêng của chi nhánh trên phiếu soạn, phiếu giao, PDF hoá đơn. */
+  printTitle: z.string().trim().max(80).nullish(),
+  printNote: z.string().trim().max(300).nullish(),
   isDefault: z.boolean().default(false),
 });
 
@@ -52,6 +55,8 @@ const createSchema = z.object({
   phone: z.string().trim().max(30).nullish(),
   email: z.string().trim().max(120).nullish(),
   billingAddress: z.string().trim().max(300).nullish(),
+  /** Ngôn xưng trong tin nhắn ("anh", "chị", "cô"…). Trống = "quý khách". */
+  honorific: z.string().trim().max(30).nullish(),
   note: z.string().trim().max(500).nullish(),
   customerGroupId: z.number().int().positive(),
   creditLimit: z.number().int().min(0),
@@ -109,7 +114,7 @@ function shape(r: any, pii: boolean, dv = true) {
   return {
     id: r.id, code: r.code, type: r.type, name: r.name,
     phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii),
-    taxCode: r.tax_code, billingAddress: r.billing_address, note: r.note,
+    taxCode: r.tax_code, billingAddress: r.billing_address, honorific: r.honorific ?? null, note: r.note,
     customerGroupId: r.customer_group_id, groupName: r.group_name,
     ...(dv ? { creditLimit: r.credit_limit, paymentTermsDays: r.payment_terms_days } : {}),
     ownerUserId: r.owner_user_id, ownerName: r.owner_name, active: !!r.active, version: r.version,
@@ -120,7 +125,7 @@ const contactShape = (r: any, pii: boolean) => ({
   id: r.id, name: r.name, phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii), role: r.role, isReceiver: !!r.is_receiver, active: !!r.active,
 });
 const addressShape = (r: any) => ({
-  id: r.id, code: r.code ?? null, label: r.label, address: r.address, receiverContactId: r.receiver_contact_id, deliveryNote: r.delivery_note, isDefault: !!r.is_default, active: !!r.active,
+  id: r.id, code: r.code ?? null, label: r.label, address: r.address, receiverContactId: r.receiver_contact_id, deliveryNote: r.delivery_note, printTitle: r.print_title ?? null, printNote: r.print_note ?? null, isDefault: !!r.is_default, active: !!r.active,
 });
 
 async function loadCustomer(db: D1Database, id: number) {
@@ -337,10 +342,10 @@ customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, owner_user_id, billing_address, note, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+        `INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, owner_user_id, billing_address, note, honorific, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
       )
-      .bind(code, "b2b", b.name, b.phone ?? null, b.email ?? null, b.customerGroupId, b.taxCode ?? null, startLimit, startDays, b.ownerUserId ?? null, b.billingAddress ?? null, b.note ?? null),
+      .bind(code, "b2b", b.name, b.phone ?? null, b.email ?? null, b.customerGroupId, b.taxCode ?? null, startLimit, startDays, b.ownerUserId ?? null, b.billingAddress ?? null, b.note ?? null, b.honorific || null),
     ...b.contacts.map((x) =>
       db
         .prepare(`INSERT INTO customer_contacts(customer_id, name, phone, email, role, is_receiver) VALUES (${byCode},?,?,?,?,?)`)
@@ -349,10 +354,10 @@ customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
     ...b.addresses.map((a, i) =>
       db
         .prepare(
-          `INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default)
-           VALUES (${byCode},?,?,?,(SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1 OFFSET ?),?,?)`,
+          `INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, print_title, print_note, is_default)
+           VALUES (${byCode},?,?,?,(SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1 OFFSET ?),?,?,?,?)`,
         )
-        .bind(code, branchCodes[i], a.label, a.address, code, a.receiverContactIndex ?? firstReceiver, a.deliveryNote ?? null, i === defaultIdx ? 1 : 0),
+        .bind(code, branchCodes[i], a.label, a.address, code, a.receiverContactIndex ?? firstReceiver, a.deliveryNote ?? null, a.printTitle || null, a.printNote || null, i === defaultIdx ? 1 : 0),
     ),
     auditStmt(c, { action: "customer.create", entity: "customer", entityId: code, after: { name: b.name, creditLimit: startLimit, paymentTermsDays: startDays, requestedCreditLimit: b.creditLimit, requestedPaymentTermsDays: b.paymentTermsDays, customerGroupId: b.customerGroupId }, reason: b.creditReason }),
   ];
@@ -377,6 +382,7 @@ const updateSchema = z.object({
   phone: z.string().trim().max(30).nullish(),
   email: z.string().trim().max(120).nullish(),
   billingAddress: z.string().trim().max(300).nullish(),
+  honorific: z.string().trim().max(30).nullish(),
   note: z.string().trim().max(500).nullish(),
   customerGroupId: z.number().int().positive().optional(),
   creditLimit: z.number().int().min(0).optional(),
@@ -432,6 +438,7 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
     phone: b.phone !== undefined ? b.phone : cur.phone,
     email: b.email !== undefined ? b.email : cur.email,
     billing_address: b.billingAddress !== undefined ? b.billingAddress : cur.billing_address,
+    honorific: b.honorific !== undefined ? (b.honorific || null) : cur.honorific,
     note: b.note !== undefined ? b.note : cur.note,
     customer_group_id: b.customerGroupId ?? cur.customer_group_id,
     credit_limit: deferred?.creditLimit !== undefined ? cur.credit_limit : (b.creditLimit ?? cur.credit_limit),
@@ -439,15 +446,15 @@ customerRoutes.put("/customers/:id", requirePerm("b2b.write"), async (c) => {
     owner_user_id: b.ownerUserId !== undefined ? b.ownerUserId : cur.owner_user_id,
     active: b.active !== undefined ? (b.active ? 1 : 0) : cur.active,
   };
-  const pick = (o: any) => ({ code: o.code, name: o.name, tax_code: o.tax_code, billing_address: o.billing_address, customer_group_id: o.customer_group_id, credit_limit: o.credit_limit, payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active });
+  const pick = (o: any) => ({ code: o.code, name: o.name, tax_code: o.tax_code, billing_address: o.billing_address, honorific: o.honorific ?? null, customer_group_id: o.customer_group_id, credit_limit: o.credit_limit, payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active });
   const res = await db.batch([
     assertStmt(db, "customer.update", `SELECT version = ? FROM customers WHERE id = ?`, [b.version, id]),
     db
       .prepare(
-        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, area=?, group_locked = CASE WHEN ? THEN 1 ELSE group_locked END, version = version + 1
+        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, honorific=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, area=?, group_locked = CASE WHEN ? THEN 1 ELSE group_locked END, version = version + 1
           WHERE id = ? AND version = ?`,
       )
-      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area, groupChanged ? 1 : 0, id, b.version),
+      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.honorific, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area, groupChanged ? 1 : 0, id, b.version),
     // "đổi theo mã khách mới": chỉ chi nhánh có dạng <mã cũ>-CN… được đổi tiền tố; chi nhánh nhập tay mã riêng giữ nguyên
     ...(codeChanged && b.renameBranches
       ? [db.prepare(`UPDATE customer_addresses SET code = ? || substr(code, ?) WHERE customer_id = ? AND code LIKE ? ESCAPE '\\'`).bind(next.code, cur.code.length + 1, id, `${cur.code.replace(/[%_\\]/g, "\\$&")}-CN%`)]
@@ -519,8 +526,8 @@ customerRoutes.post("/customers/:id/addresses", requirePerm("b2b.write"), async 
   const stmts = [
     ...(b.isDefault ? [db.prepare(`UPDATE customer_addresses SET is_default = 0 WHERE customer_id = ?`).bind(id)] : []),
     db
-      .prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default) VALUES (?,?,?,?,?,?,?)`)
-      .bind(id, branchCode, b.label, b.address, b.receiverContactId ?? null, b.deliveryNote ?? null, b.isDefault ? 1 : 0),
+      .prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, print_title, print_note, is_default) VALUES (?,?,?,?,?,?,?,?,?)`)
+      .bind(id, branchCode, b.label, b.address, b.receiverContactId ?? null, b.deliveryNote ?? null, b.printTitle || null, b.printNote || null, b.isDefault ? 1 : 0),
     auditStmt(c, { action: "customer.address_add", entity: "customer", entityId: id, after: { code: branchCode, label: b.label, address: b.address } }),
   ];
   await guarded(() => db.batch(stmts), "Mã chi nhánh đã có trong khách này");
@@ -542,6 +549,8 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
     address: b.address ?? cur.address,
     receiver_contact_id: b.receiverContactId !== undefined ? b.receiverContactId : cur.receiver_contact_id,
     delivery_note: b.deliveryNote !== undefined ? b.deliveryNote : cur.delivery_note,
+    print_title: b.printTitle !== undefined ? (b.printTitle || null) : cur.print_title,
+    print_note: b.printNote !== undefined ? (b.printNote || null) : cur.print_note,
     is_default: b.isDefault !== undefined ? (b.isDefault ? 1 : 0) : cur.is_default,
     active: b.active !== undefined ? (b.active ? 1 : 0) : cur.active,
   };
@@ -555,8 +564,8 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
   }
   await db.batch([
     ...(n.is_default ? [db.prepare(`UPDATE customer_addresses SET is_default = 0 WHERE customer_id = ? AND id <> ?`).bind(id, aid)] : []),
-    db.prepare(`UPDATE customer_addresses SET code=?, label=?, address=?, receiver_contact_id=?, delivery_note=?, is_default=?, active=? WHERE id=?`).bind(n.code, n.label, n.address, n.receiver_contact_id, n.delivery_note, n.is_default, n.active, aid),
-    auditStmt(c, { action: "customer.address_update", entity: "customer", entityId: id, before: { addressId: aid, code: cur.code, label: cur.label, address: cur.address, active: cur.active }, after: { addressId: aid, ...n } }),
+    db.prepare(`UPDATE customer_addresses SET code=?, label=?, address=?, receiver_contact_id=?, delivery_note=?, print_title=?, print_note=?, is_default=?, active=? WHERE id=?`).bind(n.code, n.label, n.address, n.receiver_contact_id, n.delivery_note, n.print_title, n.print_note, n.is_default, n.active, aid),
+    auditStmt(c, { action: "customer.address_update", entity: "customer", entityId: id, before: { addressId: aid, code: cur.code, label: cur.label, address: cur.address, printTitle: cur.print_title, printNote: cur.print_note, active: cur.active }, after: { addressId: aid, ...n } }),
   ]);
   return c.json(await customerDetail(c, id));
 });
