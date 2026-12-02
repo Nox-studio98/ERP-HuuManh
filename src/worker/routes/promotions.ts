@@ -402,6 +402,7 @@ promotionRoutes.post("/promotions/preview", requirePerm("pos.sell"), async (c) =
     lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1).max(20), qty: z.number().positive().max(1_000_000), unitPrice: z.number().int().min(0).optional() })).min(1).max(200),
     voucherCode: z.string().trim().max(40).optional(),
     redeemPoints: z.number().int().positive().optional(),
+    promotionId: z.number().int().positive().optional(), // chọn tay một khuyến mãi tự động
   }));
   const db = c.env.DB;
   const cu = b.customerId
@@ -418,7 +419,7 @@ promotionRoutes.post("/promotions/preview", requirePerm("pos.sell"), async (c) =
     lines.push({ productId: l.productId, groupId: groups.get(l.productId) ?? null, qtyMilli, unitPrice, lineTotal: lineAmount(unitPrice, qtyMilli) });
   }
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
-  const plan = await planPromotions(db, { channel: b.channel, customerId: cu?.id ?? null, lines, subtotal, voucherCode: b.voucherCode, redeemPoints: b.redeemPoints, strict: false });
+  const plan = await planPromotions(db, { channel: b.channel, customerId: cu?.id ?? null, lines, subtotal, voucherCode: b.voucherCode, redeemPoints: b.redeemPoints, promotionId: b.promotionId, withHints: true, strict: false });
   const discount = plan.lineDiscounts.reduce((s, x) => s + x, 0);
   return c.json({
     subtotal,
@@ -429,6 +430,8 @@ promotionRoutes.post("/promotions/preview", requirePerm("pos.sell"), async (c) =
     discount,
     total: subtotal - discount,
     rejected: plan.rejected,
+    eligible: plan.eligible ?? [],
+    hints: plan.hints ?? [],
     lines: lines.map((l, i) => ({ productId: l.productId, qtyMilli: l.qtyMilli, unitPrice: l.unitPrice, lineTotal: l.lineTotal, discount: plan.lineDiscounts[i], net: l.lineTotal - plan.lineDiscounts[i] })),
   });
 });

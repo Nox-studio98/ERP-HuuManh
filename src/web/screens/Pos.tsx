@@ -13,6 +13,7 @@ import { QuickAddDialog } from "./ban-le/QuickAdd";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { MobileCart } from "./ban-le/MobileCart";
+import { PromoPanel } from "./ban-le/PromoPanel";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -34,7 +35,7 @@ const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(
 type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
-type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[] };
+type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
 const MAX_TABS = 10;
 const TABS_KEY = "hm_pos_tabs";
 const newCart = (): Cart => ({ id: uuid(), lines: [], cartId: uuid(), discount: 0, note: "", customer: null, sellerId: null, charges: [] });
@@ -133,9 +134,11 @@ function Sell({ shift }: { shift: any }) {
   const [activeId, setActiveId] = useState(saved.active);
   const tab = tabs.find((t) => t.id === activeId) ?? tabs[0];
   const { lines, cartId, discount, note, customer, sellerId, charges } = tab;
+  const promoPick = tab.promoPick ?? null;
   const patch = (f: (t: Cart) => Partial<Cart>) => setTabs((ts) => ts.map((t) => (t.id === tab.id ? { ...t, ...f(t) } : t)));
   const setLines = (u: Line[] | ((l: Line[]) => Line[])) => patch((t) => ({ lines: typeof u === "function" ? u(t.lines) : u }));
   const setDiscount = (n: number) => patch(() => ({ discount: n }));
+  const setPromoPick = (id: number | null) => patch(() => ({ promoPick: id }));
   const setNote = (v: string) => patch(() => ({ note: v }));
   const setCustomer = (c: Cust | null) => patch(() => ({ customer: c }));
   const setSellerId = (id: number | null) => patch(() => ({ sellerId: id }));
@@ -347,6 +350,7 @@ function Sell({ shift }: { shift: any }) {
     lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(discount ? { discount } : {}),
+    ...(promoPick ? { promotionId: promoPick } : {}),
     ...(charges.length ? { charges: charges.map((c) => ({ ...(c.chargeTypeId ? { chargeTypeId: c.chargeTypeId } : { name: c.name }), amount: c.amount })) } : {}),
     ...(note ? { note } : {}),
     // A4: chỉ gửi sellerId khi máy chủ có danh sách người bán và người chọn khác người đăng nhập
@@ -357,14 +361,14 @@ function Sell({ shift }: { shift: any }) {
   });
 
   // M4: khuyến mãi tự động hiện ngay trong giỏ (xem trước ở máy chủ, đơn thật tính lại khi thanh toán). Lỗi/mất mạng → không hiện, không chặn bán.
-  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount]), customer?.id ?? 0]);
+  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount]), customer?.id ?? 0, promoPick ?? 0]);
   useEffect(() => {
     if (!lines.length) { setCartPromo(null); return; }
     let live = true;
     const t = setTimeout(async () => {
       try {
-        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: payloadBase().lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}) }, { silent: true });
-        if (live) setCartPromo(r);
+        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: payloadBase().lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(promoPick ? { promotionId: promoPick } : {}) }, { silent: true });
+        if (live) { setCartPromo(r); if (promoPick && r.rejected.some((x) => x.reason === "promotion_not_eligible")) setPromoPick(null); }
       } catch { if (live) setCartPromo(null); }
     }, 400);
     return () => { live = false; clearTimeout(t); };
@@ -447,7 +451,7 @@ function Sell({ shift }: { shift: any }) {
             sellers={sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null}
             sellerValue={String(sellerId ?? auth.user?.id ?? "")} onSeller={(id) => setSellerId(id === auth.user?.id ? null : id)}
             discount={discount} onDiscount={setDiscount} charges={charges} onAddCharge={() => setChargeSheet(true)} onRemoveCharge={(k) => setCharges((cs) => cs.filter((x) => x.key !== k))}
-            subtotal={subtotal} promoRows={promoRows} total={shownTotal}
+            subtotal={subtotal} promoRows={promoRows} total={shownTotal} promo={{ eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick }}
             patchLine={(k, x) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...x } : l)))} removeLine={(k) => setLines((ls) => ls.filter((l) => l.key !== k))} onWeigh={setWeighKey}
             onBack={() => setView("products")} onClear={reset} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
         ) : (
@@ -502,6 +506,7 @@ function Sell({ shift }: { shift: any }) {
                   <span className="small muted">Thu khác (phí đóng gói…)</span>
                   <Button size="sm" variant="soft" data-testid="pos-add-charge" style={{ whiteSpace: "nowrap" }} onClick={() => setChargeSheet(true)}>+ Thu khác</Button>
                 </div>
+                <PromoPanel eligible={cartPromo?.eligible} hints={cartPromo?.hints} pickedId={promoPick} onPick={setPromoPick} />
                 <div className="totals">
                   <div><span className="muted">Tạm tính</span><span className="money">{money(subtotal)}</span></div>
                   {discount > 0 && <div><span className="muted">Giảm giá</span><span className="money">-{money(discount)}</span></div>}
@@ -556,7 +561,7 @@ function Sell({ shift }: { shift: any }) {
       {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
       {weighing && <WeightSheet p={weighing.p} unit={weighing.unit ?? weighing.p.baseUnit} onClose={() => setWeighing(null)} onAdd={(n) => { add(weighing.p, weighing.unit, n); setWeighing(null); }} />}
       {checkout && (
-        <CheckoutDialog total={total} charges={charges} payloadBase={payloadBase} customer={customer} onClose={() => setCheckout(false)} noteValue={note} onNote={setNote}
+        <CheckoutDialog total={total} charges={charges} payloadBase={payloadBase} customer={customer} onClose={() => setCheckout(false)} noteValue={note} onNote={setNote} onPromoInvalid={() => setPromoPick(null)}
           onDone={(order, change) => { setCheckout(false); setReceipt({ order: { ...withShown(order, new Map(lines.map((l) => [l.product.id, l.product]))), change }, names }); finishTab(tab.id); setView("products"); }}
           onQueued={() => { setCheckout(false); finishTab(tab.id); setView("products"); toast("Mất mạng — đã lưu đơn, sẽ đồng bộ sau", "info"); }} />
       )}

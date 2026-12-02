@@ -23,6 +23,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { money, unitLabel } from "../../format";
 import { MoneyField } from "./kit";
 import { MScreen, numVi } from "./mobile-kit";
+import { PromoPanel, type PromoEligible, type PromoHint } from "./PromoPanel";
 
 export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 type Tare = { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] };
@@ -39,6 +40,7 @@ export type MobileCartProps = {
   sellers: { id: number; name: string }[] | null; sellerValue: string; onSeller: (id: number) => void;
   discount: number; onDiscount: (n: number) => void;
   charges: { key: string; name: string; amount: number }[]; onAddCharge: () => void; onRemoveCharge: (key: string) => void;
+  promo?: { eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   subtotal: number; promoRows: { description: string; amount: number }[]; total: number;
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
   onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
@@ -103,6 +105,7 @@ export function MobileCart(p: MobileCartProps) {
             ))}
             {p.promoRows.map((d, i) => <span key={i} data-testid="pos-cart-promo"><Kv k={d.description} v={`-${money(d.amount)}`} tone="accent" /></span>)}
           </VStack>
+          {p.promo ? <PromoPanel {...p.promo} /> : null}
           <Divider />
           <VStack gap={3}>
             <MoneyField label="Giảm giá cả đơn (₫)" value={p.discount} onChange={p.onDiscount} width="100%" />

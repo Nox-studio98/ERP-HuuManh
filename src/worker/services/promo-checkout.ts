@@ -1,6 +1,6 @@
 import { AppError, conflict } from "../lib/errors";
 import { assertStmt } from "./guard";
-import { allocate, costFloors, evaluatePromotions, type AppliedDiscount, type EngineLine, type PromoChannel } from "./promotions";
+import { allocate, costFloors, evaluatePromotions, type AppliedDiscount, type EligiblePromo, type EngineLine, type PromoChannel, type PromoHint } from "./promotions";
 import { earnFor, loyaltyConfig, planRedeem, pointsStmts } from "./loyalty-points";
 
 /** Ghép engine khuyến mãi + voucher + đổi điểm vào luồng thanh toán (POS, website). Đọc ở bước plan, ghi cùng batch với đơn. */
@@ -30,6 +30,9 @@ export interface PromoPlan {
   /** Chỉ ở chế độ báo giá (strict=false) khi có khách và bật tích điểm: số điểm tối đa đổi được cho giỏ này (đã kẹp theo số dư, trần %, giá vốn). */
   maxRedeemPoints?: number;
   pointsBalance?: number;
+  /** Xem trước: khuyến mãi tự động đủ điều kiện + gợi ý mua thêm. */
+  eligible?: EligiblePromo[];
+  hints?: PromoHint[];
 }
 
 const FATAL_VOUCHER = new Set(["voucher_not_found", "voucher_inactive", "voucher_exhausted", "voucher_wrong_customer", "voucher_customer_required", "voucher_customer_limit", "promotion_inactive", "channel_not_allowed", "min_order", "not_applicable", "combo_incomplete", "no_discount"]);
@@ -44,12 +47,15 @@ export async function planPromotions(
     subtotal: number;
     voucherCode?: string | null;
     redeemPoints?: number;
+    /** Chọn tay một khuyến mãi tự động; checkout (strict) kiểm lại, không hợp lệ → 422. */
+    promotionId?: number | null;
+    withHints?: boolean;
     at?: string;
     /** true: voucher sai/hết lượt → ném lỗi (checkout); false: chỉ trả `rejected` (báo giá/xem trước). */
     strict: boolean;
   },
 ): Promise<PromoPlan> {
-  const res = await evaluatePromotions(db, { channel: o.channel, customerId: o.customerId, receiverPhone: o.receiverPhone, lines: o.lines, subtotal: o.subtotal, voucherCode: o.voucherCode, at: o.at });
+  const res = await evaluatePromotions(db, { channel: o.channel, customerId: o.customerId, receiverPhone: o.receiverPhone, lines: o.lines, subtotal: o.subtotal, voucherCode: o.voucherCode, at: o.at, pickedPromotionId: o.promotionId, withHints: o.withHints });
   if (o.strict && o.voucherCode) {
     const bad = res.rejected.find((r) => FATAL_VOUCHER.has(r.reason));
     if (bad) {
@@ -57,6 +63,8 @@ export async function planPromotions(
       throw new AppError(422, "voucher_invalid", "Voucher không áp dụng được", { reason: bad.reason });
     }
   }
+  if (o.strict && o.promotionId != null && res.rejected.some((r) => r.reason === "promotion_not_eligible"))
+    throw new AppError(422, "promotion_not_eligible", "Khuyến mãi đã chọn không còn áp dụng được cho giỏ hàng này");
   const voucherD = res.discounts.find((d) => d.voucherId != null);
   const voucher = voucherD ? { id: voucherD.voucherId!, code: o.voucherCode!.trim().toUpperCase() } : null;
   const rem = o.lines.map((l, i) => l.lineTotal - res.lineDiscounts[i]);
@@ -84,7 +92,7 @@ export async function planPromotions(
     }
   }
   return {
-    maxRedeemPoints, pointsBalance,
+    maxRedeemPoints, pointsBalance, eligible: res.eligible, hints: res.hints,
     discounts: res.discounts, rejected: res.rejected, voucher, points, pointsAmount,
     promoLineDiscounts: res.lineDiscounts, pointsLineDiscounts: pointsLine,
     lineDiscounts: res.lineDiscounts.map((x, i) => x + pointsLine[i]), promoTotal: res.total,

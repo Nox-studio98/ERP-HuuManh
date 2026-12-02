@@ -20,6 +20,7 @@ import { money } from "../../format";
 import { enqueue } from "../../offline";
 import { reasonText } from "../d4/voucher-text";
 import { Dlg, MoneyField } from "./kit";
+import type { PromoEligible, PromoHint } from "./PromoPanel";
 import { PinApprovalPanel } from "./PinApproval";
 import { QrManualDialog, QrPartialPanel } from "./QrExtras";
 
@@ -27,7 +28,7 @@ export type Cust = { id: number; name: string; phone?: string | null };
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
 export type Charge = { key: string; chargeTypeId?: number; name: string; amount: number };
 type QrState = { id: number; code: string; payload: string; amount: number; status: "pending" | "partial" | "paid" | "expired" | "cancelled" | "used"; expiresAt: string; receivedAmount?: number };
-export type Preview = { discounts: { promotionId: number; voucherId: number | null; amount: number; description: string }[]; discount: number; pointsRedeemed: number; pointsAmount: number; rejected: { code: string; reason: string }[] };
+export type Preview = { discounts: { promotionId: number; voucherId: number | null; amount: number; description: string }[]; discount: number; pointsRedeemed: number; pointsAmount: number; rejected: { code: string; reason: string }[]; eligible?: PromoEligible[]; hints?: PromoHint[] };
 
 const ROWS: { m: string; label: string; icon: typeof Banknote }[] = [
   { m: "cash", label: "Tiền mặt", icon: Banknote },
@@ -101,7 +102,7 @@ function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr?: QrSt
   );
 }
 
-export function CheckoutDialog({ total: localTotal, charges, payloadBase, customer, onClose, onDone, onQueued, noteValue, onNote }: { total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void }) {
+export function CheckoutDialog({ total: localTotal, charges, payloadBase, customer, onClose, onDone, onQueued, noteValue, onNote, onPromoInvalid }: { onPromoInvalid?: () => void; total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState<{ id: number; message: string } | null>(null);
   const [stockErr, setStockErr] = useState("");
@@ -116,12 +117,12 @@ export function CheckoutDialog({ total: localTotal, charges, payloadBase, custom
   const [serverTotal, setServerTotal] = useState<number | null>(null);
   const loy = useAsync(() => (customer ? get(`/customers/${customer.id}/loyalty`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customer?.id]);
   const lbody = payloadBase();
-  const lkey = JSON.stringify([lbody.lines, customer?.id, voucher, redeem]);
+  const lkey = JSON.stringify([lbody.lines, customer?.id, voucher, redeem, lbody.promotionId ?? 0]);
   useEffect(() => {
     let live = true;
     (async () => {
       try {
-        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}) }, { silent: true });
+        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}), ...(lbody.promotionId ? { promotionId: lbody.promotionId } : {}) }, { silent: true });
         if (live) { setPrev(r); setPromoErr(""); setServerTotal(null); }
       } catch (e) {
         if (!live) return;
@@ -183,12 +184,13 @@ export function CheckoutDialog({ total: localTotal, charges, payloadBase, custom
     } catch (e) {
       if (e instanceof ApiError) {
         if (e.code === "network" && creditAmt > 0) toast("Mất mạng — đơn ghi nợ không lưu offline được (không kiểm được hạn mức). Thu đủ tiền hoặc thử lại khi có mạng.", "error");
-        else if (e.code === "network") { await enqueue({ ...payload, soldAt }); onQueued(); }
+        else if (e.code === "network") { const { promotionId: _p, ...rest } = payload; await enqueue({ ...rest, soldAt }); onQueued(); } // offline: bỏ lựa chọn KM tay, máy chủ tự lấy KM tốt nhất khi đồng bộ
         else if (e.code === "credit_limit_exceeded") { setPromoErr(e.message + (e.details?.available != null ? ` Còn được nợ ${money(e.details.available)}.` : "")); debts.reload(); }
         else if (e.code === "credit_disabled" || e.code === "credit_needs_customer" || e.code === "credit_mismatch") { setPromoErr(e.message); cc.reload(); }
         else if (e.code === "override_reason_required") { setNeedReason(true); toast("Cần nhập lý do trước khi tự duyệt đơn này", "error"); }
         else if (e.code === "approval_required") setApproval({ id: e.details?.approvalId, message: e.message });
         else if (e.code === "insufficient_stock") setStockErr(`${e.message}${e.details?.productName ? " — " + e.details.productName : ""}`);
+        else if (e.code === "promotion_not_eligible") { setPromoErr("Khuyến mãi đã chọn không còn áp dụng được — đã chuyển về khuyến mãi tự động."); onPromoInvalid?.(); }
         else if (e.code === "voucher_exhausted") { setPromoErr("Voucher đã hết lượt sử dụng — đã bỏ voucher khỏi đơn."); setVoucher(""); setVoucherIn(""); }
         else if (e.code === "voucher_invalid") { setPromoErr(`Voucher không áp dụng được: ${reasonText(e.details?.reason ?? "")}.`); setVoucher(""); }
         else if (e.code === "points_insufficient") { setPromoErr("Khách không đủ điểm để đổi — đã bỏ phần đổi điểm."); setRedeem(0); loy.reload(); }

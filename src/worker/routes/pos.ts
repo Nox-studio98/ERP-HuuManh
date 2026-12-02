@@ -279,6 +279,7 @@ const checkoutSchema = z.object({
   approvalId: z.number().int().positive().optional(),
   voucherCode: z.string().trim().min(1).max(40).optional(), // Đợt 4: voucher khuyến mãi
   redeemPoints: z.number().int().positive().max(1_000_000_000).optional(), // Đợt 4: đổi điểm tích luỹ
+  promotionId: z.number().int().positive().optional(), // chọn tay một khuyến mãi tự động (máy chủ kiểm lại điều kiện)
   // A-09: đơn lập offline gửi kèm thời điểm bán gốc, ca và giá đã hiển thị cho khách
   soldAt: z.string().datetime({ offset: true }).optional(),
   shiftId: z.number().int().positive().optional(),
@@ -483,6 +484,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     subtotal: items.reduce((s, i) => s + i.lineTotal, 0),
     voucherCode: body.voucherCode,
     redeemPoints: body.redeemPoints,
+    promotionId: body.promotionId,
     at: soldAt ?? undefined,
     strict: true,
   });
