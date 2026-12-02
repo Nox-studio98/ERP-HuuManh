@@ -79,7 +79,10 @@ export const RULE_TEMPLATES: { key: string; name: string; appliesTo: "retail" | 
  * Câu SQL chọn id khách đủ điều kiện (đang hoạt động, chưa gộp/ẩn danh, đúng loại áp dụng).
  * `extra` nối thêm điều kiện (vd. loại trừ), binds tương ứng theo thứ tự. Mọi bind dùng `?` ẩn danh sau `?1` của CTE công nợ.
  */
-export function eligibleSql(rule: Rule, appliesTo: "all" | "retail" | "b2b", today = vnDate(), now = new Date()) {
+export function eligibleSql(rule: Rule, appliesTo: "all" | "retail" | "b2b", today = vnDate(), now = new Date(), onlyCustomerId?: number) {
+  // Chỉ xét MỘT khách (xếp nhóm ngay sau đơn): giới hạn trong CTE (số nguyên đã kiểm, nhúng thẳng) để không quét cả sổ đơn.
+  if (onlyCustomerId !== undefined && !Number.isInteger(onlyCustomerId)) throw new Error("onlyCustomerId phải là số nguyên");
+  const only = onlyCustomerId !== undefined ? ` AND customer_id = ${onlyCustomerId}` : "";
   const needDebt = rule.all.some((c) => c.field === "debt");
   const since = rule.windowDays ? new Date(now.getTime() - rule.windowDays * 86400_000).toISOString() : null;
   const ctes: string[] = [];
@@ -87,10 +90,10 @@ export function eligibleSql(rule: Rule, appliesTo: "all" | "retail" | "b2b", tod
   if (needDebt) binds.push(today);
   ctes.push(
     `spw AS (SELECT customer_id AS cid, SUM(CASE WHEN kind = 'sale' THEN total ELSE -total END) AS spend, SUM(CASE WHEN kind = 'sale' THEN 1 ELSE 0 END) AS n
-               FROM orders WHERE status = 'completed' AND customer_id IS NOT NULL${since ? " AND created_at >= ?" : ""} GROUP BY customer_id)`,
+               FROM orders WHERE status = 'completed' AND customer_id IS NOT NULL${only}${since ? " AND created_at >= ?" : ""} GROUP BY customer_id)`,
   );
   if (since) binds.push(since);
-  ctes.push(`lp AS (SELECT customer_id AS cid, MAX(created_at) AS last_at FROM orders WHERE status = 'completed' AND kind = 'sale' AND customer_id IS NOT NULL GROUP BY customer_id)`);
+  ctes.push(`lp AS (SELECT customer_id AS cid, MAX(created_at) AS last_at FROM orders WHERE status = 'completed' AND kind = 'sale' AND customer_id IS NOT NULL${only} GROUP BY customer_id)`);
   const colOf: Record<RuleField, string> = {
     spend: "COALESCE(spw.spend, 0)",
     orders_count: "COALESCE(spw.n, 0)",
@@ -105,6 +108,7 @@ export function eligibleSql(rule: Rule, appliesTo: "all" | "retail" | "b2b", tod
   };
   const where: string[] = ["cu.active = 1", "cu.merged_into IS NULL", "cu.anonymized_at IS NULL"];
   const whereBinds: unknown[] = [];
+  if (onlyCustomerId !== undefined) where.push(`cu.id = ${onlyCustomerId}`);
   if (appliesTo !== "all") {
     where.push("cu.type = ?");
     whereBinds.push(appliesTo);
@@ -141,6 +145,11 @@ export async function fallbackGroupId(db: D1Database, type: "retail" | "b2b"): P
   return g?.id ?? null;
 }
 
+/** Khách đang ở nhóm tự động khác có ưu tiên cao hơn (hoặc bằng, khớp trước) thì giữ — dùng chung cho cron và xếp tức thì. */
+function holdsAgainst(cur: { gid: number | null; gprio: number | null; gmode: string | null }, g: { priority: number }) {
+  return !!(cur.gid && cur.gmode && cur.gmode !== "manual" && (cur.gprio ?? 0) >= g.priority);
+}
+
 interface GroupRow { id: number; code: string; name: string; applies_to: "all" | "retail" | "b2b"; auto_rule_json: string | null; update_mode: "manual" | "add_only" | "add_remove"; priority: number }
 
 /**
@@ -175,8 +184,7 @@ export async function runGroup(db: D1Database, g: GroupRow): Promise<{ added: nu
       ).results;
       for (const r of rows) {
         if (r.gid === g.id) continue;
-        // đang ở nhóm tự động khác có ưu tiên cao hơn (hoặc bằng, khớp trước) → giữ
-        if (r.gid && r.gmode && r.gmode !== "manual" && (r.gprio ?? 0) >= g.priority) continue;
+        if (holdsAgainst(r, g)) continue; // đang ở nhóm tự động khác ưu tiên cao hơn (hoặc bằng, khớp trước) → giữ
         moves.push({ id: r.id, from: r.gid, to: g.id, why: `Đủ điều kiện nhóm "${g.name}"` });
       }
     }
@@ -193,7 +201,7 @@ export async function runGroup(db: D1Database, g: GroupRow): Promise<{ added: nu
     }
   }
   await applyMoves(db, moves);
-  await db.prepare(`UPDATE customer_groups SET last_auto_run_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`).bind(g.id).run();
+  await db.prepare(`UPDATE customer_groups SET last_auto_run_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), last_auto_reason = 'cron hằng đêm / chạy ngay' WHERE id = ?`).bind(g.id).run();
   return { added: moves.filter((m) => m.to === g.id).length, removed: moves.filter((m) => m.from === g.id).length };
 }
 
@@ -210,13 +218,17 @@ async function applyMoves(db: D1Database, moves: { id: number; from: number | nu
   }
 }
 
-/** Chạy mọi nhóm tự động theo thứ tự ưu tiên tăng dần (nhóm ưu tiên cao chạy sau cùng nên giữ khách). Gọi từ cron hằng ngày. */
-export async function runAllGroups(db: D1Database) {
-  const groups = (
+async function autoGroups(db: D1Database) {
+  return (
     await db
       .prepare(`SELECT id, code, name, applies_to, auto_rule_json, update_mode, priority FROM customer_groups WHERE update_mode <> 'manual' AND auto_rule_json IS NOT NULL ORDER BY priority ASC, id ASC`)
       .all<GroupRow>()
   ).results;
+}
+
+/** Chạy mọi nhóm tự động theo thứ tự ưu tiên tăng dần (nhóm ưu tiên cao chạy sau cùng nên giữ khách). Gọi từ cron hằng ngày. */
+export async function runAllGroups(db: D1Database) {
+  const groups = await autoGroups(db);
   let added = 0, removed = 0;
   for (const g of groups) {
     const r = await runGroup(db, g);
@@ -227,6 +239,79 @@ export async function runAllGroups(db: D1Database) {
 }
 
 export { applyMoves };
+
+// ---------------------------------------------------------------- xếp lại NGAY cho một khách
+/**
+ * Xếp lại nhóm cho ĐÚNG MỘT khách, cùng luật với `runGroup` (cùng `eligibleSql`, `holdsAgainst`, `fallbackGroupId`): duyệt nhóm tự động theo
+ * priority tăng dần như cron, tôn trọng update_mode / group_locked / loại trừ / applies_to / windowDays. Kết quả cuối giống cron cho cùng dữ liệu;
+ * chỉ ghi MỘT lần chuyển (một audit, guard nhóm hiện tại). Chỉ áp cho đơn lập SAU đó. Trả về nhóm mới hoặc null nếu không đổi.
+ */
+export async function regroupCustomer(db: D1Database, customerId: number, reason: string, groups?: GroupRow[]): Promise<{ from: number | null; to: number } | null> {
+  const cu = await db
+    .prepare(`SELECT cu.id, cu.type, cu.customer_group_id AS gid FROM customers cu WHERE cu.id = ? AND cu.group_locked = 0 AND cu.active = 1 AND cu.merged_into IS NULL AND cu.anonymized_at IS NULL`)
+    .bind(customerId)
+    .first<{ id: number; type: "retail" | "b2b"; gid: number | null }>();
+  if (!cu) return null;
+  const list = (groups ?? (await autoGroups(db))).filter((g) => g.applies_to !== "b2b" && (g.applies_to === "all" || g.applies_to === cu.type));
+  if (!list.length) return null;
+  const meta = new Map((await db.prepare(`SELECT id, priority, update_mode FROM customer_groups`).all<{ id: number; priority: number; update_mode: string }>()).results.map((r) => [r.id, r]));
+  const excluded = new Set((await db.prepare(`SELECT group_id FROM customer_group_exclusions WHERE customer_id = ?`).bind(customerId).all<{ group_id: number }>()).results.map((r) => r.group_id));
+  let cur = cu.gid;
+  for (const g of list) {
+    const rule = parseRule(g.auto_rule_json);
+    if (!rule) continue;
+    const q = eligibleSql(rule, g.applies_to, vnDate(), new Date(), customerId);
+    const eligible = !!(await db.prepare(q.sql).bind(...q.binds).first());
+    const curMeta = cur ? meta.get(cur) : undefined;
+    if (eligible) {
+      if (cur !== g.id && !excluded.has(g.id) && !holdsAgainst({ gid: cur, gprio: curMeta?.priority ?? null, gmode: curMeta?.update_mode ?? null }, g)) cur = g.id;
+    } else if (g.update_mode === "add_remove" && cur === g.id) {
+      const fb = await fallbackGroupId(db, cu.type);
+      if (fb && fb !== g.id) cur = fb;
+    }
+  }
+  if (cur === cu.gid || cur === null) return null;
+  const gname = list.find((g) => g.id === cur)?.name;
+  const why = `${reason}${gname ? ` — vào nhóm "${gname}"` : ""}`;
+  const r = await db.batch([
+    db.prepare(`UPDATE customers SET customer_group_id = ?, version = version + 1 WHERE id = ? AND group_locked = 0 AND COALESCE(customer_group_id, 0) = COALESCE(?, 0)`).bind(cur, customerId, cu.gid),
+    sysAuditStmt(db, { action: "customer.group_auto", entity: "customer", entityId: customerId, before: { customerGroupId: cu.gid }, after: { customerGroupId: cur }, reason: why, actor: "system" }),
+    db.prepare(`UPDATE customer_groups SET last_auto_run_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), last_auto_reason = ? WHERE id IN (?, ?)`).bind(reason, cur, cu.gid ?? cur),
+  ]);
+  return r[0].meta.changes ? { from: cu.gid, to: cur } : null;
+}
+
+const MAX_ATTEMPTS = 5;
+/**
+ * Xử lý hàng đợi `customer_regroup_queue` (trigger ghi cùng giao dịch với đơn/nợ/điểm). Gọi SAU khi request ghi xong (waitUntil) và từ cron 5 phút.
+ * Lỗi một khách chỉ được log + tăng attempts (tối đa 5), không bao giờ ném ra — không ảnh hưởng đơn đã ghi.
+ */
+export async function drainRegroupQueue(db: D1Database, limit = 50): Promise<{ done: number; moved: number; failed: number }> {
+  const out = { done: 0, moved: 0, failed: 0 };
+  try {
+    const rows = (
+      await db.prepare(`SELECT customer_id, reason, ver FROM customer_regroup_queue WHERE attempts < ? ORDER BY queued_at LIMIT ?`).bind(MAX_ATTEMPTS, limit).all<{ customer_id: number; reason: string; ver: number }>()
+    ).results;
+    if (!rows.length) return out;
+    const groups = await autoGroups(db);
+    for (const r of rows) {
+      try {
+        if (groups.length && (await regroupCustomer(db, r.customer_id, r.reason, groups))) out.moved++;
+        // xoá chỉ khi chưa có sự kiện mới (ver không đổi) — sự kiện mới hơn sẽ được xử lý ở lượt sau
+        await db.prepare(`DELETE FROM customer_regroup_queue WHERE customer_id = ? AND ver = ?`).bind(r.customer_id, r.ver).run();
+        out.done++;
+      } catch (e) {
+        out.failed++;
+        const msg = String((e as Error)?.message).slice(0, 200);
+        console.error(JSON.stringify({ level: "error", msg: "customer_regroup", customerId: r.customer_id, err: msg }));
+        await db.prepare(`UPDATE customer_regroup_queue SET attempts = attempts + 1, last_error = ? WHERE customer_id = ?`).bind(msg, r.customer_id).run().catch(() => {});
+      }
+    }
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", msg: "customer_regroup_queue", err: String((e as Error)?.message).slice(0, 200) }));
+  }
+  return out;
+}
 
 /** Nhóm phải tồn tại và áp dụng đúng loại khách (N3: nhóm có phạm vi Lẻ/Sỉ). */
 export async function assertGroupFits(db: D1Database, groupId: number, type: "retail" | "b2b") {

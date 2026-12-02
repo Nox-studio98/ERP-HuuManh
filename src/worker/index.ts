@@ -1,3 +1,4 @@
+import { drainRegroupQueue } from "./services/customer-groups";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
@@ -64,6 +65,8 @@ v1.use("*", async (c, next) => {
   if (c.req.method === "GET" || c.req.method === "HEAD" || c.res.status >= 400) return;
   try {
     c.executionCtx.waitUntil(kickApprovalJobs(c.env, processJob).catch(() => {}));
+    // N3: xếp lại nhóm khách tự động NGAY cho khách vừa có đơn/nợ/điểm (trigger DB đã ghi hàng đợi cùng giao dịch) — sau phản hồi, lỗi không ảnh hưởng đơn.
+    c.executionCtx.waitUntil(drainRegroupQueue(c.env.DB));
   } catch { /* không có ExecutionContext (test): cron/sweepJobs sẽ xử lý */ }
 });
 registerModuleRoutes(v1);
