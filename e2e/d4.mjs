@@ -207,7 +207,7 @@ try {
   ok("UI báo “Voucher đã hết lượt” khi dùng lần 2");
   assert(await pg.getByRole("button", { name: /^Hoàn tất/ }).isEnabled(), "vẫn bán được không voucher");
   await pg.getByRole("button", { name: "Bỏ" }).click();
-  await pg.getByRole("button", { name: "Đóng", exact: true }).click();
+  await pg.getByTestId("m-checkout").getByRole("button", { name: "Quay lại giỏ hàng", exact: true }).click(); // điện thoại: thanh toán là màn riêng (P3), thoát bằng nút quay lại
   await pg.getByRole("button", { name: "Xoá giỏ" }).click();
   // API trực tiếp: 409 voucher_exhausted
   allow(409, /\/api\/v1\/pos\/orders$/, "voucher đã hết lượt → 409 voucher_exhausted");
