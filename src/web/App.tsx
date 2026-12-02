@@ -9,7 +9,7 @@ import { ROLES } from "./format";
 import { PushToggle } from "./components/PushToggle";
 import { ChangePasswordSheet, CommandPalette, NotificationBell, SearchButtons, ShiftIndicator, UserMenu, useCommandK, type CmdScreen } from "./components/shell";
 import Login, { ChangePassword } from "./screens/Login";
-import { Apple, BadgePercent, FileInput, Inbox, SlidersHorizontal, PackagePlus, Receipt, Undo2, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet, Layers } from "lucide-react";
+import { Apple, BadgePercent, FileInput, Inbox, SlidersHorizontal, PackagePlus, Receipt, Undo2, BarChart3, Boxes, CalendarDays, CalendarRange, CheckSquare, CircleCheck, ClipboardList, Clock, Coins, Download, FileSpreadsheet, FileText, Globe, HandCoins, History, IdCard, KeyRound, Landmark, LayoutDashboard, Lightbulb, LineChart, LogOut, MapPin, Package, Percent, PieChart, Plug, QrCode, ReceiptText, Settings as SettingsIc, ShoppingBag, ShoppingCart, Store, Table2, Tag, TrendingUp, Truck, Upload, User, UserCircle, UserCog, Users as UsersIc, Wallet, Layers, PanelLeft } from "lucide-react";
 import { Badge as AxBadge } from "@astryxdesign/core/Badge";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
@@ -142,6 +142,22 @@ export function SyncBadge() {
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bộ nhớ bị chặn */ } };
 const lsJson = <T,>(k: string, d: T): T => { try { return JSON.parse(lsGet(k) ?? "") as T; } catch { return d; } };
+const GROUP_ICON: Record<string, ReactNode> = {
+  [G.retail]: <ShoppingCart size={20} />, [G.cust]: <UsersIc size={20} />, [G.stock]: <Boxes size={20} />, [G.buy]: <PackagePlus size={20} />,
+  [G.b2b]: <Package size={20} />, [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.admin]: <SettingsIc size={20} />,
+};
+const DESKTOP_Q = "(min-width: 768px)";
+function useDesktop() {
+  const [v, setV] = useState(() => typeof matchMedia === "function" && matchMedia(DESKTOP_Q).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const m = matchMedia(DESKTOP_Q);
+    const f = () => setV(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return v;
+}
 const CHEV = "M6 9l6 6 6-6";
 const STAR = "M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.3l1.1-6.2L3 9.7l6.2-.9z";
 
@@ -165,6 +181,18 @@ function Shell() {
   const [pw, setPw] = useState(false);
   const [pending, setPending] = useState(0);
   const k = useCommandK();
+  const desktop = useDesktop();
+  const uid = user?.id ?? 0;
+  // Ẩn hẳn sidebar (chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo): nhớ theo người dùng, phím tắt Ctrl+B
+  const [sbHidden, setSbHidden] = useState(() => lsGet(`hm_sb_hidden_${uid}`) === "1");
+  const toggleSb = () => setSbHidden((h) => { lsSet(`hm_sb_hidden_${uid}`, h ? "0" : "1"); return !h; });
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSb(); }
+    };
+    document.addEventListener("keydown", f);
+    return () => document.removeEventListener("keydown", f);
+  }, [uid]); // eslint-disable-line
   const nav = NAV.filter((n) => can(...n.perms));
   const visible = nav.filter((n) => !n.hidden);
   const cur = nav.find((n) => path === n.path || path.startsWith(n.path + "/"));
@@ -179,27 +207,47 @@ function Shell() {
   }, [cur, path, nav.length]); // eslint-disable-line
   useEffect(() => { document.title = (cur ? cur.label + " · " : "") + "Rau Huy Hùng ERP"; }, [cur]);
   const groups = [...new Set(visible.map((n) => n.group ?? ""))].sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b)).map((g) => ({ g, items: visible.filter((n) => (n.group ?? "") === g) }));
+  // Nhóm thu gọn: mở nhiều nhóm cùng lúc (như KiotViet); mặc định chỉ mở nhóm chứa trang đang xem
+  const openKey = `hm_sb_open_${uid}`;
+  const [open, setOpen] = useState<Record<string, boolean>>(() => lsJson<Record<string, boolean>>(openKey, {}));
+  const curGroup = cur?.group ?? "";
+  useEffect(() => {
+    if (curGroup && !open[curGroup]) setOpen((o) => { const n = { ...o, [curGroup]: true }; lsSet(openKey, JSON.stringify(n)); return n; });
+  }, [curGroup]); // eslint-disable-line
+  const setGroup = (g: string, v: boolean) => setOpen((o) => { const n = { ...o, [g]: v }; lsSet(openKey, JSON.stringify(n)); return n; });
   const item = (n: Nav) => (
     <SideNavItem key={n.path} label={n.label} icon={n.icon} href={n.path} isSelected={cur === n}
       onClick={(e: any) => onLink(e, n.path)}
       endContent={n.path === "/approvals" && pending > 0 ? <AxBadge label={String(pending)} variant="warning" /> : undefined} />
+  );
+  const sideNav = (
+    <SideNav
+      aria-label="Điều hướng"
+      collapsible={{ defaultIsCollapsed: lsGet("hm_sb_collapsed") === "1", onCollapsedChange: (c: boolean) => lsSet("hm_sb_collapsed", c ? "1" : "0") }}
+      resizable={{ defaultWidth: 240, minWidth: 220, maxWidth: 320, autoSaveId: "hm-sidenav" }}
+      header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
+      {groups.map(({ g, items }) => {
+        if (!g) return <SideNavSection key="_" title="Tổng quan" isHeaderHidden>{items.map(item)}</SideNavSection>;
+        const isOpen = !!open[g] || g === curGroup;
+        const sum = items.some((n) => n.path === "/approvals") ? pending : 0;
+        return (
+          <SideNavItem key={g} label={g} icon={GROUP_ICON[g]} isSelected={false}
+            collapsible={{ isCollapsed: !isOpen, onCollapsedChange: (c: boolean) => setGroup(g, !c) }}
+            endContent={!isOpen && sum > 0 ? <AxBadge label={String(sum)} variant="warning" /> : undefined}>
+            {items.map(item)}
+          </SideNavItem>
+        );
+      })}
+    </SideNav>
   );
   const screens: CmdScreen[] = nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon }));
   return (
     <AppShell
       height="auto"
       variant="surface"
-      sideNav={
-        <SideNav
-          collapsible={{ defaultIsCollapsed: lsGet("hm_sb_collapsed") === "1", onCollapsedChange: (c: boolean) => lsSet("hm_sb_collapsed", c ? "1" : "0") }}
-          resizable={{ defaultWidth: 240, minWidth: 220, maxWidth: 320, autoSaveId: "hm-sidenav" }}
-          header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
-          {groups.map(({ g, items }) => (
-            <SideNavSection key={g || "_"} title={g || "Tổng quan"} isHeaderHidden={!g}>{items.map(item)}</SideNavSection>
-          ))}
-        </SideNav>
-      }>
+      sideNav={desktop && sbHidden ? undefined : sideNav}>
       <header className="topbar">
+        {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={sbHidden ? "Hiện thanh điều hướng" : "Ẩn thanh điều hướng"} aria-pressed={!sbHidden} title={(sbHidden ? "Hiện" : "Ẩn") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
         <h1>{cur?.label ?? "Rau Huy Hùng"}</h1>
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
         <ShiftIndicator path={path} />
