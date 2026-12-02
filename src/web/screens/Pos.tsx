@@ -13,8 +13,10 @@ import { QuickAddDialog } from "./ban-le/QuickAdd";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { DenomCounter, denomsTotal, type Denoms } from "./ban-le/kit";
 import { MobileCart } from "./ban-le/MobileCart";
+import { MobileBar } from "./ban-le/MobileBar";
 import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
+import { PosDesk, type DeskApi } from "./ban-le/PosDesk";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
 import { QuickWeightSheet } from "./ban-le/MobileCart";
@@ -34,10 +36,10 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
+export type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
-type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
+export type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
 const MAX_TABS = 10;
 const TABS_KEY = "hm_pos_tabs";
 const newCart = (): Cart => ({ id: uuid(), lines: [], cartId: uuid(), discount: 0, note: "", customer: null, sellerId: null, charges: [] });
@@ -168,13 +170,19 @@ function Sell({ shift }: { shift: any }) {
   const [focusReq, setFocusReq] = useState<{ key: string; n: number } | null>(null); // hàng cân vừa chọn: focus ô khối lượng của dòng trong giỏ
   const [asking, setAsking] = useState<{ p: Product; unit?: string } | null>(null);
   const [checkout, setCheckout] = useState(false);
-  const [quickAdd, setQuickAdd] = useState(false), [cartPromo, setCartPromo] = useState<Preview | null>(null);
+  const [quickAdd, setQuickAdd] = useState(false), [quickCust, setQuickCust] = useState(false), [cartPromo, setCartPromo] = useState<Preview | null>(null);
   const [delivery, setDelivery] = useState(false); // B3: bán giao hàng tại quầy
   const [receipt, setReceipt] = useState<{ order: any; names: Record<number, string> } | null>(null);
   const [settings, setSettings] = useState(false);
   const [scanCfg, setScanCfg] = useState<ScannerSettings>(loadScannerSettings);
   const queue = useQueue();
   const totalRef = useRef(0);
+  // Điện thoại: thanh xanh của màn bán hàng thay thanh tiêu đề chung (như máy tính); màn thanh toán P3 vẫn dùng khung chung
+  useEffect(() => {
+    if (!mobile || checkout) return;
+    document.body.classList.add("pos-m-on");
+    return () => document.body.classList.remove("pos-m-on");
+  }, [mobile, checkout]);
 
   // A4: danh sách người bán; endpoint chưa có (404) hoặc lỗi → ẩn ô chọn, không gửi sellerId
   const sellers = useAsync(() => get("/pos/sellers", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => null), []);
@@ -205,16 +213,23 @@ function Sell({ shift }: { shift: any }) {
   };
   const keyApi = useRef({ addTab, gotoTab }); keyApi.current = { addTab, gotoTab };
 
+  const mobileRef = useRef(mobile); mobileRef.current = mobile;
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (document.querySelector(MODAL_OPEN)) return;
-      if (e.key === "F2") { e.preventDefault(); (document.querySelector("[data-pos-search]") as HTMLInputElement | null)?.focus(); }
-      else if (e.key === "F3") { e.preventDefault(); keyApi.current.addTab(); }
-      else if (e.key === "F4") { e.preventDefault(); setScan(true); }
-      else if (e.key === "F6") { e.preventDefault(); const el = document.querySelector("[data-pos-search]") as HTMLInputElement | null; el?.focus(); el?.select(); }
-      else if (e.key === "F8") { e.preventDefault(); const lb = [...document.querySelectorAll("label")].find((x) => x.textContent?.includes("Giảm giá cả đơn")); (lb && (document.getElementById(lb.htmlFor) ?? lb.querySelector("input")) as HTMLInputElement | null)?.focus(); }
+      const focusSearch = (sel: boolean) => { const el = document.querySelector("[data-pos-search]") as HTMLInputElement | null; el?.focus(); if (sel) el?.select(); };
+      if (e.key === "F1" || (e.key === "F3" && mobileRef.current)) { e.preventDefault(); keyApi.current.addTab(); }
+      else if (e.key === "F2" || (e.key === "F3" && !mobileRef.current)) { e.preventDefault(); focusSearch(false); }
+      else if (e.key === "F4") { e.preventDefault(); setPickCustomer(true); }
+      else if (e.key === "F7") { e.preventDefault(); setScan(true); }
+      else if (e.key === "F6") { e.preventDefault(); focusSearch(true); }
+      else if (e.key === "F8") { e.preventDefault(); (document.querySelector("[data-pos-discount]") as HTMLInputElement | null)?.focus(); }
       else if (e.key === "F10" && totalRef.current > 0) { e.preventDefault(); (document.querySelector('[data-testid="pos-delivery"]') as HTMLButtonElement | null)?.click(); }
-      else if (e.key === "F9" && totalRef.current > 0) { e.preventDefault(); setCheckout(true); }
+      else if (e.key === "F9" && totalRef.current > 0) {
+        e.preventDefault();
+        if (mobileRef.current) setCheckout(true);
+        else (document.querySelector('[data-testid="pos-pay"]:not(:disabled)') as HTMLButtonElement | null)?.click(); // máy tính: nút Thanh toán của panel (bị khoá khi chưa đủ tiền)
+      }
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); keyApi.current.gotoTab(Number(e.key) - 1); }
     };
     document.addEventListener("keydown", k);
@@ -413,30 +428,88 @@ function Sell({ shift }: { shift: any }) {
   // Điện thoại: thanh toán là màn P3 riêng (cùng useCheckout với hộp thoại máy tính); "Giao hàng" đóng màn này rồi mở form giao hàng
   if (mobile && checkout) return <MobileCheckout {...checkoutProps} onDelivery={() => { setCheckout(false); setDelivery(true); }} />;
 
+  const dialogs = (
+    <>
+      <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
+          {(() => {
+            const dl = shown.find((x) => x.key === discKey);
+            return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;
+          })()}
+          {(() => {
+            const wl = lines.find((x) => x.key === weighKey);
+            return wl ? <WeighDialog name={wl.product.name} unitPrice={unitPrice(wl.product, wl.unit)} initial={wl.qty} tareId={wl.tareId} tares={tare.data?.enabled ? tare.data.items : null} isOpen onApply={(g, t) => setLines((ls) => ls.map((x) => (x.key === wl.key ? { ...x, qty: g, tareId: t } : x)))} setOpen={(v) => { if (!v) setWeighKey(null); }} /> : null;
+          })()}
+      <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã sản phẩm"><Scanner onCode={onScan} continuous /><div className="hint" style={{ marginTop: 8 }}>Đã có {count} dòng trong giỏ.</div></Sheet>
+      <Sheet open={settings} onClose={() => setSettings(false)} title="Cài đặt quầy">
+        <div className="stack">
+          <label className="row" style={{ minHeight: 44, alignItems: "flex-start" }}>
+            <input type="checkbox" data-testid="pos-scanner-on" checked={scanCfg.on} onChange={(e) => changeScanCfg({ ...scanCfg, on: e.target.checked })} style={{ width: 22, height: 22, flex: "none", marginTop: 2 }} />
+            <span><b>Dùng máy quét mã vạch</b><span className="small muted"> USB / Bluetooth (loại gõ như bàn phím). Quét được ở mọi chỗ trên màn bán hàng, không cần bấm vào ô tìm.</span></span>
+          </label>
+          {scanCfg.on && <Select label="Sau khi quét" value={scanCfg.mode} onChange={(e) => changeScanCfg({ ...scanCfg, mode: e.target.value === "ask" ? "ask" : "add" })}><option value="add">Cộng 1 vào giỏ</option><option value="ask">Hỏi số lượng</option></Select>}
+          <div className="hint">Cài đặt lưu theo thiết bị này. Không có máy quét thì vẫn gõ tìm hoặc quét bằng camera (F4) như cũ.</div>
+        </div>
+      </Sheet>
+      {mobile && quickKey && (() => {
+        const ql = shown.find((x) => x.key === quickKey);
+        return ql ? <QuickWeightSheet l={ql} up={unitPrice(ql.product, ql.unit)} onQty={(n) => setLines((ls) => ls.map((x) => (x.key === quickKey ? { ...x, qty: n } : x)))} onRemove={() => { setLines((ls) => ls.filter((x) => x.key !== quickKey)); setQuickKey(null); }} onClose={() => setQuickKey(null)} /> : null;
+      })()}
+      {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
+      {checkout && !mobile && pview === "grid" && <CheckoutDialog {...checkoutProps} />}
+      {delivery && <PosDeliverySheet lines={lines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
+      {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
+      <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={q} initialTab="hang" onCustomer={() => {}} onProduct={() => { prods.reload(); setQ(""); }} />
+      {debtSheet && <PosDebtSheet onClose={() => setDebtSheet(false)} />}
+      {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
+      <QuickAddDialog isOpen={quickCust} setOpen={setQuickCust} initialTab="khach" onCustomer={(c) => { setCustomer(c); setQuickCust(false); }} onProduct={() => {}} />
+      {pickCustomer && <CustomerSheet onClose={() => setPickCustomer(false)} onPick={(c) => { setCustomer(c); setPickCustomer(false); }} />}
+      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
+        {receipt && <Receipt order={receipt.order} names={receipt.names} />}
+      </Sheet>
+    </>
+  );
+
+  if (!mobile) {
+    const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
+    const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
+    const api: DeskApi = {
+      userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
+      tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? shownTotal : cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
+      onTab: (id) => setActiveId(id), onAddTab: addTab, onCloseTab: closeTab,
+      mode: pview, onMode: chooseView,
+      q, setQ, products: prods.data ?? [], productsLoading: prods.loading, onAddProduct: (p) => add(p), onScanCode: (code) => { void hw.current(code); },
+      canNewProduct: can("products.write"), onNewProduct: () => setQuickAdd(true), canReturn: can("pos.return"), onQuickReturn: () => setQuickReturn(true), onDebt: () => setDebtSheet(true), onSettings: () => setSettings(true),
+      onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
+      queueCount: queue.length, onSync: () => syncQueue(true),
+      groups: groups.data ?? [], groupId, setGroupId,
+      lines: shown, setLines, unitPrice, factor, priceOf, tare: tare.data ?? null, tareOf,
+      onEnterWeight: backToSearch, onDiscountPct: setDiscKey, onWeigh: setWeighKey, onClear: reset,
+      note, onNote: setNote,
+      customer, onPickCustomer: () => setPickCustomer(true), onNewCustomer: () => setQuickCust(true), onClearCustomer: () => setCustomer(null),
+      sellers: sellerList, sellerValue: String(sellerId ?? auth.user?.id ?? ""), onSeller: (id) => setSellerId(id === auth.user?.id ? null : id),
+      pls, priceListValue: priceListId, onPriceList: setPriceListId,
+      subtotal, discount, onDiscount: setDiscount, charges, onOpenCharges: () => setChargeSheet(true), onRemoveCharge: (k) => setCharges((cs) => cs.filter((x) => x.key !== k)),
+      promo: { applied: promoRows, eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick },
+      checkoutProps, onPayDialog: () => setCheckout(true), onDelivery: () => setDelivery(true),
+    };
+    return <><PosDesk a={api} />{dialogs}</>;
+  }
+
   return (
-    <div className={"pos" + (view === "cart" ? " show-cart" : "")}>
-      <div className="pos-tabs" role="tablist" aria-label="Hoá đơn đang lập" data-testid="pos-tabs">
-        {tabs.map((t, i) => (
-          <div key={t.id} className={"pos-tab" + (t.id === tab.id ? " on" : "")}>
-            <button role="tab" aria-selected={t.id === tab.id} className="pos-tab-main" data-testid={`pos-tab-${i + 1}`} onClick={() => { setActiveId(t.id); setView("products"); }} title={`Ctrl+${i + 1}`}>
-              <span className="long">Hoá đơn {i + 1}</span><span className="short">HĐ {i + 1}</span>
-              {t.lines.length > 0 && <span className="pos-tab-n">{t.lines.length}</span>}
-            </button>
-            {(tabs.length > 1 || t.lines.length > 0) && <button className="pos-tab-x" aria-label={`Đóng hoá đơn ${i + 1}`} onClick={() => closeTab(t.id)}>×</button>}
-          </div>
-        ))}
-        <button className="pos-tab-add" aria-label="Thêm hoá đơn" title="Thêm hoá đơn (F3)" disabled={tabs.length >= MAX_TABS} data-testid="pos-tab-add" onClick={addTab}>+<span className="kbd-hint"> F3</span></button>
-      </div>
+    <div className={"pos pm" + (view === "cart" ? " show-cart" : "")}>
+      <MobileBar tabs={tabs.map((t) => ({ id: t.id, n: t.lines.length }))} tabId={tab.id} maxTabs={MAX_TABS}
+        onTab={(id) => { setActiveId(id); setView("products"); }} onAddTab={addTab} onCloseTab={closeTab}
+        q={q} setQ={setQ} onScan={() => setScan(true)}
+        onSearchKey={(e) => { const v = q.trim(); if (e.key === "Enter" && /^2\d{12}$/.test(v)) { e.preventDefault(); setQ(""); void hw.current(v); } }}
+        suggest={view === "cart" && dq.trim() && q.trim() ? { loading: prods.loading, items: prods.data ?? [], priceOf, onPick: (p) => { add(p); setQ(""); } } : null} />
       <div className="pos-products stack">
-        <div className="row pos-searchrow">
-          <div className="grow"><Input label="Tìm sản phẩm" type="search" data-pos-search value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { const v = q.trim(); if (e.key === "Enter" && /^2\d{12}$/.test(v)) { e.preventDefault(); setQ(""); void hw.current(v); } }} placeholder="Tên hoặc mã…  (F2)" /></div>
-          <div className="row pos-actions">
-            <Button variant="soft" style={{ alignSelf: "flex-end" }} onClick={() => setScan(true)}>Quét mã<span className="kbd-hint"> F4</span></Button>
-            {can("products.write") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
-            <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-debt-btn" title="Thu nợ khách lẻ" onClick={() => setDebtSheet(true)}>Thu nợ</Button>
-            {can("pos.return") && <Button variant="soft" style={{ alignSelf: "flex-end" }} data-testid="pos-quick-return-btn" title="Khách trả hàng không có hoá đơn" onClick={() => setQuickReturn(true)}>Trả hàng nhanh</Button>}
-            <Button variant="ghost" style={{ alignSelf: "flex-end" }} aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
-          </div>
+        <div className="pm-acts" role="group" aria-label="Thao tác quầy">
+            {can("products.write") && <Button variant="soft" size="sm" data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
+            <Button variant="soft" size="sm" data-testid="pos-debt-btn" title="Thu nợ khách lẻ" onClick={() => setDebtSheet(true)}>Thu nợ</Button>
+            {can("pos.return") && <Button variant="soft" size="sm" data-testid="pos-quick-return-btn" title="Khách trả hàng không có hoá đơn" onClick={() => setQuickReturn(true)}>Trả hàng nhanh</Button>}
+            <Button variant="soft" size="sm" data-testid="pos-cash-move" onClick={() => setMoveOpen(true)}>Thu/chi két</Button>
+            <Button variant="soft" size="sm" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
+            <Button variant="ghost" size="sm" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
         </div>
         <div className="pos-filter">
           {!!groups.data?.length && (
@@ -480,7 +553,7 @@ function Sell({ shift }: { shift: any }) {
 
       <div className="pos-cart">
         {mobile ? (
-          <MobileCart title={`Hoá đơn ${tabs.findIndex((t) => t.id === tab.id) + 1}`} lines={shown} unitPrice={(l) => unitPrice(l.product, l.unit)}
+          <MobileCart lines={shown} activeKey={quickKey ?? focusReq?.key ?? null} priceListName={pls?.current?.name ?? null} unitPrice={(l) => unitPrice(l.product, l.unit)}
             gross={(l) => Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)}
             overStock={(l) => l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli}
             tare={tare.data} customer={customer} onPickCustomer={() => setPickCustomer(true)} onClearCustomer={() => setCustomer(null)}
@@ -568,54 +641,13 @@ function Sell({ shift }: { shift: any }) {
           )}
         </Card>
         )}
-        <div className="row between" style={{ marginTop: 8 }}>
-          <span className="small muted">Ca #{shift.id} · mở {shift.openedAt ? new Date(shift.openedAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" }) : ""}</span>
-          <span className="row">
-            <Button size="sm" variant="ghost" data-testid="pos-cash-move" onClick={() => setMoveOpen(true)}>Thu/chi két</Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
-          </span>
-          <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
-          {(() => {
-            const dl = shown.find((x) => x.key === discKey);
-            return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;
-          })()}
-          {(() => {
-            const wl = lines.find((x) => x.key === weighKey);
-            return wl ? <WeighDialog name={wl.product.name} unitPrice={unitPrice(wl.product, wl.unit)} initial={wl.qty} tareId={wl.tareId} tares={tare.data?.enabled ? tare.data.items : null} isOpen onApply={(g, t) => setLines((ls) => ls.map((x) => (x.key === wl.key ? { ...x, qty: g, tareId: t } : x)))} setOpen={(v) => { if (!v) setWeighKey(null); }} /> : null;
-          })()}
-        </div>
       </div>
 
       {view === "products" && count > 0 && (
         <div className="floatbar only-mobile"><Button size="lg" block onClick={() => setView("cart")}>Xem giỏ ({count}) · {money(total)}</Button></div>
       )}
+      {dialogs}
 
-      <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã sản phẩm"><Scanner onCode={onScan} continuous /><div className="hint" style={{ marginTop: 8 }}>Đã có {count} dòng trong giỏ.</div></Sheet>
-      <Sheet open={settings} onClose={() => setSettings(false)} title="Cài đặt quầy">
-        <div className="stack">
-          <label className="row" style={{ minHeight: 44, alignItems: "flex-start" }}>
-            <input type="checkbox" data-testid="pos-scanner-on" checked={scanCfg.on} onChange={(e) => changeScanCfg({ ...scanCfg, on: e.target.checked })} style={{ width: 22, height: 22, flex: "none", marginTop: 2 }} />
-            <span><b>Dùng máy quét mã vạch</b><span className="small muted"> USB / Bluetooth (loại gõ như bàn phím). Quét được ở mọi chỗ trên màn bán hàng, không cần bấm vào ô tìm.</span></span>
-          </label>
-          {scanCfg.on && <Select label="Sau khi quét" value={scanCfg.mode} onChange={(e) => changeScanCfg({ ...scanCfg, mode: e.target.value === "ask" ? "ask" : "add" })}><option value="add">Cộng 1 vào giỏ</option><option value="ask">Hỏi số lượng</option></Select>}
-          <div className="hint">Cài đặt lưu theo thiết bị này. Không có máy quét thì vẫn gõ tìm hoặc quét bằng camera (F4) như cũ.</div>
-        </div>
-      </Sheet>
-      {mobile && quickKey && (() => {
-        const ql = shown.find((x) => x.key === quickKey);
-        return ql ? <QuickWeightSheet l={ql} up={unitPrice(ql.product, ql.unit)} onQty={(n) => setLines((ls) => ls.map((x) => (x.key === quickKey ? { ...x, qty: n } : x)))} onRemove={() => { setLines((ls) => ls.filter((x) => x.key !== quickKey)); setQuickKey(null); }} onClose={() => setQuickKey(null)} /> : null;
-      })()}
-      {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
-      {checkout && !mobile && <CheckoutDialog {...checkoutProps} />}
-      {delivery && <PosDeliverySheet lines={lines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
-      {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
-      <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={q} initialTab="hang" onCustomer={() => {}} onProduct={() => { prods.reload(); setQ(""); }} />
-      {debtSheet && <PosDebtSheet onClose={() => setDebtSheet(false)} />}
-      {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
-      {pickCustomer && <CustomerSheet onClose={() => setPickCustomer(false)} onPick={(c) => { setCustomer(c); setPickCustomer(false); }} />}
-      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
-        {receipt && <Receipt order={receipt.order} names={receipt.names} />}
-      </Sheet>
     </div>
   );
 }

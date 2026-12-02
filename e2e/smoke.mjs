@@ -367,6 +367,8 @@ try {
   await d.page.getByLabel("Tiền đầu ca (₫)").fill("0");
   await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await d.page.getByLabel("Tìm sản phẩm").waitFor();
+  // màn Bán nhanh (máy tính): gõ vào ô tìm rồi chọn gợi ý thả xuống
+  await d.page.getByLabel("Tìm sản phẩm").fill("Táo Envy");
   await d.page.getByRole("button", { name: "Thêm Táo Envy" }).click();
   // hàng cân vào giỏ ngay, ô khối lượng của dòng được focus sẵn: gõ số cân rồi Enter → quay về ô tìm
   const wIn = d.page.getByRole("textbox", { name: "Số lượng Táo Envy" });
@@ -376,16 +378,17 @@ try {
   await shot(d.page, "pos-can-d.png");
   await wIn.press("Enter");
   assert(await d.page.getByLabel("Tìm sản phẩm").evaluate((el) => el === document.activeElement), "Enter ở ô khối lượng → focus về ô tìm");
+  await d.page.getByLabel("Tìm sản phẩm").fill("Dưa lưới");
   await d.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await d.page.getByLabel("Giảm giá dòng Dưa lưới Đài Loan").fill(String(Math.round(dua.price * 0.6)));
   const total2 = Math.round(tao.price * 2) + dua.price - Math.round(dua.price * 0.6);
-  await d.page.waitForFunction(() => document.querySelectorAll(".pos-cart .cartline").length === 2);
+  await d.page.waitForFunction(() => document.querySelectorAll(".pk-row").length === 2);
   await d.page.waitForTimeout(150);
   await shot(d.page, "pos-d.png");
-  await d.page.getByRole("button", { name: /^Thanh toán/ }).click();
+  // máy tính: panel thanh toán luôn hiện bên phải; bị chặn cần duyệt → hộp "Cần quản lý duyệt" có nút Thử lại
   allow(409, /\/pos\/orders$/, "giảm giá vượt ngưỡng cần duyệt");
-  const sheet2 = d.page.getByRole("dialog", { name: "Thanh toán" });
-  await sheet2.getByRole("button", { name: /^Hoàn tất/ }).click();
+  await d.page.getByTestId("pos-pay").click();
+  const sheet2 = d.page.getByRole("dialog", { name: "Cần quản lý duyệt" });
   await sheet2.getByText("Cần quản lý duyệt").first().waitFor();
   const apprId = parseInt((await sheet2.getByText(/Mã yêu cầu duyệt/).innerText()).match(/#(\d+)/)[1], 10);
   assert(apprId > 0, `UI nhận approvalId=${apprId} từ 409 approval_required`);

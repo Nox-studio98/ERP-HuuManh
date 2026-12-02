@@ -1,0 +1,571 @@
+// Màn Bán hàng trên máy tính, bố cục kiểu KiotViet (bản thiết kế đã duyệt): thanh xanh trên (tìm hàng, tab hoá đơn, ca),
+// bảng giỏ giữa + panel thanh toán luôn hiện bên phải (Bán nhanh) hoặc giỏ + lưới ô hàng (Bán thường), thanh chế độ dưới.
+// Nghiệp vụ (tiền, kho, KM, điểm, ghi nợ, QR, PIN) KHÔNG nằm ở đây: dùng lại useCheckout + dữ liệu của Sell (Pos.tsx).
+// Co giãn theo bề rộng khung chứa (container query): sidebar mở/thu → màn tự gọn lại.
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button as AxButton } from "@astryxdesign/core/Button";
+import { TextArea as AxTextArea } from "@astryxdesign/core/TextArea";
+import { VStack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { Spinner } from "../../components/ui";
+import { fmtDateTime, money, parseDec, qtyText, unitLabel } from "../../format";
+import { Dlg, MoneyField } from "./kit";
+import { ROWS, QrLine, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
+import { PinApprovalPanel } from "./PinApproval";
+import { reasonText } from "../d4/voucher-text";
+import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
+import type { Product, Line, Unit } from "../Pos";
+import "../../styles/pos-desk.css";
+
+type Tab = { id: string; n: number; total: number };
+type Seller = { id: number; name: string };
+type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
+
+export type DeskApi = {
+  // đầu trang
+  userName: string; shiftId: number; shiftOpenedAt?: string | null;
+  tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
+  mode: "list" | "grid"; onMode: (m: "list" | "grid") => void;
+  q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
+  canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
+  queueCount: number; onSync: () => void;
+  groups: { id: number; name: string }[]; groupId: number; setGroupId: (n: number) => void;
+  // giỏ
+  lines: Line[]; setLines: (u: Line[] | ((l: Line[]) => Line[])) => void; unitPrice: (p: Product, unit: string) => number; factor: (p: Product, unit: string) => number; priceOf: (p: Product) => number;
+  tare: { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] } | null; tareOf: (l: Line) => number;
+  onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void;
+  note: string; onNote: (v: string) => void;
+  // khách, người bán, bảng giá
+  customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
+  sellers: Seller[] | null; sellerValue: string; onSeller: (id: number) => void; pls: PriceLists; priceListValue: number | null; onPriceList: (id: number | null) => void;
+  // tiền
+  subtotal: number; discount: number; onDiscount: (n: number) => void; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
+  promo: { applied: { description: string; amount: number }[]; eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
+  checkoutProps: CheckoutProps; onPayDialog: () => void; onDelivery: () => void;
+};
+
+const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+const IcSearch = () => <Svg size={16}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Svg>;
+const IcScan = () => <Svg size={20}><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8" /></Svg>;
+const IcTrash = () => <Svg size={16}><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></Svg>;
+const IcUser = () => <Svg size={16}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;
+const IcReturn = () => <Svg size={20}><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></Svg>;
+const IcPrint = () => <Svg size={20}><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z" /></Svg>;
+const IcCoins = () => <Svg size={20}><circle cx="9" cy="9" r="6" /><path d="M15 9.5A6 6 0 1 1 9.5 15" /></Svg>;
+const IcGear = () => <Svg size={20}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></Svg>;
+const IcGift = () => <Svg size={16}><path d="M20 12v9H4v-9M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></Svg>;
+const IcPencil = () => <Svg size={16}><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></Svg>;
+
+/** Bấm ra ngoài thì đóng (menu nhỏ, gợi ý thả xuống). */
+function useOutside<T extends HTMLElement>(open: boolean, close: () => void) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
+    document.addEventListener("mousedown", f);
+    return () => document.removeEventListener("mousedown", f);
+  }, [open]); // eslint-disable-line
+  return ref;
+}
+
+const nowLabel = () => fmtDateTime(new Date().toISOString());
+function useClock() {
+  const [t, setT] = useState(nowLabel);
+  useEffect(() => { const i = setInterval(() => setT(nowLabel()), 20000); return () => clearInterval(i); }, []);
+  return t;
+}
+
+const weightOf = (l: Line, f: (p: Product, u: string) => number) => (f(l.product, l.unit) * l.qty) / 1000; // khối lượng quy ra đơn vị chính
+
+/* ============================================================== thanh trên */
+function SearchBox({ a }: { a: DeskApi }) {
+  const [open, setOpen] = useState(false), [hi, setHi] = useState(0);
+  const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  const v = a.q.trim();
+  const list = useMemo(() => a.products.slice(0, 8), [a.products]);
+  useEffect(() => setHi(0), [a.q]);
+  const pick = (p: Product) => { a.onAddProduct(p); a.setQ(""); setOpen(false); };
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") { setOpen(false); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi((h) => Math.min(list.length - 1, h + 1)); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); return; }
+    if (e.key !== "Enter" || !v) return;
+    e.preventDefault();
+    if (/^2\d{12}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; } // tem cân EAN-13
+    const exact = a.products.find((p) => p.sku?.toLowerCase() === v.toLowerCase() || p.barcode === v || p.units?.some((u: Unit) => u.barcode === v));
+    // Gõ/quét mã vạch vào ô tìm rồi Enter mà danh sách chưa có hàng khớp đúng mã (mã vạch đơn vị quy đổi, kết quả tìm chưa về):
+    // tra mã ở máy chủ như máy quét, không chọn nhầm dòng gợi ý đầu tiên
+    if (!exact && /^\d{8,14}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; }
+    const p = exact ?? (a.products.length === 1 ? a.products[0] : list[hi]);
+    if (p) pick(p);
+  };
+  return (
+    <div className="pk-search" ref={ref}>
+      <label className="pk-searchbox"><IcSearch />
+        <input data-pos-search aria-label="Tìm sản phẩm" autoComplete="off" placeholder="Tìm hàng hoá (F3) – mã, tên, mã vạch" value={a.q}
+          onChange={(e) => { a.setQ(e.target.value); setOpen(true); }} onFocus={() => v && setOpen(true)} onKeyDown={onKey} />
+      </label>
+      {open && v && (
+        <div className="pk-suggest" aria-label="Gợi ý hàng hoá" onMouseDown={(e) => e.preventDefault()}>
+          {a.productsLoading && !list.length ? <div className="pk-suggest-empty">Đang tìm…</div> : null}
+          {!a.productsLoading && !list.length ? <div className="pk-suggest-empty">Không thấy hàng “{v}”.</div> : null}
+          {list.map((p, i) => (
+            <button key={p.id} type="button" aria-current={i === hi} className={"pk-sug" + (i === hi ? " on" : "")} aria-label={`Thêm ${p.name}`} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}>
+              <span className="pk-sug-sku">{p.sku}</span>
+              <span className="pk-sug-name">{p.name}</span>
+              <span className="pk-sug-meta">{p.kind === "service" ? "dịch vụ" : p.availableMilli != null ? `tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
+              <b className="pk-sug-price">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</b>
+            </button>
+          ))}
+          {a.canNewProduct && (
+            <button type="button" className="pk-sug add" data-testid="pos-quick-product" onClick={() => { setOpen(false); a.onNewProduct(); }}>+ Thêm mới hàng hoá{v ? ` “${v}”` : ""}</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShiftChip({ a }: { a: DeskApi }) {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  const t = a.shiftOpenedAt ? new Date(a.shiftOpenedAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <div className="pk-menu-wrap" ref={ref}>
+      <button type="button" className="pk-chip" aria-haspopup="menu" aria-expanded={open} data-testid="pos-shift-chip" onClick={() => setOpen((o) => !o)}>Ca #{a.shiftId}{t ? <span className="pk-chip-t"> · mở {t}</span> : null} ▾</button>
+      {open && (
+        <div className="pk-menu" role="menu">
+          <button role="menuitem" type="button" data-testid="pos-cash-move" onClick={() => { setOpen(false); a.onCashMove(); }}>Thu/chi két</button>
+          <button role="menuitem" type="button" onClick={() => { setOpen(false); a.onShiftClose(); }}>Chốt ca</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TopBar({ a }: { a: DeskApi }) {
+  return (
+    <header className="pk-top">
+      <SearchBox a={a} />
+      <button type="button" className="pk-ibtn lite pk-scanbtn" aria-label="Quét mã" title="Quét mã bằng camera (F7)" onClick={a.onScan}><IcScan /></button>
+      <div className="pk-tabs" role="tablist" aria-label="Hoá đơn đang lập" data-testid="pos-tabs">
+        {a.tabs.map((t, i) => {
+          const on = t.id === a.tabId;
+          return (
+            <div key={t.id} className={"pk-tab" + (on ? " on" : "")}>
+              <button role="tab" type="button" aria-selected={on} className="pk-tab-main" data-testid={`pos-tab-${i + 1}`} title={`Ctrl+${i + 1}`} onClick={() => a.onTab(t.id)}>
+                <span className="pk-tab-name"><span className="long">Hoá đơn {i + 1}</span><span className="short">HĐ {i + 1}</span></span>
+                {t.n > 0 && <span className="pos-tab-n pk-tab-n">{t.n}</span>}
+                {t.total > 0 && <span className="pk-tab-total">{money(t.total).replace(/\s?₫$/, "")}</span>}
+              </button>
+              {(a.tabs.length > 1 || t.n > 0) && <button type="button" className="pk-tab-x" aria-label={`Đóng hoá đơn ${i + 1}`} onClick={() => a.onCloseTab(t.id)}>×</button>}
+            </div>
+          );
+        })}
+        <button type="button" className="pk-tab-add" aria-label="Thêm hoá đơn" title="Thêm hoá đơn (F1)" disabled={a.tabs.length >= a.maxTabs} data-testid="pos-tab-add" onClick={a.onAddTab}>+</button>
+      </div>
+      <span className="pk-grow" />
+      <div className="pk-top-end">
+        {a.canReturn && <button type="button" className="pk-ibtn lite" aria-label="Trả hàng nhanh" title="Trả hàng nhanh (khách trả hàng không có hoá đơn)" data-testid="pos-quick-return-btn" onClick={a.onQuickReturn}><IcReturn /></button>}
+        <button type="button" className="pk-ibtn lite" aria-label="Xem hoá đơn, in lại" title="Xem hoá đơn / in lại" onClick={a.onOrders}><IcPrint /></button>
+        <button type="button" className="pk-ibtn lite" aria-label="Thu nợ khách lẻ" title="Thu nợ khách lẻ" data-testid="pos-debt-btn" onClick={a.onDebt}><IcCoins /></button>
+        <button type="button" className="pk-ibtn lite" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={a.onSettings}><IcGear /></button>
+        <ShiftChip a={a} />
+        <span className="pk-user" title="Thu ngân">{a.userName}</span>
+      </div>
+    </header>
+  );
+}
+
+/* ============================================================== bảng giỏ */
+/** Ô số lượng: gõ số (cân: thập phân), ↑/↓ chỉnh theo bước, Enter (hàng cân) quay về ô tìm. */
+function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; label: string; step: number; decimal: boolean; onChange: (n: number) => void; onEnter?: () => void }) {
+  const [txt, setTxt] = useState(String(l.qty).replace(".", ","));
+  useEffect(() => { if (parseDec(txt) !== l.qty) setTxt(String(l.qty).replace(".", ",")); }, [l.qty]); // eslint-disable-line
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return (
+    <input className="pk-qty" aria-label={label} data-qty-key={l.key} inputMode={decimal ? "decimal" : "numeric"} value={txt}
+      onFocus={(e) => e.target.select()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); onChange(round(l.qty + step)); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); onChange(Math.max(0, round(l.qty - step))); }
+      }}
+      onChange={(e) => { setTxt(e.target.value); const v = parseDec(e.target.value); onChange(decimal ? Math.max(0, v) : Math.max(0, Math.floor(v))); }} />
+  );
+}
+
+function LineMenu({ a, l }: { a: DeskApi; l: Line }) {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  const w = !!l.product.sellByWeight;
+  const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
+  return (
+    <div className="pk-menu-wrap" ref={ref}>
+      <button type="button" className="pk-icon" aria-label={`Tuỳ chọn ${l.product.name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>⋮</button>
+      {open && (
+        <div className="pk-menu right" role="menu">
+          <button role="menuitem" type="button" data-testid="pos-disc-pct" onClick={() => { setOpen(false); a.onDiscountPct(l.key); }}>Giảm giá theo % + lý do</button>
+          {w && <button role="menuitem" type="button" data-testid="pos-weigh" onClick={() => { setOpen(false); a.onWeigh(l.key); }}>Cân (nhập khối lượng)</button>}
+          {w && a.tare?.enabled && (
+            <label className="pk-menu-field">Trừ bì
+              <select aria-label={`Trừ bì ${l.product.name}`} value={l.tareId ?? ""} onChange={(e) => patch({ tareId: e.target.value ? Number(e.target.value) : undefined })}>
+                <option value="">Không trừ bì</option>{a.tare.items.map((t) => <option key={t.id} value={t.id}>{t.name} −{t.tareMilli}g</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
+  const count = a.lines.length;
+  const kg = a.lines.reduce((s, l) => (l.product.sellByWeight ? s + weightOf(l, a.factor) : s), 0);
+  return (
+    <section className="pk-cartbox" aria-label="Giỏ hàng">
+      <div className="pk-thead" role="row">
+        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span><span className="r">Giảm giá</span><span className="r">Thành tiền</span><span />
+      </div>
+      <div className="pk-rows">
+        {!count && <div className="pk-empty"><b>Giỏ hàng trống</b><span>Gõ tên hoặc mã vào ô tìm (F3), hoặc quét mã vạch để thêm hàng.</span></div>}
+        {a.lines.map((l, i) => {
+          const up = a.unitPrice(l.product, l.unit);
+          const net = Math.round(Math.max(0.001, l.qty - a.tareOf(l) / 1000) * up);
+          const opts = [l.product.baseUnit, ...(l.product.units ?? []).map((u: Unit) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
+          const over = l.product.availableMilli != null && l.qty * a.factor(l.product, l.unit) > l.product.availableMilli;
+          const w = !!l.product.sellByWeight;
+          const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
+          return (
+            <div className="pk-row" key={l.key}>
+              <span className="pk-no">{i + 1}</span>
+              <button type="button" className="pk-icon danger" aria-label={`Xoá ${l.product.name}`} onClick={() => a.setLines((ls) => ls.filter((x) => x.key !== l.key))}><IcTrash /></button>
+              <span className="pk-sku c-sku">{l.product.sku}</span>
+              <div className="pk-name">
+                <b>{l.product.name}</b>
+                <span className="pk-sub">
+                  <span className="c-sku-in">{l.product.sku}</span>
+                  <span className="pk-subprice">{money(up).replace(/\s?₫$/, "")}/{unitLabel(l.unit)}</span>
+                  {over && <span className="pk-warn">vượt tồn</span>}
+                  {w && a.tareOf(l) > 0 && <span className="pk-warn soft">trừ bì {a.tareOf(l)}g</span>}
+                  <input className="pk-note" maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="+ ghi chú" value={l.note ?? ""} onChange={(e) => patch({ note: e.target.value })} />
+                </span>
+              </div>
+              <div className="pk-qtycell c-qty">
+                <QtyCell l={l} label={`Số lượng ${l.product.name}`} step={w ? 0.1 : 1} decimal={w} onEnter={w ? a.onEnterWeight : undefined} onChange={(n) => patch({ qty: n })} />
+                {opts.length > 1
+                  ? <select className="pk-unit" aria-label="Đơn vị" value={l.unit} onChange={(e) => patch({ unit: e.target.value })}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
+                  : <span className="pk-unit-t">{unitLabel(l.unit)}</span>}
+              </div>
+              <span className="pk-price num">{money(up).replace(/\s?₫$/, "")}</span>
+              <span className="pk-disc">
+                <input className={"pk-discin" + (l.discount ? " has" : "")} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
+                  value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""}
+                  onChange={(e) => patch({ discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) })} />
+                <button type="button" className="pk-pct" aria-label={`Giảm % ${l.product.name}`} title="Giảm theo % + lý do" onClick={() => a.onDiscountPct(l.key)}>%</button>
+              </span>
+              <b className="pk-total money">{money(net - l.discount).replace(/\s?₫$/, "")}</b>
+              <LineMenu a={a} l={l} />
+            </div>
+          );
+        })}
+        {children}
+      </div>
+      <div className="pk-cartfoot">
+        <label className="pk-notebox"><IcPencil />
+          <input aria-label="Ghi chú đơn hàng" placeholder="Ghi chú đơn hàng" maxLength={300} value={a.note} onChange={(e) => a.onNote(e.target.value)} />
+        </label>
+        <span className="pk-count">{count} dòng{kg > 0 ? ` · ${kg.toLocaleString("vi-VN", { maximumFractionDigits: 3 })} kg` : ""}</span>
+        {count > 0 && <button type="button" className="pk-link" onClick={a.onClear}>Xoá giỏ</button>}
+      </div>
+    </section>
+  );
+}
+
+/** Dải khuyến mãi hoá đơn + gợi ý "mua thêm…" (số liệu từ xem trước ở máy chủ). */
+function PromoStrip({ a }: { a: DeskApi }) {
+  const [pick, setPick] = useState(false);
+  const { applied, eligible, hints, pickedId, onPick } = a.promo;
+  const hs = (hints ?? []).slice(0, 2);
+  const canPick = (eligible?.length ?? 0) > 1 || pickedId != null;
+  if (!applied.length && !hs.length && !canPick) return null;
+  return (
+    <div className="pk-promo" data-testid="pos-promo-panel">
+      {applied.map((d, i) => <div key={i} className="pk-promo-row" data-testid="pos-cart-promo"><IcGift /><span>Khuyến mãi hoá đơn: <b>{d.description}</b> (−{money(d.amount)})</span></div>)}
+      {hs.map((h) => <div key={h.promotionId} className="pk-promo-row hint" data-testid="pos-promo-hint"><IcGift /><span>{hintText(h)}</span></div>)}
+      {canPick && (
+        <div className="pk-promo-row"><span>{pickedId != null ? "Đang chọn khuyến mãi tay" : `${eligible!.length} khuyến mãi đủ điều kiện`}</span>
+          <button type="button" className="pk-link" data-testid="pos-promo-pick" onClick={() => setPick(true)}>{pickedId != null ? "Đổi" : "Chọn khuyến mãi"}</button></div>
+      )}
+      {pick && <PromoPickDialog eligible={eligible ?? []} pickedId={pickedId} onPick={onPick} onClose={() => setPick(false)} />}
+    </div>
+  );
+}
+
+/* ============================================================== panel phải */
+const METHOD_OPTS = [
+  { k: "cash", label: "Tiền mặt" }, { k: "qr", label: "Chuyển khoản / QR" }, { k: "card", label: "Thẻ" }, { k: "ewallet", label: "Ví" }, { k: "credit", label: "Ghi nợ" },
+] as const;
+type MethodKey = (typeof METHOD_OPTS)[number]["k"];
+
+export function PosPanel({ a }: { a: DeskApi }) {
+  const c = useCheckout(a.checkoutProps);
+  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
+  const clock = useClock();
+  const [method, setMethod] = useState<MethodKey>("cash");
+  const [split, setSplit] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const { customer } = a;
+  const rowOf = (m: MethodKey) => (m === "qr" ? (sepayPos ? "qr" : "transfer") : m === "credit" ? "cash" : m);
+  const mainRow = rowOf(method);
+  const mainLabel = ROWS.find((r) => r.m === mainRow)?.label ?? "Tiền mặt";
+  // Ghi nợ không còn khả dụng (đổi khách, tắt cài đặt) → về tiền mặt
+  useEffect(() => { if (method === "credit" && !creditCard) pickMethod("cash"); }, [creditCard]); // eslint-disable-line
+  // Tổng đổi (thêm hàng, giảm giá…) khi đang chọn phương thức không phải tiền mặt: số tiền theo kịp
+  useEffect(() => { if (!split && (method === "qr" || method === "card" || method === "ewallet")) setAmt({ [mainRow]: Math.max(0, need) }); }, [need, method, split]); // eslint-disable-line
+  function pickMethod(m: MethodKey) {
+    setMethod(m); setQr(undefined);
+    if (m === "cash") { setCredit(0); setTouched(false); return; }
+    if (m === "credit") { setTouched(true); setAmt({}); setCredit(total); return; }
+    setCredit(0); setTouched(true); setAmt({ [rowOf(m)]: Math.max(0, total) });
+  }
+  const resetTo = (m: MethodKey) => { setSplit(false); pickMethod(m); };
+  const payBlocked = !(valid || (qrPending && paid >= need && (over === 0 || cash >= over) && creditOk)) || total <= 0 || busy;
+  const payLabel = creditAmt > 0 ? "Ghi nợ & thanh toán" : "Thanh toán";
+  const pay = () => { if (qrPending) setQrOpen(true); else void submit(); };
+  const redeemOn = redeem > 0;
+  const maxRedeem = Math.min(maxByBalance, Math.floor((Math.max(0, localTotal - chargesTotal - (promoOnly.reduce((s, d) => s + d.amount, 0) + (voucherDiscount?.amount ?? 0))) * 0.5) / (pointVal || 1)));
+  const vnd = (n: number) => money(n).replace(/\s?₫$/, "");
+  const cust = customer;
+  return (
+    <aside className="pk-panel" data-testid="pos-panel" aria-label="Thanh toán">
+      <div className="pk-who">
+        {a.sellers && a.sellers.length > 0 ? (
+          <label>Người bán: <select data-testid="pos-seller" aria-label="Người bán" value={a.sellerValue} onChange={(e) => a.onSeller(Number(e.target.value))}>
+            {a.sellers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        ) : <span>Người bán: <b>{a.userName}</b></span>}
+        {a.pls && a.pls.items.length > 1 ? (
+          <label>Bảng giá: <select data-testid="pos-pricelist" aria-label="Bảng giá" value={String(a.priceListValue ?? "")} onChange={(e) => a.onPriceList(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">{`Tự động${a.pls.current ? ` (${a.pls.current.name})` : ""}`}</option>
+            {a.pls.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        ) : a.pls?.current ? <span>Bảng giá: <b>{a.pls.current.name}</b></span> : null}
+        <span className="pk-clock">{clock}</span>
+      </div>
+
+      <div className="pk-cust" data-testid="pos-customer">
+        <button type="button" className={"pk-custbtn" + (cust ? " has" : "")} aria-label={cust ? "Đổi khách" : "Gắn khách hàng"} onClick={a.onPickCustomer}>
+          <IcUser />{cust ? <><b>{cust.name}</b>{cust.phone ? <span className="pk-cust-ph">{cust.phone}</span> : null}</> : <span className="ph">Tìm khách hàng (F4)</span>}
+        </button>
+        {cust && <button type="button" className="pk-ibtn dark" aria-label="Bỏ khách" onClick={a.onClearCustomer}>×</button>}
+        <button type="button" className="pk-ibtn box" aria-label="Thêm khách mới" title="Thêm khách mới" onClick={a.onNewCustomer}>+</button>
+      </div>
+      {cust && (
+        <div className="pk-chips">
+          {cust.code ? <span className="pk-pill ok">{cust.code}{cust.groupName ? ` · ${cust.groupName}` : ""}</span> : cust.groupName ? <span className="pk-pill ok">{cust.groupName}</span> : null}
+          {loy.data?.enabled && <span className="pk-pill warn" data-testid="pos-points-chip">{(loy.data.points ?? 0).toLocaleString("vi-VN")} điểm</span>}
+          {debts.data && <span className="pk-pill">Nợ {money(debts.data.outstanding ?? 0)}{limit > 0 ? ` / hạn mức ${money(limit)}` : ""}</span>}
+        </div>
+      )}
+
+      {promoErr ? <Banner status="error" title={promoErr} /> : null}
+      {stockErr ? <Banner status="error" title={`${stockErr}. Hãy giảm số lượng hoặc bỏ mặt hàng.`} /> : null}
+      {needReason ? (
+        <VStack gap={2}>
+          <Banner status="warning" title="Đơn bán dưới giá vốn hoặc giảm giá vượt ngưỡng" description="Bạn có quyền tự duyệt nhưng phải ghi lý do (lưu vào nhật ký)." />
+          <AxTextArea label="Lý do (bắt buộc)" value={overrideReason} onChange={setOverrideReason} rows={2} />
+        </VStack>
+      ) : null}
+
+      <div className="pk-sums">
+        <div className="pk-line"><span>Tổng tiền hàng <span className="pk-dim">({a.lines.length})</span></span><b className="num" data-testid="pos-subtotal">{vnd(a.subtotal)}</b></div>
+        <div className="pk-line"><label htmlFor="pk-disc">Giảm giá (F8)</label>
+          <input id="pk-disc" data-pos-discount className="pk-uline" inputMode="numeric" aria-label="Giảm giá cả đơn (₫)" placeholder="0" value={a.discount ? new Intl.NumberFormat("vi-VN").format(a.discount) : ""} onChange={(e) => a.onDiscount(parseInt(e.target.value.replace(/\D/g, "") || "0", 10))} /></div>
+        {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
+        {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
+        {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
+        <div className="pk-line" data-testid="pos-charges"><span>Thu khác</span>
+          <button type="button" className="pk-uline btn" data-testid="pos-add-charge" onClick={a.onOpenCharges}>{chargesTotal ? vnd(chargesTotal) : "0"}</button></div>
+        {a.charges.map((ch) => <div key={ch.key} className="pk-line sub" data-testid="pos-charge-row"><span>{ch.name} <button type="button" className="pk-x" aria-label={`Bỏ ${ch.name}`} onClick={() => a.onRemoveCharge(ch.key)}>×</button></span><span className="num">+{vnd(ch.amount)}</span></div>)}
+        <div className="pk-line"><label htmlFor="pk-voucher">Mã voucher</label>
+          <span className="pk-voucher">
+            <input id="pk-voucher" className="pk-uline" aria-label="Mã voucher" autoCapitalize="characters" placeholder="Nhập mã" value={voucherIn} onChange={(e) => setVoucherIn(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === "Enter" && voucherIn.trim()) setVoucher(voucherIn.trim()); }} />
+            {voucher ? <button type="button" className="pk-link" onClick={() => { setVoucher(""); setVoucherIn(""); }}>Bỏ</button> : voucherIn.trim() ? <button type="button" className="pk-link" onClick={() => setVoucher(voucherIn.trim())}>Áp mã</button> : null}
+          </span></div>
+        {voucherApplied && <div className="pk-hint acc">Đã áp dụng voucher {voucher}.</div>}
+        {voucherRejected && <div className="pk-hint err">{`Voucher ${voucher} không áp dụng: ${reasonText(voucherRejected.reason)}.`}</div>}
+        <div className="pk-line big"><b>Khách cần trả</b><b className="grand num" data-testid="pos-total">{vnd(total)}</b></div>
+        {cust && loy.data?.enabled && maxRedeem > 0 && (
+          <div className="pk-line" data-testid="pos-points"><span>Điểm <span className="acc">({maxRedeem.toLocaleString("vi-VN")} = {vnd(maxRedeem * pointVal)} ₫)</span></span>
+            <Switch label="Dùng điểm" isLabelHidden size="sm" value={redeemOn} onChange={(on) => setRedeem(on ? maxRedeem : 0)} /></div>
+        )}
+        {cust && loy.data && !loy.data.enabled && <div className="pk-hint">Chương trình tích điểm đang tắt.</div>}
+      </div>
+
+      <div className="pk-pay-box">
+        <div className="pk-line"><b>Khách thanh toán</b>
+          <MoneyField label={`Số tiền (${mainLabel})`} isLabelHidden value={amt[mainRow] ?? 0} onChange={(n) => { set(mainRow, n); if (method === "credit") setCredit(Math.max(0, total - (paid - (amt[mainRow] ?? 0) + n))); }} width={148} onEnter={() => { if (!payBlocked) pay(); }} /></div>
+        <div className="pk-methods" role="radiogroup" aria-label="Phương thức thanh toán">
+          {METHOD_OPTS.filter((m) => m.k !== "credit" || creditCard).map((m) => (
+            <button key={m.k} type="button" role="radio" aria-checked={method === m.k && !split} className={"pk-radio" + (method === m.k ? " on" : "")} data-testid={`pos-method-${m.k}`} onClick={() => resetTo(m.k)}><i />{m.label}</button>
+          ))}
+        </div>
+        {method === "cash" && quick.length > 0 && (
+          <div className="pk-denoms">
+            {quick.map((v, i) => <button key={v} type="button" className={"pk-denom" + (cash === v ? " on" : "")} onClick={() => set("cash", v)}>{i === 0 ? "Vừa đủ" : vnd(v)}</button>)}
+          </div>
+        )}
+        {method === "qr" && sepayPos && <div className="pk-hint">{qr?.status === "paid" && qr.amount === qrAmt ? "Đã nhận tiền qua mã QR." : "Bấm Thanh toán để hiện mã VietQR cho khách quét."}</div>}
+        {creditCard && method === "credit" && (
+          <div className="pk-credit" data-testid="pos-credit">
+            <div className="pk-hint">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}{debts.data.outstanding > 0 ? ` · đang nợ ${money(debts.data.outstanding)}` : ""}</div>
+            <div className="pk-line"><span>Ghi nợ (₫)</span>
+              <input className="pk-uline" inputMode="numeric" aria-label="Ghi nợ (₫)" placeholder="0" value={credit ? new Intl.NumberFormat("vi-VN").format(credit) : ""} onChange={(e) => setCredit(Math.max(0, Math.min(total, parseInt(e.target.value.replace(/\D/g, "") || "0", 10))))} /></div>
+            <div className="pk-btnrow">
+              <span data-testid="pos-credit-all"><button type="button" className="pk-mini" onClick={() => setCredit(total)}>Nợ toàn bộ</button></span>
+              <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>
+              {credit > 0 && <button type="button" className="pk-mini ghost" onClick={() => setCredit(0)}>Bỏ ghi nợ</button>}
+            </div>
+            {credit > 0 && limit <= 0 && <Banner status="error" title="Khách chưa được đặt hạn mức nợ" description="Nhờ quản lý đặt ở màn Khách lẻ." />}
+            {credit > avail && limit > 0 && <Banner status="warning" title={`Vượt hạn mức nợ (còn được nợ ${money(avail)}) — cần quản lý duyệt.`} />}
+            {credit > (cc.data?.approvalVnd ?? Infinity) && !cc.data?.canOverride && <div className="pk-hint">Ghi nợ trên {money(cc.data.approvalVnd)} cần quản lý duyệt.</div>}
+          </div>
+        )}
+        {creditAmt > 0 && <div className="pk-line sub" data-testid="pos-credit-row"><span>Ghi nợ</span><span className="num">{vnd(creditAmt)}</span></div>}
+        <button type="button" className="pk-link split" aria-expanded={split} onClick={() => setSplit((s) => !s)}>{split ? "Thu gọn" : "Chia nhiều phương thức"}</button>
+        {split && (
+          <div className="pk-split">
+            {ROWS.filter((r) => r.m !== mainRow).map((r) => (
+              <div key={r.m} className="pk-line"><span>{r.label}</span>
+                <span className="pk-splitin">
+                  {remaining > 0 && <button type="button" className="pk-link" aria-label={`Điền phần còn thiếu vào ${r.label}`} onClick={() => set(r.m, (amt[r.m] ?? 0) + remaining)}>Điền thiếu</button>}
+                  <MoneyField label={`Số tiền (${r.label})`} isLabelHidden value={amt[r.m] ?? 0} onChange={(n) => set(r.m, n)} width={118} /></span></div>
+            ))}
+          </div>
+        )}
+        <div className="pk-line"><span>Đã nhận</span><b className="num">{vnd(paid)}</b></div>
+        {remaining > 0 && total > 0 && <div className="pk-line"><span>Còn thiếu</span><b className="num err">{vnd(remaining)}</b></div>}
+        {over > 0 && <div className="pk-line"><span>Tiền thừa trả khách</span><b className={"num " + (valid ? "acc" : "err")} data-testid="pos-change">{vnd(over)}</b></div>}
+        {over > 0 && cash < over && <div className="pk-hint err">Chỉ tiền mặt mới được thừa.</div>}
+        {qrPending && <div className="pk-hint" data-testid="pos-qr-needed">Chờ báo “Đã nhận tiền” của mã QR trước khi hoàn tất.</div>}
+      </div>
+
+      <span className="pk-grow" />
+      <div className="pk-actions">
+        <button type="button" className="pk-btn ghost" data-testid="pos-delivery" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Giao hàng (F10)</button>
+        <button type="button" className="pk-btn solid" data-testid="pos-pay" disabled={payBlocked} onClick={pay}>{busy ? "Đang xử lý…" : `${payLabel} (F9)`}</button>
+      </div>
+
+      {approval && (
+        <Dlg isOpen setOpen={(v) => { if (!v) setApproval(null); }} title="Cần quản lý duyệt" width={520}
+          footer={<><AxButton label="Đóng" onClick={() => setApproval(null)} /><AxButton label="Thử lại" variant="primary" isLoading={busy} onClick={() => void submit()} /></>}>
+          <span data-testid="pos-approval"><Banner status="warning" title="Cần quản lý duyệt" description={`${approval.message.replace(/[.\s]+$/, "")}. Mã yêu cầu duyệt: #${approval.id ?? "?"}. Báo quản lý duyệt trong mục “Duyệt”, sau đó bấm “Thử lại”.`} /></span>
+          {approval.id ? <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} /> : null}
+        </Dlg>
+      )}
+      {qrOpen && (
+        <Dlg isOpen setOpen={(v) => { if (!v) setQrOpen(false); }} title="Thanh toán chuyển khoản / QR" subtitle={`Cần thu ${money(qrAmt)}`} width={460}
+          footer={<><AxButton label="Quay lại" onClick={() => setQrOpen(false)} /><AxButton label={`Hoàn tất · ${money(total)}`} variant="primary" isDisabled={qrPending || busy} isLoading={busy} onClick={() => { setQrOpen(false); void submit(); }} /></>}>
+          <QrLine amount={qrAmt} qr={qr} onChange={setQr} onSettled={(rec, short) => { setTouched(true); setAmt((x) => ({ ...x, qr: rec, cash: (x.cash ?? 0) + short })); setQr((q) => (q ? { ...q, status: "paid", amount: rec } : q)); }} />
+          {qrPending ? <Text type="supporting" color="secondary">Chờ tiền về để hoàn tất.</Text> : null}
+        </Dlg>
+      )}
+    </aside>
+  );
+}
+
+/* ============================================================== Bán thường */
+const PAGE = 12;
+function GridPick({ a, onPay }: { a: DeskApi; onPay: () => void }) {
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [a.q, a.groupId, a.products.length]);
+  const pages = Math.max(1, Math.ceil(a.products.length / PAGE));
+  const cur = Math.min(page, pages - 1);
+  const slice = a.products.slice(cur * PAGE, cur * PAGE + PAGE);
+  const cust = a.customer;
+  const grandTotal = a.checkoutProps.total;
+  return (
+    <section className="pk-pick" aria-label="Chọn hàng">
+      <div className="pk-cust">
+        <button type="button" className={"pk-custbtn" + (cust ? " has" : "")} data-testid="pos-customer-grid" aria-label={cust ? "Đổi khách" : "Gắn khách hàng"} onClick={a.onPickCustomer}>
+          <IcUser />{cust ? <><b>{cust.name}</b>{cust.phone ? <span className="pk-cust-ph">{cust.phone}</span> : null}</> : <span className="ph">Tìm khách hàng (F4)</span>}
+        </button>
+        {cust && <button type="button" className="pk-ibtn dark" aria-label="Bỏ khách" onClick={a.onClearCustomer}>×</button>}
+        <button type="button" className="pk-ibtn box" aria-label="Thêm khách mới" onClick={a.onNewCustomer}>+</button>
+      </div>
+      {!!a.groups.length && (
+        <div className="pk-groups" role="group" aria-label="Nhóm hàng">
+          <button type="button" className="pk-gchip" aria-pressed={a.groupId === 0} onClick={() => a.setGroupId(0)}>Tất cả</button>
+          {a.groups.map((g) => <button key={g.id} type="button" className="pk-gchip" aria-pressed={a.groupId === g.id} onClick={() => a.setGroupId(g.id)}>{g.name}</button>)}
+        </div>
+      )}
+      <div className="pk-grid" data-testid="pos-photo-grid">
+        {a.productsLoading && !slice.length ? <div className="pk-empty wide"><Spinner /></div> : !slice.length ? <div className="pk-empty wide"><b>Không có sản phẩm</b><span>Thử từ khoá khác hoặc quét mã.</span></div> : null}
+        {slice.map((p) => (
+          <button key={p.id} type="button" className="pk-tile" aria-label={`Thêm ${p.name}`} onClick={() => a.onAddProduct(p)}>
+            <Thumb p={p} />
+            <span className="pk-tile-body">
+              <span className="n">{p.name}</span>
+              <span className="pk-tile-meta">{p.kind === "service" ? "dịch vụ" : p.availableMilli != null ? `tồn ${qtyText(p.availableMilli, p.baseUnit)}` : p.sellByWeight ? "bán theo cân" : ""}</span>
+              <span className="p">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="pk-pagebar">
+        <button type="button" className="pk-mini" aria-label="Trang trước" disabled={cur <= 0} onClick={() => setPage(cur - 1)}>‹</button>
+        <span className="pk-page" data-testid="pos-page">Trang {cur + 1}/{pages}</span>
+        <button type="button" className="pk-mini" aria-label="Trang sau" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>›</button>
+        <span className="pk-grow" />
+        <button type="button" className="pk-btn solid wide" data-testid="pos-pay" disabled={grandTotal <= 0} onClick={onPay}>Thanh toán {grandTotal > 0 ? money(grandTotal).replace(/\s?₫$/, "") : ""} (F9)</button>
+      </div>
+    </section>
+  );
+}
+
+function Thumb({ p }: { p: Product }) {
+  const [bad, setBad] = useState(false);
+  const hue = (p.id * 47) % 360;
+  if (p.imageUrl && !bad) return <img className="pk-img" src={p.imageUrl} alt="" loading="lazy" onError={() => setBad(true)} />;
+  return <span className="pk-img ph" aria-hidden style={{ background: `hsl(${hue} 55% 88%)`, color: `hsl(${hue} 45% 28%)` }}><b>{(p.name.trim()[0] ?? "?").toUpperCase()}</b><i>Ảnh minh hoạ</i></span>;
+}
+
+/* ============================================================== khung chính */
+export function PosDesk({ a }: { a: DeskApi }) {
+  useEffect(() => {
+    document.body.classList.add("pos-desk-on");
+    return () => document.body.classList.remove("pos-desk-on");
+  }, []);
+  const grid = a.mode === "grid";
+  return (
+    <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "")}>
+      <TopBar a={a} />
+      {a.queueCount > 0 && <div className="pk-banner">Có {a.queueCount} đơn chờ đồng bộ. <button type="button" className="pk-link" onClick={a.onSync}>Đồng bộ ngay</button></div>}
+      <div className="pk-body">
+        {grid ? (
+          <>
+            <div className="pk-left"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
+            <GridPick a={a} onPay={a.onPayDialog} />
+          </>
+        ) : (
+          <>
+            <div className="pk-main"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
+            <PosPanel key={a.tabId} a={a} />
+          </>
+        )}
+      </div>
+      <footer className="pk-bottom">
+        <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
+          <button type="button" role="radio" aria-checked={!grid} className={"pk-mode" + (!grid ? " on" : "")} onClick={() => a.onMode("list")}>⚡ Bán nhanh</button>
+          <button type="button" role="radio" aria-checked={grid} className={"pk-mode" + (grid ? " on" : "")} onClick={() => a.onMode("grid")}>Bán thường</button>
+          <button type="button" className="pk-mode" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Bán giao hàng</button>
+        </div>
+        <span className="pk-grow" />
+        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> Thanh toán</span><span><b>F10</b> Giao hàng</span></span>
+      </footer>
+    </div></div>
+  );
+}
