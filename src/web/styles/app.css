@@ -404,6 +404,7 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
   .tb-search-wide kbd { margin-left: auto; }
   .tb-search-narrow { display: none; }
   .main { max-width: 1600px; margin: 0; padding: var(--s-5); padding-bottom: var(--s-6); }
+  .main.main-full { max-width: none; }
   .dt-table th { position: sticky; top: var(--topbar-h); z-index: 4; }
   .dt-table th, .dt-table td { padding: 10px var(--s-3); }
   .dt-table tbody tr:hover td { background: var(--surface-2); }
@@ -1074,6 +1075,6 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 .astryx-layout-footer .bk-bar { position: static; border: 0; box-shadow: none; padding: 0; background: transparent; }
 
 /* nút ẩn/hiện thanh điều hướng trên thanh trên (màn >= 768px) */
-.topbar .sidebar-toggle { width: 32px; height: 32px; border-radius: var(--r-sm); border: 0; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; flex: none; padding: 0; }
+.topbar .sidebar-toggle { width: 36px; height: 36px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); cursor: pointer; color: var(--text); display: grid; place-items: center; flex: none; padding: 0; }
 .topbar .sidebar-toggle:hover { background: var(--surface-2); color: var(--text); }
 .topbar .sidebar-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -241,13 +241,18 @@ try {
   assert(gv && gv.formulaPctBp === -3000 && gv.formulaUnit === "pct" && gv.baseListId === 1 && gv.schedule?.weekdays?.[0] === 1 && gv.schedule.windows?.length === 1, "bảng giá giờ vàng lưu đủ công thức + khung giờ + thứ");
   // thêm một hàng bằng nút +, sửa ô giá của bảng thường
   await page.getByLabel("Tìm theo mã, tên hàng").fill("Cà rốt");
+  const regrid = page.waitForResponse((r) => r.url().includes("/price-setup/grid") && r.request().method() === "GET");
   await page.getByRole("button", { name: new RegExp(`^Thêm Cà rốt vào Giờ vàng ${RUN}`) }).click();
+  await regrid; // lưới tải lại sau khi thêm hàng; chờ xong kẻo dữ liệu về muộn làm ô giá vừa gõ bị dựng lại (gõ nối vào số cũ)
   await page.getByRole("spinbutton", { name: new RegExp(`^Giờ vàng ${RUN} — Cà rốt`) }).first().waitFor();
   ok("nút + thêm hàng vào bảng giá, giá tự tính theo công thức");
   await shot("m13-thiet-lap-gia-bang-gio-vang-1440");
   const cin = page.getByRole("spinbutton", { name: /^Giá chung — Cà rốt/ }).first();
   const resp = page.waitForResponse((r) => r.url().includes("/price-setup/cells") && r.request().method() === "POST");
-  await cin.fill("45000");
+  // gõ như người dùng: bấm vào ô (onFocus tự chọn hết) → chọn hết → gõ → rời ô. Không dùng fill(): nó chọn hết rồi chèn qua giao thức riêng nên lúc nhanh lúc chậm hơn lần chọn của ô, đôi khi chèn nối vào số cũ
+  await cin.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("45000");
   await cin.blur();
   const sent = await resp;
   assert(sent.status() === 201 && sent.request().postDataJSON().items[0].unitPrice === 45000, "gõ đè giá vào ô đã có giá (25.000 → 45.000) ghi đúng 45.000, không nối vào số cũ");
