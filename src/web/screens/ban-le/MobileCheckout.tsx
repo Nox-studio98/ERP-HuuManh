@@ -23,25 +23,29 @@ import { QrLine, ROWS, Row, useCheckout, type CheckoutProps } from "./Checkout";
 export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }) {
   const { charges, customer, onClose, noteValue, onNote, onDelivery } = props;
   const k = useCheckout(props);
-  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, avail, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, limit, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
+  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, avail, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, limit, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
   const [on, setOn] = useState<string[]>(["cash"]);
   const methods = [...ROWS.map((r) => ({ m: r.m, label: r.label })), ...(creditCard ? [{ m: "credit", label: "Ghi nợ" }] : [])];
   const nonCash = (list: string[]) => list.filter((m) => m !== "cash" && m !== "credit");
 
-  // Đổi tập phương thức: tiền mặt nhận phần còn lại; phương thức vừa bật (không phải tiền mặt) nhận phần cần thu.
+  // Đổi tập phương thức. Chưa chạm tay: phương thức vừa bật nhận toàn bộ số cần thu (tiền mặt về 0). Đã chạm: nhận phần còn thiếu, giữ nguyên các ô khác.
   const toggle = (next: string[]) => {
     const added = next.find((m) => !on.includes(m));
     setOn(next);
+    // Ghi nợ tách riêng: chỉ đổi phần nợ (tiền mặt tự co lại khi chưa chạm tay, như hộp thoại máy tính)
+    if (added === "credit" || (on.includes("credit") && !next.includes("credit"))) {
+      setCredit(added === "credit" && touched ? Math.max(0, total - paid) : 0);
+      return;
+    }
+    const keep: Record<string, number> = touched ? { ...amt } : {};
+    for (const m of ROWS.map((r) => r.m)) if (!next.includes(m)) keep[m] = 0;
+    if (added) {
+      if (!touched) keep.cash = 0;
+      keep[added] = Math.max(0, need - ROWS.reduce((t, r) => t + (r.m === added ? 0 : keep[r.m] ?? 0), 0));
+    }
+    if (!touched && !added && next.includes("cash") && ROWS.every((r) => !(keep[r.m] > 0))) keep.cash = need;
     setTouched(true);
-    const wantCredit = next.includes("credit");
-    if (!wantCredit && credit > 0) setCredit(0);
-    if (added === "credit") setCredit(Math.max(0, total - paid));
-    const a: Record<string, number> = {};
-    for (const m of nonCash(next)) a[m] = on.includes(m) ? amt[m] ?? 0 : 0;
-    if (added && added !== "credit" && added !== "cash") a[added] = Math.max(0, (added === "qr" || true ? need : 0) - nonCash(next).filter((m) => m !== added).reduce((s, m) => s + (a[m] ?? 0), 0));
-    const nc = nonCash(next).reduce((s, m) => s + (a[m] ?? 0), 0);
-    a.cash = next.includes("cash") ? Math.max(0, need - nc) : 0;
-    setAmt(a);
+    setAmt(keep);
   };
 
   const doneLabel = `${approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · ${money(total)}`;

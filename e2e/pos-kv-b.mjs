@@ -191,7 +191,7 @@ try {
   assert(total1 === goods + 5000 + 15000 + 7000, `tổng giỏ = hàng ${goods} + 5.000 + 15.000 + 7.000 = ${goods + 27000}`);
   await shot(o.page, "pos-kv-b-1440-gio-thu-khac.png");
   await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sheet = o.page.getByRole("dialog", { name: "Thanh toán" });
+  const sheet = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
   assert((await sheet.getByTestId("pos-charge-row").count()) === 3, "màn thanh toán hiện 3 dòng thu khác");
   assert(digits(await sheet.getByTestId("pos-total").innerText()) === total1, "cần thanh toán = tổng giỏ (thu khác không bị giảm)");
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
@@ -213,7 +213,7 @@ try {
   await showCart(o.page);
   await attachCustomer(o.page, NAME_A);
   await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh2 = o.page.getByRole("dialog", { name: "Thanh toán" });
+  const sh2 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
   await sh2.getByTestId("pos-credit").waitFor();
   const total2 = digits(await sh2.getByTestId("pos-total").innerText());
   assert(/2\.000\.000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
@@ -241,7 +241,7 @@ try {
   await showCart(o.page);
   await attachCustomer(o.page, NAME_A);
   await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh3 = o.page.getByRole("dialog", { name: "Thanh toán" });
+  const sh3 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
   await sh3.getByTestId("pos-credit").waitFor();
   const total3 = digits(await sh3.getByTestId("pos-total").innerText());
   await setMoney(sh3, "Số tiền (Tiền mặt)", 40000);
@@ -261,7 +261,7 @@ try {
   await showCart(o.page);
   await attachCustomer(o.page, NAME_B);
   await o.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const sh4 = o.page.getByRole("dialog", { name: "Thanh toán" });
+  const sh4 = o.page.getByRole("dialog", { name: "Thanh toán" }).or(o.page.getByTestId("m-checkout"));
   await sh4.getByTestId("pos-credit").waitFor();
   await sh4.getByTestId("pos-credit-all").click();
   await sh4.getByText(/Khách chưa được đặt hạn mức nợ/).waitFor();
@@ -343,7 +343,8 @@ try {
   await noOverflow(m.page, "giỏ có thu khác");
   await shot(m.page, "pos-kv-b-390-gio.png");
   await m.page.getByRole("button", { name: /^Thanh toán/ }).click();
-  const msh = m.page.getByRole("dialog", { name: "Thanh toán" });
+  const msh = m.page.getByRole("dialog", { name: "Thanh toán" }).or(m.page.getByTestId("m-checkout"));
+  if (await m.page.getByTestId("m-checkout").count()) await m.page.getByTestId("m-checkout").getByRole("button", { name: "Ghi nợ", exact: true }).click(); // P3: Ghi nợ là chip phương thức
   await msh.getByTestId("pos-credit").waitFor();
   const mtotal = digits(await msh.getByTestId("pos-total").innerText());
   await msh.getByTestId("pos-credit-all").click();
