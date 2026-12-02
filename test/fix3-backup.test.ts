@@ -64,4 +64,15 @@ describe("C-06 sao lưu R2 đầy đủ", () => {
     const l = await testEnv.FILES.list({ prefix: "backups/", delimiter: "/" });
     expect(l.delimitedPrefixes.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("sao lưu theo ngày mặc định (không truyền day) không ném lỗi, thư mục YYYY-MM-DD; xoá cả thư mục cũ dạng YYYYMMDD", async () => {
+    // Lỗi production: ngày mặc định dạng YYYYMMDD làm pruneBackups ném "Invalid time value" (bị nuốt trong step của cron).
+    const m = await backupToR2(testEnv);
+    expect(m.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await testEnv.FILES.get(`backups/${m.day}/manifest.json`)).not.toBeNull();
+    await testEnv.FILES.put("backups/20200102/old.ndjson", "x");
+    const removed = await pruneBackups(testEnv, m.day, 30);
+    expect(removed).toContain("backups/20200102/");
+    expect(await testEnv.FILES.get("backups/20200102/old.ndjson")).toBeNull();
+  });
 });
