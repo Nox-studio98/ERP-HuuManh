@@ -117,9 +117,12 @@ Màu: xanh thương hiệu `#1d7f46` (thanh trên, nút chính), xanh nhạt `#d
 **Đợt 2 (3/12/2026)**:
 - Điện thoại theo `Mobile.dc.html`: `ban-le/MobileBar.tsx` (thanh xanh: ☰ mở ngăn kéo điều hướng của AppShell, tab "Hoá đơn N", "+ HĐ mới", ô tìm + nút quét; gõ tìm ở màn giỏ hiện gợi ý thả xuống), `ban-le/MobileCart.tsx` viết lại (thẻ khách + bảng giá, giỏ dạng thẻ −/ô khối lượng/+, "kg × giá", dải KM, chân cố định Tổng tiền hàng / Giảm giá · KM / Khách cần trả / Giao hàng + THANH TOÁN). Nghiệp vụ P1–P6 giữ nguyên (sửa dòng ở BottomSheet khi chạm tên hàng, hàng cân mở bảng gõ khối lượng, P3 thanh toán màn riêng).
 - `pos-desk.css`: màu chỉ lấy từ token `--color-*` của theme `rauhuyhung` (vài nền nhạt pha bằng `color-mix` từ token, khai báo một chỗ), khoảng cách `--spacing-*`, bo góc `--radius-*`, kích thước rem. Vẫn là CSS rời cho bố cục POS dày đặc (bảng giỏ theo cột, container query) — lý do ghi trong mô tả PR.
-- E2E chạy lại trên DB mới: xem mô tả PR #71. Ảnh: `docs/screenshots/pos-kv-*.png` (`e2e/pos-kv-anh.mjs`).
+- Kiểm tra: `tsc` sạch; vitest `ban-le*`, `pos*`, `promo*` 16 file / 175 test đạt.
+- **E2E chưa chạy lại đầy đủ theo yêu cầu chủ** (dừng giữa chừng 3/12). Kết quả đã có trước khi dừng (DB mới, `AI_MOCK=1`): `pos-kv-b`, `pos-kv-b-delivery`, `pos-return-fix`, `tem-can` đạt; `smoke` đạt sau khi sửa selector bước máy tính; `ban-le-hoan-thien-shots` chạy hết (riêng ảnh "chờ gán" 1440 lỗi vì máy dev không có `SEPAY_WEBHOOK_SECRET`); `pos-kv` đạt 1 lần trên bản cuối (lần chạy thứ hai bị dừng). Hai lần `pos-kv` trước đó hỏng ở bước quét mã khi ô tìm đang focus (bộ nhận máy quét lỡ nhịp) → đã sửa ở `PosDesk.tsx` (Enter với chuỗi 8–14 chữ số không khớp gợi ý thì tra mã như máy quét). Các commit sau `2f51145` chưa qua E2E.
+- Ảnh: `docs/screenshots/pos-kv-*.png` (`e2e/pos-kv-anh.mjs`).
 
 **Còn lại**:
+0. Chạy lại E2E khi chủ cho phép: `smoke`, `pos-kv` (2 lần), `pos-kv-b`, `pos-kv-b-delivery`, `pos-return-fix`, `tem-can`, `ban-le-hoan-thien-shots`.
 1. Bỏ nháp PR #71, chờ CI xanh rồi gộp (do chủ quyết).
 2. PR nháp **#61** (`claude/audit-ban-le`) bị thay thế bởi #71 — đóng sau khi #71 gộp (hỏi chủ).
 
