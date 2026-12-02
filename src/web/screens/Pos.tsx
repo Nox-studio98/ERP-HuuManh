@@ -394,7 +394,7 @@ function Sell({ shift }: { shift: any }) {
             <button role="tab" aria-selected={t.id === tab.id} className="pos-tab-main" data-testid={`pos-tab-${i + 1}`} onClick={() => { setActiveId(t.id); setView("products"); }} title={`Ctrl+${i + 1}`}>
               <span className="long">Hoá đơn {i + 1}</span><span className="short">HĐ {i + 1}</span>
               {t.lines.length > 0 && <span className="pos-tab-n">{t.lines.length}</span>}
-              {t.lines.length > 0 && <span className="pos-tab-sum long num" data-testid={`pos-tab-sum-${i + 1}`}>{money(t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0))}</span>}
+              {t.lines.length > 0 && <span className="pos-tab-sum long num" data-testid={`pos-tabsum-${i + 1}`}>{money(t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0))}</span>}
             </button>
             {(tabs.length > 1 || t.lines.length > 0) && <button className="pos-tab-x" aria-label={`Đóng hoá đơn ${i + 1}`} onClick={() => closeTab(t.id)}>×</button>}
           </div>
