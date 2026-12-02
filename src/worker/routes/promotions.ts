@@ -12,6 +12,7 @@ import { registerApprovalHandler } from "../services/approval-registry";
 import { currentAvgCost, resolvePrice } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { groupIdsOf, planPromotions } from "../services/promo-checkout";
+import { assertGroupFits } from "../services/customer-groups";
 import { loyaltyConfig, pointsStmts } from "../services/loyalty-points";
 import { bundleRoutes } from "./promo-bundles";
 import { preorderRoutes } from "./promo-preorders";
@@ -111,8 +112,22 @@ promotionRoutes.get("/pos/customers", requirePerm("pos.sell"), async (c) => {
   return c.json({ items: results.map((r) => posCustomerView(r, role)) });
 });
 
+/** Nhóm khách áp dụng cho khách lẻ — để chọn khi thêm nhanh khách tại quầy (thu ngân không có b2b.view). */
+promotionRoutes.get("/pos/customer-groups", requirePerm("pos.sell"), async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT id, code, name FROM customer_groups WHERE applies_to IN ('retail','all') ORDER BY id`).all<{ id: number; code: string; name: string }>();
+  return c.json({ items: results });
+});
+
+// Thêm nhanh khách lẻ tại quầy: tên (+ SĐT) bắt buộc tối thiểu; nhóm khách, ngày sinh, giới tính, địa chỉ là tuỳ chọn. SĐT trùng → trả khách cũ (existing: true).
 promotionRoutes.post("/pos/customers", requirePerm("pos.sell"), async (c) => {
-  const b = await parseBody(c, z.object({ name: z.string().trim().min(1).max(100), phone: z.string().trim().regex(/^[0-9+ ]{8,15}$/).optional() }));
+  const b = await parseBody(c, z.object({
+    name: z.string().trim().min(1).max(100),
+    phone: z.string().trim().regex(/^[0-9+ ]{8,15}$/).optional(),
+    customerGroupId: z.number().int().positive().optional(),
+    birthday: z.string().trim().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "Ngày sinh dạng YYYY-MM-DD hoặc MM-DD").optional(),
+    gender: z.enum(["male", "female", "other"]).optional(),
+    address: z.string().trim().max(300).optional(),
+  }));
   const db = c.env.DB;
   const role = c.get("user").role;
   const phone = b.phone?.replace(/\s/g, "");
@@ -120,14 +135,21 @@ promotionRoutes.post("/pos/customers", requirePerm("pos.sell"), async (c) => {
     const dup = await db.prepare(`SELECT id, code, name, type, phone, points FROM customers WHERE phone = ? AND active = 1`).bind(phone).first<any>();
     if (dup) return c.json({ ...posCustomerView(dup, role), existing: true });
   }
+  let groupId: number | null;
+  if (b.customerGroupId) {
+    await assertGroupFits(db, b.customerGroupId, "retail");
+    groupId = b.customerGroupId;
+  } else groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
   const code = await nextRetailCode(db); // N11: mã ngắn KL-0132
-  const group = await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>();
   // B1: hạn mức nợ / kỳ hạn mặc định cho khách lẻ mới (mặc định 0 = chưa cho nợ)
   const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
   const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
-  const r = await db.prepare(`INSERT INTO customers(code, type, name, phone, customer_group_id, credit_limit, payment_terms_days, created_at) VALUES (?, 'retail', ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now')) RETURNING id, code, name, type, phone, points`)
-    .bind(code, b.name, phone ?? null, group?.id ?? null, defLimit, defTerms).first<any>();
-  await auditStmt(c, { action: "customer.create_retail", entity: "customer", entityId: r.id, after: { code, name: b.name } }).run();
+  await db.batch([
+    db.prepare(`INSERT INTO customers(code, type, name, phone, customer_group_id, birthday, gender, address, credit_limit, payment_terms_days, created_at) VALUES (?, 'retail', ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+      .bind(code, b.name, phone ?? null, groupId, b.birthday ?? null, b.gender ?? null, b.address ?? null, defLimit, defTerms),
+    auditStmt(c, { action: "customer.create_retail", entity: "customer", entityId: code, after: { code, name: b.name, groupId, source: "pos_quick_add" } }),
+  ]);
+  const r = await db.prepare(`SELECT id, code, name, type, phone, points FROM customers WHERE code = ?`).bind(code).first<any>();
   return c.json(posCustomerView(r, role), 201);
 });
 

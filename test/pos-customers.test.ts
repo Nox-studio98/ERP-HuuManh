@@ -25,6 +25,30 @@ describe("POS — khách lẻ & mã khuyến mãi", () => {
     expect((await api("warehouse", "POST", "/api/v1/pos/customers", { name: "X" })).status).toBe(403);
   });
 
+  it("thêm nhanh đủ trường: nhóm khách, ngày sinh, giới tính, địa chỉ; mã KL-nnnn", async () => {
+    const groups = await api("cashier", "GET", "/api/v1/pos/customer-groups");
+    expect(groups.status).toBe(200);
+    const g = groups.body.items.find((x: any) => x.code !== "le") ?? groups.body.items[0];
+    const r = await api("cashier", "POST", "/api/v1/pos/customers", { name: "Chị Hoa", phone: "0933 111 222", customerGroupId: g.id, birthday: "1990-05-17", gender: "female", address: "12 Hàng Bài, Hà Nội" });
+    expect(r.status).toBe(201);
+    expect(r.body.code).toMatch(/^KL-\d{4,}$/);
+    const row = await testEnv.DB.prepare(`SELECT customer_group_id g, birthday b, gender s, address a FROM customers WHERE id=?`).bind(r.body.id).first<any>();
+    expect(row).toEqual({ g: g.id, b: "1990-05-17", s: "female", a: "12 Hàng Bài, Hà Nội" });
+    const au = await testEnv.DB.prepare(`SELECT COUNT(*) n FROM audit_log WHERE action='customer.create_retail' AND entity_id=?`).bind(r.body.code).first<any>();
+    expect(au.n).toBe(1);
+    // trùng SĐT (khác khoảng trắng) → khách cũ, không tạo thêm
+    const dup = await api("cashier", "POST", "/api/v1/pos/customers", { name: "Khác", phone: "0933111222", gender: "male" });
+    expect(dup.body).toMatchObject({ id: r.body.id, existing: true });
+  });
+
+  it("thêm nhanh: ngày sinh/giới tính sai và nhóm không tồn tại bị từ chối", async () => {
+    expect((await api("cashier", "POST", "/api/v1/pos/customers", { name: "A", birthday: "1990-13-40" })).status).toBe(422);
+    expect((await api("cashier", "POST", "/api/v1/pos/customers", { name: "A", gender: "x" })).status).toBe(422);
+    const bad = await api("cashier", "POST", "/api/v1/pos/customers", { name: "A", customerGroupId: 999999 });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe("invalid_group");
+  });
+
   it("promotion code generation skips codes that already exist (e.g. seeded KM-0001)", async () => {
     await testEnv.DB.prepare(`INSERT OR IGNORE INTO promotions(code, name, kind, value_bp, starts_at, ends_at, created_by) VALUES ('KM-0001','seed','percent',500,'2026-01-01','2027-01-01',1)`).run();
     const body = { name: "Giảm 5%", kind: "percent", valueBp: 500, channels: ["pos"], startsAt: "2026-12-01T00:00:00.000Z", endsAt: "2027-01-31T00:00:00.000Z" };
