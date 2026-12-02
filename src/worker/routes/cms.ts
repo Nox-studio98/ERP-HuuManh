@@ -11,6 +11,7 @@ import { resolvePrice } from "../services/pricing";
 import { imageUrl, uniqueSlug, uploadImage } from "../services/online-media";
 import { DEF_BY_KEY, validateSetting } from "../services/settings-registry";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const cmsRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
 const id = (c: Ctx, name = "id") => Number(c.req.param(name));
@@ -438,7 +439,7 @@ const ONLINE_OK = `active = 1 AND published_online = 1 AND slug IS NOT NULL AND 
 
 async function dealProducts(db: D1Database, ids: number[]) {
   if (!ids.length) return [];
-  const { results } = await db.prepare(`SELECT id, name, sku, slug, images_json, active, published_online FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>();
+  const { results } = await db.prepare(`SELECT id, name, sku, slug, images_json, active, published_online FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>();
   const by = new Map(results.map((r) => [r.id as number, r]));
   const out = [];
   for (const pid of ids) {
@@ -493,7 +494,7 @@ cmsRoutes.put("/cms/home/blocks", requirePerm("products.write"), async (c) => {
       if (d.productIds.length > 10) throw badRequest("too_many_products", "Khối Giá tốt hôm nay tối đa 10 sản phẩm");
       if (new Set(d.productIds).size !== d.productIds.length) throw badRequest("duplicate_products", "Một sản phẩm chỉ được chọn một lần");
       if (d.productIds.length) {
-        const { results } = await db.prepare(`SELECT id FROM products WHERE id IN (${d.productIds.map(() => "?").join(",")}) AND ${ONLINE_OK}`).bind(...d.productIds).all<{ id: number }>();
+        const { results } = await db.prepare(`SELECT id FROM products WHERE id ${IN_J} AND ${ONLINE_OK}`).bind(jarr(d.productIds)).all<{ id: number }>();
         const ok = new Set(results.map((r) => r.id));
         const bad = d.productIds.filter((i) => !ok.has(i));
         if (bad.length) throw badRequest("product_not_online", "Có sản phẩm không còn bán online (hoặc không tồn tại)", { productIds: bad });
@@ -520,7 +521,7 @@ cmsRoutes.put("/cms/menu", requirePerm("products.write"), async (c) => {
   const gids = b.items.map((i) => i.groupId);
   if (new Set(gids).size !== gids.length) throw new AppError(422, "validation_error", "Mỗi nhóm hàng chỉ xuất hiện một lần trong menu");
   if (gids.length) {
-    const { results } = await db.prepare(`SELECT id FROM product_groups WHERE id IN (${gids.map(() => "?").join(",")})`).bind(...gids).all<{ id: number }>();
+    const { results } = await db.prepare(`SELECT id FROM product_groups WHERE id ${IN_J}`).bind(jarr(gids)).all<{ id: number }>();
     const ok = new Set(results.map((r) => r.id));
     if (gids.some((g) => !ok.has(g))) throw notFound("group_not_found", "Có nhóm hàng không tồn tại");
   }

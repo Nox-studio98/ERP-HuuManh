@@ -11,6 +11,7 @@ import { assertStmt } from "../services/guard";
 import { forbidden } from "../lib/errors";
 import { groupIdsWithChildren } from "../services/product-meta";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const priceRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
 
@@ -257,7 +258,7 @@ export async function applyBulkPrices(c: Ctx, b: z.infer<typeof bulkBody>, opts:
   if (!list || !list.active) throw new AppError(422, "invalid_price_list", "Bảng giá không tồn tại hoặc đã ngừng");
   const ids = b.items.map((i) => i.productId);
   if (new Set(ids).size !== ids.length) throw new AppError(422, "validation_error", "Mặt hàng bị lặp trong danh sách");
-  const found = await db.prepare(`SELECT id FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: number }>();
+  const found = await db.prepare(`SELECT id FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<{ id: number }>();
   if (found.results.length !== ids.length) throw new AppError(422, "invalid_product", "Có mặt hàng không tồn tại");
 
   const autoApprove = can(u.role, "prices.approve");
@@ -327,10 +328,10 @@ type ListRow = { id: number; base_list_id: number | null; formula_pct_bp: number
 /** Giá hiệu lực hiện tại của một bảng giá theo từng hàng (productId → unit_price). */
 async function currentListPrices(db: D1Database, listId: number, productIds?: number[]) {
   const now = new Date().toISOString();
-  const ph = productIds?.length ? `AND product_id IN (${productIds.map(() => "?").join(",")})` : "";
+  const ph = productIds?.length ? `AND product_id ${IN_J}` : "";
   const { results } = await db
     .prepare(`SELECT product_id, unit_price FROM prices WHERE price_list_id = ? AND status = 'active' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ${ph} ORDER BY effective_from, id`)
-    .bind(listId, now, now, ...(productIds ?? []))
+    .bind(listId, now, now, ...(productIds?.length ? [jarr(productIds)] : []))
     .all<{ product_id: number; unit_price: number }>();
   const m = new Map<number, number>();
   for (const r of results) m.set(r.product_id, r.unit_price);
@@ -382,7 +383,7 @@ async function resolveProductScope(db: D1Database, b: { productIds?: number[]; g
   if (b.productIds?.length) return b.productIds;
   if (!b.groupId) return undefined;
   const gids = await groupIdsWithChildren(db, b.groupId);
-  const { results } = await db.prepare(`SELECT id FROM products WHERE active = 1 AND merged_into IS NULL AND kind = 'goods' AND group_id IN (${gids.map(() => "?").join(",")})`).bind(...gids).all<{ id: number }>();
+  const { results } = await db.prepare(`SELECT id FROM products WHERE active = 1 AND merged_into IS NULL AND kind = 'goods' AND group_id ${IN_J}`).bind(jarr(gids)).all<{ id: number }>();
   return results.map((r) => r.id);
 }
 
@@ -403,7 +404,7 @@ priceRoutes.post("/prices/formula-preview", requirePerm("prices.write"), async (
   const minBp = await getSettingInt(db, "prices.min_margin_bp", 0);
   const ids = items.map((i) => i.productId);
   const names = new Map<number, any>();
-  if (ids.length) for (const r of (await db.prepare(`SELECT id, sku, name FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>()).results) names.set(r.id, r);
+  if (ids.length) for (const r of (await db.prepare(`SELECT id, sku, name FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<any>()).results) names.set(r.id, r);
   const rows = [];
   for (const i of items) {
     const avg = seeCost ? await currentAvgCost(db, i.productId) : null;
@@ -447,9 +448,9 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
   const where = ["p.active = 1", "p.merged_into IS NULL", "p.kind = 'goods'", "p.id > ?"];
   const binds: unknown[] = [cursor];
   const groupId = Number(c.req.query("groupId")) || null;
-  if (groupId) { const gids = await groupIdsWithChildren(db, groupId); where.push(`p.group_id IN (${gids.map(() => "?").join(",")})`); binds.push(...gids); }
+  if (groupId) { const gids = await groupIdsWithChildren(db, groupId); where.push(`p.group_id ${IN_J}`); binds.push(jarr(gids)); }
   if (q) { where.push(`(p.name LIKE ? OR p.sku LIKE ?)`); binds.push(`%${q}%`, `%${q}%`); }
-  const lists = (await db.prepare(`SELECT id, name, kind FROM price_lists WHERE id IN (${listIds.map(() => "?").join(",")}) ORDER BY priority DESC, id`).bind(...listIds).all<any>()).results;
+  const lists = (await db.prepare(`SELECT id, name, kind FROM price_lists WHERE id ${IN_J} ORDER BY priority DESC, id`).bind(jarr(listIds)).all<any>()).results;
   const now = new Date().toISOString();
   const items: any[] = [];
   let last = cursor;
@@ -459,8 +460,8 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
     if (!prods.length) break;
     const ids = prods.map((p) => p.id);
     const { results: pr } = await db
-      .prepare(`SELECT price_list_id, product_id, unit_price FROM prices WHERE status = 'active' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) AND price_list_id IN (${listIds.map(() => "?").join(",")}) AND product_id IN (${ids.map(() => "?").join(",")}) ORDER BY effective_from, id`)
-      .bind(now, now, ...listIds, ...ids)
+      .prepare(`SELECT price_list_id, product_id, unit_price FROM prices WHERE status = 'active' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) AND price_list_id ${IN_J} AND product_id ${IN_J} ORDER BY effective_from, id`)
+      .bind(now, now, jarr(listIds), jarr(ids))
       .all<any>();
     const byProd = new Map<number, Record<number, number>>();
     for (const r of pr) (byProd.get(r.product_id) ?? byProd.set(r.product_id, {}).get(r.product_id)!)[r.price_list_id] = r.unit_price;

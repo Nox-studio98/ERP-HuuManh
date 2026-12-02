@@ -18,6 +18,7 @@ import { getSettingInt } from "../services/settings";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { nextBranchCode } from "../services/branch-code";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const customerRoutes = new Hono<AppBindings>();
 
 type Ctx = Context<AppBindings>;
@@ -616,7 +617,7 @@ customerRoutes.put("/customers/:id/prices", requirePerm("b2b.approve"), async (c
   const b = await parse(c, pricesSchema);
   const ids = b.items.map((i) => i.productId);
   if (new Set(ids).size !== ids.length) throw new AppError(422, "validation_error", "Mặt hàng bị lặp trong danh sách");
-  const found = await db.prepare(`SELECT id FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+  const found = await db.prepare(`SELECT id FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all();
   if (found.results.length !== ids.length) throw new AppError(422, "invalid_product", "Có mặt hàng không tồn tại");
   let list = await db.prepare(`SELECT id FROM price_lists WHERE customer_id = ? AND kind = 'customer' ORDER BY id LIMIT 1`).bind(id).first<{ id: number }>();
   if (!list) {

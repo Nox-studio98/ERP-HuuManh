@@ -15,6 +15,7 @@ import { foldVi, matchNames, type MatchCandidate, type MatchStatus } from "./nam
 import { convertQty, loadProducts, type ProductInfo } from "./bulk-lines";
 import { chatUnitOf } from "./chat-parse";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const RECEIPT_IMPORT_MAX_LINES = 300;
 
 export const RECEIPT_IMPORT_COLS: ColDef[] = [
@@ -180,17 +181,15 @@ async function supplierProducts(db: D1Database, supplierId: number | null): Prom
 async function suggestedCosts(db: D1Database, ids: number[], supplierId: number | null): Promise<Map<number, { cost: number; source: "agreed" | "last" }>> {
   const m = new Map<number, { cost: number; source: "agreed" | "last" }>();
   if (!ids.length) return m;
-  const ph = ids.map(() => "?").join(",");
   if (supplierId) {
-    const { results } = await db.prepare(`SELECT product_id AS id, agreed_price AS v FROM product_suppliers WHERE supplier_id = ? AND agreed_price IS NOT NULL AND product_id IN (${ph})`).bind(supplierId, ...ids).all<{ id: number; v: number }>();
+    const { results } = await db.prepare(`SELECT product_id AS id, agreed_price AS v FROM product_suppliers WHERE supplier_id = ? AND agreed_price IS NOT NULL AND product_id ${IN_J}`).bind(supplierId, jarr(ids)).all<{ id: number; v: number }>();
     for (const r of results) m.set(r.id, { cost: r.v, source: "agreed" });
   }
   const rest = ids.filter((i) => !m.has(i));
   if (rest.length) {
-    const ph2 = rest.map(() => "?").join(",");
     const { results } = await db
-      .prepare(`SELECT l.product_id AS id, l.unit_cost AS v FROM lots l WHERE l.id IN (SELECT MAX(id) FROM lots WHERE product_id IN (${ph2}) AND unit_cost > 0 GROUP BY product_id)`)
-      .bind(...rest)
+      .prepare(`SELECT l.product_id AS id, l.unit_cost AS v FROM lots l WHERE l.id IN (SELECT MAX(id) FROM lots WHERE product_id ${IN_J} AND unit_cost > 0 GROUP BY product_id)`)
+      .bind(jarr(rest))
       .all<{ id: number; v: number }>();
     for (const r of results) m.set(r.id, { cost: r.v, source: "last" });
   }
@@ -327,8 +326,7 @@ export async function analyzeReceiptRows(db: D1Database, raws: RawReceiptRow[], 
   const infos = await loadProducts(db, idList);
   const extras = new Map<number, { sku: string; kind: string; shelfLifeDays: number | null }>();
   if (idList.length) {
-    const ph = idList.map(() => "?").join(",");
-    for (const r of (await db.prepare(`SELECT id, sku, kind, shelf_life_days AS s FROM products WHERE id IN (${ph})`).bind(...idList).all<any>()).results) extras.set(r.id, { sku: r.sku, kind: r.kind, shelfLifeDays: r.s });
+    for (const r of (await db.prepare(`SELECT id, sku, kind, shelf_life_days AS s FROM products WHERE id ${IN_J}`).bind(jarr(idList)).all<any>()).results) extras.set(r.id, { sku: r.sku, kind: r.kind, shelfLifeDays: r.s });
   }
   const sug = ctx.canCost ? await suggestedCosts(db, idList, ctx.supplierId) : new Map();
 

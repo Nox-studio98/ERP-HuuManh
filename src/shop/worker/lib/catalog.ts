@@ -73,8 +73,8 @@ export async function queryCards(db: D1Database, o: CatalogOpts) {
   const units = new Map<number, { unit: string; factorMilli: number }[]>();
   if (ids.length) {
     const u = await db
-      .prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id IN (${ids.map(() => "?").join(",")}) ORDER BY factor_milli`)
-      .bind(...ids)
+      .prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id IN (SELECT value FROM json_each(?)) ORDER BY factor_milli`)
+      .bind(JSON.stringify(ids))
       .all<{ product_id: number; unit: string; factor_milli: number }>();
     for (const x of u.results) units.set(x.product_id, [...(units.get(x.product_id) ?? []), { unit: x.unit, factorMilli: x.factor_milli }]);
   }

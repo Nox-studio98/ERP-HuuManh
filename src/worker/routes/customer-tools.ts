@@ -14,6 +14,7 @@ import { pointsStmts } from "../services/loyalty-points";
 import { buildXlsx, XLSX_MIME, type XlsxColumn } from "../services/xlsx";
 import { toCsv } from "../services/debt-ledger";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Công cụ khách hàng dùng chung (lẻ + sỉ): xuất file theo bộ lọc, kiểm trùng khi gõ, phát hiện khách trùng, so sánh trước khi gộp,
  * hành động hàng loạt, liên kết lẻ–sỉ, ẩn danh NĐ13, phân tích hành vi mua, sinh nhật, khu vực.
@@ -62,7 +63,7 @@ customerToolRoutes.get("/customers/export", requirePerm("b2b.view"), async (c) =
   const ids = (c.req.query("ids") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 5000);
   const where = [...f.where];
   const binds = [...f.binds];
-  if (ids.length) (where.push(`cu.id IN (${ids.map(() => "?").join(",")})`), binds.push(...ids)); // chỉ các dòng đã chọn
+  if (ids.length) (where.push(`cu.id ${IN_J}`), binds.push(jarr(ids))); // chỉ các dòng đã chọn
   const wanted = (c.req.query("cols") ?? "").split(",").filter((k) => EXPORT_COLS[k]);
   const keys = (wanted.length ? wanted : ["code", "type", "name", "phone", "group", "spend", "orders", "lastPurchase", "debt", "overdue", "active"]).filter((k) => dv || !EXPORT_COLS[k].debt);
   const rows = (
@@ -188,7 +189,7 @@ const bulkIds = z.array(z.number().int().positive()).min(1).max(200);
 
 async function loadBulk(db: D1Database, ids: number[]) {
   const uniq = [...new Set(ids)];
-  const rows = (await db.prepare(`SELECT id, code, type, active, version, customer_group_id AS gid, owner_user_id AS oid, merged_into, anonymized_at FROM customers WHERE id IN (${uniq.map(() => "?").join(",")})`).bind(...uniq).all<any>()).results;
+  const rows = (await db.prepare(`SELECT id, code, type, active, version, customer_group_id AS gid, owner_user_id AS oid, merged_into, anonymized_at FROM customers WHERE id ${IN_J}`).bind(jarr(uniq)).all<any>()).results;
   if (rows.length !== uniq.length) throw new AppError(422, "customer_not_found", "Có khách không tồn tại");
   if (rows.some((r) => r.merged_into || r.anonymized_at)) throw new AppError(422, "customer_unavailable", "Có khách đã gộp hoặc đã ẩn danh");
   return rows;
@@ -200,9 +201,8 @@ customerToolRoutes.post("/customers/bulk/group", requirePerm("b2b.approve"), asy
   const b = await parseBody(c, z.object({ ids: bulkIds, customerGroupId: z.number().int().positive(), lock: z.boolean().default(true) }));
   const rows = await loadBulk(db, b.ids);
   for (const t of new Set(rows.map((r) => r.type))) await assertGroupFits(db, b.customerGroupId, t);
-  const ph = rows.map(() => "?").join(",");
   await db.batch([
-    db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = ?, version = version + 1 WHERE id IN (${ph})`).bind(b.customerGroupId, b.lock ? 1 : 0, ...rows.map((r) => r.id)),
+    db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = ?, version = version + 1 WHERE id ${IN_J}`).bind(b.customerGroupId, b.lock ? 1 : 0, jarr(rows.map((r) => r.id))),
     ...rows.map((r) => auditStmt(c, { action: "customer.group_change", entity: "customer", entityId: r.id, before: { customerGroupId: r.gid }, after: { customerGroupId: b.customerGroupId, locked: b.lock }, reason: "Gán nhóm hàng loạt" })),
   ]);
   return c.json({ updated: rows.length });
@@ -214,7 +214,7 @@ customerToolRoutes.post("/customers/bulk/owner", requirePerm("b2b.write"), async
   if (b.ownerUserId && !(await db.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1`).bind(b.ownerUserId).first())) throw new AppError(422, "invalid_owner", "Người phụ trách không tồn tại hoặc đã nghỉ");
   const rows = await loadBulk(db, b.ids);
   await db.batch([
-    db.prepare(`UPDATE customers SET owner_user_id = ?, version = version + 1 WHERE id IN (${rows.map(() => "?").join(",")})`).bind(b.ownerUserId, ...rows.map((r) => r.id)),
+    db.prepare(`UPDATE customers SET owner_user_id = ?, version = version + 1 WHERE id ${IN_J}`).bind(b.ownerUserId, jarr(rows.map((r) => r.id))),
     ...rows.map((r) => auditStmt(c, { action: "customer.owner_change", entity: "customer", entityId: r.id, before: { ownerUserId: r.oid }, after: { ownerUserId: b.ownerUserId }, reason: "Gán người phụ trách hàng loạt" })),
   ]);
   return c.json({ updated: rows.length });
@@ -244,7 +244,7 @@ customerToolRoutes.post("/customers/bulk/active", requirePerm("b2b.write"), asyn
   }
   if (ok.length)
     await db.batch([
-      db.prepare(`UPDATE customers SET active = ?, version = version + 1 WHERE id IN (${ok.map(() => "?").join(",")})`).bind(b.active ? 1 : 0, ...ok.map((r) => r.id)),
+      db.prepare(`UPDATE customers SET active = ?, version = version + 1 WHERE id ${IN_J}`).bind(b.active ? 1 : 0, jarr(ok.map((r) => r.id))),
       ...ok.map((r) => auditStmt(c, { action: b.active ? "customer.activate" : "customer.deactivate", entity: "customer", entityId: r.id, before: { active: !!r.active }, after: { active: b.active }, reason: b.reason ?? "Hàng loạt" })),
     ]);
   return c.json({ updated: ok.length, skipped });

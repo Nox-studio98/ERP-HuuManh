@@ -1,6 +1,7 @@
 import { AppError } from "../lib/errors";
 import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "./stock";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export interface ComponentRow {
   component_product_id: number;
   qty_milli: number;
@@ -32,7 +33,7 @@ export async function planAssembly(db: D1Database, bundleProductId: number, bund
   }
   const lotIds = out.flatMap((c) => c.alloc.map((a) => a.lotId));
   const exp = lotIds.length
-    ? (await db.prepare(`SELECT MIN(expires_at) AS e FROM lots WHERE id IN (${lotIds.map(() => "?").join(",")})`).bind(...lotIds).first<{ e: string | null }>())?.e ?? null
+    ? (await db.prepare(`SELECT MIN(expires_at) AS e FROM lots WHERE id ${IN_J}`).bind(jarr(lotIds)).first<{ e: string | null }>())?.e ?? null
     : null;
   return { components: out, componentCost: out.reduce((s, c) => s + c.cost, 0), earliestExpiry: exp };
 }

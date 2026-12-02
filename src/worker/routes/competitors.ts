@@ -13,6 +13,7 @@ import { suggestMatches } from "../services/competitor-matcher";
 import { unitPriceOf, unitsCompatible } from "../services/competitor-parse";
 import { normalizeVi } from "../services/online-orders";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const competitorRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
 const view = requirePerm("competitors.view");
@@ -693,7 +694,7 @@ competitorRoutes.post("/price-suggestions/generate", write, async (c) => {
   }
   await db.batch([auditStmt(c, { action: "price_suggestion.generate", entity: "price_suggestion", after: { created } })]);
   const { results } = created.length
-    ? await db.prepare(`${sugSel} WHERE s.id IN (${created.map(() => "?").join(",")}) ORDER BY s.id`).bind(...created).all<any>()
+    ? await db.prepare(`${sugSel} WHERE s.id ${IN_J} ORDER BY s.id`).bind(jarr(created)).all<any>()
     : { results: [] as any[] };
   return c.json({ created: created.length, items: results.map(sugShape) });
 });
