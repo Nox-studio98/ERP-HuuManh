@@ -17,6 +17,7 @@ import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
+import { QuickWeightSheet } from "./ban-le/MobileCart";
 import { Switch } from "@astryxdesign/core/Switch";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { WeighDialog } from "./ban-le/WeighDialog";
@@ -163,7 +164,8 @@ function Sell({ shift }: { shift: any }) {
   const prods = useAsync(() => get("/products", { q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => items<Product>(r)), [dq, groupId]);
   const [view, setView] = useState<"products" | "cart">("products");
   const [scan, setScan] = useState(false);
-  const [weighing, setWeighing] = useState<{ p: Product; unit?: string } | null>(null);
+  const [quickKey, setQuickKey] = useState<string | null>(null); // điện thoại: dòng hàng cân đang mở bảng gõ khối lượng
+  const [focusReq, setFocusReq] = useState<{ key: string; n: number } | null>(null); // hàng cân vừa chọn: focus ô khối lượng của dòng trong giỏ
   const [asking, setAsking] = useState<{ p: Product; unit?: string } | null>(null);
   const [checkout, setCheckout] = useState(false);
   const [quickAdd, setQuickAdd] = useState(false), [cartPromo, setCartPromo] = useState<Preview | null>(null);
@@ -252,7 +254,14 @@ function Sell({ shift }: { shift: any }) {
 
   const add = (p: Product, unit?: string, qty?: number) => {
     const u = unit ?? p.baseUnit;
-    if (p.sellByWeight && qty === undefined && u === p.baseUnit) { setWeighing({ p, unit: u }); return; }
+    if (p.sellByWeight && qty === undefined && u === p.baseUnit) {
+      // Hàng cân: vào giỏ ngay (mặc định 1 kg), thu ngân gõ khối lượng ngay trong dòng giỏ — đã có dòng thì chỉ focus dòng đó
+      const ex = lines.find((l) => l.product.id === p.id && l.unit === u);
+      const key = ex?.key ?? uuid();
+      if (!ex) setLines((ls) => (ls.some((l) => l.product.id === p.id && l.unit === u) ? ls : [...ls, { key, product: p, unit: u, qty: 1, discount: 0 }]));
+      setFocusReq((r) => ({ key, n: (r?.n ?? 0) + 1 }));
+      return;
+    }
     setLines((ls) => {
       const ex = ls.find((l) => l.product.id === p.id && l.unit === u);
       if (ex && !p.sellByWeight) return ls.map((l) => (l === ex ? { ...l, qty: l.qty + (qty ?? 1) } : l));
@@ -260,6 +269,13 @@ function Sell({ shift }: { shift: any }) {
       return [...ls, { key: uuid(), product: p, unit: u, qty: qty ?? 1, discount: 0 }];
     });
   };
+  useEffect(() => {
+    if (!focusReq) return;
+    if (mobile) { setQuickKey(focusReq.key); return; }
+    const el = document.querySelector<HTMLInputElement>(`[data-qty-key="${focusReq.key}"]`);
+    el?.scrollIntoView?.({ block: "nearest" }); el?.focus(); el?.select();
+  }, [focusReq]); // eslint-disable-line
+  const backToSearch = () => { const el = document.querySelector<HTMLInputElement>("[data-pos-search]"); el?.focus(); el?.select(); };
   const onScan = async (code: string) => {
     try {
       const r = await get("/products/lookup", { code });
@@ -292,7 +308,7 @@ function Sell({ shift }: { shift: any }) {
     }
     const unit: string | undefined = r.unit?.unit ?? undefined;
     const byWeight = !!p.sellByWeight && (unit === undefined || unit === p.baseUnit);
-    if (byWeight) { add(p, unit); return; } // mở ô nhập khối lượng
+    if (byWeight) { add(p, unit); return; } // vào giỏ ngay, focus ô khối lượng của dòng
     if (scanCfg.mode === "ask") { setAsking({ p, unit }); return; }
     add(p, unit); toast(`Đã thêm: ${p.name}`, "ok");
   };
@@ -491,7 +507,7 @@ function Sell({ shift }: { shift: any }) {
                       </div>
                       <div className="right money" style={{ fontWeight: 700 }}>{money(Math.round(l.qty * up) - l.discount)}</div>
                       <div className="row wrap">
-                        <QtyStepper label={`Số lượng ${l.product.name}`} value={l.qty} step={l.product.sellByWeight ? 0.1 : 1} decimal={!!l.product.sellByWeight} onChange={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: n } : x)))} />
+                        <QtyStepper label={`Số lượng ${l.product.name}`} qtyKey={l.key} onEnter={l.product.sellByWeight ? backToSearch : undefined} value={l.qty} step={l.product.sellByWeight ? 0.1 : 1} decimal={!!l.product.sellByWeight} onChange={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: n } : x)))} />
                         {opts.length > 1 ? (
                           <select className="input" style={{ width: 90 }} aria-label="Đơn vị" value={l.unit} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit: e.target.value } : x)))}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
                         ) : <span className="muted">{unitLabel(l.unit)}</span>}
@@ -585,8 +601,11 @@ function Sell({ shift }: { shift: any }) {
           <div className="hint">Cài đặt lưu theo thiết bị này. Không có máy quét thì vẫn gõ tìm hoặc quét bằng camera (F4) như cũ.</div>
         </div>
       </Sheet>
+      {mobile && quickKey && (() => {
+        const ql = shown.find((x) => x.key === quickKey);
+        return ql ? <QuickWeightSheet l={ql} up={unitPrice(ql.product, ql.unit)} onQty={(n) => setLines((ls) => ls.map((x) => (x.key === quickKey ? { ...x, qty: n } : x)))} onRemove={() => { setLines((ls) => ls.filter((x) => x.key !== quickKey)); setQuickKey(null); }} onClose={() => setQuickKey(null)} /> : null;
+      })()}
       {asking && <AskQtySheet p={asking.p} unit={asking.unit ?? asking.p.baseUnit} onClose={() => setAsking(null)} onAdd={(n) => { add(asking.p, asking.unit, n); toast(`Đã thêm: ${asking.p.name}`, "ok"); setAsking(null); }} />}
-      {weighing && <WeightSheet p={weighing.p} unit={weighing.unit ?? weighing.p.baseUnit} onClose={() => setWeighing(null)} onAdd={(n) => { add(weighing.p, weighing.unit, n); setWeighing(null); }} />}
       {checkout && !mobile && <CheckoutDialog {...checkoutProps} />}
       {delivery && <PosDeliverySheet lines={lines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
       {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
@@ -676,20 +695,6 @@ function AskQtySheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; on
       <div className="stack">
         <DecInput label={`Số lượng (${unitLabel(unit)})`} value={n} onChange={setN} autoFocus />
         <div className="chips">{[1, 2, 5, 10].map((x) => <button key={x} className="chip" onClick={() => setN(x)}>{x}</button>)}</div>
-      </div>
-    </Sheet>
-  );
-}
-
-function WeightSheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; onAdd: (n: number) => void; onClose: () => void }) {
-  const [kg, setKg] = useState<number | "">("");
-  const v = typeof kg === "number" ? kg : 0;
-  return (
-    <Sheet open onClose={onClose} title={p.name} footer={<Button block size="lg" disabled={v <= 0} onClick={() => onAdd(v)}>Thêm {v > 0 ? `${v.toString().replace(".", ",")} ${unitLabel(unit)}` : ""}</Button>}>
-      <div className="stack">
-        <DecInput label={`Khối lượng (${unitLabel(unit)})`} value={kg} onChange={setKg} autoFocus placeholder="0,0" />
-        <div className="chips">{[0.5, 1, 1.5, 2, 3, 5].map((n) => <button key={n} className="chip" onClick={() => setKg(n)}>{String(n).replace(".", ",")} {unitLabel(unit)}</button>)}</div>
-        {v > 0 && <div className="muted">Thành tiền: <b className="money">{money(Math.round(v * unitPrice(p, unit)))}</b></div>}
       </div>
     </Sheet>
   );

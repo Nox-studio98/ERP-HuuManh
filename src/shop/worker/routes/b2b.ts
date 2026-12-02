@@ -49,7 +49,7 @@ b2bRoutes.get("/b2b/catalog", async (c) => {
   // Thuế suất GTGT theo mặt hàng (bp; -1 = không chịu thuế; hàng chưa đặt thì theo mặc định cửa hàng) để khách thấy tổng có thuế trước khi đặt
   const page = rows.slice(0, 100);
   const defVat = await getSettingInt(db, "product.default_vat_bp", 500);
-  const vats = page.length ? (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id IN (${page.map(() => "?").join(",")})`).bind(...page.map((x) => x.id)).all<{ id: number; vat_rate_bp: number | null }>()).results : [];
+  const vats = page.length ? (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(page.map((x) => x.id))).all<{ id: number; vat_rate_bp: number | null }>()).results : [];
   const vatOf = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defVat]));
   return c.json({
     items: page.map((x) => ({ ...x, vatRateBp: vatOf.get(x.id) ?? defVat })),
