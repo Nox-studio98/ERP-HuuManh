@@ -651,4 +651,38 @@ describe("M14/M18 ngưỡng huỷ và khuyến mãi xả", () => {
     const noPerm = await api("cashier", "POST", `${V}/promotions/clearance`, { lotIds: [l1.id], pctBp: 1000 });
     expect(noPerm.status).toBe(403);
   });
+
+  it("khuyến mãi xả chọn kênh: mặc định cả hai; chỉ quầy không áp online và ngược lại", async () => {
+    const mk = async (channels?: string[]) => {
+      const p = await mkProduct();
+      await setPrice(p.id, 50000);
+      const l = await mkLot(p.id, { expDays: 3, cost: 20000 });
+      const r = await api("manager", "POST", `${V}/promotions/clearance`, { lotIds: [l.id], pctBp: 1000, ...(channels ? { channels } : {}) });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const sub = await api("manager", "POST", `${V}/promotions/${r.body.id}/submit`, {});
+      expect(sub.body.status, JSON.stringify(sub.body)).toBe("active");
+      return { p, promo: r.body };
+    };
+    const disc = async (productId: number, channel: "pos" | "online") => {
+      const pv = await api("manager", "POST", `${V}/promotions/preview`, { channel, lines: [{ productId, unit: "kg", qty: 1 }] });
+      expect(pv.status, JSON.stringify(pv.body)).toBe(200);
+      return pv.body.discount as number;
+    };
+    const both = await mk();
+    expect(both.promo.channels).toEqual(["pos", "online"]);
+    expect(await disc(both.p.id, "pos")).toBe(5000);
+    expect(await disc(both.p.id, "online")).toBe(5000);
+    const posOnly = await mk(["pos"]);
+    expect(posOnly.promo.channels).toEqual(["pos"]);
+    expect(await disc(posOnly.p.id, "pos")).toBe(5000);
+    expect(await disc(posOnly.p.id, "online")).toBe(0);
+    const onlineOnly = await mk(["online"]);
+    expect(onlineOnly.promo.channels).toEqual(["online"]);
+    expect(await disc(onlineOnly.p.id, "pos")).toBe(0);
+    expect(await disc(onlineOnly.p.id, "online")).toBe(5000);
+    const bad = await api("manager", "POST", `${V}/promotions/clearance`, { lotIds: [1], pctBp: 1000, channels: ["b2b"] });
+    expect(bad.status).toBe(422);
+    const empty = await api("manager", "POST", `${V}/promotions/clearance`, { lotIds: [1], pctBp: 1000, channels: [] });
+    expect(empty.status).toBe(422);
+  });
 });

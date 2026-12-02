@@ -66,6 +66,7 @@ export function StatRow({ children }: { children: ReactNode }) {
 }
 
 const st = stylex.create({
+  bar: { position: "sticky", insetBlockEnd: 0, zIndex: 5, backgroundColor: colorVars["--color-background-surface"] },
   body: { flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: "auto" },
   foot: { flexShrink: 0 },
 });
@@ -78,6 +79,15 @@ export function Modal({ title, subtitle, width = 640, footer, children, onClose 
       <VStack gap={0} xstyle={st.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
       <VStack gap={0} xstyle={st.foot}><Divider /><Section variant="transparent" padding={3}><HStack gap={2} hAlign="end" wrap="wrap">{footer}</HStack></Section></VStack>
     </Dialog>
+  );
+}
+
+/** Thanh hành động dính đáy màn hình (chọn nhiều trên điện thoại). */
+export function StickyBar({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <VStack gap={0} xstyle={st.bar} role="region" aria-label={label}>
+      <Divider /><Section variant="transparent" padding={3}><VStack gap={2}>{children}</VStack></Section>
+    </VStack>
   );
 }
 
