@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Bán thường</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#17693a}a:hover{color:#0f4d2a}
+input::placeholder{color:#6b7a70}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;display:flex;flex-direction:column;background:#eef1ee;font-family:'Be Vietnam Pro',sans-serif;color:#14201a;font-size:14px">
+
+  <div style="height:52px;background:#1d7f46;display:flex;align-items:center;gap:12px;padding:0 12px;flex-shrink:0">
+    <label style="display:flex;align-items:center;gap:8px;background:#ffffff;border-radius:6px;height:36px;width:360px;padding:0 10px">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5a50" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input aria-label="Tìm hàng hoá" placeholder="Tìm hàng hoá (F3)" style="border:0;outline:0;flex:1;font:inherit;background:transparent">
+    </label>
+    <div style="display:flex;align-items:flex-end;height:52px;gap:2px;margin-left:8px">
+      <button style="height:44px;padding:0 14px;border:0;border-radius:8px 8px 0 0;background:#eef1ee;font:inherit;font-weight:600;cursor:pointer">Hoá đơn 1 <span style="color:#17693a;font-weight:700">256.500</span></button>
+      <button aria-label="Thêm hoá đơn" style="height:44px;width:40px;border:0;background:transparent;color:#ffffff;font-size:22px;cursor:pointer">+</button>
+    </div>
+    <div style="flex:1"></div>
+    <span style="color:#ffffff;background:#2b9358;border-radius:999px;padding:4px 10px;font-size:13px">Ca #2 · mở 07:00</span>
+    <span style="color:#ffffff;font-weight:600">Thu ngân Lan</span>
+  </div>
+
+  <div style="flex:1;display:flex;gap:10px;padding:10px;min-height:0">
+    <div style="width:560px;background:#ffffff;border-radius:8px;display:flex;flex-direction:column;flex-shrink:0;overflow:hidden">
+      <sc-for list="{{cart}}" as="c" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #eef1ee;background:{{c.bg}}">
+          <span style="color:#6b7a70;width:16px">{{c.no}}</span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+            <span style="font-weight:600">{{c.name}}</span>
+            <span style="font-size:12px;color:#6b7a70">{{c.price}} / {{c.unit}}</span>
+          </div>
+          <input aria-label="Khối lượng {{c.name}}" value="{{c.qty}}" style="width:70px;height:32px;border:1px solid {{c.border}};border-radius:6px;text-align:right;padding:0 8px;font:inherit;font-weight:600;box-shadow:{{c.ring}}">
+          <span style="width:24px;color:#4b5a50;font-size:13px">{{c.unit}}</span>
+          <b style="width:80px;text-align:right">{{c.total}}</b>
+          <button aria-label="Xoá dòng" style="width:28px;height:28px;border:0;background:transparent;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a2c22" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"></path></svg></button>
+        </div>
+      </sc-for>
+      <div style="padding:10px 12px;font-size:12px;color:#17693a">Chạm hàng cân → vào giỏ 1 kg, ô khối lượng được chọn sẵn để gõ.</div>
+      <div style="flex:1"></div>
+      <div style="padding:12px;border-top:1px solid #eef1ee;display:flex;align-items:center;gap:10px">
+        <label style="flex:1;height:36px;border:1px solid #dfe5e0;border-radius:6px;display:flex;align-items:center;padding:0 10px"><input aria-label="Ghi chú đơn hàng" placeholder="Ghi chú đơn hàng" style="border:0;outline:0;flex:1;font:inherit"></label>
+        <span>Tổng tiền hàng</span><b style="font-size:20px">256.500</b>
+      </div>
+    </div>
+
+    <div style="flex:1;background:#ffffff;border-radius:8px;display:flex;flex-direction:column;padding:12px;gap:10px;min-width:0">
+      <div style="display:flex;gap:8px;align-items:center">
+        <label style="flex:1;display:flex;align-items:center;gap:8px;height:38px;border-radius:6px;background:#f1f4f1;padding:0 10px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5a50" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+          <input aria-label="Tìm khách hàng" placeholder="Tìm khách hàng (F4)" style="border:0;outline:0;flex:1;font:inherit;background:transparent">
+        </label>
+        <button aria-label="Thêm khách" style="width:38px;height:38px;border:1px solid #dfe5e0;border-radius:6px;background:#ffffff;font-size:20px;color:#17693a;cursor:pointer">+</button>
+      </div>
+      <div style="display:flex;gap:6px;overflow:hidden">
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="6">
+          <button style="height:32px;padding:0 12px;border-radius:999px;border:1px solid {{g.border}};background:{{g.bg}};color:{{g.color}};font:inherit;font-size:13px;white-space:nowrap;cursor:pointer">{{g.label}}</button>
+        </sc-for>
+      </div>
+      <div style="flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:150px;gap:10px;align-content:start;overflow:hidden">
+        <sc-for list="{{products}}" as="p" hint-placeholder-count="12">
+          <button style="border:1px solid #dfe5e0;border-radius:8px;background:#ffffff;padding:0;overflow:hidden;display:flex;flex-direction:column;text-align:left;font:inherit;cursor:pointer;position:relative">
+            <div style="height:78px;background:{{p.tint}};display:flex;align-items:center;justify-content:center;color:#ffffff;font-size:28px;font-weight:700;width:100%">{{p.initial}}</div>
+            <div style="padding:8px 10px;display:flex;flex-direction:column;gap:2px">
+              <span style="font-weight:600;font-size:13px">{{p.name}}</span>
+              <span style="font-size:12px;color:#6b7a70">{{p.meta}}</span>
+              <span style="font-size:13px;font-weight:700;color:#17693a">{{p.price}}</span>
+            </div>
+          </button>
+        </sc-for>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span style="color:#4b5a50;font-size:13px">Trang 1/4</span>
+        <div style="flex:1"></div>
+        <a href="Main.dc.html" style="height:52px;padding:0 40px;border-radius:8px;background:#1d7f46;color:#ffffff;font-weight:700;font-size:17px;display:flex;align-items:center;text-decoration:none">THANH TOÁN 256.500 (F9)</a>
+      </div>
+    </div>
+  </div>
+
+  <div style="height:44px;background:#ffffff;border-top:1px solid #dfe5e0;display:flex;align-items:center;gap:6px;padding:0 12px;flex-shrink:0">
+    <a href="Main.dc.html" style="height:34px;padding:0 14px;border-radius:6px;display:flex;align-items:center;text-decoration:none;color:#14201a">Bán nhanh</a>
+    <button style="height:34px;padding:0 14px;border:0;border-radius:6px;background:#dcf3e3;color:#17693a;font:inherit;font-weight:600;cursor:pointer">Bán thường</button>
+    <button style="height:34px;padding:0 14px;border:0;border-radius:6px;background:transparent;font:inherit;cursor:pointer">Bán giao hàng</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cart = [
+      { no: 1, name: 'Cải ngọt', price: '28.000', unit: 'kg', qty: '1,5', total: '42.000' },
+      { no: 2, name: 'Cà chua', price: '38.000', unit: 'kg', qty: '1', total: '38.000' },
+      { no: 3, name: 'Bí đỏ', price: '24.000', unit: 'kg', qty: '1', total: '24.000', active: true },
+      { no: 4, name: 'Nấm đùi gà', price: '152.500', unit: 'kg', qty: '1', total: '152.500' },
+    ];
+    const tints = ['#2f8f5b', '#6a9a2c', '#b5762a', '#4d7fa8', '#9a5a8f', '#c0563f'];
+    const ps = [
+      ['Cải ngọt', '28.000/kg', 'tồn 24 kg'], ['Cà chua', '38.000/kg', 'tồn 36 kg'], ['Bí đỏ', '24.000/kg', 'tồn 3 kg'], ['Cà rốt', '30.000/kg', 'tồn 52 kg'],
+      ['Bắp cải', '20.000/kg', 'tồn 18 kg'], ['Mồng tơi', '25.000/bó', 'tồn 40 bó'], ['Gừng', '60.000/kg', 'tồn 6 kg'], ['Nấm đùi gà', '152.500/kg', 'tồn 4 kg'],
+      ['Cà tím', '32.000/kg', 'tồn 9 kg'], ['Ớt sừng', '80.000/kg', 'tồn 2 kg'], ['Củ dền', '35.000/kg', 'tồn 7 kg'], ['Rau muống', '15.000/bó', 'tồn 30 bó'],
+    ];
+    const gl = ['Tất cả', 'Rau ăn lá', 'Rau gia vị', 'Củ', 'Quả', 'Nấm', 'Trái cây'];
+    return {
+      cart: cart.map((c) => ({ ...c, bg: c.active ? '#f2faf5' : '#ffffff', border: c.active ? '#1d7f46' : '#c9d3cc', ring: c.active ? '0 0 0 3px #bfe6cd' : 'none' })),
+      groups: gl.map((label, i) => ({ label, bg: i === 0 ? '#1d7f46' : '#ffffff', color: i === 0 ? '#ffffff' : '#14201a', border: i === 0 ? '#1d7f46' : '#c9d3cc' })),
+      products: ps.map(([name, price, meta], i) => ({ name, price, meta, initial: name[0], tint: tints[i % tints.length] })),
+    };
+  }
+}
+</script>
+</body>
+</html>
