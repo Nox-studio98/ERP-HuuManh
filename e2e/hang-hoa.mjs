@@ -249,10 +249,7 @@ try {
   await shot("m13-thiet-lap-gia-bang-gio-vang-1440");
   const cin = page.getByRole("spinbutton", { name: /^Giá chung — Cà rốt/ }).first();
   const resp = page.waitForResponse((r) => r.url().includes("/price-setup/cells") && r.request().method() === "POST");
-  // gõ như người dùng: bấm vào ô (onFocus tự chọn hết) → chọn hết → gõ → rời ô. Không dùng fill(): nó chọn hết rồi chèn qua giao thức riêng nên lúc nhanh lúc chậm hơn lần chọn của ô, đôi khi chèn nối vào số cũ
-  await cin.click();
-  await page.keyboard.press("Control+a");
-  await page.keyboard.type("45000");
+  await cin.fill("45000"); // gõ nhanh ngay sau khi vào ô: phải thay hết số cũ, không nối
   await cin.blur();
   const sent = await resp;
   assert(sent.status() === 201 && sent.request().postDataJSON().items[0].unitPrice === 45000, "gõ đè giá vào ô đã có giá (25.000 → 45.000) ghi đúng 45.000, không nối vào số cũ");

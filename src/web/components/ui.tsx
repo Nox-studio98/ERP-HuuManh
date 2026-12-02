@@ -240,3 +240,15 @@ export function useDebounced<T>(v: T, ms = 250) {
   useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);
   return d;
 }
+
+/**
+ * Bấm/Tab vào ô số của Astryx (NumberInput) → chọn hết nội dung NGAY, gõ là thay thế.
+ * NumberInput đổi chữ hiển thị "25.000" → "25000" khi focus (dựng lại nội dung, mất vùng chọn), nên chọn trong
+ * microtask: chạy sau khi React vẽ lại xong lượt focus nhưng trước mọi thao tác gõ kế tiếp (kể cả Playwright fill()/type()).
+ * Không dùng setTimeout/rAF: chúng có thể chạy SAU khi người dùng đã gõ và chọn lại làm ký tự kế tiếp ghi đè.
+ */
+export function selectAllOnFocus(e: { currentTarget: HTMLInputElement }) {
+  const t = e.currentTarget;
+  t.select();
+  queueMicrotask(() => { if (document.activeElement === t) t.select(); });
+}
