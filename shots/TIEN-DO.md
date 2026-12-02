@@ -37,3 +37,8 @@
 Đã gộp: #50 (E2E toàn bộ + 2 lỗi thật), #48, #55 Khách hàng (nhóm tự động tức thì, migration 0082), #51 GD&NCC (nhập dòng phiếu nhập Excel/CSV/dán/ảnh), #49 Bán sỉ (QR PDF, gộp đơn, đơn lặp, ngôn xưng, bảng kê tháng, in theo chi nhánh, chọn cột, nhập hàng loạt Astryx; 0083–0086), #53 Hàng hoá (56/59 biến thể Có, chọn nhiều Lô–HSD điện thoại, KM xả theo kênh, in tem viết lại), #52 Website (danh mục 235→205 kB, CLS ≈0, preload font, seed rau), #54 Bán lẻ (gợi ý/chọn KM, thêm khách đủ trường, QR lần hai chờ gán, P3, còn nợ P4), #56 (Ảnh bảng Astryx). CI main xanh 58d1e5f. Không còn PR mở.
 Còn lại nhỏ (ghi trong PR): 3 biến thể concept Hàng hoá lệch có chủ ý; danh mục website 205 kB; khoản chờ gán chưa gán vào đơn đã trả đủ; P3 chưa có form giao hàng inline; GD: nhớ tên riêng theo NCC, số lô NCC, ảnh nhiều trang; gộp đơn sỉ không gộp đơn chờ hàng/khác trạng thái.
 Việc của chủ: tạo release v1.2.0, duyệt deploy-production; bật einvoice.misa_send_discount sau khi MISA xác nhận.
+
+## Phát hành v1.2.0 (2/12/2026 06:30 UTC)
+- Chủ tạo release v1.2.0 (58d1e5f). deploy-production: migrations 0057–0086, prod-base, R2 font, deploy ERP + website, secrets đều thành công; Smoke test đỏ vì Cloudflare chặn bot (403 "Just a moment…"), không phải lỗi ứng dụng.
+- E2E toàn bộ trên 58d1e5f: mọi bộ đạt; 2 bộ (d4, giao-dich) sửa selector/thời điểm chờ (#57, chỉ e2e, đã gộp). Không có lỗi thật trong code. Migration 0001–0086 + prod-base áp sạch trên DB trống.
+- Không cần v1.2.1 (thay đổi sau release chỉ ở e2e/).
