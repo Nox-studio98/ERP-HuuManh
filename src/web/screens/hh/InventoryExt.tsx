@@ -106,7 +106,7 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
           ) : null}
           {narrow && writer ? (
             <HStack gap={2} vAlign="center" hAlign="between">
-              <Text type="supporting">{picking ? "Chạm lô để chọn; vuốt vẫn huỷ được từng lô" : "Vuốt trái để huỷ từng lô"}</Text>
+              <Text type="supporting">{picking ? "Chạm lô để chọn nhiều" : "Vuốt trái để huỷ từng lô"}</Text>
               <Button size="sm" variant={picking ? "secondary" : "primary"} label={picking ? "Xong" : "Chọn"} onClick={() => { setPicking(!picking); setSel(new Set()); }} />
             </HStack>
           ) : null}
@@ -203,8 +203,9 @@ function ClearanceDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () =
         <NumberInput label="Giảm giá (%)" value={pct} onChange={(v: number | undefined) => { setPct(v); setBlocked(null); setMsg(null); }} min={1} max={90} width={160} />
         <DateInput label="Hết hạn khuyến mãi" value={end as never} onChange={(v) => setEnd(v as string | undefined)} min={todayVN() as never} />
       </HStack>
+      <Text weight="semibold">Áp dụng cho kênh</Text>
       <SegmentedControl label="Áp dụng cho kênh" value={chan} onChange={(v) => { setChan(v); setBlocked(null); setMsg(null); }} layout="fill">
-        <SegmentedControlItem value="both" label="Quầy + online" /><SegmentedControlItem value="pos" label="Chỉ quầy" /><SegmentedControlItem value="online" label="Chỉ online" />
+        <SegmentedControlItem value="both" label="Cả hai" /><SegmentedControlItem value="pos" label="Quầy" /><SegmentedControlItem value="online" label="Online" />
       </SegmentedControl>
       <Text type="supporting" size="sm">{earliest ? `Mặc định hết hạn theo HSD sớm nhất của lô chọn (${fmtDate(earliest)}). Khuyến mãi gửi duyệt ngay sau khi tạo; chọn "Chỉ quầy" để giữ giá website, "Chỉ online" để giữ giá tại quầy.` : "Các lô không có HSD, hãy chọn ngày hết hạn khuyến mãi."}</Text>
       {msg ? <Banner status="error" title={msg} container="section" collapsible={false}

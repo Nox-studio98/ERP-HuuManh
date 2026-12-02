@@ -73,8 +73,9 @@ const st = stylex.create({
 
 /** Hộp thoại có đầu, thân cuộn, chân nút. */
 export function Modal({ title, subtitle, width = 640, footer, children, onClose }: { title: string; subtitle?: string; width?: number; footer: ReactNode; children: ReactNode; onClose: () => void }) {
+  const narrow = useNarrow(); // điện thoại: toàn màn hình, chân nút dính đáy
   return (
-    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={width} maxHeight="94dvh">
+    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={width} maxHeight="94dvh" variant={narrow ? "fullscreen" : "standard"}>
       <DialogHeader title={title} subtitle={subtitle} onOpenChange={(o) => !o && onClose()} />
       <VStack gap={0} xstyle={st.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
       <VStack gap={0} xstyle={st.foot}><Divider /><Section variant="transparent" padding={3}><HStack gap={2} hAlign="end" wrap="wrap">{footer}</HStack></Section></VStack>
