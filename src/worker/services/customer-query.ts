@@ -3,6 +3,7 @@ import { AppError } from "../lib/errors";
 import { addVnRange, likeOf } from "./http";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Truy vấn tổng hợp cho danh sách khách (một điểm vào /customers):
  *  - DEBT_CTE: công nợ MỌI khách trong MỘT truy vấn nhóm (thay cho N+1 `customerDebtStatus` từng dòng). Công thức giống hệt
@@ -62,8 +63,8 @@ export interface DebtRow { cid: number; outstanding: number; balance: number; ov
 
 /** Công nợ của một nhóm khách (hoặc tất cả khi ids rỗng) trong MỘT truy vấn. */
 export async function customerDebtBulk(db: D1Database, today: string, ids?: number[]): Promise<Map<number, DebtRow>> {
-  const where = ids ? `WHERE cid IN (${ids.map(() => "?").join(",") || "NULL"})` : "";
-  const rows = (await db.prepare(`${DEBT_CTE} SELECT * FROM dbt ${where}`).bind(today, ...(ids ?? [])).all<DebtRow>()).results;
+  const where = ids ? `WHERE cid ${IN_J}` : "";
+  const rows = (await db.prepare(`${DEBT_CTE} SELECT * FROM dbt ${where}`).bind(today, ...(ids ? [jarr(ids)] : [])).all<DebtRow>()).results;
   return new Map(rows.map((r) => [r.cid, r]));
 }
 

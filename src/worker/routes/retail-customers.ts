@@ -13,6 +13,7 @@ import { getSettingInt } from "../services/settings";
 import { vnDate } from "../lib/time";
 import { assertGroupFits } from "../services/customer-groups";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Quản lý khách lẻ (`customers.type = 'retail'`), mount ở /api/v1/retail-customers.
  * Không đụng route khách sỉ (`routes/customers.ts` vẫn ép type = 'b2b').
@@ -324,11 +325,10 @@ retailCustomerRoutes.post("/retail-customers/assign-group", requirePerm("b2b.wri
   const ids = [...new Set(b.ids)];
   const g = await db.prepare(`SELECT id, name FROM customer_groups WHERE id = ?`).bind(b.customerGroupId).first<any>();
   if (!g) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
-  const ph = ids.map(() => "?").join(",");
-  const found = (await db.prepare(`SELECT id FROM customers WHERE type = 'retail' AND merged_into IS NULL AND id IN (${ph})`).bind(...ids).all<{ id: number }>()).results;
+  const found = (await db.prepare(`SELECT id FROM customers WHERE type = 'retail' AND merged_into IS NULL AND id ${IN_J}`).bind(jarr(ids)).all<{ id: number }>()).results;
   if (found.length !== ids.length) throw new AppError(422, "customer_not_found", "Có khách không tồn tại hoặc không phải khách lẻ");
   await db.batch([
-    db.prepare(`UPDATE customers SET customer_group_id = ?, version = version + 1 WHERE type = 'retail' AND merged_into IS NULL AND id IN (${ph})`).bind(b.customerGroupId, ...ids),
+    db.prepare(`UPDATE customers SET customer_group_id = ?, version = version + 1 WHERE type = 'retail' AND merged_into IS NULL AND id ${IN_J}`).bind(b.customerGroupId, jarr(ids)),
     auditStmt(c, { action: "retail_customer.assign_group", entity: "customer", entityId: ids.length === 1 ? ids[0] : "bulk", after: { ids, customerGroupId: b.customerGroupId, groupName: g.name } }),
   ]);
   return c.json({ updated: ids.length });

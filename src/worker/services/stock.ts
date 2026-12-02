@@ -1,5 +1,6 @@
 import { AppError } from "../lib/errors";
 
+import { NOT_IN_J, jarr } from "../lib/sql-in";
 export interface LotAllocation {
   lotId: number;
   qtyMilli: number;
@@ -90,10 +91,10 @@ export async function allocateFefoPartial(
         WHERE l.product_id = ? AND loc.store_id = ? AND loc.sellable = 1 AND l.status = 'active'
           AND (l.expires_at IS NULL OR l.expires_at > ?)
           AND l.qty_on_hand_milli - l.qty_reserved_milli > 0 AND ${LOT_NOT_LOCKED_SQL}
-          ${ex.length ? `AND l.id NOT IN (${ex.map(() => "?").join(",")})` : ""}
+          ${ex.length ? `AND l.id ${NOT_IN_J}` : ""}
         ORDER BY (l.expires_at IS NULL), l.expires_at, l.received_at, l.id`,
     )
-    .bind(productId, storeId, at, ...ex)
+    .bind(productId, storeId, at, ...(ex.length ? [jarr(ex)] : []))
     .all<LotRow>();
 
   const alloc: LotAllocation[] = [];

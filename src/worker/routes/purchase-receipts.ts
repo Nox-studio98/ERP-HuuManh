@@ -17,6 +17,7 @@ import { docShape, loadDoc, loadLines } from "./inventory";
 import { fmtDate, fmtVnd } from "../services/pdf";
 import { renderReportPdf, type PdfBlock } from "../services/report-pdf";
 
+import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Màn "Nhập hàng" (nhóm Mua hàng): danh sách phiếu nhập kèm NCC / số HĐ / còn nợ, chi tiết (hàng, chi phí, thanh toán, trả hàng),
  * thông tin phụ của phiếu nháp (giảm giá, ngày HĐ, chi phí, trả NCC ngay), xem trước giá vốn, sao chép phiếu, sửa thông tin phiếu đã ghi sổ,
@@ -117,7 +118,7 @@ purchaseReceiptRoutes.get("/purchase-receipts/:id", requirePerm("inventory.view"
   const nonBase = lines.filter((l) => l.unit);
   if (nonBase.length) {
     const ids = [...new Set(nonBase.map((l) => l.productId))];
-    const { results: fu } = await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>();
+    const { results: fu } = await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id ${IN_J}`).bind(jarr(ids)).all<any>();
     for (const l of lines) l.factorMilli = fu.find((u) => u.product_id === l.productId && u.unit === l.unit)?.factor_milli ?? 1000;
   }
   const costs = await loadDocCosts(db, id);

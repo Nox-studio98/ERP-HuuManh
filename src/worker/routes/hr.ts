@@ -19,6 +19,7 @@ import { haversineM } from "../services/hr-geo";
 import { makeQrCode, qrWindowExpiresAt, qrWindowOf, verifyQrCode } from "../services/hr-qr";
 import { MAX_SHIFT_MINUTES, collectUnresolved, computeTimesheet, computeTimesheetLive, hasUnresolved, snapshotStatements } from "../services/hr-timesheet";
 
+import { IN_J, jarr } from "../lib/sql-in";
 type Ctx = Context<AppBindings>;
 export const hrRoutes = new Hono<AppBindings>();
 
@@ -511,8 +512,8 @@ hrRoutes.post("/schedule/bulk", requirePerm("hr.schedule"), async (c) => {
   const db = c.env.DB;
   const empIds = [...new Set(body.assignments.map((a) => a.employeeId))];
   const tplIds = [...new Set(body.assignments.map((a) => a.shiftTemplateId))];
-  const emps = new Map((await db.prepare(`SELECT id, status, hire_date, termination_date FROM employees WHERE id IN (${empIds.map(() => "?").join(",")})`).bind(...empIds).all<any>()).results.map((e) => [e.id, e]));
-  const tpls = new Map((await db.prepare(`SELECT * FROM shift_templates WHERE id IN (${tplIds.map(() => "?").join(",")})`).bind(...tplIds).all<any>()).results.map((t) => [t.id, t]));
+  const emps = new Map((await db.prepare(`SELECT id, status, hire_date, termination_date FROM employees WHERE id ${IN_J}`).bind(jarr(empIds)).all<any>()).results.map((e) => [e.id, e]));
+  const tpls = new Map((await db.prepare(`SELECT * FROM shift_templates WHERE id ${IN_J}`).bind(jarr(tplIds)).all<any>()).results.map((t) => [t.id, t]));
   for (const a of body.assignments) {
     const e = emps.get(a.employeeId);
     if (!e) throw new AppError(422, "employee_not_found", `Nhân viên #${a.employeeId} không tồn tại`);

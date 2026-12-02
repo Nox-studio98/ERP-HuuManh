@@ -17,6 +17,7 @@ import { loyaltyConfig, pointsStmts } from "../services/loyalty-points";
 import { bundleRoutes } from "./promo-bundles";
 import { preorderRoutes } from "./promo-preorders";
 
+import { IN_J, jarr } from "../lib/sql-in";
 export const promotionRoutes = new Hono<AppBindings>();
 promotionRoutes.route("/", bundleRoutes);
 promotionRoutes.route("/", preorderRoutes);
@@ -212,8 +213,8 @@ promotionRoutes.post("/promotions/clearance", requirePerm("promotions.write"), a
   const u = c.get("user");
   const ids = [...new Set(b.lotIds)];
   const lots = (await db
-    .prepare(`SELECT l.id, l.product_id, l.expires_at, l.status, l.qty_on_hand_milli, p.name FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id IN (${ids.map(() => "?").join(",")})`)
-    .bind(...ids).all<any>()).results;
+    .prepare(`SELECT l.id, l.product_id, l.expires_at, l.status, l.qty_on_hand_milli, p.name FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id ${IN_J}`)
+    .bind(jarr(ids)).all<any>()).results;
   if (lots.length !== ids.length) throw notFound("not_found", "Có lô không tồn tại");
   const usable = lots.filter((l) => l.status === "active" && l.qty_on_hand_milli > 0);
   if (!usable.length) throw new AppError(422, "no_lots", "Không có lô nào còn bán được để xả (lô cách ly hoặc hết tồn không được khuyến mãi)");
