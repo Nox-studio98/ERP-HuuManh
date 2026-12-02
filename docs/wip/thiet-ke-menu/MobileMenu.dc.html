@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Menu điện thoại</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420">
+  <div aria-hidden="true" style="position:absolute;inset:0;display:flex;flex-direction:column">
+    <div style="height:56px;background:#1d7f46;color:#fff;display:flex;align-items:center;padding:0 16px;font-weight:600">Sổ quỹ</div>
+    <div style="padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div style="height:72px;background:#fff;border-radius:10px"></div>
+      <div style="height:72px;background:#fff;border-radius:10px"></div>
+      <div style="height:72px;background:#fff;border-radius:10px"></div>
+    </div>
+  </div>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:rgba(18,30,22,.45)"></div>
+
+  <nav aria-label="Điều hướng" style="position:absolute;left:0;top:0;bottom:0;width:312px;background:#fff;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;background:#1d7f46;color:#fff">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column;flex:1"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;opacity:.85">Lan · Cửa hàng 1</span></div>
+      <button type="button" aria-label="Đóng menu" style="width:44px;height:44px;border:0;background:none;color:#fff;font-size:22px">×</button>
+    </div>
+    <div style="padding:10px 12px;border-bottom:1px solid #e6ebe7">
+      <label for="tm" style="position:absolute;left:-9999px">Tìm màn hình</label>
+      <input id="tm" placeholder="Tìm màn hình…" style="width:100%;box-sizing:border-box;height:40px;border:1px solid #cfd6d1;border-radius:8px;padding:0 12px;font:inherit;font-size:14px">
+    </div>
+    <div style="flex:1;overflow:auto;padding:6px 8px;display:flex;flex-direction:column">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="16">
+        <div style="{{r.style}}"><span>{{r.label}}</span><span style="font-size:10px;color:#5b665f">{{r.arrow}}</span></div>
+      </sc-for>
+    </div>
+    <div style="padding:12px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Chạm ra ngoài để đóng</div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var g = function (l, open) { return { label: l, arrow: open ? '▲' : '▼', style: 'display:flex;justify-content:space-between;align-items:center;min-height:46px;padding:0 10px;font-size:15px;' + (open ? 'font-weight:600' : '') }; };
+    var t = function (l) { return { label: l, arrow: '', style: 'display:flex;align-items:center;min-height:46px;padding:0 10px;font-size:15px' }; };
+    var it = function (l, sel) { return { label: l, arrow: '', style: 'display:flex;align-items:center;min-height:44px;padding:0 10px 0 22px;border-radius:8px;font-size:15px;' + (sel ? 'background:#dcf3e3;color:#145c32;font-weight:600' : 'color:#2c3631') }; };
+    var rows = [t('Tổng quan'), g('Bán lẻ'), g('Đối tác'), g('Kho & hàng'), g('Giao dịch'), g('Bán sỉ'), g('Bán online'), g('Tài chính', true), it('Sổ quỹ', true), it('Công nợ'), it('Hoá đơn bán sỉ'), t('Báo cáo'), g('Nhân sự'), g('Quản trị')];
+    return { rows: rows };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sổ quỹ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d7f46}a:hover{color:#145c32}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;background:#eef1ee;font-family:'Be Vietnam Pro',system-ui,sans-serif;color:#1c2420;overflow:hidden">
+  <nav aria-label="Điều hướng" style="width:232px;flex:none;background:#fff;border-right:1px solid #dde3de;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e6ebe7">
+      <div style="width:36px;height:36px;border-radius:50%;background:#dcf3e3;color:#1d7f46;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center">RHH</div>
+      <div style="display:flex;flex-direction:column"><strong style="font-size:15px">Rau Huy Hùng</strong><span style="font-size:12px;color:#5b665f">Cửa hàng 1</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;padding:10px;gap:2px;flex:1;font-size:14px">
+      <div style="padding:9px 8px">Tổng quan</div>
+      <sc-for list="{{closed1}}" as="g" hint-placeholder-count="6"><div style="display:flex;justify-content:space-between;padding:9px 8px">{{g}}<span style="font-size:10px;color:#5b665f">▼</span></div></sc-for>
+      <div style="display:flex;justify-content:space-between;padding:9px 8px;font-weight:600">Tài chính<span style="font-size:10px;color:#5b665f">▲</span></div>
+      <div style="padding:7px 8px 7px 18px;border-radius:6px;background:#dcf3e3;color:#145c32;font-weight:600">Sổ quỹ</div>
+      <div style="padding:7px 8px 7px 18px">Công nợ</div>
+      <div style="padding:7px 8px 7px 18px">Hoá đơn bán sỉ</div>
+      <div style="padding:9px 8px">Báo cáo</div>
+      <sc-for list="{{closed2}}" as="g" hint-placeholder-count="2"><div style="display:flex;justify-content:space-between;padding:9px 8px">{{g}}<span style="font-size:10px;color:#5b665f">▼</span></div></sc-for>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid #e6ebe7;font-size:12px;color:#5b665f">Ctrl+B để thu về dải icon</div>
+  </nav>
+
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:56px;flex:none;background:#fff;border-bottom:1px solid #dde3de;display:flex;align-items:center;gap:16px;padding:0 20px">
+      <h1 style="margin:0;font-size:18px;font-weight:700">Sổ quỹ</h1>
+      <div role="tablist" aria-label="Loại quỹ" style="display:flex;gap:4px;height:100%;align-items:stretch">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button type="button" role="tab" aria-selected="{{t.sel}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <span style="background:#dcf3e3;color:#145c32;border-radius:999px;padding:4px 12px;font-size:13px">Ca #2 · mở 07:00</span>
+      <span style="font-size:14px;font-weight:600">Lan</span>
+    </header>
+
+    <div style="flex:1;min-height:0;display:flex;gap:16px;padding:16px 20px">
+      <aside aria-label="Bộ lọc" style="width:236px;flex:none;display:flex;flex-direction:column;gap:12px">
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Thời gian</h2>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="radio" name="tg" checked> Tháng này</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="radio" name="tg"> Tuỳ chọn</label>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Loại chứng từ</h2>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" checked> Phiếu thu</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" checked> Phiếu chi</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox"> Chuyển quỹ</label>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Loại thu chi</h2>
+          <label for="ltc" style="font-size:12px;color:#5b665f">Chọn loại</label>
+          <select id="ltc" style="height:34px;border:1px solid #cfd6d1;border-radius:6px;font:inherit;font-size:13px;padding:0 8px"><option>Tất cả</option></select>
+        </section>
+        <section style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <h2 style="margin:0;font-size:13px;font-weight:700">Trạng thái</h2>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" checked> Đã ghi sổ</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox"> Đã huỷ</label>
+        </section>
+      </aside>
+
+      <main style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;gap:10px;align-items:center">
+          <label for="tim" style="position:absolute;left:-9999px">Tìm phiếu</label>
+          <input id="tim" placeholder="Theo mã phiếu, người nộp/nhận, ghi chú" style="flex:1;height:38px;border:1px solid #cfd6d1;border-radius:8px;padding:0 12px;font:inherit;font-size:14px;background:#fff">
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:600">+ Phiếu thu</button>
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:0;background:#1d7f46;color:#fff;font:inherit;font-size:14px;font-weight:600">+ Phiếu chi</button>
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Chuyển quỹ</button>
+          <button type="button" style="height:38px;padding:0 14px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:14px">Xuất file</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+          <sc-for list="{{kpi}}" as="k" hint-placeholder-count="4">
+            <div style="background:#fff;border:1px solid #dde3de;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:12px;color:#5b665f">{{k.label}}</span>
+              <strong style="{{k.style}}">{{k.value}}</strong>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="flex:1;min-height:0;background:#fff;border:1px solid #dde3de;border-radius:10px;overflow:hidden;display:flex;flex-direction:column">
+          <div style="display:grid;grid-template-columns:120px 140px 150px minmax(0,1fr) 130px 120px;gap:12px;padding:11px 16px;background:#f7f9f7;border-bottom:1px solid #e6ebe7;font-size:13px;font-weight:600;color:#46514a">
+            <span>Mã phiếu</span><span>Thời gian</span><span>Loại thu chi</span><span>Người nộp / nhận · ghi chú</span><span style="text-align:right">Giá trị</span><span>Trạng thái</span>
+          </div>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+            <div style="{{r.rowStyle}}">
+              <span style="color:#1d7f46;font-weight:600">{{r.ma}}</span><span>{{r.tg}}</span><span>{{r.loai}}</span><span style="color:#46514a">{{r.ng}}</span><span style="{{r.valStyle}}">{{r.gt}}</span><span style="color:#5b665f">{{r.tt}}</span>
+            </div>
+            <sc-if value="{{r.open}}" hint-placeholder-val="{{false}}">
+              <div style="padding:12px 16px 14px 48px;background:#f3faf5;border-bottom:1px solid #e6ebe7;display:flex;gap:28px;font-size:13px">
+                <div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5b665f">Người lập</span><strong style="font-weight:600">Lan · Ca #2</strong></div>
+                <div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5b665f">Chứng từ gốc</span><a href="#">Phiếu nhập PN-0312</a></div>
+                <div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5b665f">Hạch toán</span><span>Có ghi vào kết quả kinh doanh</span></div>
+                <div style="flex:1"></div>
+                <button type="button" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid #cfd6d1;background:#fff;font:inherit;font-size:13px">In phiếu</button>
+                <button type="button" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid #e8c6c3;background:#fff;color:#a8221b;font:inherit;font-size:13px">Huỷ phiếu</button>
+              </div>
+            </sc-if>
+          </sc-for>
+          <div style="flex:1"></div>
+          <div style="display:flex;justify-content:space-between;padding:10px 16px;border-top:1px solid #e6ebe7;font-size:13px;color:#5b665f"><span>Hiển thị 1–8 / 46 phiếu</span><span>Trang 1 / 6</span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var tabLabels = ['Tiền mặt', 'Ngân hàng', 'Giao dịch SePay', 'Tổng quỹ'];
+    var tabs = tabLabels.map(function (l, i) {
+      var s = i === 0;
+      return { label: l, sel: s ? 'true' : 'false', style: 'border:0;background:none;font:inherit;font-size:14px;padding:0 12px;border-bottom:3px solid ' + (s ? '#1d7f46;color:#145c32;font-weight:600' : 'transparent;color:#46514a') };
+    });
+    var kpi = [
+      { label: 'Quỹ đầu kỳ', value: '12.450.000', style: 'font-size:20px;font-weight:700' },
+      { label: 'Tổng thu', value: '+48.920.000', style: 'font-size:20px;font-weight:700;color:#1d7f46' },
+      { label: 'Tổng chi', value: '−31.300.000', style: 'font-size:20px;font-weight:700;color:#a8221b' },
+      { label: 'Tồn quỹ tiền mặt', value: '30.070.000', style: 'font-size:20px;font-weight:700' }
+    ];
+    var data = [
+      ['PC-0418', '02/12 16:40', 'Trả NCC', 'Vựa rau Đà Lạt · PN-0312', '−4.200.000', 'Đã ghi sổ', true],
+      ['PT-0911', '02/12 15:05', 'Thu nợ khách sỉ', 'Nhà hàng Sen Tây Hồ', '+6.800.000', 'Đã ghi sổ', false],
+      ['PT-0910', '02/12 14:00', 'Nộp tiền ca', 'Ca #1 · Minh', '+9.350.000', 'Đã ghi sổ', false],
+      ['PC-0417', '02/12 11:20', 'Chi phí vận chuyển', 'Xe giao hàng buổi sáng', '−350.000', 'Đã ghi sổ', false],
+      ['PC-0416', '02/12 09:10', 'Mua văn phòng phẩm', 'Giấy in hoá đơn', '−180.000', 'Đã ghi sổ', false],
+      ['PT-0909', '01/12 21:30', 'Nộp tiền ca', 'Ca #3 · Hoa', '+7.120.000', 'Đã ghi sổ', false],
+      ['PC-0415', '01/12 17:45', 'Trả NCC', 'HTX rau sạch Sóc Sơn', '−2.600.000', 'Đã ghi sổ', false],
+      ['PT-0908', '01/12 08:00', 'Thu khác', 'Bán thùng carton cũ', '+120.000', 'Đã huỷ', false]
+    ];
+    var rows = data.map(function (d) {
+      var neg = d[4].charAt(0) !== '+';
+      return { ma: d[0], tg: d[1], loai: d[2], ng: d[3], gt: d[4], tt: d[5], open: d[6],
+        rowStyle: 'display:grid;grid-template-columns:120px 140px 150px minmax(0,1fr) 130px 120px;gap:12px;padding:11px 16px;border-bottom:1px solid #f0f2f0;font-size:13.5px;align-items:center;' + (d[6] ? 'background:#dcf3e3' : ''),
+        valStyle: 'text-align:right;font-weight:600;' + (neg ? 'color:#a8221b' : 'color:#1d7f46') + (d[5] === 'Đã huỷ' ? ';text-decoration:line-through;opacity:.6' : '') };
+    });
+    return { tabs: tabs, kpi: kpi, rows: rows, closed1: ['Bán lẻ', 'Đối tác', 'Kho & hàng', 'Giao dịch', 'Bán sỉ', 'Bán online'], closed2: ['Nhân sự', 'Quản trị'] };
+  }
+}
+</script>
+</body>
+</html>
