@@ -81,7 +81,7 @@ export default function OrderDetail({ id }: { id: number }) {
 
   return (
     <Trang title={d ? `Đơn ${d.code}` : "Đơn sỉ"} hint={d ? `${d.customerName} · giao ${fmtDay(d.deliveryDate)}${d.deliveryWindow ? " · " + d.deliveryWindow : ""} · ${d.addressLabel ?? ""}${d.priceLists?.length ? " · Bảng giá: " + d.priceLists.map((x: any) => x.name).join(", ") : ""}` : undefined}
-      actions={<HStack gap={2} wrap="wrap">{d && ["draft", "new", "confirmed"].includes(d.status) && can("prices.setup", "b2b.approve") ? <Button label="Đổi bảng giá" variant="secondary" onClick={() => setPlOpen(true)} /> : null}<Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
+      actions={<HStack gap={2} wrap="wrap">{d && ["draft", "new", "confirmed"].includes(d.status) && can("prices.setup") ? <Button label="Đổi bảng giá" variant="secondary" onClick={() => setPlOpen(true)} /> : null}<Button label="Đơn sỉ" variant="ghost" onClick={() => navigate("/b2b-orders")} />{d && <StatusBadge status={d.status} />}</HStack>}
       footer={nho && d && ((["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write")) || (d.status === "confirmed" && can("b2b.deliver"))) ? (
         <HStack justify="between" align="center" gap={3}>
           <VStack gap={0}><Text type="supporting" size="xsm">Giá trị đơn</Text><Text weight="semibold" hasTabularNumbers>{vnd(d.total)}</Text></VStack>

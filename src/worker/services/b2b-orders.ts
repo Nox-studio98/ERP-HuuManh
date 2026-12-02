@@ -86,8 +86,8 @@ export async function priceLines(
 ): Promise<PricedLine[]> {
   const db = c.env.DB;
   const role = c.get("user").role;
-  // Đổi tay bảng giá cho đơn: chỉ chủ (prices.setup) hoặc người duyệt đơn sỉ (b2b.approve); nhân viên khác không đổi được
-  if (forceListId && !can(role, "prices.setup") && !can(role, "b2b.approve")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
+  // Đổi tay bảng giá cho đơn: chỉ chủ (prices.setup)
+  if (forceListId && !can(role, "prices.setup")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
   const out: PricedLine[] = [];
   const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
   for (const l of lines) {

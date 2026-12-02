@@ -321,6 +321,9 @@ describe("đơn sỉ: bảng giá áp cho đơn", () => {
     expect(o1.status).toBe(201);
     expect(o1.body.lines[0].unitPrice).toBe(85000);
     expect(o1.body.priceLists.map((x: any) => x.name)).toEqual(["Sỉ tay"]);
+    const denied = await api("manager", "POST", `${V}/b2b/orders`, { ...base, clientUuid: uuid(), priceListId: l.body.id });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe("price_list_override_forbidden");
     const o2 = await api("owner", "POST", `${V}/b2b/orders`, { ...base, clientUuid: uuid() });
     expect(o2.body.lines[0].unitPrice).not.toBe(85000);
     const aud = await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action='b2b_order.create' AND after_json LIKE ?`).bind(`%"priceListId":${l.body.id}%`).first<{ n: number }>();

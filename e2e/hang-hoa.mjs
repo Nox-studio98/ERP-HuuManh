@@ -249,7 +249,8 @@ try {
   const resp = page.waitForResponse((r) => r.url().includes("/price-setup/cells") && r.request().method() === "POST");
   await cin.fill("45000");
   await cin.blur();
-  assert((await resp).status() === 201, "sửa trực tiếp ô Bảng giá chung ghi giá mới");
+  const sent = await resp;
+  assert(sent.status() === 201 && sent.request().postDataJSON().items[0].unitPrice === 45000, "gõ đè giá vào ô đã có giá (25.000 → 45.000) ghi đúng 45.000, không nối vào số cũ");
   await page.getByRole("button", { name: /^Đặt giá Cà rốt.* theo công thức/ }).first().click();
   await page.getByText("Đặt giá theo công thức", { exact: true }).first().waitFor();
   ok("popover công thức tại ô mở được");

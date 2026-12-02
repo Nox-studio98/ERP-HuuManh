@@ -52,7 +52,7 @@ function isLow(r: Row, price: number | null | undefined, minBp: number) {
 
 function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; value: number | null; label: string; onCommit: (v: number) => void; readOnly?: boolean; minBp: number }) {
   const bad = isLow(r, value, minBp);
-  return <NumberInput label={label} isLabelHidden size="sm" width={132} min={0} value={value} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
+  return <NumberInput label={label} isLabelHidden size="sm" width={104} min={0} value={value} onFocus={(e) => { const t = e.currentTarget; setTimeout(() => t.select(), 0); }} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
 }
 
 export default function PriceSetup() {
@@ -133,6 +133,10 @@ export default function PriceSetup() {
     for (const [listId, m] of q2) void send(listId, [...m].map(([productId, unitPrice]) => ({ productId, unitPrice })));
   };
   const commit = (listId: number, productId: number, price: number) => {
+    // giá lớn bất thường (> 100 triệu hoặc > 100 lần giá hiện tại): hỏi lại, tránh gõ nhầm / gõ nối vào số cũ
+    const row = data?.items.find((x) => x.productId === productId);
+    const old = row ? (listId === common?.id ? row.basePrice : row.prices[String(listId)]?.price) ?? 0 : 0;
+    if ((price > 100_000_000 || (old > 0 && price > old * 100)) && !window.confirm(`Giá ${vnd(price)} lớn bất thường${old ? ` (giá cũ ${vnd(old)})` : ""}. Vẫn lưu?`)) { reload(); return; }
     patch(listId, productId, price);
     let m = queue.current.get(listId);
     if (!m) queue.current.set(listId, (m = new Map()));
@@ -192,24 +196,23 @@ export default function PriceSetup() {
 
   const columns = useMemo(() => {
     const c: any[] = [
-      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(108), renderCell: (r: Row) => <Tooltip content={r.sku}><Text size="sm" maxLines={1}>{r.sku}</Text></Tooltip> },
-      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 130 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
+      { key: "sku", header: <SortHead k="sku" label="Mã hàng" />, width: pixel(96), renderCell: (r: Row) => <Tooltip content={r.sku}><Text size="sm" maxLines={1}>{r.sku}</Text></Tooltip> },
+      { key: "name", header: <SortHead k="name" label="Tên hàng" />, width: proportional(3, { minWidth: 110 }), renderCell: (r: Row) => <VStack gap={0}><Text>{r.name}</Text>{show("group") && r.groupName ? <Text type="supporting" size="xsm">{r.groupName}</Text> : null}</VStack> },
     ];
-    if (canCost && show("cost")) c.push({ key: "cost", header: <SortHead k="cost" label="Giá vốn" end />, align: "end", width: pixel(104), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.avgCost, 0)}</Text> });
-    if (canCost && show("last")) c.push({ key: "last", header: <SortHead k="lastCost" label="Giá nhập cuối" end />, align: "end", width: pixel(136), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.lastCost, 0)}</Text> });
-    if (common && show("common")) c.push({ key: "common", header: <SortHead k="base" label={common.name} end />, align: "end", width: pixel(158), renderCell: (r: Row) => <PriceInput r={r} value={r.basePrice} label={`${common.name} — ${r.name}`} readOnly={!canWrite} minBp={minBp} onCommit={(v) => commit(common.id, r.productId, v)} /> });
+    if (canCost && show("cost")) c.push({ key: "cost", header: <SortHead k="cost" label="Giá vốn" end />, align: "end", width: pixel(88), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.avgCost, 0)}</Text> });
+    if (canCost && show("last")) c.push({ key: "last", header: <SortHead k="lastCost" label="Giá nhập cuối" end />, align: "end", width: pixel(120), renderCell: (r: Row) => <Text hasTabularNumbers>{nf(r.lastCost, 0)}</Text> });
+    if (common && show("common")) c.push({ key: "common", header: <SortHead k="base" label={common.name} end />, align: "end", width: pixel(138), renderCell: (r: Row) => <PriceInput r={r} value={r.basePrice} label={`${common.name} — ${r.name}`} readOnly={!canWrite} minBp={minBp} onCommit={(v) => commit(common.id, r.productId, v)} /> });
     for (const l of lists) {
       c.push({
-        key: `l${l.id}`, align: "end", width: pixel(236),
+        key: `l${l.id}`, align: "end", width: pixel(190),
         header: <HStack gap={0.5} vAlign="center" hAlign="end"><VStack gap={0} hAlign="end"><SortHead k={`l${l.id}`} label={l.name} end />{status(l)}</VStack>{listMenu(l)}</HStack>,
         renderCell: (r: Row) => {
           const v = r.prices[String(l.id)];
           if (!v) return canWrite ? <Button isIconOnly size="sm" variant="secondary" label={`Thêm ${r.name} vào ${l.name}`} icon={<Icon icon={Plus} />} onClick={() => addOne(l, r)} /> : <Text type="supporting">—</Text>;
           return (
             <HStack gap={1} vAlign="center" hAlign="end">
-              {l.locked ? <Icon icon={Lock} label="Giá tự tính theo bảng gốc" /> : null}
               <PriceInput r={r} value={v.price} label={`${l.name} — ${r.name}`} readOnly={!canWrite || l.locked} minBp={minBp} onCommit={(x) => commit(l.id, r.productId, x)} />
-              {canWrite && !l.locked ? <CellFormula list={l} lists={data?.allLists ?? []} canCost={canCost} productId={r.productId} name={r.name} onDone={reload} /> : null}
+              {l.locked ? <Icon icon={Lock} label="Giá tự tính theo bảng gốc" /> : canWrite ? <CellFormula list={l} lists={data?.allLists ?? []} canCost={canCost} productId={r.productId} name={r.name} onDone={reload} /> : null}
               {canWrite ? <Button isIconOnly size="sm" variant="ghost" label={`Bỏ ${r.name} khỏi ${l.name}`} icon={<Icon icon={Trash2} />} onClick={() => removeOne(l, r)} /> : null}
             </HStack>
           );
@@ -328,7 +331,7 @@ export default function PriceSetup() {
       ) : (
         <HStack gap={4} vAlign="start">
           <Section variant="muted" padding={3}><VStack width={200}>{filters}</VStack></Section>
-          <StackItem size="fill"><VStack gap={3}>{toolbar}{blockedBar}{ids ? <Banner status="info" title={`Đang đặt giá cho ${ids.split(",").length} hàng đã chọn`} container="section" collapsible={false} /> : null}{body}{foot}</VStack></StackItem>
+          <StackItem size="fill"><VStack gap={3}>{toolbar}{blockedBar}{lists.length >= 3 ? <Text type="supporting" size="xsm">Kéo ngang bảng (hoặc cuộn bằng Shift + lăn chuột) để xem thêm bảng giá; cột Mã và Tên hàng luôn cố định.</Text> : null}{ids ? <Banner status="info" title={`Đang đặt giá cho ${ids.split(",").length} hàng đã chọn`} container="section" collapsible={false} /> : null}{body}{foot}</VStack></StackItem>
         </HStack>
       )}
       {dlg ? <PriceListDialog pl={dlg.pl} lists={(data?.allLists ?? [])} canCost={canCost} canWrite={canWrite} onClose={() => setDlg(null)}
