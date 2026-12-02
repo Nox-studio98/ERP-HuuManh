@@ -24,13 +24,15 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 - [ ] Màn Tài khoản website (`/shop-accounts`) chưa đổi.
 - [ ] E2E: `smoke.mjs` và `khach-hang.mjs` đã sửa locator nhưng chưa chạy. Kiểm cả việc Button của Astryx có đưa aria-label xuống thẻ nút hay không (các nút "Thêm khách hàng", "Thu / chi két trong ca", "Chốt ca").
 
-## Nhóm 3: Đặt hàng NCC + Website
+## Nhóm 3: Đặt hàng NCC + Website (PR #78)
 
 - [ ] Website trên điện thoại vẫn giữ tab con "Khung giờ giao" (để E2E `online.mjs` không phải sửa). Concept gộp vào cùng một màn.
 - [ ] Khu vực giao lưu bằng nút "Lưu khu vực", concept lưu tự động.
 - [ ] Chưa có liên kết "Xem rauhuyhung.com".
 - [ ] Gợi ý đặt hàng: không có cột "Đề xuất" riêng, số đề xuất được điền sẵn vào ô "SL đặt".
 - [ ] Tab "Nội dung website", "Đơn đặt NCC", "Từ nhà cung cấp" chưa có concept riêng nên chưa sửa.
+- [ ] Gợi ý đặt hàng 1440: ảnh vòng 2 thấy cột "Giá nhập gần nhất" bị cắt và chữ đơn vị cạnh ô SL đặt xuống dòng từng chữ. Đã đưa đơn vị vào trong ô và thu hẹp cột NCC nhưng chưa chụp lại để xác nhận.
+- [ ] Ảnh 390 của Gợi ý đặt hàng mới chụp trạng thái trống (dữ liệu E2E không có hàng cần đặt).
 - Ghi chú quyền: cột "Giá nhập gần nhất" và "Tạm tính" ở Gợi ý đặt hàng giờ chỉ hiện với `prices.view_cost` (trước đây ai có `purchasing.view` cũng thấy). Đây là thay đổi cố ý; nếu chủ muốn giữ như cũ thì đổi lại.
 
 ## Nhóm 4: Chấm công + Lương
