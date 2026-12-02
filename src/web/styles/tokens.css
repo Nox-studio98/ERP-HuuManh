@@ -31,18 +31,4 @@
   --st-leave-bg: #e9ece6; --st-leave-fg: #55605a; --st-leave-dot: #8c978f;
   --st-working-bg: #dcf3e3; --st-working-fg: #17693a; --st-working-dot: #2f9d5b;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101612; --surface: #172019; --surface-2: #1f2a22; --text: #e8efe9; --muted: #9db0a3;
-    --border: #2b3a2f; --accent: #46b676; --accent-hover: #5cc787; --accent-soft: #1a3526; --on-accent: #07200f;
-    --warn: #f0a553; --warn-soft: #3a2a12; --danger: #ff8a80; --danger-soft: #3f1d1a;
-    --info: #7cc0e3; --info-soft: #16303d;
-    --st-on_time-bg: #172c47; --st-on_time-fg: #9fc7f5; --st-on_time-dot: #5b9cf0;
-    --st-late_early-bg: #2a2147; --st-late_early-fg: #c9b4f5; --st-late_early-dot: #a283f0;
-    --st-incomplete-bg: #43201d; --st-incomplete-fg: #ffa59c; --st-incomplete-dot: #f0675d;
-    --st-not_yet-bg: #3d2a10; --st-not_yet-fg: #f5b970; --st-not_yet-dot: #f0a040;
-    --st-leave-bg: #262e29; --st-leave-fg: #a3b2a8; --st-leave-dot: #77867c;
-    --st-working-bg: #17351f; --st-working-fg: #8fdfaa; --st-working-dot: #46b676;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3); --shadow-up: 0 -6px 24px rgba(0,0,0,.5);
-  }
-}
+/* ERP chỉ có giao diện sáng (Theme Astryx mode="light"): bỏ bộ màu tối cũ — trộn với chữ của Astryx làm chữ đen trên nền tối khi máy bật chế độ tối. */
