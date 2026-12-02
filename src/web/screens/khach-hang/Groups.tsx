@@ -229,7 +229,7 @@ export function NhomDetail({ id }: { id: number }) {
           <MetadataListItem label="Điều kiện">{ruleText(grp.rule)}</MetadataListItem>
           <MetadataListItem label="Giảm giá mặc định">{grp.discountBp ? `${grp.discountBp / 100}%` : "Không"}</MetadataListItem>
           <MetadataListItem label="Ưu tiên">{grp.priority}</MetadataListItem>
-          <MetadataListItem label="Chạy gần nhất">{grp.lastAutoRunAt ? fmtDateTime(grp.lastAutoRunAt) : "Chưa chạy"}</MetadataListItem>
+          <MetadataListItem label="Chạy gần nhất">{grp.lastAutoRunAt ? `${fmtDateTime(grp.lastAutoRunAt)}${grp.lastAutoReason ? ` · ${grp.lastAutoReason}` : ""}` : "Chưa chạy"}</MetadataListItem>
           {grp.note ? <MetadataListItem label="Ghi chú">{grp.note}</MetadataListItem> : null}
         </MetadataList>
         <MetadataList columns={2} label={{ position: "top" }}>

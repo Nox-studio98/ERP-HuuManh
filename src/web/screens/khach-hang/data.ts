@@ -41,7 +41,7 @@ export const getUsers = () => get<any>("/users/assignable", undefined, { silent:
 export type Rule = { all: { field: string; op: string; value: number | string }[]; windowDays?: number };
 export type Group = {
   id: number; code: string; name: string; appliesTo: "all" | "retail" | "b2b"; discountBp: number; updateMode: "manual" | "add_only" | "add_remove"; priority: number;
-  rule: Rule | null; ownerUserId: number | null; ownerName: string | null; note: string | null; lastAutoRunAt: string | null; memberCount?: number; priceListCount?: number;
+  rule: Rule | null; ownerUserId: number | null; ownerName: string | null; note: string | null; lastAutoRunAt: string | null; lastAutoReason?: string | null; memberCount?: number; priceListCount?: number;
   lockedCount?: number; excludedCount?: number; eligibleCount?: number; priceLists?: { id: number; name: string; channel: string; active: boolean }[];
 };
 

@@ -11,7 +11,7 @@ import { cleanupGuardsStmt } from "./services/guard";
 import { sweepStaleDrafts } from "./services/online-ops";
 import { reconcileSepay } from "./services/sepay-reconcile";
 import { runPoCutoffIfDue } from "./services/po";
-import { runAllGroups } from "./services/customer-groups";
+import { drainRegroupQueue, runAllGroups } from "./services/customer-groups";
 import { cancelStaleCodOrders } from "../shop/worker/lib/cod-expiry";
 import { staleShiftAlerts } from "./services/shift-cash";
 
@@ -64,6 +64,7 @@ export async function runScheduled(event: ScheduledController, env: Env) {
   }
   if (event.cron === "*/5 * * * *") {
     await sweepJobs(env);
+    await step("customer_regroup", () => drainRegroupQueue(env.DB)); // quét bù hàng đợi xếp nhóm khách (đơn từ website, lần lỗi trước)
     await step("po_cutoff", () => runPoCutoffIfDue(env.DB)); // PO tự động: sau giờ chốt (po.cutoff_time) gom phần thiếu thành PO nháp; idempotent theo ngày chốt
     try {
       await cancelExpiredAwaitingPayment(env); // EC-05: huỷ đơn online chờ chuyển khoản quá hạn
