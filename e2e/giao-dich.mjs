@@ -185,7 +185,12 @@ try {
       await shot(pg, `nhap-dong-phieu-${tag}.png`);
       await pg.getByRole("button", { name: "Ghi sổ" }).click();
       await toastOf(pg, /Đã ghi sổ/);
-      const doc = ((await J(pg, "GET", `/purchase-receipts?q=${encodeURIComponent(ref)}`)).body.items ?? [])[0];
+      // Toast "Đã ghi sổ" của phiếu trước có thể còn trên màn hình; chờ phiếu vừa nhập thực sự được ghi sổ (lưu dòng + ghi sổ là nhiều lệnh gọi nối tiếp)
+      let doc;
+      for (let i = 0; i < 40 && !doc; i++) {
+        doc = ((await J(pg, "GET", `/purchase-receipts?q=${encodeURIComponent(ref)}`)).body.items ?? [])[0];
+        if (!doc) await pg.waitForTimeout(500);
+      }
       assert(doc, "phiếu nhập từ import đã ghi sổ");
       const det = (await J(pg, "GET", `/purchase-receipts/${doc.id}`)).body;
       assert(det.status === "posted" && det.lines.length === 6, `phiếu ghi sổ có 6 dòng (CSV 2 + ảnh 4), có ${det.lines.length}`);
