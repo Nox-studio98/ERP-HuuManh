@@ -157,7 +157,7 @@ try {
   await shot(m.page, "hr-board-cell-390.png");
 
   step("Theo tháng (1440)");
-  await o.page.getByRole("tab", { name: "Theo tháng" }).click();
+  await o.page.getByRole("tab", { name: "Tháng", exact: true }).click();
   await o.page.getByTestId("board").waitFor();
   await shot(o.page, "hr-board-month-1440.png");
 } catch (e) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import qrcode from "qrcode-generator";
 import { ApiError, get, items } from "../../api";
-import { Button, Sheet } from "../../components/ui";
+import { Button, Select, Sheet } from "../../components/ui";
 import { todayVN } from "../../format";
 
 /* ---------- ngày / kỳ (chuỗi YYYY-MM-DD, giờ VN) ---------- */
@@ -14,6 +14,14 @@ export const dmy = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse
 export const thisPeriod = () => todayVN().slice(0, 7);
 export const shiftPeriod = (p: string, n: number) => { const [y, m] = p.split("-").map(Number); const t = y * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
 export const periodLabel = (p: string) => `Tháng ${p.slice(5)}/${p.slice(0, 4)}`;
+/** Ô chọn kỳ (tháng) hiển thị "Tháng MM/YYYY" bất kể ngôn ngữ trình duyệt; giá trị vẫn là "YYYY-MM" như ô type="month". */
+export function MonthSelect({ label, value, onChange, back = 24, ahead = 1 }: { label: string; value: string; onChange: (p: string) => void; back?: number; ahead?: number }) {
+  const base = thisPeriod();
+  const opts = Array.from({ length: back + ahead + 1 }, (_, i) => shiftPeriod(base, ahead - i));
+  if (value && !opts.includes(value)) opts.push(value);
+  opts.sort((a, b) => b.localeCompare(a));
+  return <Select label={label} value={value} onChange={(e) => e.target.value && onChange(e.target.value)}>{opts.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}</Select>;
+}
 export const vnTime = (iso?: string | null) => (iso ? new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) : "—");
 /** HH:MM theo giờ VN + ngày → ISO có múi giờ */
 export const vnIso = (date: string, hhmm: string) => `${date}T${hhmm}:00+07:00`;

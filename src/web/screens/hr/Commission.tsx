@@ -6,7 +6,7 @@ import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { useCan } from "../../store";
 import { useCatalog } from "../d4/shared";
-import { periodLabel, thisPeriod } from "./kit";
+import { MonthSelect, periodLabel, thisPeriod } from "./kit";
 
 const SCOPE: Record<string, string> = { all: "Mọi mặt hàng", group: "Nhóm hàng", product: "Mặt hàng" };
 const pctText = (bp: number) => `${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
@@ -107,7 +107,7 @@ function Preview() {
   const d = r.data, rows: any[] = d?.items ?? [];
   return (
     <div className="stack">
-      <FilterBar><Input label="Kỳ lương (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} /></FilterBar>
+      <FilterBar><MonthSelect label="Kỳ lương (tháng)" value={period} onChange={setPeriod} /></FilterBar>
       {r.loading ? <Spinner /> : !d ? null : !d.rulesActive ? (
         <Card><EmptyState title={`Kỳ ${periodLabel(period)} chưa có quy tắc hoa hồng nào`} hint={d.legacySalesBonusBp > 0 ? `Bảng lương kỳ này tính thưởng doanh số cố định ${pctText(d.legacySalesBonusBp)} trên doanh thu bán của mỗi người.` : "Bảng lương kỳ này không có thưởng doanh số."} /></Card>
       ) : (

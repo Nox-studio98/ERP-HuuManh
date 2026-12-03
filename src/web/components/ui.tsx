@@ -142,7 +142,7 @@ export type Col<T> = {
 export type SortState = { key: string; dir: "asc" | "desc" } | null;
 const cmp = (a: unknown, b: unknown) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "vi", { numeric: true }));
 
-export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer, expandedKey, renderExpanded }: {
+export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer, totalRow, expandedKey, renderExpanded }: {
   /** dòng đang mở rộng ngay dưới nó (bảng máy tính) */ expandedKey?: string | number | null; renderExpanded?: (r: T) => ReactNode;
   cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string | number; onRowClick?: (r: T) => void; empty?: string; rowClass?: (r: T) => string;
   /** thay cho EmptyState mặc định (vd. có nút hành động) */ emptyState?: ReactNode;
@@ -151,6 +151,7 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
   /** phân trang theo con trỏ: có thêm dữ liệu trên máy chủ → hiện nút "Tải thêm" */ hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void;
   /** phân trang phía client: hiện từng đợt N dòng */ pageSize?: number;
   footer?: ReactNode;
+  /** hàng tổng cuối bảng (theo key cột); điện thoại hiện thành thẻ "Tổng" cuối danh sách */ totalRow?: Record<string, ReactNode>;
 }) {
   const [sort, setSort] = useState<SortState>(defaultSort ?? null);
   const [shown, setShown] = useState(pageSize ?? Infinity);
@@ -195,6 +196,7 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
               </Fragment>
             ))}
           </tbody>
+          {totalRow && <tfoot><tr className="dt-total">{cols.filter((c) => !c.hideDesktop).map((c) => <td key={c.key} className={cls(c)}>{totalRow[c.key]}</td>)}</tr></tfoot>}
         </table>
       </div>
       <div className="dt-cards">
@@ -209,6 +211,12 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
             ? <button key={rowKey(r)} className={"dt-card " + (rowClass?.(r) === "bad" ? "warn-card" : "")} onClick={() => onRowClick(r)} style={rowClass?.(r) === "bad" ? { background: "var(--warn-soft)" } : undefined}>{inner}</button>
             : <div key={rowKey(r)} className="dt-card" style={rowClass?.(r) === "bad" ? { background: "var(--warn-soft)" } : undefined}>{inner}</div>;
         })}
+        {totalRow && !more && (
+          <div className="dt-card dt-card-total">
+            <div className="ttl">{totalRow[title.key]}</div>
+            {cols.filter((c) => c !== title && !c.hideMobile && totalRow[c.key] != null && totalRow[c.key] !== "").map((c) => <div className="kv" key={c.key}><span>{c.label}</span><span className="num">{totalRow[c.key]}</span></div>)}
+          </div>
+        )}
       </div>
       {(more || footer) && (
         <div className="dt-foot">

@@ -1215,6 +1215,18 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 .chips-scroll .chip { flex: none; min-height: 36px; white-space: nowrap; }
 .kh-pad { height: 72px; }
 
+/* Sửa concept nhóm 4: hàng tổng cuối bảng lương, nút dính đáy (điện thoại) */
+.dt-table tfoot .dt-total td { font-weight: 700; background: var(--surface-2); border-top: 2px solid var(--border); border-bottom: 0; }
+.dt-card-total { background: var(--surface-2); border-width: 2px; }
+.dt-card-total .ttl { font-weight: 700; }
+.pr-dock { position: sticky; bottom: calc(var(--tab-h) + var(--s-2) + env(safe-area-inset-bottom)); z-index: 20; padding: var(--s-2) 0; background: linear-gradient(transparent, var(--bg) 30%); }
+.pr-dock .pr-actions { width: 100%; margin: 0; }
+.pr-dock .pr-actions .btn { flex: 1; min-height: 48px; }
+.pr-dock:has(.pr-actions:empty) { display: none; }
+.bd-more { min-width: 36px; padding: 0 var(--s-2); font-size: 1.1rem; letter-spacing: 1px; }
+.bd-pop button:disabled { opacity: .5; cursor: default; }
+@media (min-width: 1400px) { .bd-bar { flex-wrap: nowrap; } .bd-bar .searchbox { flex: 1 1 160px; min-width: 140px; } }
+
 /* Nhóm Ca bán hàng / Khách hàng: thanh tab nằm trong thanh trên (PC), huy hiệu ca gọn trên điện thoại */
 .tb-tabs { align-self: stretch; display: flex; align-items: flex-end; flex: none; }
 .topbar.has-tabs .tb-store { display: none; }
