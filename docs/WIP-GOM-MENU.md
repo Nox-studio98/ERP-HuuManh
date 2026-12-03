@@ -58,6 +58,36 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 - [ ] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
 - [ ] E2E: `settings.mjs` đã đổi locator "Xem & lưu" → "Lưu cài đặt", chưa chạy.
 
+## Đợt sửa lệch concept (3/12/2026): việc còn để lại
+
+Đợt này sửa phần lớn các mục ở trên trong 5 PR nháp (#83 nhóm 1, #82 nhóm 2, #81 nhóm 3, nhóm 4 và 5 đang làm). Gộp theo thứ tự nhóm 1 → 5; các PR sau có thể xung đột ở `src/web/styles/app.css` và `src/web/App.tsx` (thường chỉ là hai bên cùng thêm khối CSS, giữ cả hai). Những mục dưới đây chưa làm, để chủ sửa sau.
+
+### Nhóm 1 (PR #83)
+
+- [ ] Nhãn tab vẫn là "Thu chi", chưa đổi thành "Tiền mặt" như concept (danh sách gồm mọi quỹ, không chỉ tiền mặt).
+- [ ] Sổ chi tiết, Chuyển quỹ, Đối soát ca vẫn là tab con trong Thu chi (concept không có thiết kế riêng).
+- [ ] Cột "Đã trả" ở Dịch vụ mua ngoài vẫn ẩn mặc định để bảng không tràn ở 1440.
+- [ ] Ảnh `gom-soquy-*`, `gom-chiphi-*` chụp trước lần sửa độ rộng cột cuối: cần chụp lại 1440 để xác nhận bảng phiếu Sổ quỹ hết tràn ngang và tên người bán ở Chi phí đầu vào không còn bị cắt.
+- [ ] `e2e/smoke.mjs` mục 8 đã sửa locator, chưa chạy.
+- Ghi chú API: `GET /vouchers` thêm tham số `categoryIds` (bộ lọc "Loại thu chi") và trả thêm `created_by_name`; quyền `finance.view` giữ nguyên.
+
+### Nhóm 2 (PR #82)
+
+- [ ] Màn Tài khoản website (`/shop-accounts`) giữ nội dung cũ (concept không có thiết kế riêng).
+- [ ] Khách lẻ không có tab Chi nhánh / Bảng giá (không có dữ liệu tương ứng).
+- [ ] Ảnh `gom-ca-lich-su-390.png` chụp trước khi rút gọn huy hiệu ca nên tiêu đề còn bị cắt; chụp lại nếu cần.
+- [ ] E2E `khach-hang.mjs`, `pos-kv-b.mjs` đã sửa locator, chưa chạy.
+
+### Nhóm 3 (PR #81)
+
+- [ ] Nút ở trạng thái trống còn tương phản thấp, và nhãn tab trên điện thoại bị cắt ("Từ nhà c…"): cả hai nằm trong `App.tsx`, chưa sửa.
+- [ ] Gợi ý đặt hàng 1440: tên nhà cung cấp còn bị cắt ("Công ty …").
+- [ ] E2E `online.mjs`, `ux2b-shots.mjs` đã sửa locator, chưa chạy.
+
+### Nhóm 4, nhóm 5
+
+- (bổ sung khi hai PR này xong)
+
 ## Việc chung
 
 - [ ] Chạy đủ 10 bộ E2E trên `main` sau khi gộp 5 nhóm.
