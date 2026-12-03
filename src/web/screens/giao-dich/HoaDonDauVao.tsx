@@ -1,6 +1,6 @@
 // M7 Hoá đơn đầu vào: nhập tay / tải XML, khớp NCC + hàng, lập phiếu nhập. Chưa nối cơ quan thuế.
 import { useEffect, useRef, useState } from "react";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -82,14 +82,14 @@ export default function HoaDonDauVao() {
     try { const xml = await f.text(); const parsed = await post("/purchase-invoices/parse-xml", { xml }); setForm({ xml: parsed }); } catch { /* toast */ }
   };
   const cols: Col<Row>[] = [
-    { key: "ngay", header: "Ngày HĐ", width: 100, render: (r) => <Text>{dmy(r.invoiceDate)}</Text> },
     { key: "so", header: "Ký hiệu / số", width: 150, render: (r) => <Text weight="semibold">{[r.series, r.invoiceNo].filter(Boolean).join(" ")}</Text> },
-    { key: "ncc", header: "NCC · MST", fill: 2, render: (r) => <VStack gap={0}><Text maxLines={1}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
-    { key: "tien", header: "Tiền hàng", width: 120, align: "end", off: true, render: (r) => <Money n={r.subtotal} /> },
+    { key: "ngay", header: "Ngày HĐ", width: 100, render: (r) => <Text>{dmy(r.invoiceDate)}</Text> },
+    { key: "ncc", header: "Người bán · MST", fill: 2, render: (r) => <VStack gap={0}><Text maxLines={1}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
+    { key: "tien", header: "Tiền hàng", width: 120, align: "end", render: (r) => <Money n={r.subtotal} /> },
     { key: "vat", header: "VAT", width: 110, align: "end", render: (r) => <Money n={r.vatAmount} /> },
     { key: "tong", header: "Tổng", width: 130, align: "end", render: (r) => <Money bold n={r.total} /> },
     { key: "nguon", header: "Nguồn", width: 100, off: true, render: (r) => <Text>{SRC[r.source] ?? r.source}</Text> },
-    { key: "tt", header: "Trạng thái", width: 170, render: (r) => <StatusBadge s={r.status} /> },
+    { key: "tt", header: "Trạng thái", width: 150, render: (r) => <StatusBadge s={r.status} /> },
   ];
   return (
     <>
@@ -100,7 +100,7 @@ export default function HoaDonDauVao() {
           <Button label="Nhập hoá đơn" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setForm({})} />
         </> : undefined}
         extraTop={<><input ref={fileRef} type="file" accept=".xml,text/xml" hidden aria-label="Chọn tệp XML hoá đơn" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
-          <Banner status="info" title="Kết nối Cơ quan Thuế: chưa hỗ trợ" description="Hiện nhập hoá đơn bằng tệp XML hoặc nhập tay. Ảnh hoá đơn (AI đọc) sẽ bổ sung sau." /></>}
+          <Note>Kết nối Cơ quan Thuế: chưa hỗ trợ — nhập hoá đơn bằng tệp XML hoặc nhập tay.</Note></>}
         kpis={kpi ? [{ label: "Mới, chưa lập phiếu", value: String(kpi.new) }, { label: "Phiếu tạm tính chưa có HĐ", value: String(kpi.provisionalBills), sub: "Chờ số hoá đơn NCC" }, { label: "VAT đầu vào tháng", value: vnd(kpi.vatMonth) }, { label: "Nghi trùng", value: String(kpi.duplicates) }] : undefined}
         filters={<FilterGroup title="Trạng thái">
           {([["new", "Mới"], ["receipt_created", "Đã lập phiếu nhập"], ["service_created", "Đã lập phiếu dịch vụ"], ["ignored", "Bỏ qua"], ["duplicate", "Trùng"]] as const).map(([k, l]) => <Chk key={k} label={l} on={!!stat[k]} onChange={(v) => setStat((s) => ({ ...s, [k]: v }))} />)}
@@ -109,7 +109,11 @@ export default function HoaDonDauVao() {
         cols={cols} rows={rows} idKey="id" loading={list.loading} error={list.error} onRetry={list.reload} hasMore={list.hasMore} onMore={list.loadMore} loadingMore={list.loadingMore}
         detail={(r) => <InvoiceDetail r={r} reload={list.reload} />}
         card={(r) => ({ title: r.supplierName ?? r.sellerName ?? "Chưa khớp NCC", desc: `${[r.series, r.invoiceNo].filter(Boolean).join(" ")} · ${vnd(r.total)}`, end: <StatusBadge s={r.status} /> })}
-        empty={{ title: "Chưa có hoá đơn đầu vào", description: "Tải file XML của NCC hoặc nhập tay.", action: "Nhập hoá đơn", onAction: () => setForm({}) }} onFab={() => setForm({})} fabLabel="+ Nhập hoá đơn" />
+        empty={{ title: "Chưa có hoá đơn đầu vào", description: "Tải file XML của NCC hoặc nhập tay.", action: "Nhập hoá đơn", onAction: () => setForm({}) }} onFab={() => setForm({})} fabLabel="+ Nhập hoá đơn"
+        mobileFooter={can("purchasing.approve", "debt.write") ? <HStack gap={2} padding={3}>
+          <StackItem size="fill"><Button label="Tải XML" icon={<Icon icon={FileCode2} />} variant="secondary" width="100%" onClick={() => fileRef.current?.click()} /></StackItem>
+          <StackItem size="fill"><Button label="Nhập hoá đơn" icon={<Icon icon={Plus} />} variant="primary" width="100%" onClick={() => setForm({})} /></StackItem>
+        </HStack> : undefined} />
       {form ? <InvoiceForm initial={form.xml} onClose={(c) => { setForm(null); if (c) list.reload(); }} /> : null}
     </>
   );
