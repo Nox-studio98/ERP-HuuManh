@@ -84,9 +84,20 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 - [ ] Gợi ý đặt hàng 1440: tên nhà cung cấp còn bị cắt ("Công ty …").
 - [ ] E2E `online.mjs`, `ux2b-shots.mjs` đã sửa locator, chưa chạy.
 
-### Nhóm 4, nhóm 5
+### Nhóm 4 (PR #85)
 
-- (bổ sung khi hai PR này xong)
+- [ ] Thanh tab con (Bảng chấm công / Bảng công / Lịch ca, Bảng lương / Hoa hồng) vẫn tách khỏi hàng tiêu đề: thuộc khung chung `App.tsx`, dùng cho khoảng 9 bộ tab ở màn khác nên chưa đụng.
+- [ ] E2E `hr.mjs` (chọn kỳ bằng `selectOption`), `hr-board.mjs` (tab "Tháng", `exact: true`) đã sửa locator, chưa chạy.
+
+### Nhóm 5 (PR #86)
+
+- [ ] Cài đặt 1440: chữ gợi ý trong ô tìm trên thanh tab bị cắt ("tăng ca, duyệt, th…"); rút ngắn chữ gợi ý.
+- [ ] Nút "In" báo cáo chưa thử in thật trên trình duyệt (chỉ kiểm CSS in).
+- [ ] E2E `settings.mjs` không đổi locator nhưng chưa chạy lại với công tắc bật/tắt mới.
+
+### Chung cho đợt này
+
+- [ ] Vitest của PR #85, #86 chỉ chạy trên CI (không chạy cục bộ).
 
 ## Việc chung
 
