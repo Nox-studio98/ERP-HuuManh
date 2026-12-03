@@ -51,6 +51,34 @@ export function DecInput({ label, value, onChange, ...p }: { label: string; valu
   );
 }
 
+/**
+ * Enter ở ô số lượng: chuyển con trỏ xuống ô cùng loại ở dòng dưới (chọn sẵn số để gõ đè).
+ * `fields` là danh sách ô theo thứ tự dòng; không còn dòng dưới thì gọi `onLast` (thường là quay về ô tìm hàng).
+ */
+export function focusNextField(cur: HTMLElement, fields: HTMLInputElement[], onLast?: () => void) {
+  const shown = fields.filter((el) => el.getClientRects().length > 0 && !el.disabled);
+  const nx = shown[shown.indexOf(cur as HTMLInputElement) + 1];
+  if (shown.includes(cur as HTMLInputElement) && nx) { nx.scrollIntoView?.({ block: "nearest" }); nx.focus(); nx.select(); }
+  else onLast?.();
+}
+
+/**
+ * Phím di chuyển trong danh sách gợi ý của ô tìm: ↓/↑ chọn dòng (quay vòng), Enter thêm dòng đang chọn, Esc đóng.
+ * Trả về `hi` (dòng đang sáng), `setHi` (đổi khi rê chuột) và `onKeyDown` gắn vào ô tìm. Gõ chữ mới thì về dòng đầu.
+ */
+export function useListNav<T>(list: T[], q: string, onPick: (x: T) => void, onEscape?: () => void) {
+  const [hi, setHi] = useState(0);
+  useEffect(() => setHi(0), [q, list.length]);
+  const onKeyDown = (e: import("react").KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") { onEscape?.(); return; }
+    if (!list.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % list.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + list.length) % list.length); }
+    else if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); onPick(list[Math.min(hi, list.length - 1)]); }
+  };
+  return { hi: Math.min(hi, Math.max(0, list.length - 1)), setHi, onKeyDown };
+}
+
 export function QtyStepper({ value, onChange, step = 1, min = 0, decimal, label, qtyKey, onEnter }: { value: number; onChange: (n: number) => void; step?: number; min?: number; decimal?: boolean; label: string; /** gắn data-qty-key để nơi khác tìm và focus ô */ qtyKey?: string; /** Enter trong ô số lượng */ onEnter?: () => void }) {
   const [txt, setTxt] = useState(String(value).replace(".", ","));
   useEffect(() => { if (parseDec(txt) !== value) setTxt(String(value).replace(".", ",")); }, [value]); // eslint-disable-line

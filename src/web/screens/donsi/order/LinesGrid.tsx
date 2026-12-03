@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -10,6 +10,7 @@ import { MoreHorizontal, Trash2 } from "lucide-react";
 import { fmtDay, unitLabel } from "../../../format";
 import { gridPrice, VAT_OPTIONS } from "../../b2b/OrderLines";
 import { q3 } from "../../b2b/kit";
+import { focusNextField } from "../../../components/ui";
 import { lineNet, shortMilli, type FLine } from "./model";
 
 export const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
@@ -42,6 +43,17 @@ const unitCtl = (l: FLine, onSet: Props["onSet"], i: number) =>
     ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => onSet(i, { unit: v })} options={[l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)].map((u) => ({ value: u, label: unitLabel(u) }))} width={76} />
     : <Text type="supporting" size="sm">{unitLabel(l.unit)}</Text>;
 
+/**
+ * Enter ở ô số lượng → xuống ô số lượng dòng dưới; dòng cuối thì quay về ô tìm hàng để thêm tiếp.
+ * Ô số lượng nằm trong phần tử có `data-ds-qty` (bảng máy tính và thẻ điện thoại đều dùng).
+ */
+function enterXuong(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+  e.preventDefault();
+  const o = [...document.querySelectorAll<HTMLInputElement>("[data-ds-qty] input")];
+  focusNextField(e.currentTarget, o, () => document.querySelector<HTMLInputElement>("input[aria-label='Tìm hàng']")?.focus());
+}
+
 export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) {
   if (!lines.length) return <p className="ds-empty">Chưa có hàng. Gõ mã hoặc tên hàng ở ô tìm phía trên (F2), hoặc bấm “Khách hay đặt”.</p>;
 
@@ -65,7 +77,7 @@ export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) 
                   {m.text ? <span className={"ds-meta" + (m.warn ? " warn" : "")}>{m.text}</span> : null}
                 </span>
                 <span className="ds-qty">
-                  <NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} width={72} />
+                  <span data-ds-qty><NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={72} /></span>
                   {unitCtl(l, onSet, i)}
                 </span>
                 <span className="ds-price r">{n3(gridPrice(l))}{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</span>
@@ -103,7 +115,7 @@ function LineCards({ lines, last, onSet, onRemove }: Omit<Props, "nho">) {
           <li key={l.key} className={l.review ? "is-review" : undefined}>
             <header><b>{l.product.name}</b><b className="ds-amt">{n3(lineNet(l))}</b></header>
             <div className="ds-card-qty">
-              <NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} width={88} />
+              <span data-ds-qty><NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
               {multiUnit ? unitCtl(l, onSet, i) : null}
               <span className="calc">{multiUnit ? "" : unitLabel(l.unit) + " "}× {n3(gridPrice(l))}{vat ? ` · VAT ${vat}` : ""}{l.source === "suggested" ? " · giá gợi ý" : ""}</span>
               <IconButton label={open ? `Đóng sửa dòng ${l.product.name}` : `Sửa dòng ${l.product.name}`} variant="ghost" icon={<MoreHorizontal size={18} />} onClick={() => setMo((x) => ({ ...x, [l.key]: !open }))} />
