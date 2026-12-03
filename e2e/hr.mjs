@@ -391,8 +391,8 @@ try {
   await shot(k.page, "fix6b-no-access-d.png");
   step("Chủ duyệt bảng lương rồi chi lương (chọn quỹ); tạm ứng; chi phí");
   await go(w.page, "/payroll");
-  await w.page.getByTestId("period-list").waitFor();
-  await w.page.getByTestId("period-list").getByText(`Tháng ${PAST.slice(5)}/${PAST.slice(0, 4)}`).click();
+  // màn Lương mở sẵn kỳ mới nhất; chọn kỳ cần xem ở ô "Kỳ đang xem"
+  await w.page.getByLabel("Kỳ đang xem").selectOption(PAST);
   await w.page.getByTestId("total-net").waitFor();
   await w.page.locator(".dt-table tbody tr").filter({ hasText: NAME_A }).click();
   await w.page.getByTestId("payroll-row").waitFor();
