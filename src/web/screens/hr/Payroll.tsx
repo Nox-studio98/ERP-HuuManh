@@ -17,12 +17,13 @@ export default function Payroll() {
 }
 function Inner() {
   const [tab, setTab] = useState<Tab>("periods");
+  // null = chưa chọn (mặc định mở kỳ mới nhất), "" = đang xem danh sách các kỳ
   const [period, setPeriod] = useState<string | null>(null);
   return (
     <div className="stack">
-      <PageHeader subtitle={tab === "periods" ? (period ? "Chi tiết kỳ lương — bấm một nhân viên để xem phiếu lương" : "Các kỳ lương đã tính — bấm một kỳ để xem phiếu lương") : tab === "entries" ? "Thưởng, phạt, điều chỉnh theo kỳ" : tab === "advances" ? "Tạm ứng lương đã chi" : "Chi phí nhân sự theo tháng và vị trí"} />
+      <PageHeader subtitle={tab === "periods" ? "Bấm một nhân viên để xem phiếu lương." : tab === "entries" ? "Thưởng, phạt, điều chỉnh theo kỳ" : tab === "advances" ? "Tạm ứng lương đã chi" : "Chi phí nhân sự theo tháng và vị trí"} />
       <Segmented fit value={tab} onChange={setTab} options={[{ v: "periods", label: "Kỳ lương" }, { v: "entries", label: "Thưởng / phạt" }, { v: "advances", label: "Tạm ứng" }, { v: "cost", label: "Chi phí nhân sự" }]} />
-      {tab === "periods" && (period ? <Detail period={period} onBack={() => setPeriod(null)} /> : <Periods onOpen={setPeriod} />)}
+      {tab === "periods" && <Periods period={period} onOpen={setPeriod} />}
       {tab === "entries" && <Entries />}
       {tab === "advances" && <Advances />}
       {tab === "cost" && <Cost />}
@@ -30,99 +31,151 @@ function Inner() {
   );
 }
 
-/* ---------- danh sách kỳ + tính ---------- */
-function Periods({ onOpen }: { onOpen: (p: string) => void }) {
+/* ---------- kỳ lương: thanh chọn kỳ + tính kỳ mới, rồi chi tiết kỳ (hoặc danh sách các kỳ) ---------- */
+function Periods({ period, onOpen }: { period: string | null; onOpen: (p: string) => void }) {
   const can = useCan();
   const l = useAsync(() => get("/payroll/periods").then((r) => items<any>(r)), []);
   const [np, setNp] = useState(shiftPeriod(thisPeriod(), -1));
   const [busy, setBusy] = useState(false);
   const [open409, setOpen409] = useState<string | null>(null);
+  const list: any[] = l.data ?? [];
+  // Mặc định mở kỳ mới nhất (như concept "Kỳ 11/2026 ▾"); "" = người dùng chọn xem danh sách.
+  const cur = period ?? (list.length ? [...list].sort((a, b) => b.period.localeCompare(a.period))[0].period : "");
   const calc = async (p: string) => {
     setBusy(true); setOpen409(null);
     try { const r = await post(`/payroll/periods/${p}/calculate`, {}, { silent: true }); toast(`Đã tính lương ${r.employees} nhân viên`, "ok"); l.reload(); onOpen(p); }
     catch (e) { if (e instanceof ApiError && e.code === "timesheet_open") setOpen409(p); else toast((e as Error).message, "error"); }
     finally { setBusy(false); }
   };
+  const opts = cur && !list.some((p) => p.period === cur) ? [{ period: cur }, ...list] : list;
   return (
     <div className="stack">
-      {can("payroll.write") && (
-        <Card title="Tính lương kỳ mới">
-          <div className="row wrap" style={{ alignItems: "flex-end" }}>
-            <div className="grow" style={{ maxWidth: 320 }}><Input label="Kỳ lương" type="month" value={np} onChange={(e) => setNp(e.target.value)} /></div>
-            <Button loading={busy} disabled={!np} onClick={() => calc(np)} data-testid="calc-new">Tính lương</Button>
-          </div>
-          {open409 && <div style={{ marginTop: 8 }}><Banner>Bảng công {periodLabel(open409)} chưa chốt nên chưa tính lương được. <a href={`/hr/timesheets?period=${open409}`} onClick={(e) => { e.preventDefault(); navigate(`/hr/timesheets?period=${open409}`); }}>Mở bảng công để chốt</a></Banner></div>}
-        </Card>
-      )}
-      {l.loading ? <Spinner /> : !(l.data ?? []).length ? <EmptyState title="Chưa có kỳ lương nào" hint="Chốt bảng công của một tháng rồi bấm Tính lương." action={<Button variant="soft" onClick={() => navigate("/hr/timesheets")}>Mở bảng công</Button>} /> : (
-        <div className="card-grid" data-testid="period-list">
-          {l.data!.map((p) => (
-            <button key={p.period} className="dt-card" onClick={() => onOpen(p.period)}>
-              <div className="row between"><b>{periodLabel(p.period)}</b><Badge tone={periodTone(p.status)}>{PERIOD_STATUS[p.status] ?? p.status}</Badge></div>
-              <div className="row between small wrap"><span className="muted nw">{p.employeeCount} nhân viên</span><span className="num">Thực lĩnh {money(p.totalNet)} · Chi phí {money(p.totalCost)}</span></div>
-            </button>
-          ))}
-        </div>
+      <div className="pr-bar">
+        {list.length > 0 && (
+          <span className="pr-pick">
+            <Select label="Kỳ đang xem" value={cur} onChange={(e) => onOpen(e.target.value)}>
+              {opts.map((p) => <option key={p.period} value={p.period}>{periodLabel(p.period)}{p.status ? ` · ${PERIOD_STATUS[p.status] ?? p.status}` : ""}</option>)}
+              <option value="">Tất cả các kỳ</option>
+            </Select>
+          </span>
+        )}
+        {can("payroll.write") && (
+          <span className="pr-calc">
+            <Input label="Kỳ lương" type="month" value={np} onChange={(e) => setNp(e.target.value)} />
+            <Button variant="soft" loading={busy} disabled={!np} onClick={() => calc(np)} data-testid="calc-new">Tính lương</Button>
+          </span>
+        )}
+      </div>
+      {open409 && <Banner>Bảng công {periodLabel(open409)} chưa chốt nên chưa tính lương được. <a href={`/hr/timesheets?period=${open409}`} onClick={(e) => { e.preventDefault(); navigate(`/hr/timesheets?period=${open409}`); }}>Mở bảng công để chốt</a></Banner>}
+      {l.loading && !l.data ? <Spinner /> : cur ? <Detail key={cur} period={cur} onBack={() => onOpen("")} onChanged={l.reload} /> : !list.length ? <EmptyState title="Chưa có kỳ lương nào" hint="Chốt bảng công của một tháng rồi bấm Tính lương." action={<Button variant="soft" onClick={() => navigate("/hr/timesheets")}>Mở bảng công</Button>} /> : (
+        <div data-testid="period-list"><DataTable<any> rows={list} rowKey={(p) => p.period} onRowClick={(p) => onOpen(p.period)}
+          cols={[
+            { key: "p", label: "Kỳ lương", title: true, render: (p) => <b>{periodLabel(p.period)}</b> },
+            { key: "s", label: "Trạng thái", render: (p) => <Badge tone={periodTone(p.status)}>{PERIOD_STATUS[p.status] ?? p.status}</Badge> },
+            { key: "n", label: "Nhân viên", num: true, render: (p) => p.employeeCount },
+            { key: "net", label: "Thực lĩnh", num: true, render: (p) => M(p.totalNet) },
+            { key: "c", label: "Chi phí DN", num: true, hideMobile: true, render: (p) => M(p.totalCost) },
+          ]} /></div>
       )}
     </div>
   );
 }
 
+/** Bốn bước của một kỳ lương (concept): bước đang chờ được tô viền. Chỉ hiển thị, không đổi trạng thái. */
+function Steps({ d }: { d: any }) {
+  const st: string = d.status;
+  const at = (x?: string | null) => (x ? `xong ${dmy(x)}` : "");
+  const idx = st === "paid" ? 4 : st === "approved" ? 3 : st === "calculated" ? 2 : 1;
+  const steps = [
+    { l: "Chốt công", d: "bảng công đã chốt" },
+    { l: "Tính lương", d: idx > 1 ? at(d.calculatedAt) || "đã tính" : "chưa tính" },
+    { l: "Duyệt", d: idx > 2 ? at(d.approvedAt) || "đã duyệt" : idx === 2 ? "chờ chủ duyệt" : "" },
+    { l: "Chi lương", d: idx > 3 ? at(d.paidAt) || "đã chi" : idx === 3 ? "chờ chi lương" : "lập phiếu chi theo quỹ" },
+  ];
+  return (
+    <ol className="pr-steps" aria-label="Tiến độ kỳ lương">
+      {steps.map((s, i) => {
+        const state = i < idx ? "pr-done" : i === idx ? "pr-cur" : "pr-todo";
+        return (
+          <li key={s.l} className={"pr-step " + state} aria-current={state === "pr-cur" ? "step" : undefined}>
+            <span className="pr-dot" aria-hidden="true">{state === "pr-done" ? "✓" : i + 1}</span>
+            <span className="tx"><b>{s.l}</b>{s.d && <small>{s.d}</small>}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /* ---------- chi tiết kỳ ---------- */
-function Detail({ period, onBack }: { period: string; onBack: () => void }) {
+function Detail({ period, onBack, onChanged }: { period: string; onBack: () => void; onChanged?: () => void }) {
   const can = useCan();
   const l = useAsync(() => get("/payroll/periods/" + period, undefined, { silent: true }), [period]);
   const [row, setRow] = useState<any>(null);
   const [act, setAct] = useState<"approve" | "pay" | "recalc" | "reverse" | null>(null);
   const d = l.data;
   const st = d?.status;
+  const reload = () => { l.reload(); onChanged?.(); };
+  const sum = (f: (r: any) => number) => (d?.items ?? []).reduce((a: number, r: any) => a + f(r), 0);
+  const bp = (r: any) => r.bonus - r.penalties + r.adjustments;
   return (
     <div className="stack">
       <div className="row wrap between">
-        <Button size="sm" variant="ghost" onClick={onBack}>← Các kỳ lương</Button>
         <div className="row wrap">
-          {can("payroll.write") && (st === "calculated" || st === "draft") && <Button size="sm" variant="soft" onClick={() => setAct("recalc")}>Tính lại</Button>}
-          {can("payroll.approve") && st === "calculated" && <Button size="sm" onClick={() => setAct("approve")} data-testid="approve">Duyệt bảng lương</Button>}
-          {can("payroll.write") && st === "approved" && <Button size="sm" onClick={() => setAct("pay")} data-testid="pay">Chi lương</Button>}
-          {can("payroll.approve") && st === "paid" && <Button size="sm" variant="danger" onClick={() => setAct("reverse")}>Đảo chi lương</Button>}
+          <Button size="sm" variant="ghost" onClick={onBack}>← Các kỳ lương</Button>
+          <h2 style={{ margin: 0 }}>{periodLabel(period)}</h2>{st && <Badge tone={periodTone(st)}>{PERIOD_STATUS[st]}</Badge>}
+        </div>
+        <div className="row wrap">
           {can("payroll.write") && d && <a className="btn ghost sm" href={downloadHref(`/payroll/periods/${period}/export.xlsx`)} download>Xuất Excel</a>}
           {d && <a className="btn ghost sm" href={downloadHref(`/payroll/periods/${period}/export.pdf`)} download data-testid="payroll-pdf">Tải PDF</a>}
           {d && <ExportButton filename={`luong-${period}`} rows={d.items} columns={[{ label: "Mã", value: (r: any) => r.code }, { label: "Nhân viên", value: (r: any) => r.name }, { label: "Lương", value: (r: any) => r.basePay }, { label: "Phụ cấp", value: (r: any) => r.allowances }, { label: "Tăng ca", value: (r: any) => r.overtimePay }, { label: "Tổng thu nhập", value: (r: any) => r.gross }, { label: "BH + thuế", value: (r: any) => r.insuranceEmployee + r.pit }, { label: "Tạm ứng", value: (r: any) => r.advances }, { label: "Thực lĩnh", value: (r: any) => r.net }]} />}
         </div>
       </div>
-      <div className="row"><h2 style={{ margin: 0 }}>{periodLabel(period)}</h2>{st && <Badge tone={periodTone(st)}>{PERIOD_STATUS[st]}</Badge>}</div>
+      {d && (
+        <div className="pr-flow card flat">
+          <Steps d={d} />
+          <div className="pr-actions">
+            {can("payroll.write") && (st === "calculated" || st === "draft") && <Button size="sm" variant="soft" onClick={() => setAct("recalc")}>Tính lại</Button>}
+            {can("payroll.approve") && st === "calculated" && <Button size="sm" onClick={() => setAct("approve")} data-testid="approve">Duyệt bảng lương</Button>}
+            {can("payroll.write") && st === "approved" && <Button size="sm" onClick={() => setAct("pay")} data-testid="pay">Chi lương</Button>}
+            {can("payroll.approve") && st === "paid" && <Button size="sm" variant="danger" onClick={() => setAct("reverse")}>Đảo chi lương</Button>}
+          </div>
+        </div>
+      )}
       {d?.stale && <Banner tone="danger">Dữ liệu đầu vào (hồ sơ, bảng công, thưởng/phạt, tạm ứng...) đã thay đổi sau lần tính cuối. Hãy bấm <b>Tính lại</b> trước khi duyệt.</Banner>}
       {d && d.items.some((x: any) => x.advancesCarried > 0) && <Banner>Có nhân viên không đủ thực lĩnh để trừ hết tạm ứng: phần còn lại tự chuyển sang kỳ lương kế tiếp khi chi lương (xem dòng "Tạm ứng chuyển kỳ sau" trên phiếu lương).</Banner>}
-      {l.err && !d ? <EmptyState title="Chưa có bảng lương kỳ này" hint="Hãy tính lương cho kỳ này sau khi chốt bảng công." /> : l.loading ? <Spinner /> : d && (
+      {l.err && !d ? <EmptyState title="Chưa có bảng lương kỳ này" hint="Hãy tính lương cho kỳ này sau khi chốt bảng công." /> : l.loading && !d ? <Spinner /> : d && (
         <>
           <KpiRow items={[
-            { label: "Tổng thu nhập", value: money(d.totals.gross) },
-            { label: "Thực lĩnh", value: <span data-testid="total-net">{money(d.totals.net)}</span>, tone: "ok", sub: `${d.items.length} nhân viên` },
-            { label: "BH + TNCN (NLĐ)", value: money(d.totals.insuranceEmployee + d.totals.pit) },
-            { label: "Chi phí DN", value: money(d.totals.cost) },
+            { label: "Tổng thực lĩnh", value: <span data-testid="total-net">{money(d.totals.net)}</span>, tone: "ok", sub: `${d.items.length} nhân viên` },
+            { label: "Lương theo công", value: money(sum((r) => r.basePay)) },
+            { label: "Hoa hồng", value: money(sum((r) => r.salesBonus)) },
+            { label: "Đã tạm ứng", value: money(sum((r) => r.advances)) },
           ]} />
           <SplitLayout open={!!row} panel={row ? <RowDetail r={row} period={period} onClose={() => setRow(null)} /> : null}>
           <DataTable<any> rows={d.items} rowKey={(r) => r.employeeId} onRowClick={setRow} selectedKey={row?.employeeId} emptyState={<EmptyState title="Kỳ này chưa có nhân viên" />}
+            footer={d.items.length ? <>Tổng {d.items.length} người · Thu nhập {moneyFmt(d.totals.gross)} · BH + thuế {moneyFmt(d.totals.insuranceEmployee + d.totals.pit)} · Thực lĩnh <b>{moneyFmt(d.totals.net)}</b> · Chi phí DN {moneyFmt(d.totals.cost)} ₫</> : undefined}
             cols={[
               { key: "n", label: "Nhân viên (số tiền: ₫)", title: true, sort: (r) => r.name, render: (r) => <b>{r.name} <span className="muted small nw">{r.code}</span></b> },
               { key: "w", label: "Công", num: true, render: (r) => (r.payType === "shift" ? `${r.shifts} ca` : r.payType === "hourly" ? hm(r.workedMinutes) : `${days10(r.paidDaysX10)} ngày`) },
-              { key: "b", label: "Lương", num: true, hideMobile: true, hideBelow: 1440, sort: (r) => r.basePay, render: (r) => M(r.basePay) },
-              { key: "a", label: "Phụ cấp", num: true, hideMobile: true, hideBelow: 1440, sort: (r) => r.allowances, render: (r) => M(r.allowances) },
-              { key: "o", label: "Tăng ca", num: true, hideMobile: true, hideBelow: 1440, sort: (r) => r.overtimePay, render: (r) => M(r.overtimePay) },
-              { key: "bn", label: "Thưởng/phạt", num: true, hideMobile: true, hideBelow: 1440, sort: (r) => (r.bonus + r.salesBonus - r.penalties + r.adjustments), render: (r) => M(r.bonus + r.salesBonus - r.penalties + r.adjustments) },
-              { key: "g", label: "Tổng thu nhập", num: true, sort: (r) => r.gross, render: (r) => M(r.gross) },
-              { key: "i", label: "BH + thuế", num: true, hideMobile: true, hideBelow: 1280, sort: (r) => (r.insuranceEmployee + r.pit), render: (r) => M(r.insuranceEmployee + r.pit) },
+              { key: "b", label: "Lương theo công", num: true, hideMobile: true, sort: (r) => r.basePay, render: (r) => M(r.basePay) },
+              { key: "hh", label: "Hoa hồng", num: true, hideMobile: true, hideBelow: 1280, sort: (r) => r.salesBonus, render: (r) => M(r.salesBonus) },
+              { key: "a", label: "Phụ cấp", num: true, hideMobile: true, hideBelow: 1280, sort: (r) => r.allowances, render: (r) => M(r.allowances) },
+              { key: "o", label: "Tăng ca", num: true, hideMobile: true, hideBelow: 1600, sort: (r) => r.overtimePay, render: (r) => M(r.overtimePay) },
+              { key: "bn", label: "Thưởng / phạt", num: true, hideMobile: true, hideBelow: 1440, sort: bp, render: (r) => M(bp(r)) },
+              { key: "g", label: "Tổng thu nhập", num: true, hideMobile: true, hideBelow: 1600, sort: (r) => r.gross, render: (r) => M(r.gross) },
+              { key: "i", label: "BH + thuế", num: true, hideMobile: true, hideBelow: 1600, sort: (r) => (r.insuranceEmployee + r.pit), render: (r) => M(r.insuranceEmployee + r.pit) },
               { key: "ad", label: "Tạm ứng", num: true, hideMobile: true, hideBelow: 1280, sort: (r) => r.advances, render: (r) => M(r.advances) },
               { key: "net", label: "Thực lĩnh", num: true, sort: (r) => r.net, render: (r) => <b>{M(r.net)}</b> },
             ]} />
           </SplitLayout>
-          <div className="hint">Công thức, mức bảo hiểm và biểu thuế là tham số cần chủ cửa hàng xác nhận.</div>
+          <div className="hint">Chỉ vai trò có quyền xem lương mới thấy màn này. Nhân viên xem phiếu lương của chính mình ở “Chấm công của tôi”. Công thức, mức bảo hiểm và biểu thuế là tham số cần chủ cửa hàng xác nhận.</div>
         </>
       )}
-      {act === "recalc" && <Confirm title="Tính lại bảng lương" confirmLabel="Tính lại" onClose={() => setAct(null)} onConfirm={async () => { try { await post(`/payroll/periods/${period}/calculate`, {}); toast("Đã tính lại", "ok"); setAct(null); l.reload(); } catch { setAct(null); } }}>Tính lại sẽ thay thế toàn bộ bảng lương nháp bằng dữ liệu mới nhất (công, thưởng/phạt, tạm ứng).</Confirm>}
-      {act === "approve" && <Confirm title="Duyệt bảng lương" confirmLabel="Duyệt & khoá kỳ" onClose={() => setAct(null)} onConfirm={async () => { try { await post(`/payroll/periods/${period}/approve`, {}); toast("Đã duyệt bảng lương", "ok"); setAct(null); l.reload(); } catch { setAct(null); } }}>Sau khi duyệt, bảng lương bị khoá và nhân viên xem được phiếu lương. Tổng thực lĩnh: <b>{money(d?.totals.net)}</b>.</Confirm>}
-      {act === "reverse" && <ReversePay period={period} onClose={() => setAct(null)} onDone={() => { setAct(null); l.reload(); }} />}
-      {act === "pay" && <PayForm period={period} total={d?.totals.net ?? 0} onClose={() => setAct(null)} onDone={() => { setAct(null); l.reload(); }} />}
+      {act === "recalc" && <Confirm title="Tính lại bảng lương" confirmLabel="Tính lại" onClose={() => setAct(null)} onConfirm={async () => { try { await post(`/payroll/periods/${period}/calculate`, {}); toast("Đã tính lại", "ok"); setAct(null); reload(); } catch { setAct(null); } }}>Tính lại sẽ thay thế toàn bộ bảng lương nháp bằng dữ liệu mới nhất (công, thưởng/phạt, tạm ứng).</Confirm>}
+      {act === "approve" && <Confirm title="Duyệt bảng lương" confirmLabel="Duyệt & khoá kỳ" onClose={() => setAct(null)} onConfirm={async () => { try { await post(`/payroll/periods/${period}/approve`, {}); toast("Đã duyệt bảng lương", "ok"); setAct(null); reload(); } catch { setAct(null); } }}>Sau khi duyệt, bảng lương bị khoá và nhân viên xem được phiếu lương. Tổng thực lĩnh: <b>{money(d?.totals.net)}</b>.</Confirm>}
+      {act === "reverse" && <ReversePay period={period} onClose={() => setAct(null)} onDone={() => { setAct(null); reload(); }} />}
+      {act === "pay" && <PayForm period={period} total={d?.totals.net ?? 0} onClose={() => setAct(null)} onDone={() => { setAct(null); reload(); }} />}
     </div>
   );
 }
