@@ -349,14 +349,14 @@ try {
   await login(k.page, ACC.u, ACC.tmp, ACC.np);
   await go(k.page, "/payroll");
   await k.page.getByTestId("calc-new").waitFor();
-  await k.page.getByLabel("Kỳ lương").fill(TODAY.slice(0, 7));
+  await k.page.getByLabel("Kỳ lương", { exact: true }).selectOption(TODAY.slice(0, 7));
   await k.page.getByTestId("calc-new").click();
   await k.page.getByText(/chưa chốt nên chưa tính lương/).waitFor();
   await k.page.getByRole("link", { name: "Mở bảng công để chốt" }).waitFor();
   ok("hiện liên kết tới bảng công khi timesheet_open");
   // khoản thưởng cho A
   await k.page.getByRole("tab", { name: "Thưởng / phạt" }).click();
-  await k.page.getByLabel("Kỳ", { exact: true }).fill(PAST);
+  await k.page.getByLabel("Kỳ", { exact: true }).selectOption(PAST);
   await btn(k.page, "+ Thêm khoản").click();
   const ed = dlg(k.page);
   await ed.getByLabel("Nhân viên").selectOption({ label: NAME_A });
@@ -365,7 +365,7 @@ try {
   await btn(ed, "Lưu").click();
   await toastOk(k.page, /Đã thêm khoản/);
   await k.page.getByRole("tab", { name: "Kỳ lương" }).click();
-  await k.page.getByLabel("Kỳ lương").fill(PAST);
+  await k.page.getByLabel("Kỳ lương", { exact: true }).selectOption(PAST);
   await k.page.getByTestId("calc-new").click();
   await k.page.getByTestId("total-net").waitFor();
   assert((await btn(k.page, "Duyệt bảng lương").count()) === 0, "kế toán không thấy nút Duyệt bảng lương");

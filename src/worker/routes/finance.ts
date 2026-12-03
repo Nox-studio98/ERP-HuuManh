@@ -49,6 +49,9 @@ financeRoutes.get("/vouchers", requirePerm("finance.view"), async (c) => {
   if (q.fundId) { conds.push(`v.fund_id = ?`); params.push(Number(q.fundId)); }
   if (q.direction) { conds.push(`v.direction = ?`); params.push(q.direction); }
   if (q.status) { conds.push(`v.status = ?`); params.push(q.status); }
+  // Lọc theo loại thu chi (một hoặc nhiều hạng mục, cách nhau dấu phẩy) — bộ lọc "Loại thu chi" / "Chuyển quỹ" ở Sổ quỹ
+  const catIds = z.string().regex(/^\d{1,9}(,\d{1,9}){0,49}$/).optional().parse(q.categoryIds || undefined);
+  if (catIds) { const ids = catIds.split(",").map(Number); conds.push(`v.category_id IN (${ids.map(() => "?").join(",")})`); params.push(...ids); }
   const range = parseDayRange(q.from, q.to);
   if (range) { conds.push(`v.created_at >= ? AND v.created_at < ?`); params.push(vnDayRangeUtc(range.from).from, vnDayRangeUtc(range.to).to); }
   const term = q.q?.trim();
@@ -65,8 +68,9 @@ financeRoutes.get("/vouchers", requirePerm("finance.view"), async (c) => {
   const rows = (
     await c.env.DB
       .prepare(
-        `SELECT v.*, cc.name AS category_name, cc.pnl_line, f.name AS fund_name
+        `SELECT v.*, cc.name AS category_name, cc.pnl_line, f.name AS fund_name, u.full_name AS created_by_name
            FROM cash_vouchers v JOIN cash_categories cc ON cc.id = v.category_id JOIN funds f ON f.id = v.fund_id
+           LEFT JOIN users u ON u.id = v.created_by
           ${conds.length ? "WHERE " + conds.join(" AND ") : ""} ORDER BY v.id DESC LIMIT ?`,
       )
       .bind(...params, limit + 1)

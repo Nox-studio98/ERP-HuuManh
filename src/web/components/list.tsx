@@ -275,7 +275,7 @@ export function usePagedList<T = any>(path: string, query: Q, deps: unknown[]) {
       setRows((x) => [...x, ...asItems<T>(r)]); setNext(r?.nextCursor != null ? String(r.nextCursor) : null);
     } catch { /* toast */ } finally { setLoadingMore(false); }
   };
-  return { rows, loading, loadingMore, hasMore: !!next, loadMore, reload: () => setTick((x) => x + 1), extra, error };
+  return { rows, loading, loadingMore, hasMore: !!next, nextCursor: next, loadMore, reload: () => setTick((x) => x + 1), extra, error };
 }
 
 /** Theo dõi một media query (vd. "(min-width: 1024px)"). */

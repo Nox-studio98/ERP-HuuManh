@@ -328,7 +328,7 @@ try {
   await d.getByRole("button", { name: "Lưu khu vực" }).click();
   await o.page.getByTestId("zone-list").locator("button.dt-card").getByText(`Khu ${RUN}`).first().waitFor();
   assert((await apiGet(o.ctx, "/delivery-zones")).items.some((z) => z.name === `Khu ${RUN}` && z.districts[0] === "Quận 4" && z.fee === 25000), "API: khu vực mới");
-  await o.page.getByRole("tab", { name: "Khung giờ giao" }).click();
+  // Khung giờ giao nằm ngay dưới danh sách khu vực (cùng một màn, không còn tab con)
   await o.page.getByTestId("slot-list").locator("button.dt-card").getByText("8:00–10:00").first().waitFor();
   await o.page.getByRole("button", { name: "+ Thêm khung giờ" }).click();
   d = dlg(o.page);
