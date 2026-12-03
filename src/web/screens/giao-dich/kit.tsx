@@ -28,6 +28,8 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Search, Columns3, Inbox, Filter } from "lucide-react";
 import { MetadataList } from "@astryxdesign/core/MetadataList";
+import * as stylex from "@stylexjs/stylex";
+import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { money } from "../../format";
 
 export const useCompact = () => useMediaQuery("(max-width: 768px)");
@@ -60,17 +62,23 @@ export function Money({ n, bold, warn }: { n: number | null | undefined; bold?: 
   return <Text hasTabularNumbers weight={bold ? "semibold" : "normal"} justify="end">{vnd(n)}</Text>;
 }
 
-export function Kpi({ label, value, sub, isActive, onClick }: { label: string; value: string; sub?: string; isActive?: boolean; onClick?: () => void }) {
+const tones = stylex.create({ red: { color: colorVars["--color-text-red"] }, green: { color: colorVars["--color-text-green"] } });
+/** Chữ có màu theo dấu tiền: xanh = thu / tăng, đỏ = chi / giảm. */
+export function Tone({ tone, children, bold, strike }: { tone?: "red" | "green"; children: ReactNode; bold?: boolean; strike?: boolean }) {
+  return <Text weight={bold ? "semibold" : "normal"} hasTabularNumbers hasStrikethrough={strike} color={strike ? "secondary" : undefined} xstyle={tone && !strike ? tones[tone] : undefined}>{children}</Text>;
+}
+type KpiItem = { label: string; value: string; sub?: string; isActive?: boolean; onClick?: () => void; tone?: "red" | "green" };
+export function Kpi({ label, value, sub, isActive, onClick, tone }: KpiItem) {
   const inner = (
     <VStack gap={1}>
       <Text type="supporting" size="xsm" color="secondary">{label}</Text>
-      <Text type="large" weight="semibold" hasTabularNumbers>{value}</Text>
+      <Text type="large" weight="semibold" hasTabularNumbers xstyle={tone ? tones[tone] : undefined}>{value}</Text>
       {sub ? <Text type="supporting" size="xsm" color="secondary">{sub}</Text> : onClick ? <Text type="supporting" size="xsm" color="accent">Bấm để lọc</Text> : null}
     </VStack>
   );
   return <Card padding={3} variant={isActive ? "green" : "muted"} {...(onClick ? { onClick } : {})}>{inner}</Card>;
 }
-export function KpiRow({ items }: { items: { label: string; value: string; sub?: string; isActive?: boolean; onClick?: () => void }[] }) {
+export function KpiRow({ items }: { items: KpiItem[] }) {
   return <Grid columns={{ minWidth: 150, repeat: "fit" }} gap={3}>{items.map((k) => <Kpi key={k.label} {...k} />)}</Grid>;
 }
 
@@ -95,7 +103,9 @@ export type Col<T> = { key: string; header: string; width?: number; fill?: numbe
 
 export type ListProps<T extends Record<string, unknown>> = {
   title: string; note?: string; actions?: ReactNode; tabs?: { value: string; label: string }[]; tab?: string; onTab?: (v: string) => void;
-  kpis?: { label: string; value: string; sub?: string; isActive?: boolean; onClick?: () => void }[];
+  kpis?: KpiItem[];
+  /** Điện thoại: khối tóm tắt thay cho 2 KPI đầu; chân dính nhiều nút thay cho nút FAB; dòng chú thích dưới bảng. */
+  mobileTop?: ReactNode; mobileFooter?: ReactNode; foot?: ReactNode;
   filters: ReactNode; searchPh: string; search: string; onSearch: (v: string) => void;
   cols: Col<T>[]; rows: T[]; idKey: keyof T & string; loading: boolean; error: boolean; onRetry: () => void; hasMore?: boolean; onMore?: () => void; loadingMore?: boolean;
   detail?: (r: T, reload: () => void) => ReactNode; card: (r: T) => { title: string; desc: string; end: ReactNode };
@@ -133,7 +143,7 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
           <HStack gap={2} wrap="wrap">{p.actions}</HStack>
         </HStack>
         {p.tabs ? <TabList value={p.tab ?? p.tabs[0].value} onChange={(v) => p.onTab?.(v)} size="sm">{p.tabs.map((t) => <Tab key={t.value} value={t.value} label={t.label} />)}</TabList> : null}
-        {p.kpis && !p.loading && !p.error ? <KpiRow items={compact ? p.kpis.slice(0, 2) : p.kpis} /> : null}
+        {compact && p.mobileTop ? p.mobileTop : p.kpis && !p.loading && !p.error ? <KpiRow items={compact ? p.kpis.slice(0, 2) : p.kpis} /> : null}
         {p.extraTop}
         <HStack gap={2} vAlign="center">
           <StackItem size="fill"><TextInput label="Tìm kiếm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder={p.searchPh} value={p.search} onChange={p.onSearch} hasClear /></StackItem>
@@ -158,13 +168,14 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
         </List>
         {p.detail && open.size ? <VStack gap={2} padding={3}>{p.rows.filter((r) => open.has(String(r[p.idKey]))).map((r) => <Card key={String(r[p.idKey])} padding={0} variant="muted">{p.detail!(r, p.onRetry)}</Card>)}</VStack> : null}
         {p.hasMore ? <HStack padding={3} justify="center"><Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /></HStack> : null}
+        {p.foot ? <HStack padding={3} justify="center">{p.foot}</HStack> : null}
       </VStack>
     );
   } else {
     body = (
       <VStack gap={3}>
         <Table<T> data={p.rows} columns={columns} idKey={p.idKey} density="balanced" hasHover verticalAlign="middle" textOverflow="truncate" plugins={p.detail ? { expansion } : {}} rowCount={p.rows.length} />
-        {p.hasMore ? <HStack justify="center"><Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /></HStack> : null}
+        {p.hasMore || p.foot ? <HStack vAlign="center" gap={3}><StackItem size="fill">{p.foot}</StackItem>{p.hasMore ? <Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /> : null}</HStack> : null}
       </VStack>
     );
   }
@@ -174,7 +185,7 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
         start={compact ? undefined : <LayoutPanel hasDivider width={232} label="Bộ lọc"><VStack gap={5} padding={1}><Heading level={3}>Bộ lọc</Heading>{p.filters}</VStack></LayoutPanel>}
         content={<Layout height="fill" padding={0} header={header}
           content={<LayoutContent padding={compact ? 0 : 3} label={p.title}>{body}</LayoutContent>}
-          footer={compact && p.fabLabel ? <HStack padding={3} justify="end"><Button label={p.fabLabel} variant="primary" size="lg" onClick={p.onFab} /></HStack> : undefined} />} />
+          footer={compact && p.mobileFooter ? <LayoutFooter hasDivider label="Thao tác">{p.mobileFooter}</LayoutFooter> : compact && p.fabLabel ? <HStack padding={3} justify="end"><Button label={p.fabLabel} variant="primary" size="lg" onClick={p.onFab} /></HStack> : undefined} />} />
       <BottomSheet isOpen={compact && filterOpen} onOpenChange={setFilterOpen} label="Bộ lọc" height="tall">
         <VStack gap={5} padding={4}>{p.filters}<Button label="Áp dụng" variant="primary" onClick={() => setFilterOpen(false)} /></VStack>
       </BottomSheet>

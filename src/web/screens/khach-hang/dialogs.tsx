@@ -463,8 +463,8 @@ export function LyDoDialog({ isOpen, onOpenChange, title, subtitle, confirm, dan
 }
 
 // ---------------------------------------------------------------- Nhập / Xuất / Cột
-export const ALL_COLS: [string, string][] = [["code", "Mã khách"], ["name", "Tên khách"], ["group", "Nhóm khách"], ["phone", "Điện thoại"], ["area", "Khu vực"], ["owner", "Phụ trách"], ["sales", "Tổng bán"], ["debt", "Nợ hiện tại"], ["last", "Mua gần nhất"], ["points", "Điểm"], ["status", "Trạng thái"]];
-export const DEFAULT_COLS = ["code", "name", "group", "sales", "debt", "last"];
+export const ALL_COLS: [string, string][] = [["code", "Mã khách"], ["name", "Tên khách"], ["phone", "Điện thoại"], ["group", "Nhóm khách"], ["area", "Khu vực"], ["owner", "Phụ trách"], ["debt", "Nợ hiện tại"], ["sales", "Tổng bán"], ["last", "Mua gần nhất"], ["points", "Điểm"], ["status", "Trạng thái"]];
+export const DEFAULT_COLS = ["code", "name", "phone", "group", "debt", "sales", "points"];
 const LS = "hm_kh_cols";
 export const loadCols = (): string[] => { try { const v = JSON.parse(localStorage.getItem(LS) ?? ""); return Array.isArray(v) && v.length ? v : DEFAULT_COLS; } catch { return DEFAULT_COLS; } };
 const saveCols = (c: string[]) => { try { localStorage.setItem(LS, JSON.stringify(c)); } catch { /* bộ nhớ bị chặn */ } };
