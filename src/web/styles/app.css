@@ -1300,3 +1300,6 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 .topbar.has-tabs .tb-search-wide { min-width: 0; flex-shrink: 1; overflow: hidden; }
 .topbar.has-tabs .tb-search-wide span, .topbar.has-tabs .tb-search-wide kbd, .topbar.has-tabs .tb-user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1599px) { .topbar.has-tabs .tb-user-name { display: none; } }
+
+/* Điện thoại: nút ≡ mở điều hướng nằm bên trái (trước logo), cùng phía với ngăn kéo (side="start" trong App.tsx) và với nút ≡ của màn Bán hàng. */
+.astryx-app-shell-header [aria-label="Điều hướng di động"] > button[aria-label="Mở điều hướng"] { order: -1; margin-inline-end: var(--spacing-1); }

@@ -299,6 +299,10 @@ function Shell() {
   const sideNav = (
     <SideNav
       aria-label="Điều hướng"
+      // Điện thoại: ngăn kéo điều hướng luôn mở từ bên trái. Mặc định Astryx (side="auto") mở theo phía của nút ≡,
+      // mà nút ≡ của khung nằm bên phải thanh trên → các màn thường mở từ phải, còn Bán hàng (≡ bên trái) mở từ trái.
+      // SideNav chuyển prop này cho MobileNav khi ở chế độ ngăn kéo.
+      {...({ side: "start" } as object)}
       collapsible={{ isCollapsed: desktop && rail, onCollapsedChange: (c: boolean) => { if (desktop) setRail(c); } }}
       resizable={{ defaultWidth: 240, minWidth: 220, maxWidth: 320, autoSaveId: "hm-sidenav" }}
       header={<SideNavHeading heading="Rau Huy Hùng" subheading={user?.storeName ?? undefined} icon={<img src="/logo-256.webp" width={32} height={32} alt="" />} headingHref="/" />}>
