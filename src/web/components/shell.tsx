@@ -29,9 +29,9 @@ function usePopover() {
 }
 
 /* ---------------- Chỉ báo ca đang mở (vai trò có POS) ---------------- */
-export function ShiftIndicator({ path }: { path: string }) {
+export function ShiftIndicator({ path, mobile }: { path: string; mobile?: boolean }) {
   const can = useCan();
-  const [shift, setShift] = useState<{ openedAt: string } | null | undefined>();
+  const [shift, setShift] = useState<{ id: number; openedAt?: string; opened_at?: string } | null | undefined>();
   const on = can("pos.shift");
   const [tick, setTick] = useState(0);
   useEffect(() => { const f = () => setTick((n) => n + 1); window.addEventListener("hm:shift", f); return () => window.removeEventListener("hm:shift", f); }, []);
@@ -42,9 +42,12 @@ export function ShiftIndicator({ path }: { path: string }) {
     return () => { live = false; };
   }, [on, path, tick]);
   if (!on || shift === undefined) return null;
+  // PC: "Ca #2 · mở 07:00" (concept Ca bán hàng). Điện thoại: chỉ hiện trong nhóm Ca bán hàng, dạng gọn "● Ca #2" để tiêu đề không bị cắt.
+  const at = fmtTime(shift?.openedAt ?? shift?.opened_at ?? ""); // API trả dòng thô (opened_at)
+  const cls = mobile ? "tb-shift-m badge" : "tb-shift badge";
   return shift
-    ? <button type="button" className="tb-shift badge ok" style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/shift-close")} title="Bấm để chốt ca">● Ca đang mở từ {fmtTime(shift.openedAt)}</button>
-    : <button type="button" className="tb-shift badge warn" style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/pos")}>Chưa mở ca</button>;
+    ? <button type="button" className={cls + " ok"} style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/shift-close")} aria-label={`Ca #${shift.id} đang mở từ ${at}, bấm để chốt ca`} title={`Ca đang mở từ ${at} — bấm để chốt ca`}>{mobile ? `● Ca #${shift.id}` : `Ca #${shift.id} · mở ${at}`}</button>
+    : <button type="button" className={cls + " warn"} style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/pos")}>Chưa mở ca</button>;
 }
 
 /* ---------------- Chuông thông báo ---------------- */

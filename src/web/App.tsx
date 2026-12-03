@@ -145,10 +145,11 @@ export function SyncBadge() {
  * Mỗi tab vẫn là route cũ (giữ URL, bookmark, E2E) và giữ quyền riêng của route đó: người không có quyền không thấy tab.
  * Mục sidebar trỏ tới tab đầu tiên người dùng được xem.
  */
-type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string }[] };
+/** `inHeader`: trên PC, thanh tab nằm ngay trong thanh trên cạnh tiêu đề (theo concept nhóm Ca bán hàng / Khách hàng); điện thoại vẫn để dưới thanh trên. */
+type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string }[]; inHeader?: boolean };
 const SETS: TabSet[] = [
-  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
-  { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
+  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, inHeader: true, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
+  { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, inHeader: true, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng" }, { path: "/purchase-orders", label: "Đơn đặt NCC" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp" }] },
   { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Mua dịch vụ" }] },
   { label: "Website", group: G.online, icon: <Globe size={20} />, tabs: [{ path: "/website", label: "Nội dung website" }, { path: "/delivery-zones", label: "Khu vực giao" }] },
@@ -174,12 +175,12 @@ function sideEntries(nav: Nav[]): Entry[] {
   }
   return out;
 }
-function SetTabs({ set, nav, cur }: { set: TabSet; nav: Nav[]; cur: Nav }) {
+function SetTabs({ set, nav, cur, header }: { set: TabSet; nav: Nav[]; cur: Nav; header?: boolean }) {
   const tabs = set.tabs.filter((t) => nav.some((n) => n.path === t.path));
   if (tabs.length < 2) return null;
   return (
-    <div className="set-tabs">
-      <TabList value={cur.path} onChange={(v) => navigate(v)} hasDivider overflow="scroll" aria-label={set.label}>
+    <div className={header ? "tb-tabs" : "set-tabs"}>
+      <TabList value={cur.path} onChange={(v) => navigate(v)} hasDivider={!header} overflow="scroll" aria-label={set.label}>
         {tabs.map((t) => <Tab key={t.path} value={t.path} label={t.label} href={t.path} />)}
       </TabList>
     </div>
@@ -313,17 +314,19 @@ function Shell() {
       })}
     </SideNav>
   );
+  const tabsInHeader = !!(desktop && cur && curSet?.inHeader);
   const screens: CmdScreen[] = nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon }));
   return (
     <AppShell
       height="auto"
       variant="surface"
       sideNav={sideNav}>
-      <header className="topbar">
+      <header className={"topbar" + (tabsInHeader ? " has-tabs" : "")}>
         {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={rail ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng về dải biểu tượng"} aria-pressed={!rail} title={(rail ? "Mở rộng" : "Thu về biểu tượng") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
         <h1>{curSet?.label ?? cur?.label ?? "Rau Huy Hùng"}</h1>
+        {tabsInHeader && <SetTabs set={curSet!} nav={nav} cur={cur!} header />}
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
-        <ShiftIndicator path={path} />
+        <ShiftIndicator path={path} mobile={!desktop && curSet?.label === "Ca bán hàng"} />
         <SyncBadge />
         {pending > 0 && <Badge tone="warn">{pending} chờ duyệt</Badge>}
         <span className="grow tb-spacer" />
@@ -334,7 +337,7 @@ function Shell() {
         </div>
       </header>
       <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
-        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && <SetTabs set={curSet} nav={nav} cur={cur} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
+        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
       {pw && <ChangePasswordSheet onClose={() => setPw(false)} />}
