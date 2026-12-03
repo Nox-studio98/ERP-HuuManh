@@ -46,7 +46,7 @@ const SCREENS = [
   ["website-posts", "/website", async (p) => { await p.getByRole("tab", { name: "Bài viết" }).click(); await p.waitForTimeout(500); }],
   ["website-products", "/website", async (p) => { await p.getByRole("tab", { name: "Sản phẩm online" }).click(); await p.waitForTimeout(500); }],
   ["delivery-zones", "/delivery-zones"],
-  ["delivery-slots", "/delivery-zones", async (p) => { await p.getByRole("tab", { name: "Khung giờ giao" }).click(); await p.waitForTimeout(500); }],
+  ["delivery-slots", "/delivery-zones", async (p) => { await p.getByTestId("slot-list").scrollIntoViewIfNeeded(); await p.waitForTimeout(500); }],
   ["shop-accounts", "/shop-accounts"],
 ];
 const browser = await chromium.launch();

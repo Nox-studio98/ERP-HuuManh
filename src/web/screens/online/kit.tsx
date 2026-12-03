@@ -102,3 +102,7 @@ export const payText = (o: { source?: string | null; paymentMethod?: string | nu
   }
   return `${PAY_METHOD[o.paymentMethod ?? ""] ?? o.paymentMethod} · ${PAY_STATUS[o.paymentStatus ?? ""] ?? o.paymentStatus}`;
 };
+
+/** Website bán hàng (production). Web ERP không biết SHOP_BASE_URL của worker nên ghi cố định. */
+export const SHOP_URL = "https://rauhuyhung.com";
+export const ShopLink = () => <a className="nw" href={SHOP_URL} target="_blank" rel="noopener">Xem rauhuyhung.com ↗</a>;
