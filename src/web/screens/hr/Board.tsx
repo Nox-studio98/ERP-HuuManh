@@ -75,7 +75,8 @@ function Card({ c, b, as, onPick, selMode, on, off }: { c: BoardCellT; b: BoardR
   );
 }
 
-function ExportMenu({ b, from, to, disabled }: { b?: BoardResp; from: string; to: string; disabled?: boolean }) {
+/** Xuất file. `compact` (PC 1024–1599px): gom thành nút "⋯" kèm "Xếp lịch" để thanh công cụ nằm trên một dòng. */
+function ExportMenu({ b, from, to, disabled, compact, onSchedule }: { b?: BoardResp; from: string; to: string; disabled?: boolean; compact?: boolean; onSchedule?: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const board = () => {
@@ -99,12 +100,15 @@ function ExportMenu({ b, from, to, disabled }: { b?: BoardResp; from: string; to
   };
   return (
     <div className="bd-menu">
-      <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={open} disabled={disabled} loading={busy} onClick={() => setOpen(!open)}>
+      {compact ? (
+        <Button variant="ghost" size="sm" className="bd-more" aria-haspopup="menu" aria-expanded={open} aria-label="Thêm thao tác" title="Xếp lịch, xuất file" loading={busy} onClick={() => setOpen(!open)}>⋯</Button>
+      ) : <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={open} disabled={disabled} loading={busy} onClick={() => setOpen(!open)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style={{ stroke: "currentColor", fill: "none", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg> <span>Xuất<span className="bd-hm"> file</span></span>
-      </Button>
+      </Button>}
       {open && <div className="bd-pop" role="menu" onMouseLeave={() => setOpen(false)}>
-        <button role="menuitem" onClick={board}>Bảng chấm công (CSV)</button>
-        <button role="menuitem" onClick={incidents}>Tổng phạt vi phạm / thưởng (CSV)</button>
+        {compact && onSchedule && <button role="menuitem" onClick={() => { setOpen(false); onSchedule(); }}>Xếp lịch</button>}
+        <button role="menuitem" disabled={disabled} onClick={board}>{compact ? "Xuất b" : "B"}ảng chấm công (CSV)</button>
+        <button role="menuitem" onClick={incidents}>{compact ? "Xuất t" : "T"}ổng phạt vi phạm / thưởng (CSV)</button>
       </div>}
     </div>
   );
@@ -114,6 +118,7 @@ export default function Board() {
   const can = useCan();
   const canWrite = can("hr.schedule");
   const pc = useMedia("(min-width: 1024px)");
+  const xl = useMedia("(min-width: 1600px)");
   const [range, setRange] = useState<Range>(() => (ls("hm_bd_range", "week") === "month" ? "month" : "week"));
   const [view, setView] = useState<View>(() => (ls("hm_bd_view", "emp") === "shift" ? "shift" : "emp"));
   const [anchor, setAnchor] = useState(todayVN());
@@ -160,7 +165,7 @@ export default function Board() {
   const setR = (r: Range) => { setRange(r); lsSet("hm_bd_range", r); };
   const setV = (v: View) => { setView(v); lsSet("hm_bd_view", v); };
   const nav = (n: number) => setAnchor(range === "week" ? addDaysS(anchor, 7 * n) : shiftPeriod(anchor.slice(0, 7), n) + "-01");
-  const label = range === "week" ? (pc ? `Tuần ${isoWeek(from)} — ` : "") + `${dm(from)}–${dm(to)}` : `Tháng ${from.slice(5, 7)}/${from.slice(0, 4)}`;
+  const label = range === "week" ? (xl ? `Tuần ${isoWeek(from)} — ` : pc ? "Tuần " : "") + `${dm(from)}–${dm(to)}` : `Tháng ${from.slice(5, 7)}/${from.slice(0, 4)}`;
   const openCell = open ? byKey.get(open) : undefined;
   const pendingTotal = b?.pendingTotal ?? 0;
 
@@ -173,18 +178,18 @@ export default function Board() {
   const toolbar = (
     <div className="bd-bar" data-testid="board-toolbar">
       <SearchInput value={q} onSearch={setQ} placeholder="Tìm nhân viên" label="Tìm nhân viên" />
-      <Segmented fit value={range} onChange={setR} options={[{ v: "week", label: pc ? "Theo tuần" : "Tuần" }, { v: "month", label: pc ? "Theo tháng" : "Tháng" }]} />
+      <Segmented fit value={range} onChange={setR} options={[{ v: "week", label: "Tuần" }, { v: "month", label: "Tháng" }]} />
       <div className="bd-nav" role="group" aria-label="Khoảng thời gian">
         <Button variant="ghost" size="sm" aria-label={range === "week" ? "Tuần trước" : "Tháng trước"} onClick={() => nav(-1)}>‹</Button>
         <b data-testid="board-range">{label}</b>
         <Button variant="ghost" size="sm" aria-label={range === "week" ? "Tuần sau" : "Tháng sau"} onClick={() => nav(1)}>›</Button>
       </div>
       <Button variant="soft" size="sm" onClick={() => { setAnchor(todayVN()); setSelDay(todayVN()); }}>Hôm nay</Button>
-      <Segmented fit value={view} onChange={setV} options={[{ v: "shift", label: pc ? "Xem theo ca" : "Theo ca" }, { v: "emp", label: pc ? "Xem theo nhân viên" : "Theo nhân viên" }]} />
+      <Segmented fit value={view} onChange={setV} options={[{ v: "shift", label: "Theo ca" }, { v: "emp", label: "Theo nhân viên" }]} />
       <div className="bd-actions">
       {canWrite && <Button variant={selMode ? "primary" : "ghost"} size="sm" aria-pressed={selMode} onClick={() => { setSelMode(!selMode); setSel([]); }}>Chọn</Button>}
-      {canWrite && <Button variant="soft" size="sm" onClick={() => setSched(true)}>Xếp lịch</Button>}
-      <ExportMenu b={b} from={from} to={to} disabled={!b} />
+      {canWrite && (xl || !pc) && <Button variant="soft" size="sm" onClick={() => setSched(true)}>Xếp lịch</Button>}
+      <ExportMenu b={b} from={from} to={to} disabled={!b} compact={pc && !xl} onSchedule={canWrite ? () => setSched(true) : undefined} />
       {canWrite && (pc || !pendingTotal) && approveBtn("sm")}
       </div>
     </div>
