@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, get, items, put } from "../../api";
 import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
-import { DateRangeFilter, FilterBar, PageHeader, rangeOf, useWide, type DateRange } from "../../components/list";
+import { DateRangeFilter, FilterBar, PageHeader, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { CHANNELS, money, todayVN } from "../../format";
 import { useCan } from "../../store";
@@ -20,14 +20,15 @@ export default function FinReports() {
   return (
     <div className="stack d4">
       <PageHeader subtitle={TAB_SUB[tab]} />
-      <Segmented fit wrap value={tab} onChange={setTab} options={[{ v: "cash", label: "Dòng tiền" }, { v: "pnl", label: "Lãi lỗ theo kênh" }, { v: "vat", label: "Thuế GTGT" }, { v: "budget", label: "Ngân sách & thực tế" }]} />
-      <FilterBar>
-        {ranged ? <DateRangeFilter value={range} onChange={setRange} /> : <Input label="Kỳ (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />}
-      </FilterBar>
+      <ReportShell side={<>
+        <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={[{ v: "cash", label: "Dòng tiền" }, { v: "pnl", label: "Lãi lỗ theo kênh" }, { v: "vat", label: "Thuế GTGT" }, { v: "budget", label: "Ngân sách & thực tế" }]} /></ReportSec>
+        <ReportSec title={ranged ? "Thời gian" : "Kỳ"}>{ranged ? <DateRangeFilter value={range} onChange={setRange} /> : <Input label="Kỳ (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />}</ReportSec>
+      </>}>
       {tab === "cash" && <CashFlow from={from} to={to} />}
       {tab === "pnl" && <Pnl from={from} to={to} />}
       {tab === "vat" && <Vat period={period} />}
       {tab === "budget" && <Budget period={period} />}
+      </ReportShell>
     </div>
   );
 }
