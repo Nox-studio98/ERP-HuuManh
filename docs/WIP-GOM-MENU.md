@@ -35,9 +35,16 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 - [ ] Ảnh 390 của Gợi ý đặt hàng mới chụp trạng thái trống (dữ liệu E2E không có hàng cần đặt).
 - Ghi chú quyền: cột "Giá nhập gần nhất" và "Tạm tính" ở Gợi ý đặt hàng giờ chỉ hiện với `prices.view_cost` (trước đây ai có `purchasing.view` cũng thấy). Đây là thay đổi cố ý; nếu chủ muốn giữ như cũ thì đổi lại.
 
-## Nhóm 4: Chấm công + Lương
+## Nhóm 4: Chấm công + Lương (PR #80)
 
-_(bổ sung khi PR mở)_
+- [ ] Thanh tab con (Bảng chấm công / Bảng công / Lịch ca, Bảng lương / Hoa hồng) thuộc khung chung `App.tsx`, vẫn nằm tách khỏi hàng tiêu đề.
+- [ ] Chấm công 1440: thanh công cụ xuống hai dòng (các nút Chọn / Xếp lịch / Xuất file / Duyệt chấm công rơi xuống dòng dưới).
+- [ ] Lương: dòng tổng nằm ở chân trang, concept đặt thành một hàng cuối trong bảng.
+- [ ] Lương trên điện thoại chưa có nút dính đáy (Duyệt bảng lương).
+- [ ] Ô chọn tháng "Kỳ lương" hiện "November 2026" theo ngôn ngữ trình duyệt, cần hiện "Tháng 11/2026".
+- [ ] Seed không có công chờ duyệt nên chưa thấy nút "Duyệt N công chờ" trên ảnh; cần chụp lại với dữ liệu có công chờ.
+- [ ] E2E: `hr.mjs` đổi locator chọn kỳ thành `getByLabel("Kỳ đang xem")`, chưa chạy. `hr-board.mjs` vẫn dùng được nhờ tên sr-only.
+- Ghi chú quyền: giữ nguyên chặn `hr.sensitive`; tài khoản quản lý vào `/payroll` thấy "Bạn không có quyền xem trang này" (ảnh `gom-luong-quanly-1440.png`).
 
 ## Nhóm 5: Báo cáo + Cài đặt (PR #79)
 
