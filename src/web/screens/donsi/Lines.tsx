@@ -24,7 +24,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true }: {
   const nho = useNarrow();
   const [tim, setTim] = useState("");
   const dtim = useDebounced(tim, 200);
-  const found = useAsync(() => (dtim.trim() ? get("/products", { q: dtim, limit: 8, active: 1 }, { silent: true }).then((r) => items<ProductLite>(r)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dtim]);
+  const found = useAsync(() => (dtim.trim() ? get("/products", { sort: "relevance", q: dtim, limit: 8, active: 1 }, { silent: true }).then((r) => items<ProductLite>(r)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dtim]);
   const add = async (p: ProductLite) => {
     const g = await lineFor(p, { groupId: customer?.customerGroupId, customerId: customer?.id });
     if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;

@@ -110,7 +110,7 @@ export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClos
   useEffect(() => {
     if (!open) return;
     let live = true;
-    get("/products", { q: dq, limit: 30, active: 1 }, { silent: true }).then((r) => live && setRows(items(r))).catch(() => live && setRows([]));
+    get("/products", { sort: "relevance", q: dq, limit: 30, active: 1 }, { silent: true }).then((r) => live && setRows(items(r))).catch(() => live && setRows([]));
     return () => { live = false; };
   }, [dq, open]);
   return (

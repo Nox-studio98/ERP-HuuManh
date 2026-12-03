@@ -125,7 +125,7 @@ export function MergeDialog({ p, onClose, onDone }: { p: Product; onClose: () =>
   const [q, setQ] = useState(""), [res, setRes] = useState<Product[]>([]), [target, setTarget] = useState<Product | null>(null), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!q.trim()) { setRes([]); return; }
-    const t = setTimeout(() => get("/products", { q: q.trim(), limit: 8, active: 1 }, { silent: true }).then((r) => setRes(items<Product>(r).filter((x) => x.id !== p.id))).catch(() => {}), 250);
+    const t = setTimeout(() => get("/products", { sort: "relevance", q: q.trim(), limit: 8, active: 1 }, { silent: true }).then((r) => setRes(items<Product>(r).filter((x) => x.id !== p.id))).catch(() => {}), 250);
     return () => clearTimeout(t);
   }, [q]); // eslint-disable-line
   return (

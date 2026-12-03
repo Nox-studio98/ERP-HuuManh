@@ -25,7 +25,7 @@ export default function Website() {
 
 function OnlineProducts() {
   const [q, setQ] = useState(""); const dq = q;
-  const l = useAsync(() => get("/products", { q: dq, limit: 50 }).then((r) => items<any>(r)), [dq]);
+  const l = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 50 }).then((r) => items<any>(r)), [dq]);
   const [sel, setSel] = useState<any>(null);
   return (
     <div className="stack">

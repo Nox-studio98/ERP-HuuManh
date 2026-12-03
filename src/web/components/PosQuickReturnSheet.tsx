@@ -17,7 +17,7 @@ export function PosQuickReturnSheet({ customer, onClose, onDone }: { customer?: 
   const can = useCan();
   const [search, setSearch] = useState("");
   const dq = useDebounced(search, 250);
-  const prods = useAsync(() => (dq.trim() ? get("/products", { q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
+  const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
   const [lines, setLines] = useState<Line[]>([]);
   const [reason, setReason] = useState(""), [method, setMethod] = useState("cash"), [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState<{ id: number } | null>(null);

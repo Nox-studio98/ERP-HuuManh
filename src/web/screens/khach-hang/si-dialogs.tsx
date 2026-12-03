@@ -109,7 +109,7 @@ export function GiaRiengDialog({ isOpen, onOpenChange, d, onDone }: Dlg & { d: a
   const [price, setPrice] = useState<number | null>(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (isOpen) { setQ(""); setSel(null); setPrice(0); } }, [isOpen]);
-  const found = useLoad(async () => (q.trim().length >= 2 ? items<any>(await get("/products", { q: q.trim(), limit: 8 }, { silent: true })) : []), [q]);
+  const found = useLoad(async () => (q.trim().length >= 2 ? items<any>(await get("/products", { sort: "relevance", q: q.trim(), limit: 8 }, { silent: true })) : []), [q]);
   const save = async () => {
     setBusy(true);
     try { await put(`/customers/${d.id}/prices`, { items: [{ productId: sel.id, unitPrice: price ?? 0 }], note: "Giá riêng theo khách" }); toast("Đã lưu giá riêng", "ok"); onDone(); onOpenChange(false); } catch { /* toast */ } finally { setBusy(false); }

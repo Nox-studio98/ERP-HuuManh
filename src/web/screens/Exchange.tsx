@@ -17,7 +17,7 @@ export function ExchangeForm({ order, onCancel, onDone }: { order: any; onCancel
   const [restock, setRestock] = useState(true), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const dq = useDebounced(search, 250);
-  const prods = useAsync(() => (dq.trim() ? get("/products", { q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
+  const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
   const [news, setNews] = useState<NewLine[]>([]);
   const [method, setMethod] = useState("cash"), [given, setGiven] = useState(0);
   const [approval, setApproval] = useState<{ id: number; reasons: string[] } | null>(null);

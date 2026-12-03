@@ -82,7 +82,7 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
   useEffect(() => {
     if (!open) return;
     let live = true;
-    get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); noteDefaultVat(r); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
+    get("/products", { sort: "relevance", q: dq, limit: 40, active: 1 }, { silent: true }).then((r) => { if (!live) return; setRows(items(r)); noteDefaultVat(r); if (r?.defaultVatBp != null) setDefVat(r.defaultVatBp); }).catch(() => live && setRows([]));
     return () => { live = false; };
   }, [dq, open]);
   const toggle = (p: ProductLite) => setSel((m) => { const n = new Map(m); n.has(p.id) ? n.delete(p.id) : n.set(p.id, p); return n; });
@@ -205,7 +205,7 @@ export function OrderLinesGrid({ lines, setLines, groupId, customerId, canPrice,
     if (!t) return;
     setCodeErr("");
     try {
-      const rows = items<ProductLite>(await get("/products", { q: t, limit: 10, active: 1 }, { silent: true }));
+      const rows = items<ProductLite>(await get("/products", { sort: "relevance", q: t, limit: 10, active: 1 }, { silent: true }));
       const exact = rows.find((p) => p.sku?.toLowerCase() === t.toLowerCase()) ?? (rows.length === 1 ? rows[0] : null);
       if (!exact) { setCodeErr(rows.length ? "Có nhiều hàng khớp, hãy gõ đúng mã hoặc bấm Chọn nhiều hàng." : `Không tìm thấy mã “${t}”.`); return; }
       setCode("");
