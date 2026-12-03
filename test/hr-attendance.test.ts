@@ -81,6 +81,10 @@ describe("Chấm công QR", () => {
   });
 
   it("mã hợp lệ (hiện tại / liền trước) → accepted; hết hạn / giả → 422; dùng lại cùng cửa sổ → 409", async () => {
+    // Cả bài dựa vào "cửa sổ hiện tại" (30 giây) tính ở đây. Sát lúc chuyển cửa sổ thì máy chủ đã sang cửa sổ mới
+    // → mã "liền trước" thành cũ 2 cửa sổ (422) → test đỏ ngẫu nhiên. Còn dưới 5 giây thì chờ sang cửa sổ mới.
+    const conLai = 30_000 - (Date.now() % 30_000);
+    if (conLai < 5_000) await new Promise((r) => setTimeout(r, conLai + 100));
     const qr = await call("manager", "GET", "/api/v1/attendance/qr?storeId=1", undefined, withSecret);
     expect(qr.status).toBe(200);
     expect(qr.body.windowSeconds).toBe(30);
