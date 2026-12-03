@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { get } from "../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../components/ui";
-import { ExportButton, FilterBar, KpiRow, PageHeader } from "../components/list";
+import { ExportButton, KpiRow, PageHeader, ReportSec, ReportShell } from "../components/list";
 import { PAY_LABEL, PayTable, payTotals, type PayRow } from "../components/pay-breakdown";
 import { PrintButtons, PrintDoc, usePrintDoc, type DocSection } from "../components/report-print";
 import { CHANNELS, fmtDate, fmtDateTime, fmtTime, money, todayVN } from "../format";
@@ -51,15 +51,15 @@ export default function DailyReport() {
         <ExportButton filename={`bao-cao-cuoi-ngay-${day}`} rows={csvRows} columns={[{ label: "Mục", value: (x) => x.s }, { label: "Chỉ tiêu", value: (x) => x.k }, { label: "Số liệu (VND hoặc số lượng)", value: (x) => x.v }]} />
         <Button size="sm" variant="ghost" onClick={() => navigate("/shift-history")}>Lịch sử ca</Button>
       </>} />
-      <FilterBar>
-        <div className="row wrap" style={{ alignItems: "center" }}>
-          <input className="input" type="date" aria-label="Chọn ngày" value={day} max={todayVN()} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ maxWidth: 190 }} />
-          <div className="seg fit" role="group" aria-label="Chọn nhanh">
+      <ReportShell side={<>
+        <ReportSec title="Ngày báo cáo" className="rpt-day">
+          <input className="input" type="date" aria-label="Chọn ngày" value={day} max={todayVN()} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <div className="seg rpt-quick" role="group" aria-label="Chọn nhanh">
             <button type="button" aria-pressed={day === todayVN()} onClick={() => setDay(todayVN())}>Hôm nay</button>
             <button type="button" aria-pressed={day === todayVN(-1)} onClick={() => setDay(todayVN(-1))}>Hôm qua</button>
           </div>
-        </div>
-      </FilterBar>
+        </ReportSec>
+      </>}>
       {r.loading ? <Spinner /> : !d ? <Banner tone="danger">Không tải được báo cáo. Thử lại sau.</Banner> : (
         <>
           <KpiRow items={[
@@ -116,6 +116,7 @@ export default function DailyReport() {
           </Card>
         </>
       )}
+      </ReportShell>
       {d && <PrintDoc paper={paper} title="BÁO CÁO CUỐI NGÀY" meta={`Ngày ${dayLabel} · in lúc ${fmtDateTime(new Date().toISOString())}`} sections={sections} footer={<div className="rpt-kv"><span>Người lập: ....................</span><span>Chủ cửa hàng: ....................</span></div>} />}
     </div>
   );

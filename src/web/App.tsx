@@ -182,6 +182,7 @@ function SetTabs({ set, nav, cur }: { set: TabSet; nav: Nav[]; cur: Nav }) {
       <TabList value={cur.path} onChange={(v) => navigate(v)} hasDivider overflow="scroll" aria-label={set.label}>
         {tabs.map((t) => <Tab key={t.path} value={t.path} label={t.label} href={t.path} />)}
       </TabList>
+      <div id="tabbar-slot" className="tabbar-slot" />
     </div>
   );
 }

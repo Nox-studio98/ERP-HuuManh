@@ -2,7 +2,8 @@
  * Bộ component danh sách chuẩn (xem docs/UI-KIT.md): PageHeader, FilterBar (DateRangeFilter, SearchInput, FilterSelect),
  * KpiRow, ExportButton, DetailPanel + SplitLayout. DataTable / EmptyState nằm ở ui.tsx.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { get, items as asItems } from "../api";
 import { downloadCsv } from "../csv";
 import { todayVN } from "../format";
@@ -284,16 +285,64 @@ export function useMedia(query: string) {
 }
 
 /* ---------------- Khung báo cáo: bộ lọc bên trái (máy tính), dải lọc phía trên (điện thoại) ---------------- */
-export function ReportShell({ side, children }: { side: ReactNode; children: ReactNode }) {
+/** Kiểu hiển thị báo cáo (concept BaoCao): "chart" = biểu đồ + bảng, "table" = chỉ bảng số (gọn để đọc / in). Nhớ theo trình duyệt. */
+export type ReportView = "chart" | "table";
+const RV_KEY = "hm_rpt_view";
+const ReportViewCtx = createContext<ReportView>("chart");
+const readView = (): ReportView => { try { return localStorage.getItem(RV_KEY) === "table" ? "table" : "chart"; } catch { return "chart"; } };
+/**
+ * `views`: hiện công tắc "Kiểu hiển thị: Biểu đồ / Báo cáo" ở đầu cột lọc (chỉ máy tính; điện thoại luôn xem biểu đồ).
+ * Biểu đồ trong khung bọc bằng `ReportChart` để ẩn ở kiểu "Báo cáo".
+ */
+export function ReportShell({ side, children, views }: { side: ReactNode; children: ReactNode; views?: boolean }) {
+  const desk = useMedia("(min-width: 1024px)");
+  const [view, setViewState] = useState<ReportView>(readView);
+  const setView = (v: ReportView) => { setViewState(v); try { localStorage.setItem(RV_KEY, v); } catch { /* bộ nhớ bị chặn */ } };
+  const mode: ReportView = views && desk ? view : "chart";
   return (
-    <div className="rpt-shell">
-      <aside className="rpt-side card flat" aria-label="Bộ lọc báo cáo">{side}</aside>
-      <div className="rpt-main stack">{children}</div>
-    </div>
+    <ReportViewCtx.Provider value={mode}>
+      <div className={"rpt-shell rpt-view-" + mode}>
+        <aside className="rpt-side card flat" aria-label="Bộ lọc báo cáo">
+          {views && desk && (
+            <ReportSec title="Kiểu hiển thị">
+              <div className="seg rpt-viewsw" role="group" aria-label="Kiểu hiển thị">
+                <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}>Biểu đồ</button>
+                <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>Báo cáo</button>
+              </div>
+            </ReportSec>
+          )}
+          {side}
+        </aside>
+        <div className="rpt-main stack">{children}</div>
+      </div>
+    </ReportViewCtx.Provider>
   );
 }
-export function ReportSec({ title, children }: { title: string; children: ReactNode }) {
-  return <div className="rpt-sec" role="group" aria-label={title}><div className="rpt-sec-t" aria-hidden="true">{title}</div>{children}</div>;
+/** Biểu đồ trong ReportShell: ẩn khi người dùng chọn kiểu "Báo cáo"; `table` (nếu có) là bản bảng số thay thế. */
+export function ReportChart({ children, table }: { children: ReactNode; table?: ReactNode }) {
+  return <>{useContext(ReportViewCtx) === "table" ? table ?? null : children}</>;
+}
+/** In trang báo cáo đang xem bằng hộp in của trình duyệt: CSS @media print ẩn sidebar, thanh trên, cột lọc và các nút. */
+export function printReport() {
+  const b = document.body;
+  const done = () => b.classList.remove("rpt-printing");
+  b.classList.add("rpt-printing");
+  window.addEventListener("afterprint", done, { once: true });
+  window.print(); // lớp rpt-printing chỉ có tác dụng trong @media print nên để lại cũng không ảnh hưởng màn hình nếu afterprint không tới
+}
+export function PrintReportButton({ disabled }: { disabled?: boolean }) {
+  return <Button size="sm" variant="ghost" disabled={disabled} onClick={printReport} data-testid="rpt-print">In</Button>;
+}
+/** Đưa nội dung lên thanh tab của trang (bên phải các tab, vd. ô tìm của Cài đặt). Trang không có thanh tab thì hiện tại chỗ. */
+export function TabBarSlot({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setSlot(document.getElementById("tabbar-slot")); setReady(true); }, []);
+  if (!ready) return null;
+  return slot ? createPortal(children, slot) : <>{children}</>;
+}
+export function ReportSec({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  return <div className={"rpt-sec" + (className ? " " + className : "")} role="group" aria-label={title}><div className="rpt-sec-t" aria-hidden="true">{title}</div>{children}</div>;
 }
 /** Chọn "mối quan tâm" của báo cáo: danh sách dọc kiểu radio (máy tính), chip cuộn ngang (điện thoại). Vẫn là role=tab. */
 export function ReportTabs<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { v: T; label: string }[] }) {
