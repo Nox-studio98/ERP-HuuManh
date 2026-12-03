@@ -2,12 +2,12 @@ import { useState, useEffect } from "react";
 import { ApiError, get, items, post } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
 import { BarChart } from "../../components/charts";
-import { DetailPanel, ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, SplitLayout, useWide } from "../../components/list";
+import { DetailPanel, ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, SplitLayout, useMedia, useWide } from "../../components/list";
 import { toast } from "../../components/toast";
 import { downloadHref, money } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { Confirm, ENTRY_KIND, moneyFmt, PAY_TYPE, PERIOD_STATUS, days10, dmy, hm, periodLabel, periodTone, shiftPeriod, thisPeriod } from "./kit";
+import { Confirm, ENTRY_KIND, MonthSelect, moneyFmt, PAY_TYPE, PERIOD_STATUS, days10, dmy, hm, periodLabel, periodTone, shiftPeriod, thisPeriod } from "./kit";
 
 type Tab = "periods" | "entries" | "advances" | "cost";
 export default function Payroll() {
@@ -61,7 +61,7 @@ function Periods({ period, onOpen }: { period: string | null; onOpen: (p: string
         )}
         {can("payroll.write") && (
           <span className="pr-calc">
-            <Input label="Kỳ lương" type="month" value={np} onChange={(e) => setNp(e.target.value)} />
+            <MonthSelect label="Kỳ lương" value={np} onChange={setNp} />
             <Button variant="soft" loading={busy} disabled={!np} onClick={() => calc(np)} data-testid="calc-new">Tính lương</Button>
           </span>
         )}
@@ -118,6 +118,16 @@ function Detail({ period, onBack, onChanged }: { period: string; onBack: () => v
   const reload = () => { l.reload(); onChanged?.(); };
   const sum = (f: (r: any) => number) => (d?.items ?? []).reduce((a: number, r: any) => a + f(r), 0);
   const bp = (r: any) => r.bonus - r.penalties + r.adjustments;
+  // Hành động theo bước hiện tại: PC nằm trong khung tiến độ, điện thoại ghim ở đáy màn (concept LuongM).
+  const wide = useMedia("(min-width: 1024px)");
+  const actions = (
+    <div className="pr-actions">
+      {can("payroll.write") && (st === "calculated" || st === "draft") && <Button size={wide ? "sm" : undefined} variant="soft" onClick={() => setAct("recalc")}>Tính lại</Button>}
+      {can("payroll.approve") && st === "calculated" && <Button size={wide ? "sm" : undefined} onClick={() => setAct("approve")} data-testid="approve">Duyệt bảng lương</Button>}
+      {can("payroll.write") && st === "approved" && <Button size={wide ? "sm" : undefined} onClick={() => setAct("pay")} data-testid="pay">Chi lương</Button>}
+      {can("payroll.approve") && st === "paid" && <Button size={wide ? "sm" : undefined} variant="danger" onClick={() => setAct("reverse")}>Đảo chi lương</Button>}
+    </div>
+  );
   return (
     <div className="stack">
       <div className="row wrap between">
@@ -134,12 +144,7 @@ function Detail({ period, onBack, onChanged }: { period: string; onBack: () => v
       {d && (
         <div className="pr-flow card flat">
           <Steps d={d} />
-          <div className="pr-actions">
-            {can("payroll.write") && (st === "calculated" || st === "draft") && <Button size="sm" variant="soft" onClick={() => setAct("recalc")}>Tính lại</Button>}
-            {can("payroll.approve") && st === "calculated" && <Button size="sm" onClick={() => setAct("approve")} data-testid="approve">Duyệt bảng lương</Button>}
-            {can("payroll.write") && st === "approved" && <Button size="sm" onClick={() => setAct("pay")} data-testid="pay">Chi lương</Button>}
-            {can("payroll.approve") && st === "paid" && <Button size="sm" variant="danger" onClick={() => setAct("reverse")}>Đảo chi lương</Button>}
-          </div>
+          {wide && actions}
         </div>
       )}
       {d?.stale && <Banner tone="danger">Dữ liệu đầu vào (hồ sơ, bảng công, thưởng/phạt, tạm ứng...) đã thay đổi sau lần tính cuối. Hãy bấm <b>Tính lại</b> trước khi duyệt.</Banner>}
@@ -154,7 +159,13 @@ function Detail({ period, onBack, onChanged }: { period: string; onBack: () => v
           ]} />
           <SplitLayout open={!!row} panel={row ? <RowDetail r={row} period={period} onClose={() => setRow(null)} /> : null}>
           <DataTable<any> rows={d.items} rowKey={(r) => r.employeeId} onRowClick={setRow} selectedKey={row?.employeeId} emptyState={<EmptyState title="Kỳ này chưa có nhân viên" />}
-            footer={d.items.length ? <>Tổng {d.items.length} người · Thu nhập {moneyFmt(d.totals.gross)} · BH + thuế {moneyFmt(d.totals.insuranceEmployee + d.totals.pit)} · Thực lĩnh <b>{moneyFmt(d.totals.net)}</b> · Chi phí DN {moneyFmt(d.totals.cost)} ₫</> : undefined}
+            totalRow={d.items.length ? {
+              n: <b>Tổng {d.items.length} người <span className="muted small nw">Chi phí DN {moneyFmt(d.totals.cost)}</span></b>,
+              w: "",
+              b: M(sum((r) => r.basePay)), hh: M(sum((r) => r.salesBonus)), a: M(sum((r) => r.allowances)), o: M(sum((r) => r.overtimePay)),
+              bn: M(sum(bp)), g: M(d.totals.gross), i: M(d.totals.insuranceEmployee + d.totals.pit), ad: M(sum((r) => r.advances)),
+              net: <b>{M(d.totals.net)}</b>,
+            } : undefined}
             cols={[
               { key: "n", label: "Nhân viên (số tiền: ₫)", title: true, sort: (r) => r.name, render: (r) => <b>{r.name} <span className="muted small nw">{r.code}</span></b> },
               { key: "w", label: "Công", num: true, render: (r) => (r.payType === "shift" ? `${r.shifts} ca` : r.payType === "hourly" ? hm(r.workedMinutes) : `${days10(r.paidDaysX10)} ngày`) },
@@ -170,6 +181,7 @@ function Detail({ period, onBack, onChanged }: { period: string; onBack: () => v
             ]} />
           </SplitLayout>
           <div className="hint">Chỉ vai trò có quyền xem lương mới thấy màn này. Nhân viên xem phiếu lương của chính mình ở “Chấm công của tôi”. Công thức, mức bảo hiểm và biểu thuế là tham số cần chủ cửa hàng xác nhận.</div>
+          {!wide && <div className="pr-dock" data-testid="payroll-dock">{actions}</div>}
         </>
       )}
       {act === "recalc" && <Confirm title="Tính lại bảng lương" confirmLabel="Tính lại" onClose={() => setAct(null)} onConfirm={async () => { try { await post(`/payroll/periods/${period}/calculate`, {}); toast("Đã tính lại", "ok"); setAct(null); reload(); } catch { setAct(null); } }}>Tính lại sẽ thay thế toàn bộ bảng lương nháp bằng dữ liệu mới nhất (công, thưởng/phạt, tạm ứng).</Confirm>}
@@ -222,7 +234,7 @@ function Entries() {
   return (
     <div className="stack">
       <FilterBar>
-        <Input label="Kỳ" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
+        <MonthSelect label="Kỳ" value={period} onChange={setPeriod} />
         <SearchInput value={q} onSearch={setQ} placeholder="Nhân viên, lý do…" label="Tìm khoản" />
         <span style={{ marginLeft: "auto" }} className="row"><ExportButton filename={`thuong-phat-${period}`} rows={rows} columns={[{ label: "Nhân viên", value: (r: any) => r.employeeName }, { label: "Loại", value: (r: any) => ENTRY_KIND[r.kind] }, { label: "Số tiền", value: (r: any) => r.amount }, { label: "Lý do", value: (r: any) => r.reason }]} /><Button size="sm" onClick={() => setAdd(true)}>+ Thêm khoản</Button></span>
       </FilterBar>

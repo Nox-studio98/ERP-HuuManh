@@ -1214,3 +1214,89 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 .chips-scroll { display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4); }
 .chips-scroll .chip { flex: none; min-height: 36px; white-space: nowrap; }
 .kh-pad { height: 72px; }
+
+/* ===== Sửa concept nhóm 5 ===== */
+/* Thanh tab màn gom: chừa chỗ bên phải cho ô tìm/bộ lọc của màn (vd. Cài đặt) */
+.set-tabs { display: flex; align-items: center; gap: var(--s-2) var(--s-4); flex-wrap: wrap; }
+.set-tabs > :first-child { flex: 1 1 320px; min-width: 0; }
+.tabbar-slot { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.tabbar-slot:empty { display: none; }
+.tabbar-slot > .set-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s-3); grid-column: auto; }
+.tabbar-slot .set-tools .searchbox { flex: 1 1 280px; width: 300px; max-width: 360px; }
+.tabbar-slot .set-pend { white-space: nowrap; min-height: 40px; }
+@media (max-width: 1023px) {
+  .tabbar-slot { flex: 1 1 100%; }
+  .tabbar-slot > .set-tools { width: 100%; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+  .tabbar-slot .set-tools .searchbox { flex: 1 1 100%; width: auto; max-width: none; }
+}
+
+/* Cài đặt: nhãn dài không đẩy huy hiệu xuống dòng riêng */
+.set-label { display: block; line-height: 1.45; }
+.set-label > .set-label-t { margin-right: var(--s-2); }
+.set-label > .badge, .set-label > [class*="badge"] { display: inline-flex; vertical-align: 1px; margin-right: 4px; white-space: nowrap; }
+.set-head-d .small.muted { font-weight: 400; }
+
+/* Công tắc bật/tắt tại chỗ */
+.set-sw-wrap { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 36px; }
+.set-sw { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--border); cursor: pointer; transition: background .15s; }
+.set-sw .set-sw-dot { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .15s; }
+.set-sw[aria-checked="true"] { background: var(--accent); }
+.set-sw[aria-checked="true"] .set-sw-dot { transform: translateX(18px); }
+.set-sw:disabled { opacity: .55; cursor: not-allowed; }
+.set-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .set-sw, .set-sw .set-sw-dot { transition: none; } }
+
+/* Báo cáo: kiểu hiển thị, ngày nhanh */
+.rpt-viewsw button, .rpt-quick button { min-height: 34px; font-size: .9rem; }
+.rpt-day .input { width: 100%; }
+.rpt-main .kv-row { word-break: normal; overflow-wrap: break-word; }
+.rpt-main .kv-row > :last-child { white-space: nowrap; }
+@media (max-width: 1023px) {
+  /* 390px: các mốc thời gian là một hàng chip cuộn ngang, không xuống dòng */
+  .rpt-side .daterange .seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; background: none; padding: 0; gap: 6px; }
+  .rpt-side .daterange .seg::-webkit-scrollbar { display: none; }
+  .rpt-side .daterange .seg button { flex: 0 0 auto; min-height: 34px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: none; }
+  .rpt-side .daterange .seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+  .rpt-day { flex-direction: row; align-items: center; }
+  .rpt-day { flex-wrap: wrap; }
+  .rpt-day .input { flex: 1 1 150px; min-width: 150px; }
+  .rpt-day .rpt-quick { flex: none; }
+  .rpt-day .rpt-quick button { padding: 0 10px; }
+}
+
+/* In báo cáo (nút "In"): chỉ in vùng nội dung #main, ẩn thanh bên/thanh trên/bộ lọc */
+@media print {
+  html body.rpt-printing * { visibility: hidden !important; }
+  html body.rpt-printing #main, html body.rpt-printing #main * { visibility: visible !important; }
+  body.rpt-printing #main { position: absolute; left: 0; top: 0; width: 100%; max-width: none; margin: 0; padding: 0; }
+  body.rpt-printing #main .set-tabs, body.rpt-printing #main .rpt-side, body.rpt-printing #main .ph-actions,
+  body.rpt-printing #main .print-area, body.rpt-printing #main .rpt-doc { display: none !important; }
+  body.rpt-printing #main .rpt-shell { display: block; }
+  body.rpt-printing #main .card { box-shadow: none; break-inside: avoid; }
+}
+
+/* Sửa concept nhóm 4: hàng tổng cuối bảng lương, nút dính đáy (điện thoại) */
+.dt-table tfoot .dt-total td { font-weight: 700; background: var(--surface-2); border-top: 2px solid var(--border); border-bottom: 0; }
+.dt-card-total { background: var(--surface-2); border-width: 2px; }
+.dt-card-total .ttl { font-weight: 700; }
+.pr-dock { position: sticky; bottom: calc(var(--tab-h) + var(--s-2) + env(safe-area-inset-bottom)); z-index: 20; padding: var(--s-2) 0; background: linear-gradient(transparent, var(--bg) 30%); }
+.pr-dock .pr-actions { width: 100%; margin: 0; }
+.pr-dock .pr-actions .btn { flex: 1; min-height: 48px; }
+.pr-dock:has(.pr-actions:empty) { display: none; }
+.bd-more { min-width: 36px; padding: 0 var(--s-2); font-size: 1.1rem; letter-spacing: 1px; }
+.bd-pop button:disabled { opacity: .5; cursor: default; }
+@media (min-width: 1400px) { .bd-bar { flex-wrap: nowrap; } .bd-bar .searchbox { flex: 1 1 160px; min-width: 140px; } }
+
+/* Nhóm Ca bán hàng / Khách hàng: thanh tab nằm trong thanh trên (PC), huy hiệu ca gọn trên điện thoại */
+.tb-tabs { align-self: stretch; display: flex; align-items: flex-end; flex: none; }
+.topbar.has-tabs .tb-store { display: none; }
+.tb-shift-m { flex: none; white-space: nowrap; font-size: .78rem; }
+.tb-shift { white-space: nowrap; }
+.chip-sel { position: relative; display: inline-flex; align-items: center; }
+.chip-sel[data-on="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.chip-sel select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.chip-sel:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Header có nhóm tab: ô tìm kiếm và tên người dùng giữ một dòng, không xuống hàng */
+.topbar.has-tabs .tb-search-wide { min-width: 0; flex-shrink: 1; overflow: hidden; }
+.topbar.has-tabs .tb-search-wide span, .topbar.has-tabs .tb-search-wide kbd, .topbar.has-tabs .tb-user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1599px) { .topbar.has-tabs .tb-user-name { display: none; } }

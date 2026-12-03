@@ -137,7 +137,8 @@ try {
   step("[PC 1440] Khách lẻ: đặt hạn mức nợ 2.000.000đ + kỳ hạn 10 ngày cho khách A");
   await go(o.page, "/khach-hang?type=retail");
   await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
-  await o.page.getByRole("button", { name: NAME_A }).first().click();
+  await o.page.getByRole("button", { name: NAME_A }).first().click(); // mở chi tiết ngay trong dòng
+  await o.page.getByRole("button", { name: "Mở hồ sơ đầy đủ" }).first().click(); // thao tác công nợ ở trang hồ sơ
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
   await o.page.getByText("Cho nợ lẻ cần đặt hạn mức", { exact: false }).first().waitFor();
   assert(true, "khách mới: chưa có nợ, gợi ý đặt hạn mức (mặc định 0)");
@@ -326,7 +327,8 @@ try {
   step("[PC 1440] Khách lẻ → khách A: tab Công nợ");
   await go(o.page, "/khach-hang?type=retail");
   await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
-  await o.page.getByRole("button", { name: NAME_A }).first().click();
+  await o.page.getByRole("button", { name: NAME_A }).first().click(); // mở chi tiết ngay trong dòng
+  await o.page.getByRole("button", { name: "Mở hồ sơ đầy đủ" }).first().click(); // thao tác công nợ ở trang hồ sơ
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
   await o.page.getByRole("button", { name: "Thu tiền", exact: true }).first().waitFor();
   assert((await o.page.locator("#main").innerText()).replace(/\D/g, "").includes(String(owed - 100000)), `Còn nợ ${owed - 100000}`);

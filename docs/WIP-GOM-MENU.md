@@ -37,25 +37,26 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 
 ## Nhóm 4: Chấm công + Lương (PR #80)
 
-- [ ] Thanh tab con (Bảng chấm công / Bảng công / Lịch ca, Bảng lương / Hoa hồng) thuộc khung chung `App.tsx`, vẫn nằm tách khỏi hàng tiêu đề.
-- [ ] Chấm công 1440: thanh công cụ xuống hai dòng (các nút Chọn / Xếp lịch / Xuất file / Duyệt chấm công rơi xuống dòng dưới).
-- [ ] Lương: dòng tổng nằm ở chân trang, concept đặt thành một hàng cuối trong bảng.
-- [ ] Lương trên điện thoại chưa có nút dính đáy (Duyệt bảng lương).
-- [ ] Ô chọn tháng "Kỳ lương" hiện "November 2026" theo ngôn ngữ trình duyệt, cần hiện "Tháng 11/2026".
-- [ ] Seed không có công chờ duyệt nên chưa thấy nút "Duyệt N công chờ" trên ảnh; cần chụp lại với dữ liệu có công chờ.
-- [ ] E2E: `hr.mjs` đổi locator chọn kỳ thành `getByLabel("Kỳ đang xem")`, chưa chạy. `hr-board.mjs` vẫn dùng được nhờ tên sr-only.
+- [ ] **Bỏ qua (có lý do)** — Thanh tab con (Bảng chấm công / Bảng công / Lịch ca, Bảng lương / Hoa hồng) thuộc khung chung `App.tsx`, vẫn nằm tách khỏi hàng tiêu đề. `SetTabs` dùng chung cho khoảng 9 bộ tab (Ca bán hàng, Sổ quỹ, Báo cáo, Cài đặt…); muốn gộp vào hàng tiêu đề thì phải đổi khung chung cho mọi màn, nên để làm riêng một đợt cho cả khung.
+- [x] Chấm công 1440: thanh công cụ còn một dòng. Ở PC 1024–1599 "Xếp lịch" + "Xuất file" gom vào nút "⋯" (Thêm thao tác); từ 1600 trở lên hiện đủ nút. Nhãn phân đoạn rút về "Tuần/Tháng", "Theo ca/Theo nhân viên". Giữ `data-testid="approve-btn"`, nút "Chọn"; điện thoại giữ nguyên các nút.
+- [x] Lương: dòng tổng là hàng cuối trong bảng (`DataTable` thêm prop `totalRow`: PC là `<tfoot>`, điện thoại là thẻ "Tổng" cuối danh sách).
+- [x] Lương trên điện thoại: thanh nút dính đáy (Tính lại / Duyệt bảng lương / Chi lương / Đảo chi lương theo trạng thái, `data-testid="payroll-dock"`); PC vẫn để nút trong thẻ tiến trình. Chỉ có một bản nút ở mỗi cỡ màn, không thêm thao tác sửa lương đã duyệt.
+- [x] Ô chọn tháng "Kỳ lương" (và "Kỳ" ở Thưởng/phạt, "Kỳ lương (tháng)" ở Hoa hồng) đổi sang `MonthSelect` hiện "Tháng 11/2026", giá trị gửi API vẫn là `YYYY-MM`.
+- [x] Ảnh chụp có công chờ duyệt: `scripts/shots-nhom4.mjs` (SEED=1) tạo 3 yêu cầu bổ sung công qua `/me/attendance/corrections` nên thấy nút "Duyệt 3 công chờ".
+- [ ] E2E (chưa chạy): `hr.mjs` đổi `fill` ô "Kỳ lương"/"Kỳ" thành `selectOption`; `hr-board.mjs` đổi tên tab "Tháng" (`exact: true`).
 - Ghi chú quyền: giữ nguyên chặn `hr.sensitive`; tài khoản quản lý vào `/payroll` thấy "Bạn không có quyền xem trang này" (ảnh `gom-luong-quanly-1440.png`).
 
 ## Nhóm 5: Báo cáo + Cài đặt (PR #79)
 
-- [ ] Báo cáo: chưa có "Kiểu hiển thị: Biểu đồ / Báo cáo" và nút "In".
-- [ ] Báo cáo: tab Cuối ngày và Xuất Excel giữ bố cục cũ.
-- [ ] Báo cáo 390: các nút chọn thời gian xuống hai dòng.
-- [ ] Báo cáo: ảnh chụp chỉ có trạng thái trống (seed không có đơn trong tháng), cần chụp lại với dữ liệu thật để rà biểu đồ và bảng.
-- [ ] Cài đặt: vẫn sửa qua nút "Sửa" + hộp xem trước, chưa bật/tắt tại chỗ như concept.
-- [ ] Cài đặt: ô tìm nằm trên khung, concept đặt ở thanh tab.
-- [ ] Cài đặt: nhóm chưa có câu mô tả riêng (đang ghép tên vài tham số đầu).
-- [ ] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
+- [x] Báo cáo: chưa có "Kiểu hiển thị: Biểu đồ / Báo cáo" và nút "In".
+- [x] Báo cáo: tab Cuối ngày và Xuất Excel giữ bố cục cũ.
+- [x] Báo cáo 390: các nút chọn thời gian xuống hai dòng.
+- [x] Báo cáo: ảnh chụp chỉ có trạng thái trống (seed không có đơn trong tháng), cần chụp lại với dữ liệu thật để rà biểu đồ và bảng.
+- [x] Cài đặt: vẫn sửa qua nút "Sửa" + hộp xem trước, chưa bật/tắt tại chỗ như concept.
+- [x] Cài đặt: ô tìm nằm trên khung, concept đặt ở thanh tab.
+- [x] Cài đặt: nhóm chưa có câu mô tả riêng (đang ghép tên vài tham số đầu).
+- [x] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
+  (Đã sửa ở nhánh `claude/sua-concept-nhom5`: nút "In" dùng `window.print()` + CSS in; công tắc bool vẫn đi qua hộp "Xác nhận thay đổi cài đặt"; mô tả nhóm là map trong `Settings.tsx`, không thêm khoá. Ảnh: `docs/screenshots/gom-baocao-*`, `gom-caidat-*`, script `scripts/shots-nhom5.mjs`.)
 - [ ] E2E: `settings.mjs` đã đổi locator "Xem & lưu" → "Lưu cài đặt", chưa chạy.
 
 ## Đợt sửa lệch concept (3/12/2026): việc còn để lại
