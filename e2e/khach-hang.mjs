@@ -81,7 +81,7 @@ try {
 
   step("Lọc nợ quá hạn ở máy chủ");
   await go(page, "/khach-hang?type=retail");
-  await page.getByText("Nợ quá hạn", { exact: true }).first().click(); // radio trong bộ lọc
+  await page.getByText("Có hoá đơn quá hạn", { exact: true }).first().click(); // ô đánh dấu Công nợ trong bộ lọc
   await page.getByRole("button", { name: nợ.name }).waitFor();
   assert((await page.getByRole("button", { name: sạch.name }).count()) === 0, "lọc Nợ quá hạn chỉ còn khách có nợ quá hạn");
 
@@ -89,7 +89,7 @@ try {
   await go(page, "/khach-hang?type=retail");
   await page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(RUN);
   await page.getByRole("button", { name: sạch.name }).waitFor();
-  const boxes = page.getByRole("checkbox");
+  const boxes = page.locator("#main table").first().getByRole("checkbox"); // bộ lọc Công nợ cũng có ô đánh dấu: chỉ lấy ô trong bảng
   await boxes.nth(2).check(); await boxes.nth(3).check();
   await page.getByRole("button", { name: "Gán nhóm" }).click();
   {

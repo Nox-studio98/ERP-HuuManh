@@ -39,15 +39,20 @@ export default function ShiftHistory() {
         { label: "Doanh thu thuần", value: money(total) },
         { label: "Tổng chênh lệch", value: money(diff), tone: diff ? "warn" : undefined, sub: "ca đã chốt" },
       ]} />}
-      <FilterBar dirty={!!(userId || status)} onReset={() => { setUserId(""); setStatus(""); }} advanced={<>
+      {!mobile && <FilterBar dirty={!!(userId || status)} onReset={() => { setUserId(""); setStatus(""); }} advanced={<>
         {seeAll && <FilterSelect label="Thu ngân" value={userId} onChange={setUserId} options={(cashiers.data ?? []).map((u: any) => ({ v: String(u.id), label: u.name }))} />}
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={[{ v: "open", label: "Đang mở" }, { v: "closed", label: "Đã chốt" }]} />
       </>}>
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "yesterday", "7d", "month", "lastMonth", "custom"]} />
-      </FilterBar>
+      </FilterBar>}
       {list.error && <Banner tone="danger">Không tải được lịch sử ca.</Banner>}
       {mobile && (
-        <div className="row wrap" role="group" aria-label="Lọc nhanh">
+        // Điện thoại (concept CaBanHangM): chip "7 ngày ▾", "Thu ngân ▾", "Chỉ ca lệch"; chip ▾ mở bộ chọn gốc của máy.
+        <div className="chips-scroll" role="group" aria-label="Lọc nhanh">
+          <ChipSelect label="Khoảng thời gian" value={range.preset === "custom" ? "7d" : range.preset} onChange={(v) => setRange(rangeOf(v as any))}
+            options={[{ v: "today", label: "Hôm nay" }, { v: "yesterday", label: "Hôm qua" }, { v: "7d", label: "7 ngày" }, { v: "month", label: "Tháng này" }, { v: "lastMonth", label: "Tháng trước" }]} />
+          {seeAll && <ChipSelect label="Thu ngân" value={userId} onChange={setUserId} options={[{ v: "", label: "Thu ngân" }, ...(cashiers.data ?? []).map((u: any) => ({ v: String(u.id), label: u.name }))]} />}
+          <ChipSelect label="Trạng thái" value={status} onChange={setStatus} options={[{ v: "", label: "Trạng thái" }, { v: "open", label: "Đang mở" }, { v: "closed", label: "Đã chốt" }]} />
           <button type="button" className="chip" aria-pressed={onlyDiff} onClick={() => setOnlyDiff(!onlyDiff)}>Chỉ ca lệch</button>
         </div>
       )}
@@ -87,6 +92,19 @@ export default function ShiftHistory() {
       {mobile && sel != null && <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} />}
       {sel != null && detail.data && <ShiftHandoverDoc s={detail.data} paper={paper} />}
     </div>
+  );
+}
+
+/** Chip có mũi tên ▾ mở danh sách chọn gốc (select ẩn phủ lên chip). Chip sáng khi đang lọc khác mặc định. */
+function ChipSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { v: string; label: string }[] }) {
+  const cur = options.find((o) => o.v === value) ?? options[0];
+  return (
+    <span className="chip chip-sel" data-on={value && value !== "7d" ? "true" : undefined}>
+      <span aria-hidden="true">{cur?.label} ▾</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+      </select>
+    </span>
   );
 }
 

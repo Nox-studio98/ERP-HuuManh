@@ -274,11 +274,32 @@ export function usePagedList<T = any>(path: string, query: Q, deps: unknown[]) {
       setRows((x) => [...x, ...asItems<T>(r)]); setNext(r?.nextCursor != null ? String(r.nextCursor) : null);
     } catch { /* toast */ } finally { setLoadingMore(false); }
   };
-  return { rows, loading, loadingMore, hasMore: !!next, loadMore, reload: () => setTick((x) => x + 1), extra, error };
+  return { rows, loading, loadingMore, hasMore: !!next, nextCursor: next, loadMore, reload: () => setTick((x) => x + 1), extra, error };
 }
 
 /** Theo dõi một media query (vd. "(min-width: 1024px)"). */
 export function useMedia(query: string) {
   const sub = (f: () => void) => { const m = window.matchMedia(query); m.addEventListener("change", f); return () => m.removeEventListener("change", f); };
   return useSyncExternalStore(sub, () => window.matchMedia(query).matches, () => false);
+}
+
+/* ---------------- Khung báo cáo: bộ lọc bên trái (máy tính), dải lọc phía trên (điện thoại) ---------------- */
+export function ReportShell({ side, children }: { side: ReactNode; children: ReactNode }) {
+  return (
+    <div className="rpt-shell">
+      <aside className="rpt-side card flat" aria-label="Bộ lọc báo cáo">{side}</aside>
+      <div className="rpt-main stack">{children}</div>
+    </div>
+  );
+}
+export function ReportSec({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="rpt-sec" role="group" aria-label={title}><div className="rpt-sec-t" aria-hidden="true">{title}</div>{children}</div>;
+}
+/** Chọn "mối quan tâm" của báo cáo: danh sách dọc kiểu radio (máy tính), chip cuộn ngang (điện thoại). Vẫn là role=tab. */
+export function ReportTabs<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { v: T; label: string }[] }) {
+  return (
+    <div className="rpt-tabs" role="tablist" aria-label={label}>
+      {options.map((o) => <button key={o.v} type="button" role="tab" aria-selected={value === o.v} onClick={() => onChange(o.v)}><span className="rpt-dot" aria-hidden="true" />{o.label}</button>)}
+    </div>
+  );
 }
