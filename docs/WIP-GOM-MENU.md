@@ -1,11 +1,22 @@
 # Màn gom theo menu mới: phần chưa khớp concept (sửa sau)
 
+> **Cập nhật 3/12/2026 (tối):**
+> - Chủ quyết **bỏ đợt audit UX/UI theo nhóm** (Hàng hoá, Khách hàng, Giao dịch & NCC, Website). PR nháp #59, #60, #61 đã đóng, không gộp; không làm lại các sửa trong đó.
+> - Đã đối chiếu ảnh chụp trên `main` với danh sách dưới: mục nào thực tế đã có thì đánh [x] kèm "Đã xong".
+> - Danh sách việc còn lại để chủ duyệt (14 mục, có ảnh và đề xuất, chọn Sửa / Bỏ qua / Để sau): https://claude.ai/artifact/48xH35hzo73QAWdzE9PrTa. Phiên sau đọc lựa chọn bằng `ArtifactData` (collection `chon`, mỗi mục một doc: `choice` = `sua` | `bo` | `sau`, `note`) và **chỉ sửa các mục chọn "Sửa"**.
+>
+> Tóm tắt 14 mục trên trang duyệt:
+> 1. Chữ bị cắt ở 1440: Sổ quỹ (bảng tràn, cột Trạng thái), Chi phí đầu vào (tên người bán), Dịch vụ mua ngoài (mã phiếu bị cắt, cột Đã trả ẩn), Gợi ý đặt hàng (tên NCC; nút bị khoá tương phản thấp), Cài đặt (gợi ý ô tìm).
+> 2. Khung chung `App.tsx`: tab con lên hàng tiêu đề cho mọi bộ tab trên PC (đã có cờ `inHeader`); nhãn tab bị cắt trên điện thoại.
+> 3. Lệch concept: tên tab "Thu chi"/"Tiền mặt"; In phiếu, cột Người lập, phân trang số ở Sổ quỹ; tab con "Khung giờ giao" của Website trên điện thoại; các màn chưa có concept chỉ áp khung chung.
+> 4. Kiểm tra: E2E đủ 10 bộ trên `main`; sửa `gaps2` bước Thiết lập giá; thử in báo cáo thật.
+
 Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2026 dựng lại 5 nhóm màn gom, chỉ kiểm bằng tsc và vitest, chưa chạy E2E (chủ tự chạy sau). Danh sách dưới đây ghi những chỗ còn lệch so với concept để làm ở đợt sau.
 
 ## Nhóm 1: Sổ quỹ + Chi phí đầu vào (PR #76)
 
 - [ ] Tab cấp ứng dụng vẫn là Thu chi | Ngân hàng | SePay. "Tổng quỹ" mới chỉ là tab con trong Thu chi.
-- [ ] Chưa có bộ lọc "Loại thu chi" (API chưa hỗ trợ). Bộ lọc loại chứng từ chưa có "Chuyển quỹ".
+- [x] Chưa có bộ lọc "Loại thu chi" (API chưa hỗ trợ). Bộ lọc loại chứng từ chưa có "Chuyển quỹ". — **Đã xong** (đối chiếu ảnh 3/12: đã có bộ lọc Loại thu chi và loại chứng từ Chuyển quỹ).
 - [ ] Chưa có nút "In phiếu", chưa hiện cột "Người lập".
 - [ ] Danh sách phiếu dùng nút "Tải thêm", concept dùng phân trang số.
 - [ ] Các view Tổng quỹ, Sổ chi tiết, Chuyển quỹ, Đối soát ca mới chỉ đặt trong khung mới, nội dung bên trong vẫn như cũ.
@@ -17,19 +28,19 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 ## Nhóm 2: Ca bán hàng + Khách hàng (PR #75)
 
 - [ ] Tab "Lịch sử ca / Chốt ca" và huy hiệu ca trên thanh trên thuộc khung chung (`App.tsx`) nên chưa sửa theo concept.
-- [ ] Khách hàng: chi tiết vẫn mở ở khung bên phải. Concept mở rộng ngay trong dòng của bảng, với các tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá.
-- [ ] Khách hàng: bộ lọc Công nợ vẫn là radio, concept dùng checkbox; các bộ lọc còn lại vẫn chung một thẻ.
-- [ ] Khách hàng 1440: tên khách sỉ bị cắt ngắn vì nhãn "Sỉ · N chi nhánh" chiếm chỗ.
-- [ ] Lịch sử ca trên điện thoại vẫn dùng thanh chọn khoảng ngày cũ, chưa thành chip "7 ngày ▾" và "Thu ngân ▾".
+- [x] Khách hàng: chi tiết vẫn mở ở khung bên phải. Concept mở rộng ngay trong dòng của bảng, với các tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá. — **Đã xong** (đối chiếu ảnh 3/12: đã mở rộng ngay trong dòng (ảnh `gom-khach-mo-dong-*`)).
+- [x] Khách hàng: bộ lọc Công nợ vẫn là radio, concept dùng checkbox; các bộ lọc còn lại vẫn chung một thẻ. — **Đã xong** (đối chiếu ảnh 3/12: Công nợ đã là checkbox).
+- [x] Khách hàng 1440: tên khách sỉ bị cắt ngắn vì nhãn "Sỉ · N chi nhánh" chiếm chỗ. — **Đã xong** (đối chiếu ảnh 3/12: tên xuống 2 dòng, không còn cắt).
+- [x] Lịch sử ca trên điện thoại vẫn dùng thanh chọn khoảng ngày cũ, chưa thành chip "7 ngày ▾" và "Thu ngân ▾". — **Đã xong** (đối chiếu ảnh 3/12: đã là chip).
 - [ ] Màn Tài khoản website (`/shop-accounts`) chưa đổi.
 - [ ] E2E: `smoke.mjs` và `khach-hang.mjs` đã sửa locator nhưng chưa chạy. Kiểm cả việc Button của Astryx có đưa aria-label xuống thẻ nút hay không (các nút "Thêm khách hàng", "Thu / chi két trong ca", "Chốt ca").
 
 ## Nhóm 3: Đặt hàng NCC + Website (PR #78)
 
 - [ ] Website trên điện thoại vẫn giữ tab con "Khung giờ giao" (để E2E `online.mjs` không phải sửa). Concept gộp vào cùng một màn.
-- [ ] Khu vực giao lưu bằng nút "Lưu khu vực", concept lưu tự động.
-- [ ] Chưa có liên kết "Xem rauhuyhung.com".
-- [ ] Gợi ý đặt hàng: không có cột "Đề xuất" riêng, số đề xuất được điền sẵn vào ô "SL đặt".
+- [x] Khu vực giao lưu bằng nút "Lưu khu vực", concept lưu tự động. — **Đã xong** (đối chiếu ảnh 3/12: đã lưu tự động).
+- [x] Chưa có liên kết "Xem rauhuyhung.com". — **Đã xong** (đối chiếu ảnh 3/12: đã có).
+- [x] Gợi ý đặt hàng: không có cột "Đề xuất" riêng, số đề xuất được điền sẵn vào ô "SL đặt". — **Đã xong** (đối chiếu ảnh 3/12: đã có cột Đề xuất).
 - [ ] Tab "Nội dung website", "Đơn đặt NCC", "Từ nhà cung cấp" chưa có concept riêng nên chưa sửa.
 - [ ] Gợi ý đặt hàng 1440: ảnh vòng 2 thấy cột "Giá nhập gần nhất" bị cắt và chữ đơn vị cạnh ô SL đặt xuống dòng từng chữ. Đã đưa đơn vị vào trong ô và thu hẹp cột NCC nhưng chưa chụp lại để xác nhận.
 - [ ] Ảnh 390 của Gợi ý đặt hàng mới chụp trạng thái trống (dữ liệu E2E không có hàng cần đặt).
