@@ -14,7 +14,7 @@ import { todayVN, fmtDay } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
-import { useAsync, useDebounced } from "../../components/ui";
+import { useAsync, useDebounced, useListNav } from "../../components/ui";
 import { gridPrice, lineFor } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
@@ -294,17 +294,27 @@ export default function OrderForm({ editId }: { editId?: number }) {
     </div>
   );
 
+  const foundRows = tim.trim() ? found.data ?? [] : [];
+  /** Chọn hàng từ ô tìm: thêm dòng rồi đưa con trỏ vào ô số lượng của dòng đó (gõ số → Enter quay lại ô tìm). */
+  const chonTim = (p: ProductLite) => { focusFrom.current = t.lines.length; void addProduct(p); setTim(""); };
+  const nav = useListNav(foundRows, tim, chonTim, () => setTim(""));
   const foundList = (
-    <ul className="ds-found" aria-label="Kết quả tìm hàng">
-      {(found.data ?? []).map((p) => <li key={p.id}><button type="button" onClick={(ev) => { ev.preventDefault(); void addProduct(p); setTim(""); }}><span>{p.name}</span>{p.sku ? <span className="muted"> · {p.sku}</span> : null}</button></li>)}
+    <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
+      {foundRows.map((p, i) => (
+        <li key={p.id} role="option" aria-selected={i === nav.hi}>
+          <button type="button" tabIndex={-1} className={i === nav.hi ? "on" : undefined} onMouseDown={(ev) => ev.preventDefault()} onMouseEnter={() => nav.setHi(i)} onClick={() => chonTim(p)}>
+            <span>{p.name}</span>{p.sku ? <span className="muted"> · {p.sku}</span> : null}
+          </button>
+        </li>
+      ))}
     </ul>
   );
   const tools = nho ? null : (
     <div className="ds-tools">
       <label className="ds-search"><Search size={16} aria-hidden="true" />
         <input aria-label="Tìm hàng" placeholder="Gõ mã hoặc tên hàng (F2)" value={tim} onChange={(e) => setTim(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && found.data?.[0]) { e.preventDefault(); void addProduct(found.data[0]); setTim(""); } if (e.key === "Escape") setTim(""); }} />
-        {tim.trim() && (found.data ?? []).length > 0 && foundList}
+          onKeyDown={nav.onKeyDown} />
+        {foundRows.length > 0 && foundList}
       </label>
       <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}><ListPlus size={15} aria-hidden="true" />Chọn nhiều</button>
       <button type="button" className="ds-bbtn" onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)}><ImageUp size={15} aria-hidden="true" /><span className="full">Nhập từ ảnh · Zalo · Excel</span><span className="short">Ảnh · Zalo · Excel</span></button>
@@ -327,8 +337,8 @@ export default function OrderForm({ editId }: { editId?: number }) {
       </button>
       <div className="ds-mrow">
         <label className="ds-search"><Search size={18} aria-hidden="true" />
-          <input aria-label="Tìm hàng" placeholder="Tìm hàng để thêm" value={tim} onChange={(e) => setTim(e.target.value)} />
-          {tim.trim() && (found.data ?? []).length > 0 && foundList}
+          <input aria-label="Tìm hàng" placeholder="Tìm hàng để thêm" value={tim} onChange={(e) => setTim(e.target.value)} onKeyDown={nav.onKeyDown} enterKeyHint="search" />
+          {foundRows.length > 0 && foundList}
         </label>
         <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}>Chọn nhiều</button>
       </div>

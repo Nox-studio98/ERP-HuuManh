@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, items, post } from "../api";
-import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "../components/ui";
+import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, Spinner, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
 import { Receipt } from "../components/Receipt";
 import { toast } from "../components/toast";
@@ -291,6 +291,8 @@ function Sell({ shift }: { shift: any }) {
     el?.scrollIntoView?.({ block: "nearest" }); el?.focus(); el?.select();
   }, [focusReq]); // eslint-disable-line
   const backToSearch = () => { const el = document.querySelector<HTMLInputElement>("[data-pos-search]"); el?.focus(); el?.select(); };
+  /** Enter ở ô số lượng trong giỏ: xuống ô số lượng dòng dưới; dòng cuối thì quay về ô tìm. */
+  const enterXuong = () => { const cur = document.activeElement as HTMLElement | null; if (!cur) return backToSearch(); focusNextField(cur, [...document.querySelectorAll<HTMLInputElement>(".pos-cart input[data-qty-key]")], backToSearch); };
   const onScan = async (code: string) => {
     try {
       const r = await get("/products/lookup", { code });
@@ -580,7 +582,7 @@ function Sell({ shift }: { shift: any }) {
                       </div>
                       <div className="right money" style={{ fontWeight: 700 }}>{money(Math.round(l.qty * up) - l.discount)}</div>
                       <div className="row wrap">
-                        <QtyStepper label={`Số lượng ${l.product.name}`} qtyKey={l.key} onEnter={l.product.sellByWeight ? backToSearch : undefined} value={l.qty} step={l.product.sellByWeight ? 0.1 : 1} decimal={!!l.product.sellByWeight} onChange={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: n } : x)))} />
+                        <QtyStepper label={`Số lượng ${l.product.name}`} qtyKey={l.key} onEnter={enterXuong} value={l.qty} step={l.product.sellByWeight ? 0.1 : 1} decimal={!!l.product.sellByWeight} onChange={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: n } : x)))} />
                         {opts.length > 1 ? (
                           <select className="input" style={{ width: 90 }} aria-label="Đơn vị" value={l.unit} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit: e.target.value } : x)))}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
                         ) : <span className="muted">{unitLabel(l.unit)}</span>}

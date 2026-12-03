@@ -10,7 +10,7 @@ import { Button as AxButton } from "@astryxdesign/core/Button";
 import { TextArea as AxTextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { Spinner } from "../../components/ui";
+import { Spinner, focusNextField } from "../../components/ui";
 import { fmtDateTime, money, parseDec, qtyText, unitLabel } from "../../format";
 import { Dlg, MoneyField } from "./kit";
 import { ROWS, QrLine, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
@@ -86,12 +86,13 @@ function SearchBox({ a }: { a: DeskApi }) {
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
   const v = a.q.trim();
   const list = useMemo(() => a.products.slice(0, 8), [a.products]);
-  useEffect(() => setHi(0), [a.q]);
+  useEffect(() => setHi(0), [a.q, list.length]);
   const pick = (p: Product) => { a.onAddProduct(p); a.setQ(""); setOpen(false); };
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") { setOpen(false); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi((h) => Math.min(list.length - 1, h + 1)); return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); return; }
+    // ↓/↑ chọn hàng trong gợi ý (quay vòng); lần ↓ đầu khi gợi ý đang đóng chỉ mở lại danh sách
+    if (e.key === "ArrowDown") { e.preventDefault(); if (!open) { setOpen(true); return; } if (list.length) setHi((h) => (h + 1) % list.length); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); if (list.length) setHi((h) => (h - 1 + list.length) % list.length); return; }
     if (e.key !== "Enter" || !v) return;
     e.preventDefault();
     if (/^2\d{12}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; } // tem cân EAN-13
@@ -99,7 +100,7 @@ function SearchBox({ a }: { a: DeskApi }) {
     // Gõ/quét mã vạch vào ô tìm rồi Enter mà danh sách chưa có hàng khớp đúng mã (mã vạch đơn vị quy đổi, kết quả tìm chưa về):
     // tra mã ở máy chủ như máy quét, không chọn nhầm dòng gợi ý đầu tiên
     if (!exact && /^\d{8,14}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; }
-    const p = exact ?? (a.products.length === 1 ? a.products[0] : list[hi]);
+    const p = exact ?? (a.products.length === 1 ? a.products[0] : list[Math.min(hi, list.length - 1)]);
     if (p) pick(p);
   };
   return (
@@ -181,7 +182,7 @@ function TopBar({ a }: { a: DeskApi }) {
 }
 
 /* ============================================================== bảng giỏ */
-/** Ô số lượng: gõ số (cân: thập phân), ↑/↓ chỉnh theo bước, Enter (hàng cân) quay về ô tìm. */
+/** Ô số lượng: gõ số (cân: thập phân), ↑/↓ chỉnh theo bước, Enter xuống ô số lượng dòng dưới (dòng cuối: quay về ô tìm). */
 function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; label: string; step: number; decimal: boolean; onChange: (n: number) => void; onEnter?: () => void }) {
   const [txt, setTxt] = useState(String(l.qty).replace(".", ","));
   useEffect(() => { if (parseDec(txt) !== l.qty) setTxt(String(l.qty).replace(".", ",")); }, [l.qty]); // eslint-disable-line
@@ -190,7 +191,7 @@ function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; labe
     <input className="pk-qty" aria-label={label} data-qty-key={l.key} inputMode={decimal ? "decimal" : "numeric"} value={txt}
       onFocus={(e) => e.target.select()}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); }
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); focusNextField(e.currentTarget, [...document.querySelectorAll<HTMLInputElement>(".pk-rows input[data-qty-key]")], onEnter); }
         else if (e.key === "ArrowUp") { e.preventDefault(); onChange(round(l.qty + step)); }
         else if (e.key === "ArrowDown") { e.preventDefault(); onChange(Math.max(0, round(l.qty - step))); }
       }}
@@ -256,7 +257,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                 </span>
               </div>
               <div className="pk-qtycell c-qty">
-                <QtyCell l={l} label={`Số lượng ${l.product.name}`} step={w ? 0.1 : 1} decimal={w} onEnter={w ? a.onEnterWeight : undefined} onChange={(n) => patch({ qty: n })} />
+                <QtyCell l={l} label={`Số lượng ${l.product.name}`} step={w ? 0.1 : 1} decimal={w} onEnter={a.onEnterWeight} onChange={(n) => patch({ qty: n })} />
                 {opts.length > 1
                   ? <select className="pk-unit" aria-label="Đơn vị" value={l.unit} onChange={(e) => patch({ unit: e.target.value })}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
                   : <span className="pk-unit-t">{unitLabel(l.unit)}</span>}
