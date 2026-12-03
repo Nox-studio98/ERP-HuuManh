@@ -61,7 +61,8 @@ export default function GoiYDatHang() {
     return r.suggestedMilli;
   };
   const f = (r: Sug) => (r.orderQty > 0 && r.suggestedMilli > 0 ? r.suggestedMilli / r.orderQty : 1000);
-  const orderQtyOf = (r: Sug) => qty[r.productId] ?? Math.round((suggestedOf(r) / f(r)) * 1000) / 1000;
+  const proposedOf = (r: Sug) => Math.round((suggestedOf(r) / f(r)) * 1000) / 1000; // số đề xuất, theo đơn vị đặt
+  const orderQtyOf = (r: Sug) => qty[r.productId] ?? proposedOf(r);
   const shown = useMemo(() => (rows ?? []).filter((r) => {
     if (q.trim() && !r.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
     if (cfg.stockCond === "low" && !(r.daysCover != null && r.daysCover < r.leadTimeDays)) return false;
@@ -132,12 +133,22 @@ export default function GoiYDatHang() {
   const header = (
     <LayoutHeader hasDivider label="Công cụ gợi ý">
       <VStack gap={3} padding={compact ? 3 : 4}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill"><TextInput label="Tìm sản phẩm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm tên sản phẩm" value={q} onChange={setQ} hasClear /></StackItem>
-          {compact ? <Button label="Thiết lập đề xuất" icon={<Icon icon={Settings2} />} variant="secondary" onClick={() => setCfgOpen(true)} /> : null}
-          <Button label="Chọn hàng cần đặt" variant="ghost" isDisabled={!needCount} onClick={pickNeeded} />
-          <Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />
-        </HStack>
+        {compact ? (
+          <VStack gap={2}>
+            <TextInput label="Tìm sản phẩm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm tên sản phẩm" value={q} onChange={setQ} hasClear />
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Button label="Thiết lập đề xuất" size="sm" icon={<Icon icon={Settings2} />} variant="secondary" onClick={() => setCfgOpen(true)} />
+              <Button label="NCC theo sản phẩm" size="sm" variant="secondary" onClick={() => setPsOpen(true)} />
+              <Button label="Chọn hàng cần đặt" size="sm" variant="ghost" isDisabled={!needCount} onClick={pickNeeded} />
+            </HStack>
+          </VStack>
+        ) : (
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <StackItem size="fill"><TextInput label="Tìm sản phẩm" isLabelHidden startIcon={<Icon icon={Search} />} placeholder="Tìm tên sản phẩm" value={q} onChange={setQ} hasClear /></StackItem>
+            <Button label="Chọn hàng cần đặt" variant="ghost" isDisabled={!needCount} onClick={pickNeeded} />
+            <Button label="NCC theo sản phẩm" variant="secondary" onClick={() => setPsOpen(true)} />
+          </HStack>
+        )}
         {rows && !err ? <Note>{summary}</Note> : null}
         {made ? <Banner status="success" title={`Đã tạo phiếu nhập nháp ${made.codes.join(", ")} (${vnd(made.total)})`} endContent={<Button label="Mở Nhập hàng" size="sm" variant="secondary" onClick={() => navigate("/nhap-hang")} />} /> : null}
       </VStack>
@@ -156,7 +167,7 @@ export default function GoiYDatHang() {
           {g.rows.map((r) => (
             <Card key={r.productId} padding={3}><VStack gap={2}>
               <CheckboxInput label={r.name} value={sel.has(r.productId)} onChange={() => toggle(r.productId)} />
-              <Note>Tồn {q3(r.onHandMilli)}{isLow(r) ? " (sắp hết)" : ""} · bán {q3(r.avgDailySalesMilli)}/ngày · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}</Note>
+              <Note>Tồn {q3(r.onHandMilli)}{isLow(r) ? " (sắp hết)" : ""} · bán {q3(r.avgDailySalesMilli)}/ngày · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""} · đề xuất {proposedOf(r).toLocaleString("vi-VN")} {r.orderUnit}</Note>
               <NumberInput label={`Số lượng đặt (${r.orderUnit})`} size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} />
             </VStack></Card>))}
         </VStack>))}
@@ -167,13 +178,13 @@ export default function GoiYDatHang() {
       <Card padding={0}>
         <Table<Sug> data={shown} idKey="productId" density="compact" dividers="rows" verticalAlign="middle" hasHover columns={[
           { key: "c", header: "", width: pixel(44), renderCell: (r) => <CheckboxInput label={`Chọn ${r.name}`} isLabelHidden value={sel.has(r.productId)} onChange={() => toggle(r.productId)} /> },
-          { key: "n", header: "Hàng hoá", width: proportional(2, { minWidth: 170 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>Về sau {r.leadTimeDays} ngày{r.incomingMilli ? ` · chờ về ${q3(r.incomingMilli)}` : ""}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
-          { key: "ncc", header: "NCC", width: proportional(1, { minWidth: 100 }), renderCell: (r) => <Text maxLines={1}>{r.supplierName}</Text> },
-          { key: "t", header: "Tồn", width: pixel(80), align: "end", renderCell: (r) => isLow(r) ? <Badge variant="error" label={q3(r.onHandMilli)} /> : <Text hasTabularNumbers>{q3(r.onHandMilli)}</Text> },
-          { key: "b", header: "Bán TB/ngày", width: pixel(104), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
-          { key: "d", header: "Còn đủ", width: pixel(90), renderCell: (r) => r.daysCover == null ? <Text color="secondary">—</Text> : <Badge variant={r.daysCover < r.leadTimeDays ? "error" : r.daysCover < r.leadTimeDays + 2 ? "warning" : "success"} label={`${r.daysCover} ngày`} /> },
-          { key: "q", header: "SL đặt", width: pixel(140), align: "end", renderCell: (r) => <NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} units={r.orderUnit} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /> },
-          ...(seeCost ? [{ key: "g", header: "Giá nhập gần nhất", width: pixel(130), align: "end" as const, renderCell: (r: Sug) => <Text hasTabularNumbers color={r.lastCost ? undefined : "secondary"}>{r.lastCost ? vnd(r.lastCost) : "—"}</Text> }] : []),
+          { key: "n", header: "Hàng hoá", width: proportional(2, { minWidth: 170 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>{r.daysCover != null ? `Còn đủ ${r.daysCover.toLocaleString("vi-VN")} ngày · ` : ""}về sau {r.leadTimeDays} ngày{r.incomingMilli ? ` · chờ về ${q3(r.incomingMilli)}` : ""}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
+          { key: "ncc", header: "NCC", width: proportional(1, { minWidth: 90 }), renderCell: (r) => <Text maxLines={1}>{r.supplierName}</Text> },
+          { key: "t", header: "Tồn", width: pixel(72), align: "end", renderCell: (r) => isLow(r) ? <Badge variant="error" label={q3(r.onHandMilli)} /> : <Text hasTabularNumbers>{q3(r.onHandMilli)}</Text> },
+          { key: "b", header: "Bán/ngày", width: pixel(100), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
+          { key: "p", header: "Đề xuất", width: pixel(100), align: "end", renderCell: (r) => <Text hasTabularNumbers color="secondary">{proposedOf(r).toLocaleString("vi-VN")} {r.orderUnit}</Text> },
+          { key: "q", header: "SL đặt", width: pixel(136), align: "end", renderCell: (r) => <NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} units={r.orderUnit} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /> },
+          ...(seeCost ? [{ key: "g", header: "Giá nhập gần nhất", width: pixel(160), align: "end" as const, renderCell: (r: Sug) => <Text hasTabularNumbers color={r.lastCost ? undefined : "secondary"}>{r.lastCost ? vnd(r.lastCost) : "—"}</Text> }] : []),
         ]} />
       </Card>
     );
