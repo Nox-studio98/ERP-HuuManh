@@ -130,7 +130,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   );
   const freq = useAsync(() => (t.customerId ? get(`/b2b/customers/${t.customerId}/frequent-items`, undefined, { silent: true }).then((r: any) => r.items as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])), [t.customerId]);
   const recent = useAsync(() => (t.customerId ? get("/b2b/orders", { customerId: t.customerId, limit: 3 }, { silent: true }).then((r: any) => r.items as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])), [t.customerId]);
-  const found = useAsync(() => (dtim.trim() ? get("/products", { q: dtim, limit: 8, active: 1 }, { silent: true }).then((r) => items<ProductLite>(r)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dtim]);
+  const found = useAsync(() => (dtim.trim() ? get("/products", { sort: "relevance", q: dtim, limit: 8, active: 1 }, { silent: true }).then((r) => items<ProductLite>(r)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dtim]);
   const lastP = useAsync(
     () => (t.customerId && t.lines.length ? get(`/b2b/customers/${t.customerId}/last-prices`, { productIds: t.lines.map((l) => l.product.id).join(",") }, { silent: true }).then((r: any) => r.prices as Record<string, any>).catch(() => ({} as Record<string, any>)) : Promise.resolve({} as Record<string, any>)),
     [t.customerId, t.lines.map((l) => l.product.id).join(",")],
@@ -472,7 +472,7 @@ function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () =
   const [sel, setSel] = useState<string[]>([]);
   const [hoi, setHoi] = useState(false); // đang hỏi "Thêm N hàng đã chọn?"
   const known = useRef(new Map<string, ProductLite>()); // nhớ hàng đã thấy để chọn xuyên qua nhiều lần tìm
-  const r = useAsync(() => (open ? get("/products", { q: dq, limit: 40, active: 1 }, { silent: true }).then((x) => items<ProductLite>(x)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dq, open]);
+  const r = useAsync(() => (open ? get("/products", { sort: "relevance", q: dq, limit: 40, active: 1 }, { silent: true }).then((x) => items<ProductLite>(x)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dq, open]);
   useEffect(() => { if (open) { setSel([]); setQ(""); setHoi(false); known.current.clear(); } }, [open]);
   (r.data ?? []).forEach((p) => known.current.set(String(p.id), p));
   const shown = new Map((r.data ?? []).map((p) => [String(p.id), p] as const));

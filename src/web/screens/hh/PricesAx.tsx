@@ -154,7 +154,7 @@ function History() {
   const [found, setFound] = useState<Product[]>([]);
   const [prod, setProd] = useState<Product | null>(null);
   const [h, setH] = useState<any>(null);
-  useEffect(() => { if (!q.trim()) { setFound([]); return; } const t = setTimeout(() => get("/products", { q: q.trim(), limit: 6 }, { silent: true }).then((r) => setFound(items<Product>(r))).catch(() => {}), 250); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { if (!q.trim()) { setFound([]); return; } const t = setTimeout(() => get("/products", { sort: "relevance", q: q.trim(), limit: 6 }, { silent: true }).then((r) => setFound(items<Product>(r))).catch(() => {}), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setH(null); if (prod) get("/prices/history", { productId: prod.id }, { silent: true }).then(setH).catch(() => setH({ sell: [] })); }, [prod?.id]); // eslint-disable-line
   const rows: any[] = h?.sell ?? [], buys: any[] = h?.purchases ?? [];
   const basePl = rows.find((x) => x.kind === "base" && x.status === "active")?.priceListId ?? rows.find((x) => x.status === "active")?.priceListId;

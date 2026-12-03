@@ -10,6 +10,8 @@ button, input, select, textarea { font: inherit; }
 button:not([class*="astryx-"]), input, select, textarea { color: inherit; }
 a:not([class*="astryx-"]) { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+/* Ô nhập Astryx (TextInput, NumberInput, Search…) đã có viền focus ở khung ngoài: bỏ viền chung trên thẻ <input> bên trong, tránh hai khung lồng nhau. */
+[class*="astryx-"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea):focus-visible { outline: none; }
 .num, .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); } .small { font-size: .85rem; }
 .right { text-align: right; } .grow { flex: 1; min-width: 0; }

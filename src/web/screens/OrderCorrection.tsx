@@ -21,7 +21,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   })));
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState("");
   const dq = useDebounced(search, 250);
-  const prods = useAsync(() => (dq.trim() ? get("/products", { q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
+  const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
   const [method, setMethod] = useState("cash"), [given, setGiven] = useState(0);
   const [approval, setApproval] = useState<{ id: number; reasons: string[] } | null>(null);
   const uid = useRef(uuid());

@@ -41,7 +41,7 @@ export function LineAdder({ type, docId, docLocationId, onDone, onCancel }: { ty
   useEffect(() => {
     if (dq.length < 1) { setFound(null); return; }
     let live = true;
-    get("/products", { q: dq, limit: 8, active: 1, kind: "goods" }, { silent: true }).then((r) => { if (live) setFound(items<Product>(r)); }).catch(() => { if (live) setFound([]); });
+    get("/products", { sort: "relevance", q: dq, limit: 8, active: 1, kind: "goods" }, { silent: true }).then((r) => { if (live) setFound(items<Product>(r)); }).catch(() => { if (live) setFound([]); });
     return () => { live = false; };
   }, [dq]);
   useEffect(() => {

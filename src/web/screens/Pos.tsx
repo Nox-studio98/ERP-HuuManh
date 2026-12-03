@@ -163,7 +163,7 @@ function Sell({ shift }: { shift: any }) {
   const [pview, setPview] = useState<"list" | "grid">(loadView);
   const chooseView = (v: "list" | "grid") => { setPview(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* bỏ qua */ } };
   const groups = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => [] as { id: number; name: string }[]), []);
-  const prods = useAsync(() => get("/products", { q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => items<Product>(r)), [dq, groupId]);
+  const prods = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => items<Product>(r)), [dq, groupId]);
   const [view, setView] = useState<"products" | "cart">("products");
   const [scan, setScan] = useState(false);
   const [quickKey, setQuickKey] = useState<string | null>(null); // điện thoại: dòng hàng cân đang mở bảng gõ khối lượng

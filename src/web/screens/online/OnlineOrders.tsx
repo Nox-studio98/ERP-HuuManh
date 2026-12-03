@@ -401,7 +401,7 @@ function NewSocialOrder() {
   const [f, setF] = useState({ receiverName: "", receiverPhone: "", addressLine: "", district: "", ward: "", note: "", paymentMethod: "cod", slotDate: "", slotId: "" as number | "", shippingFee: "" as number | ""});
   const [lines, setLines] = useState<Item[]>([]);
   const [q, setQ] = useState(""); const dq = useDebounced(q);
-  const prods = useAsync(() => (dq.trim().length < 1 ? Promise.resolve([] as any[]) : get("/products", { q: dq, limit: 8 }).then((r) => items<any>(r))), [dq]);
+  const prods = useAsync(() => (dq.trim().length < 1 ? Promise.resolve([] as any[]) : get("/products", { sort: "relevance", q: dq, limit: 8 }).then((r) => items<any>(r))), [dq]);
   const [busy, setBusy] = useState(false);
   const [cid] = useState(uuid());
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));

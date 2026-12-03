@@ -16,6 +16,7 @@ import { coverFor, coverWindowDays, groupIdsWithChildren, hardRefs } from "../se
 import { vnDayRangeUtc } from "../lib/time";
 
 import { IN_J, jarr } from "../lib/sql-in";
+import { rankByMatch } from "../lib/search-rank";
 export const productRoutes = new Hono<AppBindings>();
 
 const unitSchema = z.object({
@@ -167,17 +168,23 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   return { where, binds, P, window, nowIso };
 }
 
+/** Số ứng viên tối đa lấy ra để xếp theo độ khớp (ưu tiên tên bắt đầu bằng từ khoá, tên ngắn). */
+const RELEVANCE_POOL = 500;
+
 productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   const db = c.env.DB;
   const u = c.get("user");
   const { limit, cursor } = pageParams(c);
   const f = await productFilter(c, db);
-  f.where.push(`p.id > ${f.P(cursor)}`);
+  // sort=relevance (ô gợi ý tìm hàng): xếp theo độ khớp tên/mã thay vì theo id, chỉ trả một trang (không phân trang)
+  const text = (c.req.query("q") as string | undefined)?.trim();
+  const relevance = !!text && c.req.query("sort") === "relevance";
+  if (!relevance) f.where.push(`p.id > ${f.P(cursor)}`);
   const { results } = await db
-    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY p.id LIMIT ${f.P(limit + 1)}`)
+    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY ${relevance ? `p.name LIKE ${f.P(text!.replace(/[\\%_]/g, (m) => "\\" + m) + "%")} ESCAPE '\\' DESC, length(p.name), ` : ""}p.id LIMIT ${f.P(relevance ? RELEVANCE_POOL : limit + 1)}`)
     .bind(...f.binds)
     .all<any>();
-  const rows = results.slice(0, limit);
+  const rows = relevance ? rankByMatch(text!, results).slice(0, limit) : results.slice(0, limit);
   const unitMap = await loadUnits(db, rows.map((r) => r.id));
   const cover = await coverFor(db, rows.map((r) => r.id), f.window, f.nowIso);
   const seePrice = can(u.role, "prices.view_sell");
@@ -198,7 +205,7 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
     }),
   );
   // defaultVatBp: thuế suất áp cho hàng chưa đặt thuế suất riêng (form sản phẩm + màn tạo đơn sỉ hiển thị)
-  return c.json({ items, nextCursor: results.length > limit ? rows[rows.length - 1].id : null, coverWindowDays: f.window, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
+  return c.json({ items, nextCursor: !relevance && results.length > limit ? rows[rows.length - 1].id : null, coverWindowDays: f.window, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
 });
 
 /** Tra cứu theo mã quét. Luôn ghi scan_events (M2-16). Phải đăng ký trước /products/:id. */

@@ -197,13 +197,13 @@ export default function NhaCungCap() {
 }
 
 function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; onClose: (changed: boolean) => void }) {
-  const [f, setF] = useState<Row>({ name: "", phone: "", address: "", taxCode: "", terms: 0, active: true, groupId: "", kind: "goods", contactName: "", zalo: "", email: "", bankCode: "", bankAccount: "", bankHolder: "", note: "", earlyPayDays: 0, earlyPayBp: 0 });
+  const [f, setF] = useState<Row>({ code: "", name: "", phone: "", address: "", taxCode: "", terms: 0, active: true, groupId: "", kind: "goods", contactName: "", zalo: "", email: "", bankCode: "", bankAccount: "", bankHolder: "", note: "", earlyPayDays: 0, earlyPayBp: 0 });
   const [dup, setDup] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!s) return;
-    get(`/suppliers/${s.id}/overview`).then((o) => setF({ name: o.name, phone: o.phone ?? "", address: o.address ?? "", taxCode: o.taxCode ?? "", terms: o.paymentTermsDays ?? 0, active: o.active, groupId: o.groupId ? String(o.groupId) : "", kind: o.kind ?? "goods", contactName: o.contactName ?? "", zalo: o.zalo ?? "", email: o.email ?? "", bankCode: o.bankCode ?? "", bankAccount: o.bankAccount ?? "", bankHolder: o.bankHolder ?? "", note: o.note ?? "", earlyPayDays: o.earlyPayDays ?? 0, earlyPayBp: o.earlyPayDiscountBp ?? 0 })).catch(() => {});
+    get(`/suppliers/${s.id}/overview`).then((o) => setF({ code: o.code ?? "", name: o.name, phone: o.phone ?? "", address: o.address ?? "", taxCode: o.taxCode ?? "", terms: o.paymentTermsDays ?? 0, active: o.active, groupId: o.groupId ? String(o.groupId) : "", kind: o.kind ?? "goods", contactName: o.contactName ?? "", zalo: o.zalo ?? "", email: o.email ?? "", bankCode: o.bankCode ?? "", bankAccount: o.bankAccount ?? "", bankHolder: o.bankHolder ?? "", note: o.note ?? "", earlyPayDays: o.earlyPayDays ?? 0, earlyPayBp: o.earlyPayDiscountBp ?? 0 })).catch(() => {});
   }, [s?.id]); // eslint-disable-line
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
   const save = async (allowDuplicate = false) => {
@@ -211,7 +211,7 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
     const n = (v: string) => (v.trim() ? v.trim() : null);
     const body = { name: f.name.trim(), phone: n(f.phone), address: n(f.address), taxCode: n(f.taxCode), paymentTermsDays: Math.max(0, Math.round(f.terms)), active: f.active, groupId: f.groupId ? Number(f.groupId) : null, kind: f.kind,
       contactName: n(f.contactName), zalo: n(f.zalo), email: n(f.email), bankCode: n(f.bankCode), bankAccount: n(f.bankAccount), bankHolder: n(f.bankHolder), note: n(f.note),
-      earlyPayDays: f.earlyPayDays > 0 ? f.earlyPayDays : null, earlyPayDiscountBp: f.earlyPayBp > 0 ? f.earlyPayBp : null, ...(allowDuplicate ? { allowDuplicate: true } : {}) };
+      earlyPayDays: f.earlyPayDays > 0 ? f.earlyPayDays : null, earlyPayDiscountBp: f.earlyPayBp > 0 ? f.earlyPayBp : null, ...(!s && f.code.trim() ? { code: f.code.trim() } : {}), ...(allowDuplicate ? { allowDuplicate: true } : {}) };
     try {
       if (s) await put(`/suppliers/${s.id}`, body); else await post("/suppliers", body);
       toast(s ? "Đã cập nhật nhà cung cấp" : "Đã thêm nhà cung cấp", "ok"); onClose(true);
@@ -224,7 +224,10 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
     <FormDialog onClose={() => onClose(false)} width={640} title={s ? `Sửa ${s.name}` : "Thêm nhà cung cấp"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></>}>
         {err ? <Banner status="error" title="Chưa lưu được" description={err} /> : null}
         {dup ? <Banner status="warning" title="Có thể đã tồn tại nhà cung cấp này" description={`Trùng với: ${dup}`} endContent={<Button label="Vẫn lưu" size="sm" variant="secondary" onClick={() => void save(true)} />} /> : null}
-        <TextInput label="Tên nhà cung cấp" value={f.name} onChange={(v) => set("name", v)} isRequired />
+        <HStack gap={2} wrap="wrap">
+          <TextInput label="Mã nhà cung cấp" value={f.code} onChange={(v) => set("code", v.slice(0, 30))} isReadOnly={!!s} placeholder={s ? undefined : "Tự sinh nếu để trống"} />
+          <StackItem size="fill"><TextInput label="Tên nhà cung cấp" value={f.name} onChange={(v) => set("name", v)} isRequired /></StackItem>
+        </HStack>
         <HStack gap={2} wrap="wrap"><TextInput label="Số điện thoại" value={f.phone} onChange={(v) => set("phone", v)} /><TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set("taxCode", v)} /></HStack>
         <HStack gap={2} wrap="wrap"><TextInput label="Người liên hệ" value={f.contactName} onChange={(v) => set("contactName", v)} /><TextInput label="Zalo" value={f.zalo} onChange={(v) => set("zalo", v)} /></HStack>
         <TextInput label="Email" value={f.email} onChange={(v) => set("email", v)} />
