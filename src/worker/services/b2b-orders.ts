@@ -465,6 +465,13 @@ export async function loadOrderDetail(db: D1Database, id: number) {
   const invoices = (
     await db.prepare(`SELECT i.id, i.code, i.kind, i.issue_date, i.due_date, i.total, i.einvoice_status, i.einvoice_no, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.order_id = ? ORDER BY i.id`).bind(id).all<any>()
   ).results;
+  // Thông tin xuất hoá đơn: nếu đã có hoá đơn bán hàng thì lấy đúng snapshot người mua lúc xuất;
+  // chưa xuất thì lấy từ hồ sơ khách (địa chỉ xuất hoá đơn, rồi tới địa chỉ giao như khi tạo hoá đơn).
+  const saleInv = await db.prepare(`SELECT buyer_name, buyer_tax_code, buyer_address, buyer_email FROM invoices WHERE order_id = ? AND kind = 'sale' ORDER BY id LIMIT 1`).bind(id).first<any>();
+  const cust = await db.prepare(`SELECT name, tax_code, email, billing_address FROM customers WHERE id = ?`).bind(o.customer_id).first<any>();
+  const invoiceInfo = saleInv
+    ? { source: "invoice" as const, name: saleInv.buyer_name ?? null, address: saleInv.buyer_address ?? null, taxCode: saleInv.buyer_tax_code ?? null, email: saleInv.buyer_email ?? null }
+    : { source: "customer" as const, name: cust?.name ?? null, address: cust?.billing_address ?? o.address_text ?? null, taxCode: cust?.tax_code ?? null, email: cust?.email ?? null };
   const credit = await customerDebtStatus(db, o.customer_id);
   const shorts = await shortageView(db, id);
   const shortOf = (lineId: number) => shorts.find((x) => x.orderLineId === lineId && x.status === "open");
@@ -490,6 +497,8 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     deliveries: deliveries.map((d) => ({ id: d.id, code: d.code, status: d.status, shipper: d.shipper, receiverName: d.receiver_name, deliveredAt: d.delivered_at, createdAt: d.created_at })),
     invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, outstanding: i.kind === "sale" ? i.os : undefined, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no })),
     credit,
+    /** Thông tin xuất hoá đơn (đọc từ hoá đơn đã xuất, hoặc từ hồ sơ khách nếu chưa xuất) */
+    invoiceInfo,
     /** Bảng giá đã áp cho các dòng (chỉ đọc) */
     priceLists: (await db.prepare(`SELECT DISTINCT pl.id, pl.name FROM order_lines ol JOIN price_lists pl ON pl.id = ol.price_list_id WHERE ol.order_id = ? ORDER BY pl.priority DESC, pl.id`).bind(id).all<{ id: number; name: string }>()).results,
   };

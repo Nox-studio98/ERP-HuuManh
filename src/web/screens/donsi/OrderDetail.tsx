@@ -5,6 +5,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
@@ -116,6 +117,16 @@ export default function OrderDetail({ id }: { id: number }) {
               <Kpi nhan="Quá hạn" gia={vnd(d.credit.overdueAmount)} />
               <Kpi nhan="Còn được nợ" gia={vnd(d.credit.available)} />
             </KpiRow>
+            <VStack gap={2} data-testid="order-invoice-info">
+              <Heading level={5}>Thông tin xuất hoá đơn</Heading>
+              {d.invoiceInfo?.source === "customer" && <Text type="supporting" size="sm">Chưa xuất hoá đơn — thông tin lấy từ hồ sơ khách.</Text>}
+              <MetadataList columns={2} label={{ position: "top" }}>
+                <MetadataListItem label="Tên công ty">{d.invoiceInfo?.name ?? "—"}</MetadataListItem>
+                <MetadataListItem label="Mã số thuế">{d.invoiceInfo?.taxCode ?? "—"}</MetadataListItem>
+                <MetadataListItem label="Địa chỉ">{d.invoiceInfo?.address ?? "—"}</MetadataListItem>
+                <MetadataListItem label="Email">{d.invoiceInfo?.email ?? "—"}</MetadataListItem>
+              </MetadataList>
+            </VStack>
             <VStack gap={2}>
               <Heading level={5}>Hàng đặt</Heading>
               <BangDT data={d.lines} columns={cols} idKey="id" />
