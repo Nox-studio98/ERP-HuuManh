@@ -118,7 +118,7 @@ try {
   await row(o.page, "hr.ot_weekday_bp").getByRole("textbox").fill("160");
   await btn(row(o.page, "hr.ot_weekday_bp"), "Xong").click();
   assert((await o.page.locator(".set-bar").innerText()).includes("2"), "thanh 2 thay đổi chưa lưu");
-  await btn(o.page, "Xem & lưu").click();
+  await btn(o.page, "Lưu cài đặt").click();
   const d = dlg(o.page);
   assert((await d.getByTestId("diff-approval.cash_out_vnd").innerText()).includes("8.000.000"), "diff ngưỡng chi 5tr → 8tr");
   assert((await d.getByTestId("diff-hr.ot_weekday_bp").innerText()).includes("160%"), "diff hệ số 150% → 160%");
@@ -140,7 +140,7 @@ try {
   await row(o.page, "hr.late_grace_minutes").getByRole("button", { name: /^Sửa / }).click();
   await row(o.page, "hr.late_grace_minutes").getByRole("spinbutton").fill("9999");
   await btn(row(o.page, "hr.late_grace_minutes"), "Xong").click();
-  await btn(o.page, "Xem & lưu").click();
+  await btn(o.page, "Lưu cài đặt").click();
   allowed.push((st, p) => st === 422 && p.endsWith("/settings"));
   await btn(dlg(o.page), "Xác nhận lưu 1 thay đổi").click();
   await row(o.page, "hr.late_grace_minutes").locator(".err").waitFor();
