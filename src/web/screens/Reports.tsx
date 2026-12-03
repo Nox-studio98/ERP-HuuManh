@@ -1,23 +1,19 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { get, items } from "../api";
-import { Badge, Button, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
-import { DateRangeFilter, FilterBar, KpiRow, PageHeader, SearchInput, rangeOf, useWide, type DateRange } from "../components/list";
+import { Badge, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../components/ui";
+import { DateRangeFilter, KpiRow, PageHeader, ReportSec, ReportShell, ReportTabs, SearchInput, rangeOf, useWide, type DateRange } from "../components/list";
 import { ExportButton } from "../components/list";
 import { BarChart } from "../components/charts";
 import { CHANNELS, downloadHref, fmtDay, money, qtyText, todayVN } from "../format";
 
 export default function Reports() {
   const [tab, setTab] = useState<"pnl" | "inv">("pnl");
-  return (
-    <div className="stack">
-      <Segmented fit value={tab} onChange={setTab} options={[{ v: "pnl", label: "Lãi lỗ" }, { v: "inv", label: "Tồn kho" }]} />
-      {tab === "pnl" ? <Pnl /> : <Inv />}
-    </div>
-  );
+  const kind = <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={[{ v: "pnl", label: "Lãi lỗ" }, { v: "inv", label: "Tồn kho" }]} /></ReportSec>;
+  return tab === "pnl" ? <Pnl kind={kind} /> : <Inv kind={kind} />;
 }
 
 const EXP_LABEL: Record<string, string> = { opex: "Chi phí vận hành", shrinkage: "Hao hụt / huỷ hàng", other: "Chi phí khác", payroll: "Lương", marketing: "Marketing", badDebt: "Xoá nợ khó đòi", stockCount: "Chênh lệch kiểm kê", purchaseVariance: "Chênh lệch giá mua", internalUse: "Xuất dùng nội bộ" };
-function Pnl() {
+function Pnl({ kind }: { kind: ReactNode }) {
   const [range, setRange] = useState<DateRange>(() => rangeOf("7d")), [by, setBy] = useState("day");
   const { from, to } = range;
   const wide = useWide();
@@ -37,10 +33,11 @@ function Pnl() {
         <a className="btn ghost sm" href={downloadHref(`/reports/export/pnl.csv?from=${from}&to=${to}&groupBy=${by}`)} download="pnl.csv">Xuất CSV lãi lỗ</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/pnl.pdf?from=${from}&to=${to}&groupBy=${by}`)} download data-testid="pnl-pdf">Tải PDF lãi lỗ</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/export/daily.csv?day=${to}`)} download="daily.csv">Xuất CSV theo ngày ({fmtDay(to)})</a></>} />
-      <FilterBar>
-        <DateRangeFilter value={range} onChange={setRange} />
-        <Segmented value={by} onChange={setBy} options={[{ v: "day", label: "Theo ngày" }, { v: "channel", label: "Theo kênh" }, { v: "group", label: "Theo nhóm hàng" }]} />
-      </FilterBar>
+      <ReportShell side={<>
+        {kind}
+        <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
+        <ReportSec title="Nhóm theo"><ReportTabs label="Nhóm theo" value={by} onChange={setBy} options={[{ v: "day", label: "Theo ngày" }, { v: "channel", label: "Theo kênh" }, { v: "group", label: "Theo nhóm hàng" }]} /></ReportSec>
+      </>}>
       {r.loading ? <Spinner /> : (
         <>
           <KpiRow items={[
@@ -80,11 +77,12 @@ function Pnl() {
           )}
         </>
       )}
+      </ReportShell>
     </div>
   );
 }
 
-function Inv() {
+function Inv({ kind }: { kind: ReactNode }) {
   const [asOf, setAsOf] = useState(todayVN()), [q, setQ] = useState("");
   const r = useAsync(() => get("/reports/inventory", { asOf }), [asOf]);
   const all: any[] = items(r.data);
@@ -96,10 +94,11 @@ function Inv() {
       <PageHeader subtitle={`Tồn kho tính đến ${asOf} · ${rows.length}/${all.length} mặt hàng`} actions={<>
         <ExportButton filename={`ton-kho-${asOf}`} rows={rows} columns={[{ label: "Hàng", value: (x) => x.name }, { label: "Tồn đầu (milli)", value: (x) => x.openingMilli }, { label: "Nhập (milli)", value: (x) => x.inMilli }, { label: "Xuất bán (milli)", value: (x) => x.soldMilli }, { label: "Hao hụt (milli)", value: (x) => x.wasteMilli }, { label: "Xuất dùng nội bộ (milli)", value: (x) => x.internalUseMilli }, { label: "Tồn cuối (milli)", value: (x) => x.onHandMilli }, ...(hasVal ? [{ label: "Giá trị", value: (x: any) => x.stockValue }] : [])]} />
         <a className="btn ghost sm" href={downloadHref(`/reports/export/inventory.csv?asOf=${asOf}`)} download="inventory.csv">Xuất CSV tồn kho</a></>} />
-      <FilterBar>
-        <label className="field"><span className="lbl">Tính đến ngày</span><input className="input" type="date" value={asOf} max={todayVN()} onChange={(e) => e.target.value && setAsOf(e.target.value)} /></label>
-        <SearchInput value={q} onSearch={setQ} placeholder="Tên hàng…" label="Tìm hàng" />
-      </FilterBar>
+      <ReportShell side={<>
+        {kind}
+        <ReportSec title="Thời điểm"><label className="field"><span className="lbl">Tính đến ngày</span><input className="input" type="date" value={asOf} max={todayVN()} onChange={(e) => e.target.value && setAsOf(e.target.value)} /></label></ReportSec>
+        <ReportSec title="Tìm hàng"><SearchInput value={q} onSearch={setQ} placeholder="Tên hàng…" label="Tìm hàng" /></ReportSec>
+      </>}>
       {!r.loading && <KpiRow items={[
         { label: "Mặt hàng", value: all.length },
         { label: "Còn tồn", value: all.filter((x) => x.onHandMilli > 0).length, tone: "ok" },
@@ -116,6 +115,7 @@ function Inv() {
         { key: "c", label: "Tồn cuối", num: true, sort: (x) => x.onHandMilli, render: (x) => <b>{qtyText(x.onHandMilli, x.baseUnit)}</b> },
         { key: "v", label: "Giá trị", num: true, sort: (x) => x.stockValue, render: (x) => (x.stockValue != null ? money(x.stockValue) : "—") },
       ]} />}
+      </ReportShell>
     </div>
   );
 }

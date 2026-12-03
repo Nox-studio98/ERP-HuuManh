@@ -1,0 +1,64 @@
+# Màn gom theo menu mới: phần chưa khớp concept (sửa sau)
+
+Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2026 dựng lại 5 nhóm màn gom, chỉ kiểm bằng tsc và vitest, chưa chạy E2E (chủ tự chạy sau). Danh sách dưới đây ghi những chỗ còn lệch so với concept để làm ở đợt sau.
+
+## Nhóm 1: Sổ quỹ + Chi phí đầu vào (PR #76)
+
+- [ ] Tab cấp ứng dụng vẫn là Thu chi | Ngân hàng | SePay. "Tổng quỹ" mới chỉ là tab con trong Thu chi.
+- [ ] Chưa có bộ lọc "Loại thu chi" (API chưa hỗ trợ). Bộ lọc loại chứng từ chưa có "Chuyển quỹ".
+- [ ] Chưa có nút "In phiếu", chưa hiện cột "Người lập".
+- [ ] Danh sách phiếu dùng nút "Tải thêm", concept dùng phân trang số.
+- [ ] Các view Tổng quỹ, Sổ chi tiết, Chuyển quỹ, Đối soát ca mới chỉ đặt trong khung mới, nội dung bên trong vẫn như cũ.
+- [ ] Màn Mua dịch vụ chưa chỉnh.
+- [ ] Sổ quỹ 1440: bảng phiếu tràn ngang, cột Trạng thái bị cắt. Cần thu hẹp cột "Người nộp / nhận · ghi chú" hoặc ẩn bớt cột ở độ rộng này.
+- [ ] Chi phí đầu vào 1440: tên người bán bị cắt rất ngắn ("Công ty NK Tr...").
+- [ ] E2E có thể vỡ: `smoke.mjs` (tab "Quỹ" đổi thành "Tổng quỹ", nút "+ Lập phiếu" tách thành "Phiếu thu" / "Phiếu chi", danh sách không còn `.dt-card`, "Đảo phiếu" nằm trong hàng mở rộng); `ban-le-shots` (tab "Sổ quỹ" đổi thành "Sổ chi tiết"); `import-internal-shots` và `ux-audit-shots` (nhãn nút bỏ tiền tố "+" và "⇄").
+
+## Nhóm 2: Ca bán hàng + Khách hàng (PR #75)
+
+- [ ] Tab "Lịch sử ca / Chốt ca" và huy hiệu ca trên thanh trên thuộc khung chung (`App.tsx`) nên chưa sửa theo concept.
+- [ ] Khách hàng: chi tiết vẫn mở ở khung bên phải. Concept mở rộng ngay trong dòng của bảng, với các tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá.
+- [ ] Khách hàng: bộ lọc Công nợ vẫn là radio, concept dùng checkbox; các bộ lọc còn lại vẫn chung một thẻ.
+- [ ] Khách hàng 1440: tên khách sỉ bị cắt ngắn vì nhãn "Sỉ · N chi nhánh" chiếm chỗ.
+- [ ] Lịch sử ca trên điện thoại vẫn dùng thanh chọn khoảng ngày cũ, chưa thành chip "7 ngày ▾" và "Thu ngân ▾".
+- [ ] Màn Tài khoản website (`/shop-accounts`) chưa đổi.
+- [ ] E2E: `smoke.mjs` và `khach-hang.mjs` đã sửa locator nhưng chưa chạy. Kiểm cả việc Button của Astryx có đưa aria-label xuống thẻ nút hay không (các nút "Thêm khách hàng", "Thu / chi két trong ca", "Chốt ca").
+
+## Nhóm 3: Đặt hàng NCC + Website (PR #78)
+
+- [ ] Website trên điện thoại vẫn giữ tab con "Khung giờ giao" (để E2E `online.mjs` không phải sửa). Concept gộp vào cùng một màn.
+- [ ] Khu vực giao lưu bằng nút "Lưu khu vực", concept lưu tự động.
+- [ ] Chưa có liên kết "Xem rauhuyhung.com".
+- [ ] Gợi ý đặt hàng: không có cột "Đề xuất" riêng, số đề xuất được điền sẵn vào ô "SL đặt".
+- [ ] Tab "Nội dung website", "Đơn đặt NCC", "Từ nhà cung cấp" chưa có concept riêng nên chưa sửa.
+- [ ] Gợi ý đặt hàng 1440: ảnh vòng 2 thấy cột "Giá nhập gần nhất" bị cắt và chữ đơn vị cạnh ô SL đặt xuống dòng từng chữ. Đã đưa đơn vị vào trong ô và thu hẹp cột NCC nhưng chưa chụp lại để xác nhận.
+- [ ] Ảnh 390 của Gợi ý đặt hàng mới chụp trạng thái trống (dữ liệu E2E không có hàng cần đặt).
+- Ghi chú quyền: cột "Giá nhập gần nhất" và "Tạm tính" ở Gợi ý đặt hàng giờ chỉ hiện với `prices.view_cost` (trước đây ai có `purchasing.view` cũng thấy). Đây là thay đổi cố ý; nếu chủ muốn giữ như cũ thì đổi lại.
+
+## Nhóm 4: Chấm công + Lương (PR #80)
+
+- [ ] Thanh tab con (Bảng chấm công / Bảng công / Lịch ca, Bảng lương / Hoa hồng) thuộc khung chung `App.tsx`, vẫn nằm tách khỏi hàng tiêu đề.
+- [ ] Chấm công 1440: thanh công cụ xuống hai dòng (các nút Chọn / Xếp lịch / Xuất file / Duyệt chấm công rơi xuống dòng dưới).
+- [ ] Lương: dòng tổng nằm ở chân trang, concept đặt thành một hàng cuối trong bảng.
+- [ ] Lương trên điện thoại chưa có nút dính đáy (Duyệt bảng lương).
+- [ ] Ô chọn tháng "Kỳ lương" hiện "November 2026" theo ngôn ngữ trình duyệt, cần hiện "Tháng 11/2026".
+- [ ] Seed không có công chờ duyệt nên chưa thấy nút "Duyệt N công chờ" trên ảnh; cần chụp lại với dữ liệu có công chờ.
+- [ ] E2E: `hr.mjs` đổi locator chọn kỳ thành `getByLabel("Kỳ đang xem")`, chưa chạy. `hr-board.mjs` vẫn dùng được nhờ tên sr-only.
+- Ghi chú quyền: giữ nguyên chặn `hr.sensitive`; tài khoản quản lý vào `/payroll` thấy "Bạn không có quyền xem trang này" (ảnh `gom-luong-quanly-1440.png`).
+
+## Nhóm 5: Báo cáo + Cài đặt (PR #79)
+
+- [ ] Báo cáo: chưa có "Kiểu hiển thị: Biểu đồ / Báo cáo" và nút "In".
+- [ ] Báo cáo: tab Cuối ngày và Xuất Excel giữ bố cục cũ.
+- [ ] Báo cáo 390: các nút chọn thời gian xuống hai dòng.
+- [ ] Báo cáo: ảnh chụp chỉ có trạng thái trống (seed không có đơn trong tháng), cần chụp lại với dữ liệu thật để rà biểu đồ và bảng.
+- [ ] Cài đặt: vẫn sửa qua nút "Sửa" + hộp xem trước, chưa bật/tắt tại chỗ như concept.
+- [ ] Cài đặt: ô tìm nằm trên khung, concept đặt ở thanh tab.
+- [ ] Cài đặt: nhóm chưa có câu mô tả riêng (đang ghép tên vài tham số đầu).
+- [ ] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
+- [ ] E2E: `settings.mjs` đã đổi locator "Xem & lưu" → "Lưu cài đặt", chưa chạy.
+
+## Việc chung
+
+- [ ] Chạy đủ 10 bộ E2E trên `main` sau khi gộp 5 nhóm.
+- [ ] Sửa `e2e/gaps2.mjs` bước "Thiết lập giá": test chờ chữ "Chưa áp dụng" không thấy, dù kiểm tra API ngay trước đó qua. Lỗi có sẵn trên `main`.

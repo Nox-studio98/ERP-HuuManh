@@ -64,6 +64,11 @@ describe("GET /vouchers filters + summary", () => {
     const none = await api("owner", "GET", "/api/v1/vouchers?from=2020-01-01&to=2020-01-02");
     expect(none.body.items).toHaveLength(0);
     expect((await api("owner", "GET", "/api/v1/vouchers?from=zzz")).status).toBe(422);
+    const byCat = await api("owner", "GET", `/api/v1/vouchers?from=${today}&to=${today}&categoryIds=${await cat("DIEN_NUOC")},${await cat("BAN_HANG")}`);
+    expect(byCat.body.items.map((x: any) => x.category_name).sort()).toEqual(["Thu tiền bán hàng", "Điện nước"]);
+    expect(byCat.body.summary).toMatchObject({ count: 2, totalIn: 500000, totalOut: 300000 });
+    expect(byCat.body.items.every((x: any) => typeof x.created_by_name === "string")).toBe(true);
+    expect((await api("owner", "GET", "/api/v1/vouchers?categoryIds=1;DROP")).status).toBe(422);
     expect((await api("cashier", "GET", "/api/v1/vouchers")).status).toBe(403);
   });
 });

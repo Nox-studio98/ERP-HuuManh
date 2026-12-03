@@ -47,15 +47,17 @@ const timeLine = (c: BoardCellT) => {
 function Card({ c, b, as, onPick, selMode, on, off }: { c: BoardCellT; b: BoardResp; as: View; onPick: (c: BoardCellT) => void; selMode: boolean; on: boolean; off: boolean }) {
   const emp = b.employees.find((e) => e.id === c.employeeId);
   const shift = b.shifts.find((s) => s.id === (c.shiftId ?? 0));
-  const name = as === "shift" ? emp?.name ?? `NV #${c.employeeId}` : shift?.name ?? "Ngoài lịch";
+  const empName = emp?.name ?? `NV #${c.employeeId}`;
+  const name = as === "shift" ? empName : shift?.name ?? "Ngoài lịch";
   const line = statusLine(c);
   const sub = c.substituteForId ? `Làm thay ${b.employees.find((e) => e.id === c.substituteForId)?.name ?? ""}` : "";
   const inc = c.incidents;
   return (
     <button type="button" data-cell={c.key} data-status={c.status} aria-pressed={selMode ? on : undefined} disabled={off}
       className={`bd-card st-${c.status}${selMode ? " selm" : ""}${c.pending ? " pend" : ""}${on ? " on" : ""}${off ? " off" : ""}`}
-      onClick={() => onPick(c)} aria-label={`${name}, ${STATUS[c.status].label}`}>
+      onClick={() => onPick(c)} aria-label={as === "emp" ? `${empName}, ${name}, ${STATUS[c.status].label}` : `${name}, ${STATUS[c.status].label}`}>
       {selMode && <span className="tick" aria-hidden="true">{on ? "✓" : ""}</span>}
+      {as === "emp" && <span className="sr-only">{empName}</span>}
       <span className="n">{name}</span>
       <span className="t">{timeLine(c)}</span>
       {(line || sub || c.pending > 0 || inc.penalty > 0 || inc.bonus > 0 || c.manual || !c.assignmentId) && (
@@ -113,7 +115,7 @@ export default function Board() {
   const canWrite = can("hr.schedule");
   const pc = useMedia("(min-width: 1024px)");
   const [range, setRange] = useState<Range>(() => (ls("hm_bd_range", "week") === "month" ? "month" : "week"));
-  const [view, setView] = useState<View>(() => (ls("hm_bd_view", "shift") === "emp" ? "emp" : "shift"));
+  const [view, setView] = useState<View>(() => (ls("hm_bd_view", "emp") === "shift" ? "shift" : "emp"));
   const [anchor, setAnchor] = useState(todayVN());
   const [q, setQ] = useState("");
   const { from, to } = rangeOf(range, anchor);
@@ -158,44 +160,54 @@ export default function Board() {
   const setR = (r: Range) => { setRange(r); lsSet("hm_bd_range", r); };
   const setV = (v: View) => { setView(v); lsSet("hm_bd_view", v); };
   const nav = (n: number) => setAnchor(range === "week" ? addDaysS(anchor, 7 * n) : shiftPeriod(anchor.slice(0, 7), n) + "-01");
-  const label = range === "week" ? `Tuần ${isoWeek(from)} — ${dm(from)}–${dm(to)}` : `Tháng ${from.slice(5, 7)}/${from.slice(0, 4)}`;
+  const label = range === "week" ? (pc ? `Tuần ${isoWeek(from)} — ` : "") + `${dm(from)}–${dm(to)}` : `Tháng ${from.slice(5, 7)}/${from.slice(0, 4)}`;
   const openCell = open ? byKey.get(open) : undefined;
   const pendingTotal = b?.pendingTotal ?? 0;
 
+  /** Nút duyệt nổi bật (concept): "Duyệt N công chờ" khi có việc chờ. PC nằm cuối thanh công cụ, điện thoại ghim cuối màn. */
+  const approveBtn = (size?: "sm", block?: boolean) => (
+    <Button variant={pendingTotal ? "primary" : "ghost"} size={size} block={block} data-testid="approve-btn" onClick={() => setApprovals(true)}>
+      {pendingTotal ? `Duyệt ${pendingTotal} công chờ` : <span>Duyệt<span className="bd-hm"> chấm công</span></span>}
+    </Button>
+  );
   const toolbar = (
     <div className="bd-bar" data-testid="board-toolbar">
       <SearchInput value={q} onSearch={setQ} placeholder="Tìm nhân viên" label="Tìm nhân viên" />
-      <Segmented fit value={range} onChange={setR} options={[{ v: "week", label: "Theo tuần" }, { v: "month", label: "Theo tháng" }]} />
+      <Segmented fit value={range} onChange={setR} options={[{ v: "week", label: pc ? "Theo tuần" : "Tuần" }, { v: "month", label: pc ? "Theo tháng" : "Tháng" }]} />
       <div className="bd-nav" role="group" aria-label="Khoảng thời gian">
         <Button variant="ghost" size="sm" aria-label={range === "week" ? "Tuần trước" : "Tháng trước"} onClick={() => nav(-1)}>‹</Button>
         <b data-testid="board-range">{label}</b>
         <Button variant="ghost" size="sm" aria-label={range === "week" ? "Tuần sau" : "Tháng sau"} onClick={() => nav(1)}>›</Button>
       </div>
       <Button variant="soft" size="sm" onClick={() => { setAnchor(todayVN()); setSelDay(todayVN()); }}>Hôm nay</Button>
-      <Segmented fit value={view} onChange={setV} options={[{ v: "shift", label: "Xem theo ca" }, { v: "emp", label: "Xem theo nhân viên" }]} />
+      <Segmented fit value={view} onChange={setV} options={[{ v: "shift", label: pc ? "Xem theo ca" : "Theo ca" }, { v: "emp", label: pc ? "Xem theo nhân viên" : "Theo nhân viên" }]} />
       <div className="bd-actions">
       {canWrite && <Button variant={selMode ? "primary" : "ghost"} size="sm" aria-pressed={selMode} onClick={() => { setSelMode(!selMode); setSel([]); }}>Chọn</Button>}
-      {canWrite && <Button variant="ghost" size="sm" data-testid="approve-btn" onClick={() => setApprovals(true)}><span>Duyệt<span className="bd-hm"> chấm công</span></span>{pendingTotal ? <span className="bd-badge" aria-label={`${pendingTotal} việc chờ`}>{pendingTotal}</span> : null}</Button>}
       {canWrite && <Button variant="soft" size="sm" onClick={() => setSched(true)}>Xếp lịch</Button>}
       <ExportMenu b={b} from={from} to={to} disabled={!b} />
+      {canWrite && (pc || !pendingTotal) && approveBtn("sm")}
       </div>
     </div>
   );
 
   const legend = pc ? (
-    <div className="bd-legend" aria-label="Chú thích màu">{LEGEND.map((s) => <span key={s} className={"st-" + s}><i />{STATUS[s].label}</span>)}</div>
+    <div className="bd-legend-pc" aria-label="Chú thích màu">{LEGEND.map((s) => <span key={s} className={"st-" + s}><i />{STATUS[s].label}</span>)}<span className="bd-legend-hint">Bấm ô để xem lượt chấm{canWrite ? ", sửa hoặc duyệt" : ""}</span></div>
   ) : null;
+  /** Tổng giờ làm + số ca của mỗi nhân viên trong khoảng đang xem (không có tiền). */
+  const totals = useMemo(() => { const m = new Map<number, { min: number; n: number }>(); for (const c of b?.cells ?? []) { const t = m.get(c.employeeId) ?? { min: 0, n: 0 }; t.min += c.workedMinutes; if (c.workedMinutes > 0) t.n++; m.set(c.employeeId, t); } return m; }, [b]);
+  const hours = (min: number) => (Math.round((min / 60) * 10) / 10).toLocaleString("vi-VN");
 
   /* ---------- PC: lưới theo ca / nhân viên / tháng ---------- */
   const dayHead = (d: string) => (
     <div key={d} className={"bd-h" + (d === today ? " today" : "")}>{WD_LONG[wdOf(d)]} <span className="dn">{d.slice(8)}</span></div>
   );
   const weekGrid = b && (
-    <div className="bd-scroll"><div className="bd-grid" data-testid="board-grid" style={{ ["--bd-cols" as any]: 7 }}>
+    <div className="bd-scroll"><div className={"bd-grid" + (view === "emp" ? " bd-tot" : "")} data-testid="board-grid" style={{ ["--bd-cols" as any]: 7 }}>
       <div className="bd-h first">{view === "shift" ? "Ca làm việc" : "Nhân viên"}
         {view === "shift" && canWrite && b.mode === "shift" && <Button variant="ghost" size="sm" className="icon-btn" aria-label="Thêm ca mẫu" title="Thêm ca mẫu" onClick={() => setTpl(true)}>+</Button>}
       </div>
       {days.map((d) => dayHead(d))}
+      {view === "emp" && <div className="bd-h bd-total">Tổng công</div>}
       {view === "shift" ? shiftRows.map((r) => (
         <Fragment key={r.id}>
           <div className="bd-side"><b>{r.name}</b>{r.startTime && <span>{r.startTime} - {r.endTime}</span>}</div>
@@ -214,6 +226,7 @@ export default function Board() {
         <Fragment key={e.id}>
           <div className="bd-side"><b>{e.name}</b><span>{e.code}{e.position ? ` · ${e.position}` : ""}</span></div>
           {days.map((d) => <div key={d} className={"bd-slot" + (d === today ? " today" : "")}>{(byEmpDay.get(`${e.id}|${d}`) ?? []).map((c) => <Card key={c.key} c={c} as="emp" {...cardProps(c)} />)}</div>)}
+          <div className="bd-side bd-total" data-total={e.id}><b>{hours(totals.get(e.id)?.min ?? 0)} giờ</b><span>{totals.get(e.id)?.n ?? 0} ca</span></div>
         </Fragment>
       ))}
     </div></div>
@@ -276,7 +289,8 @@ export default function Board() {
       {!b && !data.err && <Spinner />}
       {b && b.mode === "window" && <div className="bd-ro">Đang chấm công theo khung giờ làm việc (không theo ca).</div>}
       {b && (pc ? (
-        <div style={{ opacity: data.loading ? 0.6 : 1, transition: "opacity .15s" }}>
+        <div className="stack" style={{ opacity: data.loading ? 0.6 : 1, transition: "opacity .15s" }}>
+          {legend}
           {range === "month" ? monthGrid : weekGrid}
           {!b.employees.length && <EmptyState title="Không có nhân viên phù hợp" />}
         </div>
@@ -295,7 +309,7 @@ export default function Board() {
             <Button size="sm" variant="ghost" onClick={() => { setSelMode(false); setSel([]); }}>Huỷ</Button>
           </div>
         )}
-        {legend}
+        {!pc && canWrite && pendingTotal > 0 && !selMode && <div className="bd-approve-m">{approveBtn(undefined, true)}</div>}
       </div>
 
       {openCell && b && <CellSheet key={openCell.key} cell={openCell} board={b} canWrite={canWrite} onClose={() => setOpen(null)} onChanged={reload} />}

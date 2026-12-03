@@ -145,15 +145,16 @@ export function SyncBadge() {
  * Mỗi tab vẫn là route cũ (giữ URL, bookmark, E2E) và giữ quyền riêng của route đó: người không có quyền không thấy tab.
  * Mục sidebar trỏ tới tab đầu tiên người dùng được xem.
  */
-/** `inHeader`: trên PC, thanh tab nằm ngay trong thanh trên cạnh tiêu đề (theo concept nhóm Ca bán hàng / Khách hàng); điện thoại vẫn để dưới thanh trên. */
-type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string }[]; inHeader?: boolean };
+/** Tab có thể kèm `?view=` (một view của cùng route, vd. Tổng quỹ của /finance) và quyền riêng của view đó.
+ *  `inHeader`: trên PC, thanh tab nằm ngay trong thanh trên cạnh tiêu đề (theo concept nhóm Ca bán hàng / Khách hàng); điện thoại vẫn để dưới thanh trên. */
+type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; perms?: string[] }[]; inHeader?: boolean };
 const SETS: TabSet[] = [
   { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, inHeader: true, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
   { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, inHeader: true, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng" }, { path: "/purchase-orders", label: "Đơn đặt NCC" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp" }] },
-  { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Mua dịch vụ" }] },
+  { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Dịch vụ mua ngoài" }] },
   { label: "Website", group: G.online, icon: <Globe size={20} />, tabs: [{ path: "/website", label: "Nội dung website" }, { path: "/delivery-zones", label: "Khu vực giao" }] },
-  { label: "Sổ quỹ", group: G.fin, icon: <Wallet size={20} />, tabs: [{ path: "/finance", label: "Thu chi" }, { path: "/bank", label: "Ngân hàng" }, { path: "/sepay", label: "Giao dịch SePay" }] },
+  { label: "Sổ quỹ", group: G.fin, icon: <Wallet size={20} />, tabs: [{ path: "/finance", label: "Thu chi" }, { path: "/bank", label: "Ngân hàng" }, { path: "/sepay", label: "Giao dịch SePay" }, { path: "/finance?view=tong-quy", label: "Tổng quỹ", perms: ["finance.view"] }] },
   { label: "Báo cáo", group: G.report, icon: <BarChart3 size={20} />, tabs: [{ path: "/reports", label: "Tổng hợp" }, { path: "/reports/daily", label: "Cuối ngày" }, { path: "/sales-reports", label: "Bán hàng" }, { path: "/fin-reports", label: "Tài chính" }, { path: "/exports", label: "Xuất Excel" }] },
   { label: "Chấm công", group: G.hr, icon: <CalendarDays size={20} />, tabs: [{ path: "/hr/attendance", label: "Bảng chấm công" }, { path: "/hr/timesheets", label: "Bảng công" }, { path: "/hr/schedule", label: "Lịch ca" }] }, // Duyệt chấm công nằm trong Bảng chấm công (nút Duyệt)
   { label: "Lương", group: G.hr, icon: <Coins size={20} />, tabs: [{ path: "/payroll", label: "Bảng lương" }, { path: "/hr/commission", label: "Hoa hồng" }] },
@@ -175,12 +176,14 @@ function sideEntries(nav: Nav[]): Entry[] {
   }
   return out;
 }
-function SetTabs({ set, nav, cur, header }: { set: TabSet; nav: Nav[]; cur: Nav; header?: boolean }) {
-  const tabs = set.tabs.filter((t) => nav.some((n) => n.path === t.path));
+function SetTabs({ set, nav, cur, search, header }: { set: TabSet; nav: Nav[]; cur: Nav; search: string; header?: boolean }) {
+  const can = useCan();
+  const tabs = set.tabs.filter((t) => nav.some((n) => n.path === t.path.split("?")[0]) && (!t.perms || can(...t.perms)));
   if (tabs.length < 2) return null;
+  const value = tabs.find((t) => t.path === cur.path + search)?.path ?? cur.path;
   return (
     <div className={header ? "tb-tabs" : "set-tabs"}>
-      <TabList value={cur.path} onChange={(v) => navigate(v)} hasDivider={!header} overflow="scroll" aria-label={set.label}>
+      <TabList value={value} onChange={(v) => navigate(v)} hasDivider={!header} overflow="scroll" aria-label={set.label}>
         {tabs.map((t) => <Tab key={t.path} value={t.path} label={t.label} href={t.path} />)}
       </TabList>
     </div>
@@ -324,7 +327,7 @@ function Shell() {
       <header className={"topbar" + (tabsInHeader ? " has-tabs" : "")}>
         {desktop && <button type="button" className="sidebar-toggle" onClick={toggleSb} aria-label={rail ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng về dải biểu tượng"} aria-pressed={!rail} title={(rail ? "Mở rộng" : "Thu về biểu tượng") + " thanh điều hướng (Ctrl+B)"}><PanelLeft size={18} /></button>}
         <h1>{curSet?.label ?? cur?.label ?? "Rau Huy Hùng"}</h1>
-        {tabsInHeader && <SetTabs set={curSet!} nav={nav} cur={cur!} header />}
+        {tabsInHeader && <SetTabs set={curSet!} nav={nav} cur={cur!} search={search} header />}
         <span className="tb-store" title="Cửa hàng">{user?.storeName ?? ""}</span>
         <ShiftIndicator path={path} mobile={!desktop && curSet?.label === "Ca bán hàng"} />
         <SyncBadge />
@@ -337,7 +340,7 @@ function Shell() {
         </div>
       </header>
       <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
-        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
+        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} search={search} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
       {pw && <ChangePasswordSheet onClose={() => setPw(false)} />}

@@ -26,7 +26,7 @@ import { Table, pixel, proportional, useTableRowExpansion } from "@astryxdesign/
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Search, Columns3, Inbox, Filter } from "lucide-react";
+import { Search, Columns3, Inbox, Filter, ChevronLeft, ChevronRight } from "lucide-react";
 import { MetadataList } from "@astryxdesign/core/MetadataList";
 import * as stylex from "@stylexjs/stylex";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
@@ -99,7 +99,7 @@ export function ErrorBody({ onRetry }: { onRetry?: () => void }) {
   return <VStack gap={3} padding={4}><Banner status="error" title="Không tải được dữ liệu" description="Máy chủ không phản hồi hoặc mất kết nối. Dữ liệu cũ chưa bị thay đổi." endContent={onRetry ? <Button label="Thử lại" variant="secondary" size="sm" onClick={onRetry} /> : undefined} /></VStack>;
 }
 
-export type Col<T> = { key: string; header: string; width?: number; fill?: number; align?: "start" | "end" | "center"; render: (r: T) => ReactNode; off?: boolean };
+export type Col<T> = { key: string; header: string; width?: number; fill?: number; min?: number; align?: "start" | "end" | "center"; render: (r: T) => ReactNode; off?: boolean };
 
 export type ListProps<T extends Record<string, unknown>> = {
   title: string; note?: string; actions?: ReactNode; tabs?: { value: string; label: string }[]; tab?: string; onTab?: (v: string) => void;
@@ -108,6 +108,10 @@ export type ListProps<T extends Record<string, unknown>> = {
   mobileTop?: ReactNode; mobileFooter?: ReactNode; foot?: ReactNode;
   filters: ReactNode; searchPh: string; search: string; onSearch: (v: string) => void;
   cols: Col<T>[]; rows: T[]; idKey: keyof T & string; loading: boolean; error: boolean; onRetry: () => void; hasMore?: boolean; onMore?: () => void; loadingMore?: boolean;
+  /** Phân trang đánh số (thay cho nút "Tải thêm"). */
+  pager?: ReactNode;
+  /** Cho phép chữ trong ô xuống dòng (mặc định cắt "…"), dùng khi cột tên dài như người bán. */
+  wrapCells?: boolean;
   detail?: (r: T, reload: () => void) => ReactNode; card: (r: T) => { title: string; desc: string; end: ReactNode };
   empty: { title: string; description: string; action?: string; onAction?: () => void }; extraTop?: ReactNode; fabLabel?: string; onFab?: () => void; noperm?: boolean;
 };
@@ -123,7 +127,7 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
     renderExpanded: (r) => p.detail?.(r, p.onRetry), hasRowClickExpansion: true, panelVariant: "muted",
   });
   const columns: TableColumn<T>[] = p.cols.filter((c) => !hidden.has(c.key)).map((c) => ({
-    key: c.key, header: c.header, align: c.align, width: c.width ? pixel(c.width) : proportional(c.fill ?? 1, { minWidth: 130 }), renderCell: c.render,
+    key: c.key, header: c.header, align: c.align, width: c.width ? pixel(c.width) : proportional(c.fill ?? 1, { minWidth: c.min ?? 130 }), renderCell: c.render,
   }));
   const colMenu = (
     <Popover label="Chọn cột hiển thị" placement="below" alignment="end" width={240} content={
@@ -167,15 +171,16 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
           ); })}
         </List>
         {p.detail && open.size ? <VStack gap={2} padding={3}>{p.rows.filter((r) => open.has(String(r[p.idKey]))).map((r) => <Card key={String(r[p.idKey])} padding={0} variant="muted">{p.detail!(r, p.onRetry)}</Card>)}</VStack> : null}
-        {p.hasMore ? <HStack padding={3} justify="center"><Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /></HStack> : null}
+        {p.pager ? <HStack padding={3} justify="center">{p.pager}</HStack> : null}
+        {p.hasMore && !p.pager ? <HStack padding={3} justify="center"><Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /></HStack> : null}
         {p.foot ? <HStack padding={3} justify="center">{p.foot}</HStack> : null}
       </VStack>
     );
   } else {
     body = (
       <VStack gap={3}>
-        <Table<T> data={p.rows} columns={columns} idKey={p.idKey} density="balanced" hasHover verticalAlign="middle" textOverflow="truncate" plugins={p.detail ? { expansion } : {}} rowCount={p.rows.length} />
-        {p.hasMore || p.foot ? <HStack vAlign="center" gap={3}><StackItem size="fill">{p.foot}</StackItem>{p.hasMore ? <Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /> : null}</HStack> : null}
+        <Table<T> data={p.rows} columns={columns} idKey={p.idKey} density="balanced" hasHover verticalAlign="middle" textOverflow={p.wrapCells ? "wrap" : "truncate"} plugins={p.detail ? { expansion } : {}} rowCount={p.rows.length} />
+        {p.hasMore || p.foot || p.pager ? <HStack vAlign="center" gap={3}><StackItem size="fill">{p.foot}</StackItem>{p.pager ?? null}{p.hasMore && !p.pager ? <Button label="Tải thêm" variant="secondary" isLoading={p.loadingMore} onClick={p.onMore} /> : null}</HStack> : null}
       </VStack>
     );
   }
@@ -190,6 +195,30 @@ export function ListScreen<T extends Record<string, unknown>>(p: ListProps<T>) {
         <VStack gap={5} padding={4}>{p.filters}<Button label="Áp dụng" variant="primary" onClick={() => setFilterOpen(false)} /></VStack>
       </BottomSheet>
     </>
+  );
+}
+
+/** Bảng gọn cho các view phụ (không lọc trái): máy tính = Table của Astryx, điện thoại = danh sách dòng. */
+export function RowTable<T extends Record<string, unknown>>({ cols, rows, idKey, card, empty }: { cols: Col<T>[]; rows: T[]; idKey: keyof T & string; card: (r: T) => { title: string; desc: string; end: ReactNode }; empty: { title: string; description: string; action?: ReactNode } }) {
+  const compact = useCompact();
+  if (!rows.length) return <EmptyState icon={<Icon icon={Inbox} size="lg" />} title={empty.title} description={empty.description} actions={empty.action} />;
+  if (compact) return (
+    <List hasDividers edge="bleed">
+      {rows.map((r) => { const c = card(r); return <Item key={String(r[idKey])} label={c.title} description={c.desc} endContent={c.end} labelLines={1} descriptionLines={2} />; })}
+    </List>
+  );
+  const columns: TableColumn<T>[] = cols.filter((c) => !c.off).map((c) => ({ key: c.key, header: c.header, align: c.align, width: c.width ? pixel(c.width) : proportional(c.fill ?? 1, { minWidth: c.min ?? 130 }), renderCell: c.render }));
+  return <Table<T> data={rows} columns={columns} idKey={idKey} density="balanced" hasHover verticalAlign="middle" textOverflow="truncate" rowCount={rows.length} />;
+}
+
+/** Phân trang đánh số: "Trang x / y" + nút trước / sau (máy chủ phân trang theo con trỏ, nên chỉ đi tuần tự). */
+export function Pager({ page, pages, busy, onPrev, onNext }: { page: number; pages: number; busy?: boolean; onPrev: () => void; onNext: () => void }) {
+  return (
+    <HStack gap={2} vAlign="center">
+      <Text size="sm" color="secondary" hasTabularNumbers>Trang {page} / {Math.max(pages, 1)}</Text>
+      <IconButton label="Trang trước" icon={<Icon icon={ChevronLeft} />} variant="secondary" size="sm" isDisabled={busy || page <= 1} onClick={onPrev} />
+      <IconButton label="Trang sau" icon={<Icon icon={ChevronRight} />} variant="secondary" size="sm" isDisabled={busy || page >= pages} onClick={onNext} />
+    </HStack>
   );
 }
 

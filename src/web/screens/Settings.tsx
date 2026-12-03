@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, get, post, put } from "../api";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../components/ui";
-import { DetailPanel, PageHeader, SplitLayout } from "../components/list";
+import { DetailPanel, PageHeader, SearchInput, SplitLayout, useMedia } from "../components/list";
 import { toast } from "../components/toast";
 import { fmtDateTime, money, num } from "../format";
 import { useCan } from "../store";
@@ -145,6 +145,8 @@ function Params() {
   const [open, setOpen] = useState<Set<string>>(new Set(["Ngưỡng duyệt"]));
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(null);
+  const desk = useMedia("(min-width: 1024px)");
   const data = d.data;
   const canWrite = !!data?.canWrite && can("settings.manage");
   const all = useMemo(() => data?.groups.flatMap((g) => g.items) ?? [], [data]);
@@ -174,46 +176,63 @@ function Params() {
     setBusy(key);
     try { const r = await put<Data>("/settings", { settings: {}, confirm: [key] }); d.setData(r); toast("Đã xác nhận", "ok"); } catch {} finally { setBusy(null); }
   };
+  const filtering = onlyPending || !!needle;
+  // Máy tính: cột nhóm bên trái, khung phải chỉ hiện nhóm đang chọn (trừ khi đang tìm / lọc mục cần xác nhận).
+  const curGroup = data.groups.some((g) => g.group === active) ? active : (data.groups.find((g) => g.items.some((i) => i.pending)) ?? data.groups[0])?.group;
   const goGroup = (g: string) => {
+    setActive(g); setQ(""); setOnlyPending(false);
     setOpen((p) => new Set(p).add(g));
-    setTimeout(() => document.getElementById("grp-" + g.replace(/\s+/g, "-"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+    if (!desk) setTimeout(() => document.getElementById("grp-" + g.replace(/\s+/g, "-"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
   };
+  const sumOf = (g: { items: Item[] }) => g.items.slice(0, 3).map((i) => i.label).join(", ") + (g.items.length > 3 ? "…" : "");
   return (
     <div className="settings-layout">
-      <nav className="settings-nav" aria-label="Nhóm cài đặt">
-        {data.groups.map((g) => {
-          const pend = g.items.filter((i) => i.pending).length;
-          return <button key={g.group} type="button" aria-current={open.has(g.group) ? "true" : undefined} onClick={() => goGroup(g.group)}><span>{g.group}</span>{pend > 0 ? <Badge tone="warn">{pend}</Badge> : <span className="muted small">{g.items.length}</span>}</button>;
-        })}
-      </nav>
-    <div className="stack" style={{ minWidth: 0 }}>
-      {!canWrite && <Banner tone="info">Bạn chỉ có quyền xem. Chỉ chủ cửa hàng được thay đổi cài đặt.</Banner>}
       <div className="set-tools">
-        <Input label="Tìm cài đặt" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ví dụ: tăng ca, duyệt, thuế…" />
-        <label className="row" style={{ minHeight: 44 }}>
-          <input type="checkbox" style={{ width: 22, height: 22 }} checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+        <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt… (vd. tăng ca, duyệt, thuế)" />
+        <label className="row set-pend">
+          <input type="checkbox" style={{ width: 20, height: 20 }} checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
           Chỉ mục cần xác nhận <Badge tone="warn">{data.pendingCount}</Badge>
         </label>
       </div>
+      <nav className="settings-nav" aria-label="Nhóm cài đặt">
+        {data.groups.map((g) => {
+          const pend = g.items.filter((i) => i.pending).length;
+          return <button key={g.group} type="button" aria-current={!filtering && curGroup === g.group ? "true" : undefined} onClick={() => goGroup(g.group)}><span>{g.group}</span>{pend > 0 ? <Badge tone="warn">{pend}</Badge> : <span className="set-cnt">{g.items.length}</span>}</button>;
+        })}
+      </nav>
+    <div className="stack set-pane" style={{ minWidth: 0 }}>
+      {!canWrite && <Banner tone="info">Bạn chỉ có quyền xem. Chỉ chủ cửa hàng được thay đổi cài đặt.</Banner>}
+      {!desk && !filtering && <div className="small muted">Chạm một nhóm để mở danh sách cài đặt</div>}
+      <div className="set-groups">
       {data.groups.map((g) => {
         const list = g.items.filter(match);
         if (!list.length) return null;
-        const isOpen = onlyPending || !!needle || open.has(g.group);
+        if (desk && !filtering && g.group !== curGroup) return null;
+        const isOpen = desk || filtering || open.has(g.group);
         const pend = g.items.filter((i) => i.pending).length;
+        const meta = <span className="row">
+          {pend > 0 && <Badge tone="warn">{pend} cần xác nhận</Badge>}
+          <span className="muted small">{g.items.length} mục</span>
+        </span>;
         return (
           <section className="card set-group" key={g.group} id={"grp-" + g.group.replace(/\s+/g, "-")} style={{ scrollMarginTop: 80 }}>
-            <button className="set-head" aria-expanded={isOpen} onClick={() => toggle(g.group)}>
-              <h2>{g.group}</h2>
-              <span className="row">
-                {pend > 0 && <Badge tone="warn">{pend} cần xác nhận</Badge>}
-                <span className="muted small">{g.items.length} mục</span>
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className={isOpen ? "chev up" : "chev"}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
-              </span>
-            </button>
+            {desk ? (
+              <div className="set-head set-head-d"><div><h2>{g.group}</h2><div className="small muted">{sumOf(g)}</div></div>{meta}</div>
+            ) : (
+              <button className="set-head" aria-expanded={isOpen} onClick={() => toggle(g.group)}>
+                <span className="set-head-t"><h2>{g.group}</h2>{!isOpen && <span className="small muted set-sum" aria-hidden="true">{sumOf(g)}</span>}</span>
+                <span className="row">
+                  {pend > 0 ? <Badge tone="warn">{pend}</Badge> : <span className="set-cnt">{g.items.length}</span>}
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className={isOpen ? "chev up" : "chev"}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+                </span>
+              </button>
+            )}
             {isOpen && <div className="set-list">{list.map((it) => <Row key={it.key} it={it} canWrite={canWrite} draft={draft[it.key]} error={errs[it.key]} onStage={(v) => stage(it.key, v)} onConfirm={() => confirmOne(it.key)} busy={busy === it.key} />)}</div>}
           </section>
         );
       })}
+      </div>
+      {filtering && !data.groups.some((g) => g.items.some(match)) && !(onlyPending && data.pendingCount === 0) && <div className="empty">Không có cài đặt nào khớp “{q.trim()}”.</div>}
       {all.length > 0 && onlyPending && data.pendingCount === 0 && <div className="empty">Không còn mục nào cần xác nhận.</div>}
       {data.unknown.length > 0 && !onlyPending && (
         <section className="card">
@@ -225,8 +244,8 @@ function Params() {
       {keys.length > 0 && (
         <div className="set-bar" role="region" aria-label="Thay đổi chưa lưu">
           <span><b>{keys.length}</b> thay đổi chưa lưu</span>
-          <Button variant="ghost" size="sm" onClick={() => { setDraft({}); setErrs({}); }}>Bỏ hết</Button>
-          <Button onClick={() => setReview(true)}>Xem & lưu</Button>
+          <Button variant="ghost" size="sm" onClick={() => { setDraft({}); setErrs({}); }}>Bỏ thay đổi</Button>
+          <Button onClick={() => setReview(true)}>Lưu cài đặt</Button>
         </div>
       )}
       <Sheet open={review} onClose={() => setReview(false)} title="Xác nhận thay đổi cài đặt"

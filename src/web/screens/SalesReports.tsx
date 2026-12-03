@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { get, items } from "../api";
-import { Badge, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
-import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, rangeOf, useWide, type DateRange } from "../components/list";
+import { Badge, Button, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
+import { DateRangeFilter, ExportButton, FilterSelect, KpiRow, PageHeader, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../components/list";
 import { BarChart } from "../components/charts";
 import { CHANNELS, fmtDate, money, qtyText } from "../format";
 import { useCan } from "../store";
@@ -28,18 +28,22 @@ export default function SalesReports() {
   return (
     <div className="stack" data-testid="sales-reports">
       <PageHeader subtitle={`${range.from === range.to ? range.from : `${range.from} → ${range.to}`} · ${SUB[tab]}`} />
-      <Segmented fit wrap value={tab} onChange={setTab} options={tabs} />
-      <FilterBar dirty={!!(channel || groupId)} onReset={() => { setChannel(""); setGroupId(""); }}
-        advanced={sales ? <>
-          <FilterSelect label="Kênh bán" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
-          <FilterSelect label="Nhóm hàng" value={groupId} onChange={setGroupId} options={(groups.data ?? []).map((g) => ({ v: String(g.id), label: g.name }))} />
-        </> : undefined}>
-        <DateRangeFilter value={range} onChange={setRange} />
-      </FilterBar>
+      <ReportShell side={<>
+        <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={tabs} /></ReportSec>
+        <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
+        {sales && <ReportSec title="Lọc thêm">
+          <div className="rpt-pair">
+            <FilterSelect label="Kênh bán" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
+            <FilterSelect label="Nhóm hàng" value={groupId} onChange={setGroupId} options={(groups.data ?? []).map((g) => ({ v: String(g.id), label: g.name }))} />
+          </div>
+          {(channel || groupId) && <Button variant="ghost" size="sm" onClick={() => { setChannel(""); setGroupId(""); }}>Xoá lọc</Button>}
+        </ReportSec>}
+      </>}>
       {tab === "sellers" && <Sellers q={q} cost={cost} />}
       {tab === "products" && <Products q={q} cost={cost} />}
       {tab === "customers" && <Customers q={q} />}
       {tab === "suppliers" && <Suppliers q={q} />}
+      </ReportShell>
     </div>
   );
 }
