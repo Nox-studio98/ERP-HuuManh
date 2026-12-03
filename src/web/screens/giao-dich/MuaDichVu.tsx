@@ -89,18 +89,17 @@ export default function MuaDichVu() {
   const kpi = list.extra?.kpi;
   useEffect(() => { const m = /[?&]invoice=(\d+)/.exec(location.search); if (m) setForm({ invoiceId: Number(m[1]) }); }, []);
   const cols: Col<Row>[] = [
-    { key: "code", header: "Mã MDV", width: 170, render: (r) => <Text weight="semibold">{r.code}</Text> },
-    { key: "ngay", header: "Ngày", width: 100, render: (r) => <Text>{dmy(r.serviceDate)}</Text> },
-    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{r.supplierName}</Note></VStack> },
+    { key: "code", header: "Mã MDV · ngày", width: 176, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
+    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },
     { key: "tong", header: "Tổng", width: 120, align: "end", render: (r) => <Money n={r.total} bold /> },
     { key: "da", header: "Đã trả", width: 120, align: "end", off: true, render: (r) => <Money n={r.paid} /> },
     { key: "no", header: "Còn nợ", width: 120, align: "end", render: (r) => <Money n={r.outstanding} bold={r.outstanding > 0} /> },
-    { key: "tt", header: "Trạng thái", width: 140, render: (r) => <StatusBadge s={state(r)} /> },
+    { key: "tt", header: "Trạng thái", width: 136, render: (r) => <StatusBadge s={state(r)} /> },
   ];
   return (
     <>
       <ListScreen<Row>
-        title="Mua dịch vụ" note="Chi không nhập kho (điện, nước, thuê, vận chuyển…) có hoá đơn, công nợ chung sổ phải trả NCC và VAT."
+        title="Dịch vụ mua ngoài" note="Chi không nhập kho (điện, nước, thuê, vận chuyển…) có hoá đơn, công nợ chung sổ phải trả NCC và VAT."
         actions={can("debt.write") ? <Button label="Mua dịch vụ" icon={<Icon icon={Plus} />} variant="primary" onClick={() => setForm({})} /> : undefined}
         kpis={kpi ? [{ label: "Chi dịch vụ tháng", value: vnd(kpi.monthTotal) }, { label: "Còn nợ", value: vnd(kpi.debt), isActive: hasDebt, onClick: () => setHasDebt((v) => !v) }, { label: "Quá hạn", value: vnd(kpi.overdue) }, { label: "Phiếu lặp hằng tháng", value: String(kpi.recurring) }] : undefined}
         filters={<FilterGroup title="Công nợ"><Chk label="Chỉ phiếu còn nợ" on={hasDebt} onChange={setHasDebt} /></FilterGroup>}
