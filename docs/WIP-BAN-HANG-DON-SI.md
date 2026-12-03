@@ -1,5 +1,7 @@
 # WIP: Bán hàng và Đơn sỉ theo bố cục KiotViet (PR #70, #71) — tạm dừng 2/12/2026
 
+> **Cập nhật 3/12/2026:** #70 và #71 **đã gộp** vào `main` (sau đó thêm #87 phím tắt, #90 tìm hàng ưu tiên khớp, #91 thông tin xuất hoá đơn ở chi tiết đơn sỉ; phát hành tới v1.2.5). PR nháp #59, #60, #61 chủ đã đóng, không gộp. Chủ quyết **bỏ đợt audit UX/UI theo nhóm**. Việc còn lại của tài liệu này chỉ là chạy lại E2E (mục 3, 4 "Còn lại" bước chạy E2E) — xem danh sách chung ở `docs/WIP-GOM-MENU.md`.
+
 Tài liệu bàn giao cho phiên Claude Code tiếp theo. Chủ đã **duyệt bản thiết kế** và yêu cầu **tạm dừng** lúc ~22:05 UTC ngày 2/12/2026. Không còn agent hay server nào chạy; mọi commit đã đẩy lên GitHub.
 
 Đọc trước: `CLAUDE.md`, mục "Quy ước bắt buộc" và khối ASTRYX; `docs/BAN-GIAO.md` (deploy bằng release tag, E2E).
@@ -124,7 +126,7 @@ Màu: xanh thương hiệu `#1d7f46` (thanh trên, nút chính), xanh nhạt `#d
 **Còn lại**:
 0. Chạy lại E2E khi chủ cho phép: `smoke`, `pos-kv` (2 lần), `pos-kv-b`, `pos-kv-b-delivery`, `pos-return-fix`, `tem-can`, `ban-le-hoan-thien-shots`.
 1. Bỏ nháp PR #71, chờ CI xanh rồi gộp (do chủ quyết).
-2. PR nháp **#61** (`claude/audit-ban-le`) bị thay thế bởi #71 — đóng sau khi #71 gộp (hỏi chủ).
+2. ~~PR nháp **#61** (`claude/audit-ban-le`) bị thay thế bởi #71 — đóng sau khi #71 gộp (hỏi chủ).~~ Đã đóng 3/12.
 
 ## 4. PR #70 — Đơn sỉ theo bản thiết kế (nhánh `claude/donsi-kiotviet`, PR nháp)
 
@@ -147,7 +149,7 @@ Cập nhật 2/12/2026 (phiên tiếp theo). Ước tính **~85%**. **E2E chưa 
 1. Chạy lại E2E trên DB mới (`AI_MOCK=1`): `smoke` → `b2b`, `bulk-batch`, `bulk-chat`, `bulk-image`, `khach-si`, `smoke` → `gaps2`; chụp lại ảnh bằng `e2e/donsi-kv-shots.mjs`.
 2. Ca "lưu độc lập từng tab" (khác ngày giao / đơn đang sửa) chưa có E2E.
 3. Kiểm `gaps2` trên `main` để biết lỗi Thiết lập giá có sẵn hay không.
-4. Bỏ nháp, CI xanh rồi gộp. PR nháp **#59** (`claude/audit-don-si`) bị thay thế — đóng sau khi #70 gộp (hỏi chủ).
+4. ~~Bỏ nháp, CI xanh rồi gộp. PR nháp **#59** (`claude/audit-don-si`) bị thay thế — đóng sau khi #70 gộp (hỏi chủ).~~ #70 đã gộp, #59 đã đóng 3/12.
 
 ## 5. Nhánh `claude/sua-o-gia` — ô giá bị nối số (chưa mở PR)
 
@@ -165,5 +167,5 @@ Cập nhật 2/12/2026 (phiên tiếp theo). Ước tính **~85%**. **E2E chưa 
 ## 7. Trạng thái khác lúc dừng
 
 - `main` = `4b7f029` (đã gồm #69 sidebar dải icon + responsive, #68 sửa sao lưu). Production đang ở `v1.2.2`; **chưa** phát hành `v1.2.3` cho #68/#69.
-- Tạm dừng, chưa làm: audit UX/UI các nhóm Hàng hoá, Khách hàng, Giao dịch & NCC, Website (PR nháp #60 và các nhánh `claude/audit-*`); các vòng lặp truy vấn theo từng hàng còn lại ở `routes/products.ts` (danh sách), `products-ext.ts` (xuất Excel), `promotions.ts`, `competitors.ts`, `competitor-crawler.ts` — có thể chạm giới hạn truy vấn D1 của Workers Free khi nhiều hàng (xem #62, #67).
+- ~~Tạm dừng, chưa làm: audit UX/UI các nhóm Hàng hoá, Khách hàng, Giao dịch & NCC, Website (PR nháp #60 và các nhánh `claude/audit-*`)~~ — **bỏ** theo quyết định của chủ 3/12, #60 đã đóng. Vẫn còn: các vòng lặp truy vấn theo từng hàng còn lại ở `routes/products.ts` (danh sách), `products-ext.ts` (xuất Excel), `promotions.ts`, `competitors.ts`, `competitor-crawler.ts` — có thể chạm giới hạn truy vấn D1 của Workers Free khi nhiều hàng (xem #62, #67).
 - Kinh nghiệm phiên: agent con hay chạm giới hạn 5 giờ — giao việc nhỏ, commit + đẩy sau mỗi phần; CI GitHub có lúc chậm vài chục phút trước khi chạy.
