@@ -49,12 +49,12 @@ try {
     `UPDATE customers SET credit_limit = 1000000, payment_terms_days = 7 WHERE id = ${nợ.id}`]);
   ok("tạo xong khách nền");
 
-  step("Một điểm vào: tab loại, KPI và chuyển hướng địa chỉ cũ");
+  step("Một điểm vào: loại khách, tổng số khách và chuyển hướng địa chỉ cũ");
   await go(page, "/khach-hang");
   const sum = (await call("get", "/customers?limit=1")).summary;
-  await page.getByRole("button", { name: /^Khách lẻ/ }).first().waitFor();
-  await page.waitForFunction((n) => document.querySelector("#main")?.innerText.includes("Số khách") && new RegExp("Số khách\\s*" + n).test(document.querySelector("#main").innerText.replace(/\n/g, " ")), sum.byType.all);
-  assert(true, `thẻ Số khách hiện tổng ${sum.byType.all}`);
+  await page.getByRole("radio", { name: "Khách lẻ" }).first().waitFor(); // loại khách: radio trong cột lọc trái (gom menu)
+  await page.waitForFunction((n) => new RegExp("/ " + n + " khách").test(document.querySelector("#main")?.innerText.replace(/\n/g, " ") ?? ""), sum.byType.all.toLocaleString("vi-VN"));
+  assert(true, `chân bảng hiện tổng ${sum.byType.all} khách`);
   await go(page, "/retail-customers");
   await page.waitForURL(/\/khach-hang\?type=retail/);
   assert(true, "/retail-customers chuyển về /khach-hang?type=retail");

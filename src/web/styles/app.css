@@ -1123,3 +1123,34 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
   .bd-bar .seg { flex: 1 1 auto; }
   .bd-bar .bd-nav { flex: 1 1 auto; justify-content: space-between; }
 }
+/* ===== Chốt ca (máy bàn): 3 cột theo concept CaBanHang — thông tin ca · đếm mệnh giá · tổng kết ===== */
+.sc-wrap { display: flex; flex-direction: column; gap: var(--s-4); }
+.sc-grid { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 380px; }
+.sc-col { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); }
+.sc-col .sc-h { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.sc-h3 { margin: 0 0 var(--s-1); font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+.sc-sec { display: flex; flex-direction: column; gap: 2px; padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.sc-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); padding: 4px 0; }
+.sc-total { border-top: 1px dashed var(--border); margin-top: var(--s-1); padding-top: var(--s-2); font-weight: 600; }
+.sc-big b { font-size: 1.25rem; }
+.sc-in { color: var(--accent); }
+.sc-out { color: var(--danger); }
+.sc-denoms { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(90px, 120px) minmax(90px, 1fr); gap: var(--s-2) var(--s-3); align-items: center; }
+.sc-diff { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-md); font-weight: 600; }
+.sc-diff b { font-size: 1.5rem; }
+.sc-diff.warn { background: var(--warn-soft); color: var(--warn); }
+.sc-diff.ok { background: var(--accent-soft); color: var(--accent); }
+.sc-actions { display: grid; grid-template-columns: auto 1fr; gap: var(--s-2); margin-top: var(--s-2); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: .875rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 1280px) { .sc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sc-grid > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .sc-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Lịch sử ca (điện thoại): thẻ cho mỗi ca + nút chốt ca dính đáy */
+.sh-cards { display: flex; flex-direction: column; gap: var(--s-2); padding-bottom: 72px; }
+.sh-card { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; font: inherit; color: inherit; cursor: pointer; padding: var(--s-3); }
+.sh-sticky { position: fixed; left: var(--s-4); right: var(--s-4); bottom: calc(var(--s-3) + env(safe-area-inset-bottom, 0px) + var(--tab-h, 0px)); z-index: 20; }
+.kh-debt { color: var(--danger); font-weight: 600; }
+.sc-actions .btn { white-space: nowrap; }
+.chips-scroll { display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4); }
+.chips-scroll .chip { flex: none; min-height: 36px; white-space: nowrap; }
+.kh-pad { height: 72px; }

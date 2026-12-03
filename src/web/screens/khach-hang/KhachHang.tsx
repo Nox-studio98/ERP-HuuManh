@@ -3,10 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
-import { IconButton } from "@astryxdesign/core/IconButton";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Token } from "@astryxdesign/core/Token";
-import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Table, pixel, proportional, useTableSelection, useTableSelectionState, useTableSortable, TableSelectionToolbar } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -21,27 +19,34 @@ import { Item } from "@astryxdesign/core/Item";
 import { List } from "@astryxdesign/core/List";
 import { Pagination } from "@astryxdesign/core/Pagination";
 import { Card } from "@astryxdesign/core/Card";
+import * as stylex from "@stylexjs/stylex";
 import { Plus, Upload, Download, Columns3, SlidersHorizontal, Search, Users, FolderTree, Ban, UserCog, Merge, Layers } from "lucide-react";
 import { post } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate, setQuery } from "../../router";
 import { useCan } from "../../store";
 import { fmtDay } from "../../format";
-import { Modal, Kpi, KpiRow, PageTitle, TypeBadge, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
+import { Modal, TypeBadge, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { EMPTY_FILTERS, getAreas, getGroups, getUsers, listCustomers, type Cust, type Filters } from "./data";
 import { RetailDetail } from "./RetailDetail";
 import { SiTomTat } from "./WholesaleDetail";
 import { ThemKhachDialog, CotDialog, XuatDialog, NhapDialog, LyDoDialog, ALL_COLS, loadCols } from "./dialogs";
 
 const PAGE = 50;
+const kh = stylex.create({ grow: { flexGrow: 1, flexBasis: 280, minWidth: 220 }, main: { flexGrow: 1, flexBasis: 0, minWidth: 0 } });
 const SORT_KEY: Record<string, string> = { name: "name", code: "code", sales: "spend_desc", debt: "debt_desc", last: "last_desc" };
 const SORT_COL: Record<string, string> = { name: "name", code: "code", spend_desc: "sales", debt_desc: "debt", last_desc: "last" };
 
-function Filters_({ f, setF, canDebt, groups, areas, owners }: { f: Filters; setF: (x: Filters) => void; canDebt: boolean; groups: { value: string; label: string }[]; areas: string[]; owners: { value: string; label: string }[] }) {
+function Filters_({ f, setF, canDebt, groups, areas, owners, onHide }: { f: Filters; setF: (x: Filters) => void; canDebt: boolean; groups: { value: string; label: string }[]; areas: string[]; owners: { value: string; label: string }[]; onHide?: () => void }) {
   const set = (p: Partial<Filters>) => setF({ ...f, ...p });
   return (
     <VStack gap={4}>
-      <HStack justify="between" vAlign="center"><Heading level={3}>Bộ lọc</Heading><Button label="Xoá lọc" size="sm" variant="ghost" onClick={() => setF({ ...EMPTY_FILTERS, type: f.type })} /></HStack>
+      <HStack justify="between" vAlign="center">{onHide ? <Button label="Ẩn bộ lọc ‹" size="sm" variant="ghost" onClick={onHide} /> : <Heading level={3}>Bộ lọc</Heading>}<Button label="Xoá lọc" size="sm" variant="ghost" onClick={() => setF({ ...EMPTY_FILTERS, type: f.type })} /></HStack>
+      <RadioList label="Loại khách" value={f.type || "all"} onChange={(v) => set({ type: v === "all" ? "" : (v as Filters["type"]) })}>
+        <RadioListItem value="all" label="Tất cả" />
+        <RadioListItem value="retail" label="Khách lẻ" />
+        <RadioListItem value="b2b" label="Khách sỉ (công ty mẹ)" />
+      </RadioList>
       <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={[{ value: "", label: "Tất cả nhóm" }, ...groups]} />
       {canDebt ? (
         <RadioList label="Công nợ" value={f.debt || "all"} onChange={(v) => set({ debt: v === "all" ? "" : v })}>
@@ -101,15 +106,15 @@ export default function KhachHang() {
   const sortable = useTableSortable<Cust>({ sort: [{ sortKey: SORT_COL[sort] ?? "sales", direction: sort === "name" || sort === "code" ? "ascending" : "descending" }], onSortChange: (s: any) => { const k = s?.[0]?.sortKey; if (k && SORT_KEY[k]) { setSort(SORT_KEY[k]); setPage(1); } }, allowUnsortedState: false });
 
   const colDefs: Record<string, TableColumn<Cust>> = {
-    code: { key: "code", header: "Mã khách", width: pixel(112), sortable: true, renderCell: (k: Cust) => <Text type="supporting">{k.code}</Text> },
+    code: { key: "code", header: "Mã KH", width: pixel(104), sortable: true, renderCell: (k: Cust) => <Text weight="semibold" color="accent">{k.code}</Text> },
     name: { key: "name", header: "Tên khách", width: proportional(2, { minWidth: 200 }), sortable: true, renderCell: (k: Cust) => (
-      <HStack gap={2} vAlign="center"><Button label={k.name} variant="ghost" size="sm" onClick={() => setOpen(k.id)} /><TypeBadge type={k.type} /></HStack>) },
+      <HStack gap={2} vAlign="center"><Button label={k.name} variant="ghost" size="sm" onClick={() => setOpen(k.id)} />{k.type === "b2b" ? <Token size="sm" color="blue" label={`Sỉ · ${k.branchCount ?? 0} chi nhánh`} /> : null}</HStack>) },
     group: { key: "group", header: "Nhóm", width: pixel(136), renderCell: (k: Cust) => <Text>{k.groupName ?? "—"}</Text> },
     phone: { key: "phone", header: "Điện thoại", width: pixel(130), renderCell: (k: Cust) => <Text>{k.phone ?? "—"}</Text> },
     area: { key: "area", header: "Khu vực", width: pixel(110), renderCell: (k: Cust) => <Text>{k.area ?? "—"}</Text> },
     owner: { key: "owner", header: "Phụ trách", width: pixel(130), renderCell: (k: Cust) => <Text>{k.ownerName ?? "—"}</Text> },
     sales: { key: "sales", header: "Tổng bán", align: "end", width: pixel(126), sortable: true, renderCell: (k: Cust) => <Text hasTabularNumbers>{vnd(k.spend)}</Text> },
-    debt: { key: "debt", header: "Nợ hiện tại", align: "end", width: pixel(150), sortable: true, renderCell: (k: Cust) => !k.debt ? <Text color="secondary">—</Text> : k.debt.overdueAmount > 0 ? <Badge label={vnd(k.debt.balance)} variant="error" /> : k.debt.balance > 0 ? <Text hasTabularNumbers>{vnd(k.debt.balance)}</Text> : <Text hasTabularNumbers color="secondary">0 ₫</Text> },
+    debt: { key: "debt", header: "Nợ hiện tại", align: "end", width: pixel(150), sortable: true, renderCell: (k: Cust) => !k.debt ? <Text color="secondary">—</Text> : k.debt.overdueAmount > 0 ? <Badge label={vnd(k.debt.balance)} variant="error" /> : k.debt.balance > 0 ? <b className="num kh-debt">{vnd(k.debt.balance)}</b> : <Text hasTabularNumbers color="secondary">0 ₫</Text> },
     last: { key: "last", header: "Mua cuối", width: pixel(108), sortable: true, renderCell: (k: Cust) => <Text>{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)) : "—"}</Text> },
     points: { key: "points", header: "Điểm", align: "end", width: pixel(80), renderCell: (k: Cust) => <Text hasTabularNumbers>{k.points || "—"}</Text> },
     status: { key: "status", header: "Trạng thái", width: pixel(140), renderCell: (k: Cust) => <StatusBadge c={k} /> },
@@ -125,20 +130,13 @@ export default function KhachHang() {
     ...(f.birthdayMonth ? [{ k: "b", label: `Sinh nhật tháng ${f.birthdayMonth}`, rm: () => setFilters({ ...f, birthdayMonth: "" }) }] : []),
   ];
   const count = (t: string) => (t === "all" ? sum?.byType.all : t === "retail" ? sum?.byType.retail : sum?.byType.b2b)?.toLocaleString("vi-VN") ?? "…";
-  const tabs = (
-    <TabList value={f.type || "all"} onChange={(v) => setFilters({ ...f, type: v === "all" ? "" : (v as Filters["type"]) })} size="sm" hasDivider>
-      <Tab value="all" label={compact ? `Tất cả ${count("all")}` : "Tất cả"} endContent={compact ? undefined : <Badge label={count("all")} />} />
-      <Tab value="retail" label={compact ? `Lẻ ${count("retail")}` : "Khách lẻ"} endContent={compact ? undefined : <Badge label={count("retail")} />} />
-      <Tab value="b2b" label={compact ? `Sỉ ${count("b2b")}` : "Khách sỉ"} endContent={compact ? undefined : <Badge label={count("b2b")} />} />
-    </TabList>
-  );
+  const addBtn = can("b2b.write") ? <Button label="Khách hàng" aria-label="Thêm khách hàng" variant="primary" size="sm" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} /> : null;
   const actions = (
     <>
       {compact || !can("b2b.write") ? null : <Button label="Nhập file" size="sm" icon={<Icon icon={Upload} />} onClick={() => setDlg("nhap")} />}
       {compact ? null : <Button label="Xuất file" size="sm" icon={<Icon icon={Download} />} onClick={() => setDlg("xuat")} />}
       {compact ? null : <Button label="Cột" size="sm" icon={<Icon icon={Columns3} />} onClick={() => setDlg("cot")} />}
       {compact ? null : <Button label="Nhóm khách" size="sm" icon={<Icon icon={Layers} />} onClick={() => navigate("/customer-groups")} />}
-      {can("b2b.write") ? <Button label="Thêm khách" variant="primary" size="sm" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} /> : null}
     </>
   );
   // Bảng Astryx có thể trả khoá chọn dạng chuỗi: chuẩn hoá về số trước khi so khớp/gửi API.
@@ -157,8 +155,8 @@ export default function KhachHang() {
       return (
         <List hasDividers edge="bleed">
           {rows.map((k) => (
-            <Item key={k.id} label={k.name} description={`${k.code}${k.groupName ? ` · ${k.groupName}` : ""}${k.debt?.balance ? ` · nợ ${vnd(k.debt.balance)}` : ""}`}
-              startContent={<TypeBadge type={k.type} />} endContent={<Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
+            <Item key={k.id} label={k.name} description={`${k.code}${k.phone ? ` · ${k.phone}` : ""}${k.groupName ? ` · ${k.groupName}` : ""}`}
+              startContent={<TypeBadge type={k.type} />} endContent={canDebt && k.debt ? (k.debt.balance > 0 ? <b className="num kh-debt">Nợ {vnd(k.debt.balance)}</b> : <Text type="supporting" color="secondary">Nợ 0</Text>) : <Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
           ))}
         </List>
       );
@@ -177,7 +175,8 @@ export default function KhachHang() {
         ) : null}
         <Table<Cust> data={rows} columns={columns} idKey="id" density="compact" hasHover plugins={{ selection, sortable }} />
         <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-          <Text type="supporting">Hiển thị {(page - 1) * PAGE + 1}–{(page - 1) * PAGE + rows.length} trên {(sum?.count ?? 0).toLocaleString("vi-VN")} khách</Text>
+          <Text type="supporting">{(page - 1) * PAGE + 1}–{(page - 1) * PAGE + rows.length} / {(sum?.count ?? 0).toLocaleString("vi-VN")} khách{canDebt ? ` · tổng nợ ${vnd(sum?.totalDebt ?? 0)}` : ""}</Text>
+          <Text type="supporting">Trang {page} / {totalPages}</Text>
           {totalPages > 1 ? <Pagination label="Trang" variant="compact" size="sm" page={page} totalPages={totalPages} onChange={setPage} /> : null}
         </HStack>
       </VStack>
@@ -186,42 +185,35 @@ export default function KhachHang() {
 
   const openRow = rows.find((x) => x.id === open);
   const detail = open === null ? null : openRow?.type === "b2b" ? <SiTomTat id={open} onClose={() => setOpen(null)} /> : <RetailDetail id={open} inPanel onClose={() => setOpen(null)} onChanged={list.reload} />;
-  const filterPanel = <Filters_ f={f} setF={setFilters} canDebt={canDebt} groups={groupOpts} areas={(areas.data ?? []).map((a) => a.area)} owners={owners} />;
+  const filterPanel = <Filters_ f={f} setF={setFilters} canDebt={canDebt} groups={groupOpts} areas={(areas.data ?? []).map((a) => a.area)} owners={owners} onHide={compact ? undefined : () => setShowFilter(false)} />;
+  const quick = [{ v: "all", label: "Tất cả" }, { v: "retail", label: "Khách lẻ" }, { v: "b2b", label: "Khách sỉ" }, ...(canDebt ? [{ v: "debt", label: "Có nợ" }] : [])];
+  const quickOn = (v: string) => (v === "debt" ? f.debt === "any" : v === "all" ? !f.type && f.debt !== "any" : f.type === v && f.debt !== "any");
+  const quickSet = (v: string) => setFilters(v === "debt" ? { ...f, type: "", debt: "any" } : { ...f, type: v === "all" ? "" : (v as Filters["type"]), debt: f.debt === "any" ? "" : f.debt });
 
   return (
     <VStack gap={3}>
-      <PageTitle title="Khách hàng" sub="Một điểm vào cho khách lẻ và khách sỉ" actions={actions} />
-      {tabs}
       <HStack gap={4} vAlign="start">
-        {!compact && showFilter && !detailOpen ? <VStack width={248} padding={0}><Card variant="muted" padding={4}>{filterPanel}</Card></VStack> : null}
-        <VStack gap={3} width="100%">
-          {canDebt ? (
-            <KpiRow>
-              <Kpi label="Số khách" value={(sum?.count ?? 0).toLocaleString("vi-VN")} sub={`${(sum?.byType.retail ?? 0).toLocaleString("vi-VN")} lẻ · ${(sum?.byType.b2b ?? 0).toLocaleString("vi-VN")} sỉ`} />
-              <Kpi label="Tổng bán" value={vnd(sum?.totalSpend ?? 0)} sub="Đã trừ trả, gồm thuế" />
-              <Kpi label="Công nợ phải thu" value={vnd(sum?.totalDebt ?? 0)} tone={sum?.totalDebt ? "warning" : undefined} />
-              <Kpi label="Nợ quá hạn" value={vnd(sum?.totalOverdue ?? 0)} sub={`${sum?.overdueCustomers ?? 0} khách quá hạn`} tone={sum?.totalOverdue ? "error" : undefined} />
-            </KpiRow>
-          ) : (
-            <>
-              <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Cột nợ, thẻ nợ và bộ lọc công nợ được ẩn. SĐT che nếu thiếu quyền xem thông tin cá nhân." collapsible={false} />
-              <KpiRow>
-                <Kpi label="Số khách" value={(sum?.count ?? 0).toLocaleString("vi-VN")} sub={`${(sum?.byType.retail ?? 0).toLocaleString("vi-VN")} lẻ · ${(sum?.byType.b2b ?? 0).toLocaleString("vi-VN")} sỉ`} />
-                <Kpi label="Tổng bán" value={vnd(sum?.totalSpend ?? 0)} sub="Đã trừ trả, gồm thuế" />
-              </KpiRow>
-            </>
-          )}
+        {!compact && showFilter && !detailOpen ? <VStack width={228} padding={0}><Card variant="muted" padding={4}>{filterPanel}</Card></VStack> : null}
+        <VStack gap={3} width="100%" xstyle={kh.main}>
+          {canDebt ? null : <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Cột nợ, thẻ nợ và bộ lọc công nợ được ẩn. SĐT che nếu thiếu quyền xem thông tin cá nhân." collapsible={false} />}
           <HStack gap={2} wrap="wrap" vAlign="center">
-            <VStack width={compact ? "100%" : 380}><TextInput label="Tìm khách" isLabelHidden size="sm" type="search" startIcon={<Icon icon={Search} />} value={qText} onChange={setQText} placeholder="Tìm theo mã, tên, SĐT, MST" hasClear /></VStack>
+            <VStack width={compact ? "100%" : undefined} xstyle={compact ? undefined : kh.grow}><TextInput label="Tìm khách" isLabelHidden size={compact ? "md" : "sm"} type="search" startIcon={<Icon icon={Search} />} value={qText} onChange={setQText} placeholder="Tìm theo mã, tên, SĐT, MST" hasClear /></VStack>
+            {compact ? null : <>{addBtn}{actions}</>}
             {compact ? <Button label="Lọc" size="sm" icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} /> : null}
             {!compact && (detailOpen || !showFilter) ? <Button label="Bộ lọc" size="sm" icon={<Icon icon={SlidersHorizontal} />} onClick={() => { setOpen(null); setShowFilter(true); }} /> : null}
-            {!compact && !detailOpen && showFilter ? <IconButton label="Ẩn bộ lọc" tooltip="Ẩn bộ lọc" icon={<Icon icon={SlidersHorizontal} />} size="sm" variant="ghost" onClick={() => setShowFilter(false)} /> : null}
-            {chips.map((c) => <Token key={c.k} label={c.label} size="sm" onRemove={c.rm} />)}
+                        {chips.map((c) => <Token key={c.k} label={c.label} size="sm" onRemove={c.rm} />)}
           </HStack>
+          {compact ? (
+            <div className="chips-scroll" role="group" aria-label="Lọc nhanh loại khách">
+              {quick.map((x) => <button key={x.v} type="button" className="chip" aria-pressed={quickOn(x.v)} onClick={() => quickSet(x.v)}>{x.label}{x.v === "debt" ? "" : ` ${count(x.v)}`}</button>)}
+            </div>
+          ) : null}
           {body}
+          {compact && addBtn ? <div className="kh-pad" /> : null}
         </VStack>
         {detailOpen && detail ? <VStack width={460}><Card variant="default" padding={0}>{detail}</Card></VStack> : null}
       </HStack>
+      {compact && addBtn ? <div className="sh-sticky"><Button label="Khách hàng" aria-label="Thêm khách hàng" variant="primary" size="lg" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} width="100%" /></div> : null}
       <BottomSheet isOpen={sheet} onOpenChange={setSheet} label="Bộ lọc khách" height="tall" padding={4}>
         <VStack gap={4}>{filterPanel}<Button label={`Xem ${(sum?.count ?? 0).toLocaleString("vi-VN")} khách`} variant="primary" onClick={() => setSheet(false)} /></VStack>
       </BottomSheet>
