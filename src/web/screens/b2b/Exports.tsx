@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { get, items } from "../../api";
 import { Card, useAsync } from "../../components/ui";
-import { DateRangeFilter, FilterBar, FilterSelect, PageHeader, type DateRange } from "../../components/list";
+import { DateRangeFilter, FilterSelect, PageHeader, ReportSec, ReportShell, type DateRange } from "../../components/list";
 import { downloadHref, fmtDay, todayVN } from "../../format";
 import { useCan } from "../../store";
 
@@ -22,9 +22,10 @@ export default function Exports() {
   return (
     <div className="stack">
       <PageHeader subtitle="Tệp Excel (.xlsx) bám tinh thần sổ kế toán hộ kinh doanh; mẫu chính thức cần kế toán xác nhận." />
-      <FilterBar advanced={(funds.data ?? []).length > 0 ? <FilterSelect label="Quỹ (cho sổ quỹ)" value={fund} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ v: String(f.id), label: f.name }))} allLabel="Tất cả quỹ" /> : undefined}>
-        <DateRangeFilter value={range} onChange={setRange} />
-      </FilterBar>
+      <ReportShell side={<>
+        <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
+        {(funds.data ?? []).length > 0 && <ReportSec title="Sổ quỹ"><FilterSelect label="Quỹ (cho sổ quỹ)" value={fund} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ v: String(f.id), label: f.name }))} allLabel="Tất cả quỹ" /></ReportSec>}
+      </>}>
       <div className="card-grid">
         {FILES.map((f) => (
           <Card key={f.name} className="export-card">
@@ -37,6 +38,7 @@ export default function Exports() {
           </Card>
         ))}
       </div>
+      </ReportShell>
     </div>
   );
 }

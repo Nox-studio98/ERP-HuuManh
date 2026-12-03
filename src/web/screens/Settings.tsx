@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, get, post, put } from "../api";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../components/ui";
-import { DetailPanel, PageHeader, SearchInput, SplitLayout, useMedia } from "../components/list";
+import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
 import { fmtDateTime, money, num } from "../format";
 import { useCan } from "../store";
@@ -92,16 +92,41 @@ function Editor({ it, value, onChange }: { it: Item; value: string; onChange: (v
   }
 }
 
-function Row({ it, canWrite, draft, error, onStage, onConfirm, busy }: { it: Item; canWrite: boolean; draft: string | undefined; error?: string; onStage: (v: string | null) => void; onConfirm: () => void; busy: boolean }) {
+/** Mô tả ngắn từng nhóm (chỉ ở giao diện, không phải khoá cài đặt). */
+const GROUP_DESC: Record<string, string> = {
+  "Ngưỡng duyệt": "Mức giảm giá, phiếu chi, hao hụt, kiểm kê cần chủ duyệt",
+  "Bán hàng & giá": "Quầy bán, duyệt bằng PIN, cân trừ bì, đơn sỉ, nhập hàng loạt",
+  "Công nợ": "Bán nợ, cảnh báo nợ, hoá đơn điện tử",
+  "Online/website": "Đơn online, giao hàng, cổng nhà cung cấp, sàn Fresco",
+  "Tích điểm & khuyến mãi": "Tích điểm, hạng khách, cộng dồn khuyến mãi",
+  "Thanh toán SePay": "Xác nhận chuyển khoản, QR tại quầy, thu nợ sỉ",
+  "Nhân sự & lương": "Tăng ca, phụ cấp, bảo hiểm, cách tính lương",
+  "Chấm công": "Vùng chấm, ca làm, đi muộn, tự chấm công",
+  "Thuế TNCN": "Biểu thuế luỹ tiến và mức giảm trừ",
+  "Giá đối thủ": "Theo dõi và so sánh giá đối thủ",
+  "Hệ thống": "Thông báo duyệt và thông báo đẩy",
+};
+
+/** Công tắc bật/tắt tại chỗ cho tham số kiểu bool. */
+function Switch({ checked, label, disabled, onChange }: { checked: boolean; label: string; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className="set-sw" onClick={() => onChange(!checked)}>
+      <span className="set-sw-dot" aria-hidden="true" />
+    </button>
+  );
+}
+
+function Row({ it, canWrite, draft, error, onStage, onConfirm, busy, onToggleConfirm }: { it: Item; canWrite: boolean; draft: string | undefined; error?: string; onStage: (v: string | null) => void; onConfirm: () => void; busy: boolean; onToggleConfirm: () => void }) {
   const [editing, setEditing] = useState(false);
   const [tmp, setTmp] = useState("");
   const shown = draft ?? it.value;
+  const isBool = it.type === "bool";
   const open = () => { setTmp(shown ?? (it.type === "bool" ? "0" : it.type === "pit" ? "[[null,0]]" : "")); setEditing(true); };
   return (
     <div className={"set-row" + (draft !== undefined ? " dirty" : "") + (error ? " bad" : "")} data-key={it.key}>
       <div className="set-main">
         <div className="set-label">
-          {it.label}
+          <span className="set-label-t">{it.label}</span>
           {it.pending && <Badge tone="warn">Cần xác nhận</Badge>}
           {it.needsConfirm && it.confirmed && <Badge tone="ok">Đã xác nhận</Badge>}
           {draft !== undefined && <Badge tone="info">Chưa lưu</Badge>}
@@ -112,10 +137,20 @@ function Row({ it, canWrite, draft, error, onStage, onConfirm, busy }: { it: Ite
       </div>
       {!editing && (
         <div className="set-val">
-          <b className="num" data-testid={`val-${it.key}`}>{fmtValue(it, shown)}</b>
+          {isBool ? (
+            <span className="set-sw-wrap">
+              <span className="small muted" data-testid={`val-${it.key}`}>{fmtValue(it, shown)}</span>
+              <Switch checked={shown === "1"} label={it.label} disabled={!canWrite} onChange={(on) => {
+                const v = on ? "1" : "0";
+                onStage(v === it.value ? null : v);
+                // Mục "Cần xác nhận": bật/tắt xong mở ngay hộp xác nhận lưu.
+                if (it.pending && v !== it.value) onToggleConfirm();
+              }} />
+            </span>
+          ) : <b className="num" data-testid={`val-${it.key}`}>{fmtValue(it, shown)}</b>}
           {canWrite && (
             <div className="row wrap" style={{ justifyContent: "flex-end" }}>
-              <Button variant="ghost" size="sm" onClick={open} aria-label={`Sửa ${it.label}`}>Sửa</Button>
+              {!isBool && <Button variant="ghost" size="sm" onClick={open} aria-label={`Sửa ${it.label}`}>Sửa</Button>}
               {it.pending && draft === undefined && <Button variant="soft" size="sm" loading={busy} onClick={onConfirm} aria-label={`Xác nhận giữ nguyên ${it.label}`}>Xác nhận</Button>}
               {draft !== undefined && <Button variant="ghost" size="sm" onClick={() => onStage(null)}>Bỏ sửa</Button>}
             </div>
@@ -184,9 +219,10 @@ function Params() {
     setOpen((p) => new Set(p).add(g));
     if (!desk) setTimeout(() => document.getElementById("grp-" + g.replace(/\s+/g, "-"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
   };
-  const sumOf = (g: { items: Item[] }) => g.items.slice(0, 3).map((i) => i.label).join(", ") + (g.items.length > 3 ? "…" : "");
+  const sumOf = (g: { group: string; items: Item[] }) => GROUP_DESC[g.group] ?? g.items.slice(0, 3).map((i) => i.label).join(", ") + (g.items.length > 3 ? "…" : "");
   return (
     <div className="settings-layout">
+      <TabBarSlot>
       <div className="set-tools">
         <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt… (vd. tăng ca, duyệt, thuế)" />
         <label className="row set-pend">
@@ -194,6 +230,7 @@ function Params() {
           Chỉ mục cần xác nhận <Badge tone="warn">{data.pendingCount}</Badge>
         </label>
       </div>
+      </TabBarSlot>
       <nav className="settings-nav" aria-label="Nhóm cài đặt">
         {data.groups.map((g) => {
           const pend = g.items.filter((i) => i.pending).length;
@@ -227,7 +264,7 @@ function Params() {
                 </span>
               </button>
             )}
-            {isOpen && <div className="set-list">{list.map((it) => <Row key={it.key} it={it} canWrite={canWrite} draft={draft[it.key]} error={errs[it.key]} onStage={(v) => stage(it.key, v)} onConfirm={() => confirmOne(it.key)} busy={busy === it.key} />)}</div>}
+            {isOpen && <div className="set-list">{list.map((it) => <Row key={it.key} it={it} canWrite={canWrite} draft={draft[it.key]} error={errs[it.key]} onStage={(v) => stage(it.key, v)} onConfirm={() => confirmOne(it.key)} busy={busy === it.key} onToggleConfirm={() => setTimeout(() => setReview(true), 0)} />)}</div>}
           </section>
         );
       })}

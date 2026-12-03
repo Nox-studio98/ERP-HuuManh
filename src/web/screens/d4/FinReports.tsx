@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, get, items, put } from "../../api";
 import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
-import { DateRangeFilter, FilterBar, PageHeader, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
+import { DateRangeFilter, FilterBar, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { CHANNELS, money, todayVN } from "../../format";
 import { useCan } from "../../store";
@@ -19,8 +19,8 @@ export default function FinReports() {
   const ranged = tab === "cash" || tab === "pnl";
   return (
     <div className="stack d4">
-      <PageHeader subtitle={TAB_SUB[tab]} />
-      <ReportShell side={<>
+      <PageHeader subtitle={TAB_SUB[tab]} actions={<PrintReportButton />} />
+      <ReportShell views={ranged} side={<>
         <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={[{ v: "cash", label: "Dòng tiền" }, { v: "pnl", label: "Lãi lỗ theo kênh" }, { v: "vat", label: "Thuế GTGT" }, { v: "budget", label: "Ngân sách & thực tế" }]} /></ReportSec>
         <ReportSec title={ranged ? "Thời gian" : "Kỳ"}>{ranged ? <DateRangeFilter value={range} onChange={setRange} /> : <Input label="Kỳ (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />}</ReportSec>
       </>}>
@@ -73,6 +73,11 @@ function GroupBars({ labels, series, height = 200 }: { labels: string[]; series:
   );
 }
 
+/** Bản bảng số của HBars (kiểu hiển thị "Báo cáo"). */
+function KvRows({ rows }: { rows: { category: string; amount: number }[] }) {
+  return <div>{rows.map((x) => <div className="kv-row" key={x.category}><span>{x.category}</span><b className="money">{money(x.amount)}</b></div>)}</div>;
+}
+
 // ---------------------------------------------------------------- dòng tiền
 function CashFlow({ from, to }: { from: string; to: string }) {
   const r = useAsync(() => get("/reports/cash-flow", { from, to }), [from, to]);
@@ -84,8 +89,8 @@ function CashFlow({ from, to }: { from: string; to: string }) {
     <div className="stack">
       <div className="tiles"><Tile label="Đầu kỳ" value={money(d.opening)} /><Tile label="Tổng thu" value={money(d.totalInflow)} tone="ok" /><Tile label="Tổng chi" value={money(d.totalOutflow)} tone="danger" /><Tile label="Cuối kỳ" value={money(d.closing)} sub={`Thu − chi: ${net >= 0 ? "+" : ""}${money(net)}`} /></div>
       <div className="two-col">
-        <Card title="Thu theo nhóm">{d.inflows.length ? <HBars rows={d.inflows.map((x: any) => ({ label: x.category, value: x.amount }))} /> : <div className="muted">Không có khoản thu trong kỳ.</div>}</Card>
-        <Card title="Chi theo nhóm">{d.outflows.length ? <HBars color="var(--warn)" rows={d.outflows.map((x: any) => ({ label: x.category, value: x.amount }))} /> : <div className="muted">Không có khoản chi trong kỳ.</div>}</Card>
+        <Card title="Thu theo nhóm">{d.inflows.length ? <ReportChart table={<KvRows rows={d.inflows} />}><HBars rows={d.inflows.map((x: any) => ({ label: x.category, value: x.amount }))} /></ReportChart> : <div className="muted">Không có khoản thu trong kỳ.</div>}</Card>
+        <Card title="Chi theo nhóm">{d.outflows.length ? <ReportChart table={<KvRows rows={d.outflows} />}><HBars color="var(--warn)" rows={d.outflows.map((x: any) => ({ label: x.category, value: x.amount }))} /></ReportChart> : <div className="muted">Không có khoản chi trong kỳ.</div>}</Card>
       </div>
       <Card title="Theo quỹ">
         <div className="scrollx"><table className="tbl"><thead><tr><th>Quỹ</th><th className="r">Đầu kỳ</th><th className="r">Thu</th><th className="r">Chi</th><th className="r">Chuyển vào</th><th className="r">Chuyển ra</th><th className="r">Cuối kỳ</th></tr></thead>
@@ -110,7 +115,7 @@ function Pnl({ from, to }: { from: string; to: string }) {
     <div className="stack">
       <div className="tiles"><Tile label="Doanh thu" value={money(t.revenue)} /><Tile label="Lãi gộp" value={money(t.grossProfit)} sub={t.revenue ? bpPct(Math.round((t.grossProfit * 10000) / t.revenue)) + " doanh thu" : undefined} /><Tile label="Tổng chi phí" value={money(t.totalExpenses)} tone="warn" /><Tile label="Lãi ròng" value={money(t.netProfit)} tone={t.netProfit < 0 ? "danger" : "ok"} /></div>
       <Card title="Theo kênh bán" actions={<Button size="sm" variant="ghost" onClick={() => downloadCsv(`lai-lo-kenh-${from}-${to}.csv`, [["Kênh", "Doanh thu", "Giá vốn", "Lãi gộp", "CP trực tiếp", "CP phân bổ", "Lãi ròng"], ...ch.map((c) => [CHANNELS[c.channel] ?? c.channel, c.revenue, c.cogs, c.grossProfit, c.directCosts, c.allocatedCosts, c.netProfit])])}>Xuất CSV</Button>}>
-        <GroupBars labels={ch.map((c) => CHANNELS[c.channel] ?? c.channel)} series={[{ name: "Doanh thu", color: "var(--accent)", vals: ch.map((c) => c.revenue) }, { name: "Lãi gộp", color: "var(--info)", vals: ch.map((c) => c.grossProfit) }, { name: "Lãi ròng", color: "var(--warn)", vals: ch.map((c) => c.netProfit) }]} />
+        <ReportChart><GroupBars labels={ch.map((c) => CHANNELS[c.channel] ?? c.channel)} series={[{ name: "Doanh thu", color: "var(--accent)", vals: ch.map((c) => c.revenue) }, { name: "Lãi gộp", color: "var(--info)", vals: ch.map((c) => c.grossProfit) }, { name: "Lãi ròng", color: "var(--warn)", vals: ch.map((c) => c.netProfit) }]} /></ReportChart>
         <div className="scrollx" style={{ marginTop: 8 }}><table className="tbl"><thead><tr><th>Kênh</th><th className="r">Doanh thu</th><th className="r">Giá vốn</th><th className="r">Lãi gộp</th><th className="r">CP trực tiếp</th><th className="r">CP phân bổ</th><th className="r">Lãi ròng</th></tr></thead>
           <tbody>{ch.map((c) => <tr key={c.channel}><td>{CHANNELS[c.channel] ?? c.channel}</td><td className="r">{money(c.revenue)}</td><td className="r">{money(c.cogs)}</td><td className="r">{money(c.grossProfit)}</td><td className="r">{money(c.directCosts)}</td><td className="r">{money(c.allocatedCosts)}</td><td className="r"><b style={{ color: c.netProfit < 0 ? "var(--danger)" : undefined }}>{money(c.netProfit)}</b></td></tr>)}
             <tr><td><b>Tổng</b></td><td className="r"><b>{money(t.revenue)}</b></td><td className="r"><b>{money(t.cogs)}</b></td><td className="r"><b>{money(t.grossProfit)}</b></td><td className="r"><b>{money(t.directCosts)}</b></td><td className="r"><b>{money(t.allocatedCosts)}</b></td><td className="r"><b>{money(t.netProfit)}</b></td></tr></tbody></table></div>

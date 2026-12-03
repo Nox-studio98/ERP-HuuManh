@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { get, items } from "../api";
 import { Badge, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../components/ui";
-import { DateRangeFilter, KpiRow, PageHeader, ReportSec, ReportShell, ReportTabs, SearchInput, rangeOf, useWide, type DateRange } from "../components/list";
+import { DateRangeFilter, KpiRow, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, SearchInput, rangeOf, useWide, type DateRange } from "../components/list";
 import { ExportButton } from "../components/list";
 import { BarChart } from "../components/charts";
 import { CHANNELS, downloadHref, fmtDay, money, qtyText, todayVN } from "../format";
@@ -28,12 +28,13 @@ function Pnl({ kind }: { kind: ReactNode }) {
   return (
     <div className="stack">
       <PageHeader subtitle={`${from === to ? fmtDay(from) : `${fmtDay(from)} → ${fmtDay(to)}`} · nhóm theo ${by === "day" ? "ngày" : by === "channel" ? "kênh bán" : "nhóm hàng"}`} actions={<>
+        <PrintReportButton disabled={r.loading} />
         <ExportButton filename={`lai-lo-${from}_${to}`} rows={rows} columns={[{ label: by === "day" ? "Ngày" : by === "channel" ? "Kênh" : "Nhóm", value: (x) => lab(x.label) }, { label: "Doanh thu", value: (x) => x.revenue }, { label: "Giá vốn", value: (x) => x.cogs }, { label: "Lãi gộp", value: (x) => x.gross }]} />
         <a className="btn ghost sm" href={downloadHref(`/reports/export/orders.csv?from=${from}&to=${to}`)} download="orders.csv">Xuất CSV đơn hàng</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/export/pnl.csv?from=${from}&to=${to}&groupBy=${by}`)} download="pnl.csv">Xuất CSV lãi lỗ</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/pnl.pdf?from=${from}&to=${to}&groupBy=${by}`)} download data-testid="pnl-pdf">Tải PDF lãi lỗ</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/export/daily.csv?day=${to}`)} download="daily.csv">Xuất CSV theo ngày ({fmtDay(to)})</a></>} />
-      <ReportShell side={<>
+      <ReportShell views side={<>
         {kind}
         <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
         <ReportSec title="Nhóm theo"><ReportTabs label="Nhóm theo" value={by} onChange={setBy} options={[{ v: "day", label: "Theo ngày" }, { v: "channel", label: "Theo kênh" }, { v: "group", label: "Theo nhóm hàng" }]} /></ReportSec>
@@ -49,10 +50,10 @@ function Pnl({ kind }: { kind: ReactNode }) {
           {!hasData ? <Card><EmptyState title="Chưa có số liệu trong khoảng này" hint="Đổi khoảng thời gian để xem lãi lỗ." action={<div className="row wrap" style={{ justifyContent: "center" }}><Button variant="soft" onClick={() => setRange(rangeOf("month"))}>Xem tháng này</Button><Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button></div>} /></Card> : (
             <div className="two-col wide-left">
               <div className="stack">
-                <Card title={`Doanh thu theo ${by === "day" ? "ngày" : by === "channel" ? "kênh" : "nhóm hàng"}`}>
+                <ReportChart><Card title={`Doanh thu theo ${by === "day" ? "ngày" : by === "channel" ? "kênh" : "nhóm hàng"}`}>
                   <BarChart width={wide ? 1000 : 560} height={wide ? 240 : 180} maxBar={wide ? 56 : 44} data={rows.map((x) => ({ label: lab(x.label), value: x.revenue }))} />
                   {rows.length === 1 && <div className="small muted" style={{ textAlign: "center" }}>Chỉ có 1 mốc dữ liệu: {lab(rows[0].label)} — {money(rows[0].revenue)}</div>}
-                </Card>
+                </Card></ReportChart>
                 <DataTable rows={rows} rowKey={(x) => x.label} pageSize={31} cols={[
                   { key: "l", label: by === "day" ? "Ngày" : by === "channel" ? "Kênh" : "Nhóm", title: true, sort: (x) => x.label, render: (x) => <b>{lab(x.label)}</b> },
                   { key: "r", label: "Doanh thu", num: true, sort: (x) => x.revenue, render: (x) => money(x.revenue) },
@@ -92,6 +93,7 @@ function Inv({ kind }: { kind: ReactNode }) {
   return (
     <div className="stack">
       <PageHeader subtitle={`Tồn kho tính đến ${asOf} · ${rows.length}/${all.length} mặt hàng`} actions={<>
+        <PrintReportButton disabled={r.loading} />
         <ExportButton filename={`ton-kho-${asOf}`} rows={rows} columns={[{ label: "Hàng", value: (x) => x.name }, { label: "Tồn đầu (milli)", value: (x) => x.openingMilli }, { label: "Nhập (milli)", value: (x) => x.inMilli }, { label: "Xuất bán (milli)", value: (x) => x.soldMilli }, { label: "Hao hụt (milli)", value: (x) => x.wasteMilli }, { label: "Xuất dùng nội bộ (milli)", value: (x) => x.internalUseMilli }, { label: "Tồn cuối (milli)", value: (x) => x.onHandMilli }, ...(hasVal ? [{ label: "Giá trị", value: (x: any) => x.stockValue }] : [])]} />
         <a className="btn ghost sm" href={downloadHref(`/reports/export/inventory.csv?asOf=${asOf}`)} download="inventory.csv">Xuất CSV tồn kho</a></>} />
       <ReportShell side={<>

@@ -48,14 +48,15 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 
 ## Nhóm 5: Báo cáo + Cài đặt (PR #79)
 
-- [ ] Báo cáo: chưa có "Kiểu hiển thị: Biểu đồ / Báo cáo" và nút "In".
-- [ ] Báo cáo: tab Cuối ngày và Xuất Excel giữ bố cục cũ.
-- [ ] Báo cáo 390: các nút chọn thời gian xuống hai dòng.
-- [ ] Báo cáo: ảnh chụp chỉ có trạng thái trống (seed không có đơn trong tháng), cần chụp lại với dữ liệu thật để rà biểu đồ và bảng.
-- [ ] Cài đặt: vẫn sửa qua nút "Sửa" + hộp xem trước, chưa bật/tắt tại chỗ như concept.
-- [ ] Cài đặt: ô tìm nằm trên khung, concept đặt ở thanh tab.
-- [ ] Cài đặt: nhóm chưa có câu mô tả riêng (đang ghép tên vài tham số đầu).
-- [ ] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
+- [x] Báo cáo: chưa có "Kiểu hiển thị: Biểu đồ / Báo cáo" và nút "In".
+- [x] Báo cáo: tab Cuối ngày và Xuất Excel giữ bố cục cũ.
+- [x] Báo cáo 390: các nút chọn thời gian xuống hai dòng.
+- [x] Báo cáo: ảnh chụp chỉ có trạng thái trống (seed không có đơn trong tháng), cần chụp lại với dữ liệu thật để rà biểu đồ và bảng.
+- [x] Cài đặt: vẫn sửa qua nút "Sửa" + hộp xem trước, chưa bật/tắt tại chỗ như concept.
+- [x] Cài đặt: ô tìm nằm trên khung, concept đặt ở thanh tab.
+- [x] Cài đặt: nhóm chưa có câu mô tả riêng (đang ghép tên vài tham số đầu).
+- [x] Cài đặt 1440: một số tham số có nhãn dài làm chữ "Cần xác nhận" xuống dòng riêng.
+  (Đã sửa ở nhánh `claude/sua-concept-nhom5`: nút "In" dùng `window.print()` + CSS in; công tắc bool vẫn đi qua hộp "Xác nhận thay đổi cài đặt"; mô tả nhóm là map trong `Settings.tsx`, không thêm khoá. Ảnh: `docs/screenshots/gom-baocao-*`, `gom-caidat-*`, script `scripts/shots-nhom5.mjs`.)
 - [ ] E2E: `settings.mjs` đã đổi locator "Xem & lưu" → "Lưu cài đặt", chưa chạy.
 
 ## Việc chung
