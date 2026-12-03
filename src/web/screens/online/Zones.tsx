@@ -1,29 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, type Col, DecInput, EmptyState, Input, MoneyInput, Segmented, Sheet, Spinner, useAsync } from "../../components/ui";
-import { DetailPanel, KpiRow, PageHeader, useWide } from "../../components/list";
+import { Badge, Banner, Button, Card, DataTable, type Col, DecInput, EmptyState, Input, MoneyInput, Sheet, Spinner, useAsync } from "../../components/ui";
+import { DetailPanel, PageHeader, useWide } from "../../components/list";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { useCan } from "../../store";
-import { TagInput, Toggle, WEEKDAYS } from "./kit";
+import { ShopLink, TagInput, Toggle, WEEKDAYS } from "./kit";
 
 export default function Zones() {
-  const [tab, setTab] = useState<"zones" | "slots">("zones");
   const wide = useWide();
   const can = useCan(); const w = can("approvals.decide");
   const [add, setAdd] = useState(false);
-  // Máy tính rộng (≥1280): danh sách khu vực bên trái, khung sửa + khung giờ giao bên phải (một màn, không cần tab)
-  if (wide) return (
-    <div className="stack">
-      <PageHeader subtitle="Khách nhập địa chỉ → website tự chọn khu vực, tính phí giao và cho hẹn khung giờ nhận hàng" actions={w ? <Button onClick={() => setAdd(true)}>+ Thêm khu vực</Button> : undefined} />
-      <ZoneList wide addNew={add} onAddDone={() => setAdd(false)} />
-    </div>
-  );
+  // Máy tính rộng (≥1280): danh sách khu vực bên trái, khung sửa + khung giờ giao bên phải.
+  // Điện thoại: một màn cuộn — danh sách khu vực, rồi khung giờ giao (concept WebsiteGomM, không tách tab).
   return (
     <div className="stack">
-      <PageHeader subtitle="Khu vực nhận giao hàng, phí giao và các khung giờ giao cho đơn online" />
-      <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "zones", label: "Khu vực giao" }, { v: "slots", label: "Khung giờ giao" }]} />
-      {tab === "zones" ? <ZoneList /> : <SlotList />}
+      <PageHeader subtitle={wide ? "Khách nhập địa chỉ → website tự chọn khu vực, tính phí giao và cho hẹn khung giờ nhận hàng" : undefined} actions={<><ShopLink />{wide && w ? <Button onClick={() => setAdd(true)}>+ Thêm khu vực</Button> : null}</>} />
+      <ZoneList wide={wide} addNew={add} onAddDone={() => setAdd(false)} />
     </div>
   );
 }
@@ -36,8 +29,7 @@ function ZoneList({ wide, addNew, onAddDone }: { wide?: boolean; addNew?: boolea
   // Máy tính rộng: mở sẵn khu vực đầu tiên để sửa (giống bố cục chủ đã duyệt)
   useEffect(() => { if (wide && w && !picked && l.data?.length) { setEdit(l.data[0]); setPicked(true); } }, [wide, w, picked, l.data]);
   useEffect(() => { if (addNew) { setEdit({}); onAddDone?.(); } }, [addNew]); // eslint-disable-line
-  const kpis = <KpiRow cols={3} items={[{ label: "Khu vực", value: (l.data ?? []).length }, { label: "Đang giao", value: (l.data ?? []).filter((z) => z.active).length, tone: "ok" }, { label: "Tạm ngưng", value: (l.data ?? []).filter((z) => !z.active).length }]} />;
-  const table = l.loading ? <Spinner /> : (
+  const table = l.loading && !l.data ? <Spinner /> : (
     <div data-testid="zone-list">
       <DataTable rows={l.data ?? []} rowKey={(z) => z.id} onRowClick={w ? setEdit : undefined} selectedKey={wide ? edit?.id : undefined}
         emptyState={<EmptyState title="Chưa có khu vực giao" hint="Thêm khu vực để khách chọn khi đặt hàng online." action={w ? <Button onClick={() => setEdit({})}>+ Thêm khu vực</Button> : undefined} />}
@@ -65,24 +57,57 @@ function ZoneList({ wide, addNew, onAddDone }: { wide?: boolean; addNew?: boolea
   );
   return (
     <div className="stack">
-      {kpis}
       <div className="row between wrap"><span className="muted small">{w ? "Bấm vào một khu vực để sửa phí giao, quận/huyện." : "Chỉ quản lý/chủ mới sửa được khu vực."}</span>{w && <Button onClick={() => setEdit({})}>+ Thêm khu vực</Button>}</div>
       {table}
+      <Card title="Khung giờ giao"><SlotList /></Card>
       {form}
     </div>
   );
 }
+type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "invalid";
+const SAVE_TEXT: Record<SaveState, string> = { idle: "Lưu tự động", dirty: "Đang chờ lưu…", saving: "Đang lưu…", saved: "Đã lưu", error: "Chưa lưu được", invalid: "Cần tên và ít nhất một quận/huyện để lưu" };
 function ZoneForm({ z, onClose, onSaved }: { z: any; onClose: () => void; onSaved: (id?: number) => void }) {
   const [f, setF] = useState({ name: z.name ?? "", districts: (z.districts ?? []) as string[], fee: z.fee ?? 0, freeOver: z.freeOver ?? 0, minOrder: z.minOrder ?? 0, active: z.active ?? true });
   const [busy, setBusy] = useState(false);
+  const [st, setSt] = useState<SaveState>("idle");
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
-  const save = async () => {
-    setBusy(true);
-    const body = { name: f.name.trim(), districts: f.districts, fee: f.fee, freeOver: f.freeOver || null, minOrder: f.minOrder, active: f.active };
-    try { if (z.id) await put(`/delivery-zones/${z.id}`, body); else await post("/delivery-zones", body); toast("Đã lưu khu vực", "ok"); onSaved(z.id); } catch { /* toast */ } finally { setBusy(false); }
+  const valid = !!f.name.trim() && f.districts.length > 0;
+  const bodyOf = (x: typeof f) => ({ name: x.name.trim(), districts: x.districts, fee: x.fee, freeOver: x.freeOver || null, minOrder: x.minOrder, active: x.active });
+  // Khu vực đã có: lưu tự động sau khi ngừng gõ 800ms (cùng API PUT /delivery-zones/:id). Đóng khung khi còn thay đổi chưa lưu thì lưu ngay.
+  const saved = useRef(JSON.stringify(bodyOf(f)));
+  const pending = useRef<null | ReturnType<typeof bodyOf>>(null);
+  const seq = useRef(0);
+  const flush = async () => {
+    const body = pending.current; if (!body || !z.id) return;
+    pending.current = null;
+    saved.current = JSON.stringify(body);
+    const my = ++seq.current;
+    setSt("saving");
+    try { await put(`/delivery-zones/${z.id}`, body); if (my === seq.current) setSt("saved"); onSaved(z.id); } catch { if (my === seq.current) { setSt("error"); saved.current = ""; pending.current = body; } }
   };
+  useEffect(() => {
+    if (!z.id) return;
+    if (!valid) { pending.current = null; setSt("invalid"); return; }
+    const body = bodyOf(f);
+    if (JSON.stringify(body) === saved.current) { pending.current = null; return; }
+    pending.current = body; setSt("dirty");
+    const t = setTimeout(() => void flush(), 800);
+    return () => clearTimeout(t);
+  }, [f]); // eslint-disable-line
+  useEffect(() => () => { void flush(); }, []); // eslint-disable-line
+  const create = async () => {
+    setBusy(true);
+    try { await post("/delivery-zones", bodyOf(f)); toast("Đã lưu khu vực", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
+  };
+  const status = (
+    <div className="row between grow">
+      <span role="status" aria-live="polite" className={"small " + (st === "error" || st === "invalid" ? "danger" : "muted")}>{SAVE_TEXT[st]}</span>
+      {st === "error" ? <Button variant="soft" onClick={() => void flush()}>Thử lại</Button> : null}
+    </div>
+  );
   return (
-    <DetailPanel onClose={onClose} title={z.id ? `Sửa khu vực · ${z.name}` : "Thêm khu vực"} footer={<Button block loading={busy} disabled={!f.name.trim() || !f.districts.length} onClick={save}>Lưu khu vực</Button>}>
+    <DetailPanel onClose={onClose} title={z.id ? `${z.name} · sửa` : "Thêm khu vực"}
+      footer={z.id ? status : <Button block loading={busy} disabled={!valid} onClick={create}>Lưu khu vực</Button>}>
       <div className="stack">
         <Input label="Tên khu vực" value={f.name} onChange={(e) => set("name", e.target.value)} />
         <div className="grid2"><MoneyInput label="Phí giao (₫)" value={f.fee} onChange={(n) => set("fee", n)} /><MoneyInput label="Miễn phí từ đơn (₫, 0 = không)" value={f.freeOver} onChange={(n) => set("freeOver", n)} /></div>

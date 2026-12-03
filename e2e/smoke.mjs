@@ -310,7 +310,7 @@ try {
   await go(o.page, "/finance");
   await o.page.getByRole("tab", { name: "Phiếu thu chi" }).click();
   const mkVoucher = async (cat, amount, who, note) => {
-    await o.page.getByRole("button", { name: "+ Lập phiếu" }).first().click();
+    await o.page.getByRole("button", { name: "Phiếu chi", exact: true }).first().click();
     const d = o.page.getByRole("dialog");
     await d.getByLabel("Hạng mục").selectOption({ label: cat });
     await d.getByLabel("Số tiền (₫)").fill(String(amount));
@@ -321,18 +321,21 @@ try {
   };
   await mkVoucher("Tiền điện, nước", 350000, "Điện lực TP.HCM", "Tiền điện tháng " + RUN);
   await mkVoucher("Vận chuyển", 120000, "Xe tải Ba Tèo", "Cước nhầm " + RUN);
-  await o.page.locator(".dt-card", { hasText: "Xe tải Ba Tèo" }).first().getByRole("button", { name: "Đảo phiếu" }).click();
+  await o.page.getByText("Xe tải Ba Tèo").first().click();
+  await o.page.getByRole("button", { name: "Đảo phiếu" }).first().click();
   await o.page.getByRole("dialog").getByLabel("Lý do đảo").fill("Nhập nhầm");
   await o.page.getByRole("dialog").getByRole("button", { name: /Tạo phiếu đảo/ }).click();
   await toastOk(o.page, /Đã tạo phiếu đảo/);
-  await o.page.locator(".dt-card", { hasText: "Phiếu đảo" }).first().waitFor();
+  await o.page.keyboard.press("Escape").catch(() => {});
+  await o.page.waitForFunction(() => [...document.querySelectorAll("li,tr")].filter((e) => e.textContent?.includes("Xe tải Ba Tèo")).length >= 2);
   ok("phiếu đảo được tạo ở kỳ hiện tại");
   await shot(o.page, "thu-chi-m.png");
-  await o.page.getByRole("tab", { name: "Quỹ", exact: true }).click();
-  await o.page.locator(".kpi", { hasText: "Tiền mặt tại cửa hàng 1" }).waitFor();
+  await go(o.page, "/finance?view=tong-quy");
+  await o.page.getByText("Tiền mặt tại cửa hàng 1").first().waitFor();
+  await go(o.page, "/finance");
   await o.page.getByRole("tab", { name: "Đối soát ca" }).click();
-  await o.page.locator(".dt-card", { hasText: "Thu ngân E2E" }).first().waitFor();
-  assert(await o.page.locator(".dt-card", { hasText: "Thiếu tiền lẻ" }).first().isVisible(), "đối soát ca hiển thị ca vừa chốt kèm lý do chênh lệch");
+  await o.page.getByText(/Thu ngân E2E/).first().waitFor();
+  assert(await o.page.getByText(/Thiếu tiền lẻ/).first().isVisible(), "đối soát ca hiển thị ca vừa chốt kèm lý do chênh lệch");
 
   // ============ 9. Báo cáo ============
   step("Báo cáo lãi lỗ có doanh thu > 0, xuất CSV");

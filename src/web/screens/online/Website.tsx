@@ -4,7 +4,7 @@ import { del, get, items, post, put } from "../../api";
 import { Badge, Banner, Button, Card, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
-import { Img, ImagePicker, Markdown, Toggle, ymdShow } from "./kit";
+import { Img, ImagePicker, Markdown, ShopLink, Toggle, ymdShow } from "./kit";
 import { ProductOnline } from "./ProductOnline";
 import { SiteInfoTab } from "./SiteInfo";
 import { PagesTab } from "./SitePages";
@@ -16,7 +16,7 @@ export default function Website() {
   if (!can("products.write")) return <EmptyState title="Bạn không có quyền quản lý website" />;
   return (
     <div className="stack">
-      <PageHeader subtitle="Nội dung hiển thị trên website bán hàng: banner, bài viết, sản phẩm bán online, thông tin cửa hàng, trang tĩnh và trang chủ" />
+      <PageHeader subtitle="Nội dung hiển thị trên website bán hàng: banner, bài viết, sản phẩm bán online, thông tin cửa hàng, trang tĩnh và trang chủ" actions={<ShopLink />} />
       <Segmented className="tabs-d" value={tab} onChange={setTab} options={[{ v: "banners", label: "Banner" }, { v: "posts", label: "Bài viết" }, { v: "products", label: "Sản phẩm online" }, { v: "info", label: "Thông tin cửa hàng" }, { v: "pages", label: "Trang tĩnh" }, { v: "home", label: "Trang chủ & menu" }]} />
       {tab === "banners" ? <Banners /> : tab === "posts" ? <Posts /> : tab === "products" ? <OnlineProducts /> : tab === "info" ? <SiteInfoTab /> : tab === "pages" ? <PagesTab /> : <HomeTab go={setTab} />}
     </div>
