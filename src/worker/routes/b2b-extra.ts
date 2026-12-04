@@ -13,6 +13,10 @@ import { auditStmt } from "../lib/audit";
 import { conflict, notFound } from "../lib/errors";
 import { DATE_RE } from "../services/b2b-orders";
 import { previewRecurring } from "../services/recurring-preview";
+import { IN_J, jarr } from "../lib/sql-in";
+import { listAppliesAt } from "../lib/price-schedule";
+import { resolvePricesFor, suggestFromCostMany } from "../services/pricing";
+import { getSettingInt } from "../services/settings";
 
 /** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước hạn mức, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
 export const b2bExtraRoutes = new Hono<AppBindings>();
@@ -74,29 +78,53 @@ b2bExtraRoutes.get("/b2b/duplicate-check", requirePerm("b2b.view"), async (c) =>
   });
 });
 
+const SOLD_B2B = `o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status NOT IN ('draft','cancelled')`;
+
+/** Dòng bán gần nhất của khách cho từng mặt hàng (một lệnh D1 cho cả danh sách — trước đây mỗi hàng một lệnh). */
+async function lastLinesOf(db: D1Database, cid: number, productIds: number[]) {
+  const out = new Map<number, { unit_price: number; unit: string; code: string; day: string }>();
+  if (!productIds.length) return out;
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT ol.product_id, ol.unit_price, ol.unit, o.code, COALESCE(o.delivery_date, substr(o.created_at,1,10)) AS day,
+                ROW_NUMBER() OVER (PARTITION BY ol.product_id ORDER BY o.id DESC, ol.id) AS rn
+           FROM order_lines ol JOIN orders o ON o.id = ol.order_id
+          WHERE ${SOLD_B2B} AND ol.product_id ${IN_J}
+       ) WHERE rn = 1`,
+    )
+    .bind(cid, jarr(productIds))
+    .all<{ product_id: number; unit_price: number; unit: string; code: string; day: string }>();
+  for (const r of results) out.set(r.product_id, r);
+  return out;
+}
+
+/** Mặt hàng khách mua nhiều nhất từ `since` (số đơn, rồi khối lượng). */
+async function frequentOf(db: D1Database, cid: number, since: string, limit: number, until?: string) {
+  const { results } = await db
+    .prepare(
+      `SELECT ol.product_id, p.name, p.base_unit, COUNT(DISTINCT o.id) AS orders, SUM(ol.qty_milli) AS qty_milli, MAX(o.id) AS last_order_id
+         FROM order_lines ol JOIN orders o ON o.id = ol.order_id JOIN products p ON p.id = ol.product_id
+        WHERE ${SOLD_B2B} AND o.created_at >= ? AND o.created_at < ? AND p.active = 1
+        GROUP BY ol.product_id ORDER BY orders DESC, qty_milli DESC LIMIT ?`,
+    )
+    .bind(cid, since, until ?? "9999", limit)
+    .all<{ product_id: number; name: string; base_unit: string; orders: number; qty_milli: number }>();
+  return results;
+}
+
 /** Gợi ý "khách hay đặt": các mặt hàng mua nhiều nhất trong N ngày + giá bán lần trước của chính khách. */
 b2bExtraRoutes.get("/b2b/customers/:id/frequent-items", requirePerm("b2b.view"), async (c) => {
   const cid = Number(c.req.param("id"));
   const days = Math.min(Math.max(Number(c.req.query("days")) || 90, 1), 365);
   const since = new Date(Date.now() - days * 86400_000).toISOString();
   const limit = Math.min(Math.max(Number(c.req.query("limit")) || 8, 1), 30);
-  const { results } = await c.env.DB
-    .prepare(
-      `SELECT ol.product_id, p.name, p.base_unit, COUNT(DISTINCT o.id) AS orders, SUM(ol.qty_milli) AS qty_milli, MAX(o.id) AS last_order_id
-         FROM order_lines ol JOIN orders o ON o.id = ol.order_id JOIN products p ON p.id = ol.product_id
-        WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status NOT IN ('draft','cancelled') AND o.created_at >= ? AND p.active = 1
-        GROUP BY ol.product_id ORDER BY orders DESC, qty_milli DESC LIMIT ?`,
-    )
-    .bind(cid, since, limit)
-    .all<any>();
-  const items = [];
-  for (const r of results) {
-    const last = await c.env.DB
-      .prepare(`SELECT ol.unit_price, ol.unit, o.code, COALESCE(o.delivery_date, substr(o.created_at,1,10)) AS day FROM order_lines ol JOIN orders o ON o.id = ol.order_id WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status NOT IN ('draft','cancelled') AND ol.product_id = ? ORDER BY o.id DESC LIMIT 1`)
-      .bind(cid, r.product_id)
-      .first<any>();
-    items.push({ productId: r.product_id, name: r.name, baseUnit: r.base_unit, orders: r.orders, totalQtyMilli: r.qty_milli, lastPrice: last?.unit_price ?? null, lastUnit: last?.unit ?? null, lastOrderCode: last?.code ?? null, lastDate: last?.day ?? null });
-  }
+  const results = await frequentOf(c.env.DB, cid, since, limit);
+  const last = await lastLinesOf(c.env.DB, cid, results.map((r) => r.product_id));
+  const items = results.map((r) => {
+    const l = last.get(r.product_id);
+    return { productId: r.product_id, name: r.name, baseUnit: r.base_unit, orders: r.orders, totalQtyMilli: r.qty_milli, lastPrice: l?.unit_price ?? null, lastUnit: l?.unit ?? null, lastOrderCode: l?.code ?? null, lastDate: l?.day ?? null };
+  });
   return c.json({ days, items });
 });
 
@@ -105,14 +133,88 @@ b2bExtraRoutes.get("/b2b/customers/:id/last-prices", requirePerm("b2b.view"), as
   const cid = Number(c.req.param("id"));
   const ids = (c.req.query("productIds") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 100);
   const out: Record<string, { unitPrice: number; unit: string; date: string; orderCode: string }> = {};
-  for (const pid of ids) {
-    const r = await c.env.DB
-      .prepare(`SELECT ol.unit_price, ol.unit, o.code, COALESCE(o.delivery_date, substr(o.created_at,1,10)) AS day FROM order_lines ol JOIN orders o ON o.id = ol.order_id WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status NOT IN ('draft','cancelled') AND ol.product_id = ? ORDER BY o.id DESC LIMIT 1`)
-      .bind(cid, pid)
-      .first<any>();
-    if (r) out[pid] = { unitPrice: r.unit_price, unit: r.unit, date: r.day, orderCode: r.code };
-  }
+  const last = await lastLinesOf(c.env.DB, cid, [...new Set(ids)]);
+  for (const pid of ids) { const r = last.get(pid); if (r) out[pid] = { unitPrice: r.unit_price, unit: r.unit, date: r.day, orderCode: r.code }; }
   return c.json({ prices: out });
+});
+
+/** Số dòng tối đa của bảng nhập đơn theo khách. */
+export const ORDER_SHEET_MAX = 500;
+
+/**
+ * "Nhập theo bảng" (màn tạo đơn sỉ): các mặt hàng khách hay đặt (90 ngày, không giới hạn 8 món) ∪ các mặt hàng trong bảng giá
+ * dành riêng cho khách / nhóm khách / bảng giá kênh sỉ đang áp dụng. Mỗi dòng có sẵn giá (cùng quy tắc với lúc lưu đơn), thuế,
+ * giá lần trước, tồn khả dụng, thứ hạng hay đặt. Số lệnh D1 cố định, không phụ thuộc số dòng.
+ * `date` (YYYY-MM-DD, không bắt buộc): mốc tính "hay đặt" (N ngày trước ngày đó). Giá luôn tính tại thời điểm hiện tại như khi lưu đơn.
+ */
+b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), async (c) => {
+  const db = c.env.DB;
+  const cid = z.coerce.number().int().positive().parse(c.req.param("id"));
+  const q = z.object({ date: z.string().regex(DATE_RE).optional(), days: z.coerce.number().int().min(1).max(365).default(90) }).parse(c.req.query());
+  const cu = await db.prepare(`SELECT id, type, customer_group_id FROM customers WHERE id = ?`).bind(cid).first<{ id: number; type: string; customer_group_id: number | null }>();
+  if (!cu || cu.type !== "b2b") throw notFound("customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const now = new Date().toISOString();
+  const until = q.date ? new Date(Date.parse(`${q.date}T00:00:00+07:00`) + 86400_000).toISOString() : undefined;
+  const since = new Date(Date.parse(until ?? now) - q.days * 86400_000).toISOString();
+  const freq = await frequentOf(db, cid, since, ORDER_SHEET_MAX, until);
+  // Bảng giá "của khách": riêng khách, riêng nhóm khách, hoặc bảng giá kênh sỉ chung — không lấy bảng giá chung mọi kênh (cả nghìn mặt hàng lẻ).
+  const { results: listed } = await db
+    .prepare(
+      `SELECT DISTINCT p.product_id, pl.id, pl.valid_from, pl.valid_to, pl.schedule_json
+         FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id JOIN products pr ON pr.id = p.product_id
+        WHERE pl.active = 1 AND pl.channel IN ('b2b','all') AND p.status = 'active' AND p.effective_from <= ?1 AND (p.effective_to IS NULL OR p.effective_to > ?1)
+          AND pr.active = 1 AND pr.merged_into IS NULL
+          AND (pl.customer_id = ?2 OR (pl.customer_id IS NULL AND (pl.customer_group_id = ?3 OR (pl.customer_group_id IS NULL AND pl.channel = 'b2b'))))
+        LIMIT 5000`,
+    )
+    .bind(now, cid, cu.customer_group_id)
+    .all<{ product_id: number; id: number; valid_from: string | null; valid_to: string | null; schedule_json: string | null }>();
+  const inList = new Set(listed.filter((r) => listAppliesAt(r, now)).map((r) => r.product_id));
+  const rank = new Map(freq.map((f, i) => [f.product_id, { rank: i + 1, orders: f.orders, qtyMilli: f.qty_milli }]));
+  const ids = [...new Set([...freq.map((f) => f.product_id), ...inList])];
+  const { results: prods } = ids.length
+    ? await db.prepare(`SELECT id, sku, name, base_unit, vat_rate_bp, kind FROM products WHERE id ${IN_J} AND active = 1 AND merged_into IS NULL`).bind(jarr(ids)).all<any>()
+    : { results: [] as any[] };
+  // hay đặt trước (theo thứ hạng), còn lại theo tên
+  prods.sort((a, b) => (rank.get(a.id)?.rank ?? 1e9) - (rank.get(b.id)?.rank ?? 1e9) || String(a.name).localeCompare(String(b.name), "vi"));
+  const rows = prods.slice(0, ORDER_SHEET_MAX);
+  const pids = rows.map((p) => p.id as number);
+  const units = new Map<number, { unit: string; factorMilli: number }[]>();
+  const stock = new Map<number, number>();
+  if (pids.length) {
+    const { results: us } = await db.prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id ${IN_J} ORDER BY factor_milli, unit`).bind(jarr(pids)).all<any>();
+    for (const u of us) (units.get(u.product_id) ?? units.set(u.product_id, []).get(u.product_id)!).push({ unit: u.unit, factorMilli: u.factor_milli });
+    // cùng định nghĩa tồn khả dụng với danh sách hàng (coverFor)
+    const { results: st } = await db
+      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
+      .bind(jarr(pids), now)
+      .all<{ product_id: number; q: number }>();
+    for (const r of st) stock.set(r.product_id, r.q);
+  }
+  const prices = await resolvePricesFor(db, { productIds: pids, channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cid, at: now });
+  const sugs = await suggestFromCostMany(db, pids.filter((x) => !prices.has(x)));
+  const last = await lastLinesOf(db, cid, pids);
+  const defaultVatBp = await getSettingInt(db, "product.default_vat_bp", 500);
+  const items = rows.map((p) => {
+    const pr = prices.get(p.id);
+    const sg = pr ? undefined : sugs.get(p.id);
+    const l = last.get(p.id);
+    const f = rank.get(p.id);
+    const service = (p.kind ?? "goods") === "service";
+    return {
+      productId: p.id, sku: p.sku, name: p.name, baseUnit: p.base_unit, kind: service ? "service" : "goods",
+      units: (units.get(p.id) ?? []).filter((u) => u.unit !== p.base_unit),
+      productVatRateBp: p.vat_rate_bp ?? null, vatRateBp: p.vat_rate_bp ?? defaultVatBp,
+      // giá theo đơn vị chính; chưa có bảng giá → giá gợi ý từ giá nhập (không kèm giá nhập / % lãi: lộ giá vốn)
+      unitPrice: pr?.unitPrice ?? sg?.suggested ?? null,
+      priceSource: pr ? "price_list" : sg ? "suggested" : "none",
+      priceListId: pr?.priceListId ?? null, priceListName: pr?.priceListName ?? null,
+      lastPrice: l?.unit_price ?? null, lastUnit: l?.unit ?? null, lastDate: l?.day ?? null, lastOrderCode: l?.code ?? null,
+      availableMilli: service ? null : stock.get(p.id) ?? 0,
+      rank: f?.rank ?? null, orders: f?.orders ?? 0, inPriceList: inList.has(p.id),
+    };
+  });
+  return c.json({ customerId: cid, days: q.days, defaultVatBp, truncated: prods.length > rows.length, items });
 });
 
 /** Khung giờ giao cho phép (Cài đặt b2b.delivery_windows). */

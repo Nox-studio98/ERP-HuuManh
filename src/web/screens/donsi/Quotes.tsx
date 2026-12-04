@@ -24,7 +24,7 @@ import { useAsync } from "../../components/ui";
 import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
 import { quoteMessage, type ShopInfo } from "../../lib/message-templates";
 import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
-import { gridPayload, gridPrice, gridTotals, lineFor, vatLabel, type GridLine } from "../b2b/OrderLines";
+import { gridPayload, gridPrice, gridTotals, linesFor, vatLabel, type GridLine } from "../b2b/OrderLines";
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
 
@@ -249,9 +249,9 @@ function ConvertDialog({ q, onClose, onDone, onExtend }: { q: any; onClose: () =
   const can = useCan();
   const cu = useAsync(() => get(`/customers/${q.customerId}`), [q.customerId]);
   const cur = useAsync(async () => {
-    const c: any = await get(`/customers/${q.customerId}`, undefined, { silent: true }).catch(() => null);
+    // một lệnh báo giá nhiều hàng (nhóm khách máy chủ tự lấy theo hồ sơ khách)
     const m: Record<number, number | null> = {};
-    for (const l of q.lines) { try { const g = await lineFor({ id: l.productId, name: l.productName, baseUnit: l.unit }, { groupId: c?.customerGroupId, customerId: q.customerId }); m[l.productId] = g.listPrice; } catch { m[l.productId] = null; } }
+    for (const g of await linesFor(q.lines.map((l: any) => ({ id: l.productId, name: l.productName, baseUnit: l.unit })), { customerId: q.customerId })) m[g.product.id] = g.listPrice;
     return m;
   }, [q.id]);
   const [addr, setAddr] = useState(""), [date, setDate] = useState(todayVN(1)), [note, setNote] = useState("");

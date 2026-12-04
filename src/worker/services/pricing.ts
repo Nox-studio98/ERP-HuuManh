@@ -102,3 +102,90 @@ export async function suggestFromCost(db: D1Database, productId: number) {
     supplier: lot.supplier_name,
   };
 }
+
+export const noPriceError = (productId: number) => new AppError(422, "no_price", "Mặt hàng chưa có giá bán hiệu lực", { productId });
+
+/**
+ * Bản theo lô của resolvePrice: cùng quy tắc (bảng chọn tay → tự chọn theo ưu tiên customer > group > chung, hiệu lực + khung thời gian,
+ * tối đa 40 dòng giá mỗi hàng như resolvePrice) nhưng tối đa 2 lệnh D1 cho cả danh sách (json_each, không vướng giới hạn 100 tham số).
+ * Hàng không có giá hiệu lực thì KHÔNG có trong Map (resolvePrice ném no_price — dùng noPriceError nếu cần ném).
+ * Giá là giá theo đơn vị chính; quy đổi đơn vị do nơi gọi làm (như resolvePrice).
+ */
+export async function resolvePricesFor(
+  db: D1Database,
+  opts: { productIds: number[]; channel: Channel; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
+): Promise<Map<number, ResolvedPrice>> {
+  const out = new Map<number, ResolvedPrice>();
+  const ids = [...new Set(opts.productIds.filter((x) => Number.isInteger(x) && x > 0))];
+  if (!ids.length) return out;
+  const at = opts.at ?? new Date().toISOString();
+  type Row = { product_id: number; id: number; unit_price: number; price_list_id: number; kind: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
+  if (opts.priceListId) {
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM (
+           SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
+                  ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY p.effective_from DESC, p.id DESC) AS rn
+             FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
+            WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.price_list_id = ?2 AND p.status = 'active' AND pl.active = 1 AND pl.channel IN (?3, 'all')
+              AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
+         ) WHERE rn = 1`,
+      )
+      .bind(JSON.stringify(ids), opts.priceListId, opts.channel, at)
+      .all<Row>();
+    for (const m of results)
+      if (listAppliesAt(m, at)) out.set(m.product_id, { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, manual: true });
+  }
+  const rest = ids.filter((x) => !out.has(x));
+  if (!rest.length) return out;
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
+                ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY pl.priority DESC, p.effective_from DESC, p.id DESC) AS rn
+           FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
+          WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.status = 'active' AND pl.active = 1
+            AND pl.channel IN (?2, 'all')
+            AND (pl.customer_group_id IS NULL OR pl.customer_group_id = ?3)
+            AND (pl.customer_id IS NULL OR pl.customer_id = ?5)
+            AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
+       ) WHERE rn <= 40 ORDER BY product_id, rn`,
+    )
+    .bind(JSON.stringify(rest), opts.channel, opts.customerGroupId ?? null, at, opts.customerId ?? null)
+    .all<Row>();
+  for (const r of results)
+    if (!out.has(r.product_id) && listAppliesAt(r, at))
+      out.set(r.product_id, { unitPrice: r.unit_price, priceListId: r.price_list_id, priceListName: r.name, priceId: r.id, kind: r.kind });
+  return out;
+}
+
+export type CostSuggestion = NonNullable<Awaited<ReturnType<typeof suggestFromCost>>>;
+
+/** Bản theo lô của suggestFromCost (2 lệnh D1 cho cả danh sách). Hàng chưa từng nhập (giá nhập > 0) không có trong Map. */
+export async function suggestFromCostMany(db: D1Database, productIds: number[]): Promise<Map<number, CostSuggestion>> {
+  const out = new Map<number, CostSuggestion>();
+  const ids = [...new Set(productIds)];
+  if (!ids.length) return out;
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT l.product_id, l.unit_cost, l.lot_code, l.received_at, s.name AS supplier_name,
+                ROW_NUMBER() OVER (PARTITION BY l.product_id ORDER BY l.received_at DESC, l.id DESC) AS rn
+           FROM lots l LEFT JOIN suppliers s ON s.id = l.supplier_id
+          WHERE l.product_id IN (SELECT value FROM json_each(?)) AND l.unit_cost > 0
+       ) WHERE rn = 1`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<{ product_id: number; unit_cost: number; lot_code: string | null; received_at: string; supplier_name: string | null }>();
+  if (!results.length) return out;
+  const marginBp = await getSettingInt(db, "b2b.suggest_margin_bp", 1500);
+  for (const lot of results)
+    out.set(lot.product_id, {
+      lastCost: lot.unit_cost,
+      marginBp,
+      suggested: roundUpThousand((lot.unit_cost * (10000 + marginBp)) / 10000),
+      lot: { code: lot.lot_code, receivedAt: lot.received_at },
+      supplier: lot.supplier_name,
+    });
+  return out;
+}

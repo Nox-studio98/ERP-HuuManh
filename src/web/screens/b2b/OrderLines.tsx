@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { get, items } from "../../api";
+import { get, items, post } from "../../api";
 import { Badge, Button, Input, MoneyInput, Sheet, Spinner, useDebounced } from "../../components/ui";
 import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
@@ -63,6 +63,47 @@ export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; cu
     }
   }
   return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
+}
+
+/** Dòng lưới từ một kết quả báo giá (cùng dạng GET /prices/quote; null = chưa có giá và không có gợi ý). */
+function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty?: number; unit?: string; vat?: number }): GridLine {
+  let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined;
+  let vat = fallbackVat;
+  if (r) {
+    listPrice = r.unitPrice ?? null;
+    vat = r.vatRateBp ?? vat;
+    if (r.source === "suggested") { source = "suggested"; sug = { suggested: r.suggested, marginBp: r.marginBp, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier }; } else if (listPrice != null) source = "price_list";
+  }
+  return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
+}
+
+/**
+ * Bản theo lô của lineFor: MỘT lệnh POST /prices/quote-batch cho cả danh sách (trước đây mỗi hàng một GET /prices/quote, chạy lần lượt).
+ * `inits[i]` ứng với `ps[i]`. Không có quyền xem giá / lỗi mạng → thuế theo hàng, chưa có giá (như lineFor).
+ */
+export async function linesFor(ps: ProductLite[], ctx: { groupId?: number | null; customerId?: number | null }, inits: ({ qty?: number; unit?: string; vat?: number } | undefined)[] = []): Promise<GridLine[]> {
+  if (!ps.length) return [];
+  let res: { items: Record<string, any>; defaultVatBp?: number } | null = null;
+  try {
+    res = await post("/prices/quote-batch", { productIds: [...new Set(ps.map((p) => p.id))], channel: "b2b", ...(ctx.groupId ? { customerGroupId: ctx.groupId } : {}), ...(ctx.customerId ? { customerId: Number(ctx.customerId) } : {}) }, { silent: true });
+    if (typeof res?.defaultVatBp === "number") defaultVatCache = res.defaultVatBp;
+  } catch { /* không có quyền xem giá: để trống giá */ }
+  return ps.map((p, i) => lineFromQuote(p, res?.items?.[p.id] ?? null, fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache), inits[i]));
+}
+
+/** Thông tin hàng (đơn vị, thuế, tồn khả dụng) cho nhiều mã: GET /products?ids= (100 mã/lần) thay cho mỗi hàng một GET /products/:id. */
+export async function productsByIds(ids: number[]): Promise<Map<number, ProductLite>> {
+  const out = new Map<number, ProductLite>();
+  const uniq = [...new Set(ids)];
+  for (let i = 0; i < uniq.length; i += 100) {
+    const part = uniq.slice(i, i + 100);
+    try {
+      const r: any = await get("/products", { ids: part.join(","), limit: 100 }, { silent: true });
+      noteDefaultVat(r);
+      for (const pr of items<any>(r)) out.set(pr.id, { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind });
+    } catch { /* dùng thông tin tối thiểu ở nơi gọi */ }
+  }
+  return out;
 }
 
 function useMedia(q: string) {

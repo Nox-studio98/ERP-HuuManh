@@ -8,6 +8,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { todayVN, fmtDay } from "../../format";
@@ -15,13 +16,14 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced, useListNav } from "../../components/ui";
-import { gridPrice, lineFor } from "../b2b/OrderLines";
+import { gridPrice, lineFor, linesFor, productsByIds } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
 import { FormDialog, HStack, VStack, useNarrow } from "./kit";
 import LinesGrid, { n3 } from "./order/LinesGrid";
+import SheetGrid, { type SheetMeta } from "./order/SheetGrid";
 import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
-import { hopLeTab, newTab, tong, totalKg, type FLine, type Tab } from "./order/model";
+import { hopLeTab, linesToSave, modeOf, newTab, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
 import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
 import "./order/order.css";
 
@@ -75,13 +77,14 @@ export default function OrderForm({ editId }: { editId?: number }) {
     loaded.current = true;
     (async () => {
       const o: any = await get(`/b2b/orders/${id}`);
-      const lines: FLine[] = [];
-      for (const l of o.lines) {
-        let p: ProductLite = { id: l.productId, name: l.productName, baseUnit: l.unit };
-        try { const pr: any = await get(`/products/${l.productId}`, undefined, { silent: true }); p = { id: pr.id, name: pr.name, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind }; } catch { /* dùng tối thiểu */ }
-        const g = await lineFor(p, { customerId: o.customerId }, { qty: l.qty, unit: l.unit, vat: l.vatRateBp });
-        lines.push({ ...g, unitPrice: l.unitPrice, disc: 0, note: l.note ?? "" });
-      }
+      // 2 lệnh cho cả đơn (thông tin hàng + báo giá nhiều hàng), không lặp theo từng dòng
+      const pm = await productsByIds(o.lines.map((l: any) => l.productId));
+      const ps: ProductLite[] = o.lines.map((l: any) => pm.get(l.productId) ?? { id: l.productId, name: l.productName, baseUnit: l.unit });
+      const gs = await linesFor(ps, { customerId: o.customerId }, o.lines.map((l: any) => ({ qty: l.qty, unit: l.unit, vat: l.vatRateBp })));
+      // Sửa đơn: giữ đơn giá đã lưu. Sao chép: giá lấy lại theo bảng giá hiện tại (hàng chưa có bảng giá dùng giá gợi ý như khi thêm hàng).
+      const lines: FLine[] = gs.map((g, i) => ({
+        ...g, unitPrice: editId ? o.lines[i].unitPrice : g.source === "suggested" && g.sug ? g.sug.suggested : 0, disc: 0, note: o.lines[i].note ?? "",
+      }));
       setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : {}) })]);
     })().catch(() => toast("Không tải được đơn", "error"));
   }, []); // eslint-disable-line
@@ -95,16 +98,12 @@ export default function OrderForm({ editId }: { editId?: number }) {
       const c: any = await get(`/customers/${h.customerId}`, undefined, { silent: true }).catch(() => null);
       const ctx = { groupId: c?.customerGroupId, customerId: h.customerId };
       const ids = [...new Set(h.tabs.flatMap((x) => x.lines.map((l) => l.productId)))];
-      const base = new Map<number, Awaited<ReturnType<typeof lineFor>>>();
-      await Promise.all(ids.map(async (id) => {
-        let p: ProductLite = { id, name: `Hàng #${id}`, baseUnit: "kg" };
-        try { const pr: any = await get(`/products/${id}`, undefined, { silent: true }); p = { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind }; } catch { /* dùng tối thiểu */ }
-        const g = await lineFor(p, ctx);
-        if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
-        base.set(id, g);
-      }));
+      const pm = await productsByIds(ids);
+      const gs = await linesFor(ids.map((id) => pm.get(id) ?? { id, name: `Hàng #${id}`, baseUnit: "kg" }), ctx);
+      const base = new Map(gs.map((g) => [g.product.id, g.source === "suggested" && g.sug ? { ...g, unitPrice: g.sug.suggested } : g]));
+      // tab từ ảnh/Excel mở ở chế độ tìm từng món: dòng đã có sẵn, cần rà "cần xem"; vẫn chuyển sang bảng được
       const nt = h.tabs.map((x) => newTab({
-        customerId: String(h.customerId), addressId: String(x.addressId), branch: x.addressLabel, bulkTab: true, date: h.deliveryDate,
+        customerId: String(h.customerId), addressId: String(x.addressId), branch: x.addressLabel, bulkTab: true, date: h.deliveryDate, mode: "tim", modePicked: true,
         lines: x.lines.map((l) => ({ ...base.get(l.productId)!, key: `${l.productId}-${Math.random().toString(36).slice(2, 8)}`, unit: l.unit, qty: l.qty, disc: 0, note: "", review: !!l.review })),
       }));
       setTabs(nt); setCur(0);
@@ -118,9 +117,11 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const sameCust = tabs.map((x, i) => ({ x, i })).filter(({ x }) => x.customerId === t.customerId && !x.orderId);
   const amount = t.orderId ? so.total : sameCust.reduce((s, { i }) => s + totals[i], 0);
   const soDon = t.orderId ? 1 : sameCust.length;
+  // gõ số lượng làm tổng đổi liên tục → chờ ngừng gõ 400ms mới hỏi lại hạn mức (trước đây mỗi phím một lệnh)
+  const amountD = useDebounced(amount, 400);
   const prev = useAsync(
-    () => (t.customerId ? get("/b2b/credit-preview", { customerId: t.customerId, amount, excludeOrderId: t.orderId }, { silent: true }).catch(() => null) : Promise.resolve(null)),
-    [t.customerId, amount, t.orderId],
+    () => (t.customerId ? get("/b2b/credit-preview", { customerId: t.customerId, amount: amountD, excludeOrderId: t.orderId }, { silent: true }).catch(() => null) : Promise.resolve(null)),
+    [t.customerId, amountD, t.orderId],
   );
   const cp: any = prev.data;
   const vuot = !!cp && (cp.overBy > 0 || cp.overdueCount > 0);
@@ -131,46 +132,109 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const freq = useAsync(() => (t.customerId ? get(`/b2b/customers/${t.customerId}/frequent-items`, undefined, { silent: true }).then((r: any) => r.items as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])), [t.customerId]);
   const recent = useAsync(() => (t.customerId ? get("/b2b/orders", { customerId: t.customerId, limit: 3 }, { silent: true }).then((r: any) => r.items as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])), [t.customerId]);
   const found = useAsync(() => (dtim.trim() ? get("/products", { sort: "relevance", q: dtim, limit: 8, active: 1 }, { silent: true }).then((r) => items<ProductLite>(r)).catch(() => [] as ProductLite[]) : Promise.resolve([] as ProductLite[])), [dtim]);
-  const lastP = useAsync(
-    () => (t.customerId && t.lines.length ? get(`/b2b/customers/${t.customerId}/last-prices`, { productIds: t.lines.map((l) => l.product.id).join(",") }, { silent: true }).then((r: any) => r.prices as Record<string, any>).catch(() => ({} as Record<string, any>)) : Promise.resolve({} as Record<string, any>)),
-    [t.customerId, t.lines.map((l) => l.product.id).join(",")],
-  );
+  // Bảng hàng của khách (hay đặt + bảng giá riêng): một lệnh cho cả bảng, giá điền sẵn theo khách
+  const sheet = useAsync(() => (t.customerId && can("b2b.write") ? get(`/b2b/customers/${t.customerId}/order-sheet`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [t.customerId]);
+  const sheetRows: any[] = (sheet.data as any)?.customerId === Number(t.customerId) ? (sheet.data as any).items : [];
+  const sheetMeta = useMemo(() => new Map<number, SheetMeta>(sheetRows.map((r) => [r.productId, { rank: r.rank, orders: r.orders, lastPrice: r.lastPrice, lastDate: r.lastDate, lastUnit: r.lastUnit }])), [sheet.data]); // eslint-disable-line
+  // Giá lần trước: hàng trong bảng đã có sẵn; hàng khác chỉ hỏi phần CHƯA hỏi (trước đây mỗi lần thêm hàng hỏi lại cả đơn)
+  const lastRef = useRef<{ cid: string; m: Record<string, any>; asked: Set<number> }>({ cid: "", m: {}, asked: new Set() });
+  const [lastVer, setLastVer] = useState(0);
+  useEffect(() => {
+    if (!t.customerId) return;
+    if (lastRef.current.cid !== t.customerId) lastRef.current = { cid: t.customerId, m: {}, asked: new Set() };
+    const c = lastRef.current;
+    const miss = [...new Set(t.lines.map((l) => l.product.id))].filter((id) => !c.asked.has(id) && !sheetMeta.has(id));
+    if (!miss.length) return;
+    miss.forEach((id) => c.asked.add(id));
+    for (let i = 0; i < miss.length; i += 100)
+      get(`/b2b/customers/${t.customerId}/last-prices`, { productIds: miss.slice(i, i + 100).join(",") }, { silent: true })
+        .then((r: any) => { if (lastRef.current === c) { Object.assign(c.m, r.prices); setLastVer((v) => v + 1); } }).catch(() => undefined);
+  }, [t.customerId, t.lines.length, sheetMeta]);
+  const lastMap = useMemo(() => {
+    const m: Record<string, { unitPrice: number; date: string }> = { ...lastRef.current.m };
+    for (const [id, x] of sheetMeta) if (x.lastPrice != null) m[id] = { unitPrice: x.lastPrice, date: x.lastDate ?? "" };
+    return m;
+  }, [sheetMeta, lastVer]); // eslint-disable-line
 
+  // Bảng hàng tải xong → các tab của khách này: tự chọn cách nhập (có hàng → "Nhập theo bảng") và trộn bảng vào tab.
+  // Đổi khách → bỏ các dòng bảng cũ chưa nhập số lượng.
+  useEffect(() => {
+    if (!sheet.data) return;
+    const cid = String((sheet.data as any).customerId);
+    setTabs((a) => {
+      let changed = false;
+      const n = a.map((x) => {
+        if (x.customerId !== cid || x.sheetFor === cid) return x;
+        changed = true;
+        const mode: Mode = x.modePicked && x.mode ? x.mode : sheetRows.length ? "bang" : "tim";
+        const keep = mode === "tim" || x.sheetFor ? x.lines.filter((l) => !(l.fromSheet && !(l.qty > 0))) : x.lines;
+        return mode === "bang" ? mergeSheet({ ...x, mode, lines: keep }, sheetRows) : { ...x, mode, lines: keep, sheetFor: cid };
+      });
+      return changed ? n : a;
+    });
+  }, [sheet.data, tabs.map((x) => `${x.customerId}:${x.sheetFor ?? ""}`).join("|")]); // eslint-disable-line
+
+  const bang = modeOf(t) === "bang";
+  /** Ô số lượng cần nhận con trỏ sau lần vẽ tới (theo khoá dòng). */
+  const focusKey = useRef<string | null>(null);
+  const [loc, setLoc] = useState("");
+  const [chiDaNhap, setChiDaNhap] = useState(false);
   const addProduct = async (p: ProductLite, qty = 0) => {
+    // đã có trong đơn/bảng: không thêm trùng, chỉ đưa con trỏ tới dòng đó (bấm "Khách hay đặt" thì đặt tối thiểu 1)
+    const co = t.lines.find((l) => l.product.id === p.id);
+    if (co) {
+      if (qty > 0 && !(co.qty > 0)) setLineByKey(co.key, { qty });
+      setLoc(""); setChiDaNhap(false); focusKey.current = co.key; setLastVer((v) => v + 1);
+      return;
+    }
     const g = await lineFor(p, { groupId: cust?.customerGroupId, customerId: cust?.id }, { qty });
     if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested; // hàng chưa có bảng giá: dùng giá gợi ý từ giá nhập
-    setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, { ...g, disc: 0, note: "" }] } : x)));
+    focusKey.current = g.key;
+    setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, { ...g, disc: 0, note: "", ...(modeOf(x) === "bang" ? { fromSheet: true } : {}) }] } : x)));
   };
-  const focusFrom = useRef<number | null>(null);
   /** Thêm nhiều hàng một lượt (bỏ hàng đã có / trùng), rồi đưa con trỏ vào ô số lượng dòng đầu tiên vừa thêm. */
   const addMany = async (ps: ProductLite[]) => {
     const have = new Set(t.lines.map((l) => Number(l.product.id)));
     const moi = ps.filter((p) => { if (have.has(Number(p.id))) return false; have.add(Number(p.id)); return true; });
     if (!moi.length) { toast("Các hàng đã chọn đều có trong đơn", "info"); return; }
-    const gs: FLine[] = [];
-    for (const p of moi) {
-      const g = await lineFor(p, { groupId: cust?.customerGroupId, customerId: cust?.id }, { qty: 0 });
-      if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
-      gs.push({ ...g, disc: 0, note: "" });
-    }
-    focusFrom.current = t.lines.length;
+    // một lệnh báo giá cho cả nhóm (trước đây mỗi hàng một lệnh, chạy lần lượt)
+    const gs: FLine[] = (await linesFor(moi, { groupId: cust?.customerGroupId, customerId: cust?.id })).map((g) => ({
+      ...g, ...(g.source === "suggested" && g.sug ? { unitPrice: g.sug.suggested } : {}), disc: 0, note: "", ...(bang ? { fromSheet: true } : {}),
+    }));
+    focusKey.current = gs[0]?.key ?? null;
+    setLoc(""); setChiDaNhap(false);
     setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, ...gs] } : x)));
   };
+  // Đưa con trỏ vào ô số lượng của dòng vừa thêm (một lần sau khi vẽ; không dò DOM theo chu kỳ)
   useEffect(() => {
-    if (focusFrom.current == null) return;
-    const n = focusFrom.current; focusFrom.current = null;
-    // hộp thoại trả focus về nút mở khi đóng → thử lại vài lần cho tới khi ô số lượng nhận focus
-    const qty = () => [...document.querySelectorAll<HTMLInputElement>("main input, #main input")].filter((el) => el.labels?.[0]?.textContent?.trim() === "Số lượng" || el.getAttribute("aria-label") === "Số lượng");
-    let k = 0;
-    const id = setInterval(() => { const el = qty()[n]; el?.focus(); if ((el && document.activeElement === el) || ++k > 12) clearInterval(id); }, 120);
-  }, [t.lines.length]);
+    const k = focusKey.current;
+    if (!k) return;
+    const id = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLInputElement>(`[data-ds-key="${k}"] input`);
+      if (!el) return;
+      focusKey.current = null;
+      el.scrollIntoView?.({ block: "nearest" }); el.focus(); el.select?.();
+    });
+    return () => cancelAnimationFrame(id);
+  });
   const dat = (i: number, p: Partial<FLine>) => set({ lines: t.lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
   const bo = (i: number) => set({ lines: t.lines.filter((_, k) => k !== i) });
+  /** Sửa một dòng theo khoá — handler ổn định cho bảng nhập (dòng memo không vẽ lại khi dòng khác đổi). */
+  const setLineByKey = useCallback((key: string, p: Partial<FLine>) => setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: x.lines.map((l) => (l.key === key ? { ...l, ...p } : l)) } : x))), [cur]);
+  const onQty = useCallback((key: string, qty: number) => setLineByKey(key, { qty }), [setLineByKey]);
+  const onUnit = useCallback((key: string, unit: string) => setLineByKey(key, { unit }), [setLineByKey]);
+  /** Đổi cách nhập. Sang "tìm từng món": bỏ các dòng bảng chưa nhập số lượng. Sang "bảng": trộn lại bảng hàng của khách. */
+  const doiCach = (m: Mode) => {
+    if (m === modeOf(t)) return;
+    setLoc(""); setChiDaNhap(false);
+    // sheetFor bỏ trống → hiệu ứng trộn bảng chạy lại theo cách nhập mới
+    set({ mode: m, modePicked: true, sheetFor: undefined });
+  };
 
   const tabName = (x: Tab, i: number) => (x.bulkTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
   const bodyOf = (x: Tab) => ({
     customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
-    lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+    lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
     ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
   });
   const closeTab = (key: string) => { setTabs((a) => { const n = a.filter((x) => x.key !== key); return n.length ? n : [newTab()]; }); setCur(0); setErrs((e) => { const { [key]: _, ...r } = e; return r; }); };
@@ -216,7 +280,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         orders: tabs.map((x) => ({
           addressId: Number(x.addressId),
           // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
-          lines: x.lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
           ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
           ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
         })),
@@ -284,7 +348,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         <span key={x.key} className="ds-tabwrap">
           <button type="button" role="tab" aria-selected={i === cur} className="ds-tab" onClick={() => setCur(i)} title={errs[x.key] || undefined}>
             {tabName(x, i)}
-            {x.bulkTab ? <span className="n">{x.lines.length} hàng</span> : null}
+            {x.bulkTab || modeOf(x) === "bang" ? <span className="n">{linesToSave(x).length} hàng</span> : null}
             {reviewN(x) ? <span className="rev">{reviewN(x)} cần xem</span> : null}
             {errs[x.key] ? <span className="rev err">lỗi</span> : null}
           </button>
@@ -296,7 +360,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
 
   const foundRows = tim.trim() ? found.data ?? [] : [];
   /** Chọn hàng từ ô tìm: thêm dòng rồi đưa con trỏ vào ô số lượng của dòng đó (gõ số → Enter quay lại ô tìm). */
-  const chonTim = (p: ProductLite) => { focusFrom.current = t.lines.length; void addProduct(p); setTim(""); };
+  const chonTim = (p: ProductLite) => { void addProduct(p); setTim(""); };
   const nav = useListNav(foundRows, tim, chonTim, () => setTim(""));
   const foundList = (
     <ul className="ds-found" role="listbox" aria-label="Kết quả tìm hàng">
@@ -375,13 +439,23 @@ export default function OrderForm({ editId }: { editId?: number }) {
           <Button label="Mở đơn đó" size="sm" onClick={() => navigate(`/b2b-orders/${dup.data![0].id}${dup.data![0].editable ? "/sua" : ""}`)} />
         </div>
       )}
-      <LinesGrid lines={t.lines} last={lastP.data ?? {}} nho={nho} onSet={dat} onRemove={bo} />
+      {t.customerId ? (
+        <div className="ds-modebar">
+          <SegmentedControl label="Cách nhập hàng" value={modeOf(t)} onChange={(v) => doiCach(v as Mode)} size="sm">
+            <SegmentedControlItem value="bang" label="Nhập theo bảng" /><SegmentedControlItem value="tim" label="Tìm từng món" />
+          </SegmentedControl>
+          <span className="ds-modehint">{bang ? "Gõ số lượng, Enter xuống dòng. Dòng để trống tự bỏ khi lưu. Chiết khấu, thuế, ghi chú từng dòng: chuyển sang “Tìm từng món”." : "Tìm hàng ở ô phía trên (F2) hoặc “Chọn nhiều”, số lượng nhập trên từng dòng."}</span>
+        </div>
+      ) : null}
+      {bang
+        ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} onQty={onQty} onUnit={onUnit} />
+        : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} />}
       <span className="ds-spacer" />
       <div className="ds-foot">
         <NumberInput label="Chiết khấu cả đơn (₫)" value={t.discount || undefined} min={0} step={1000} onChange={(v: number) => set({ discount: Math.round(v || 0) })} width={170} />
         {(t.discount > 0 || t.lines.some((l) => l.disc > 0)) && <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" width={230} />}
         <span className="grow"><TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} placeholder="Ghi chú đơn / ghi chú in phiếu giao" width="100%" /></span>
-        <span className="sum">{t.lines.length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>
+        <span className="sum">{linesToSave(t).length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>
       </div>
     </section>
   );
@@ -434,7 +508,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       </div>
 
       <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={addMany} />
-      {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: [...t.lines, ...ls.map((l) => ({ ...l, disc: 0, note: "" }))], ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
+      {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: ganDong(t.lines, ls.map((l) => ({ ...l, disc: 0, note: "" }))), ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
       <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
       {menu && (
         <BottomSheet isOpen onOpenChange={(o) => !o && setMenu(false)} label="Nhập nhanh" padding={4}>
@@ -530,4 +604,35 @@ function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => 
     </VStack>
   );
   return nho ? <BottomSheet isOpen onOpenChange={(o) => !o && onClose()} label="Vượt hạn mức" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
+}
+
+/** Dòng bảng hàng (order-sheet) → dòng đơn: số lượng 0, đơn vị lần trước nếu còn hợp lệ, giá theo khách điền sẵn. */
+function sheetLine(r: any): FLine {
+  const units: { unit: string; factorMilli: number }[] = r.units ?? [];
+  const unit = r.lastUnit && (r.lastUnit === r.baseUnit || units.some((u) => u.unit === r.lastUnit)) ? r.lastUnit : r.baseUnit;
+  return {
+    key: `${r.productId}-${Math.random().toString(36).slice(2, 8)}`,
+    product: { id: r.productId, name: r.name, sku: r.sku, baseUnit: r.baseUnit, units, vatRateBp: r.productVatRateBp, availableMilli: r.availableMilli ?? undefined, kind: r.kind },
+    unit, qty: 0, listPrice: r.unitPrice, source: r.priceSource,
+    // hàng chưa có bảng giá: dùng giá gợi ý từ giá nhập (máy chủ chỉ nhận đúng giá gợi ý này nếu người lưu không có quyền duyệt)
+    unitPrice: r.priceSource === "suggested" ? r.unitPrice : 0,
+    ...(r.priceSource === "suggested" ? { sug: { suggested: r.unitPrice } } : {}),
+    vatRateBp: r.vatRateBp, disc: 0, note: "", fromSheet: true,
+  };
+}
+
+/** Trộn bảng hàng vào tab: giữ dòng đã có (kể cả đã nhập), thêm hàng còn thiếu. */
+function mergeSheet(x: Tab, rows: any[]): Tab {
+  const have = new Set(x.lines.map((l) => l.product.id));
+  return { ...x, lines: [...x.lines, ...rows.filter((r) => !have.has(r.productId)).map(sheetLine)], sheetFor: x.customerId };
+}
+
+/** Thêm dòng từ nguồn (báo giá / đơn lặp): dòng bảng cùng hàng chưa nhập số lượng thì thay tại chỗ, còn lại nối cuối. */
+function ganDong(cur: FLine[], add: FLine[]): FLine[] {
+  const out = [...cur];
+  for (const l of add) {
+    const i = out.findIndex((x) => x.fromSheet && !(x.qty > 0) && x.product.id === l.product.id);
+    if (i >= 0) out[i] = l; else out.push(l);
+  }
+  return out;
 }

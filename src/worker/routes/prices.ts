@@ -4,7 +4,7 @@ import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
-import { resolvePrice, suggestFromCost } from "../services/pricing";
+import { resolvePrice, resolvePricesFor, suggestFromCost, suggestFromCostMany } from "../services/pricing";
 import { costMaps, currentPosPrices } from "../services/price-data";
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
@@ -220,6 +220,43 @@ priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
       ...(canCost ? { marginBp: s.marginBp, lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}),
     });
   }
+});
+
+/**
+ * Báo giá nhiều mặt hàng một lượt (màn tạo đơn sỉ: thêm nhiều hàng, sao chép đơn, từ báo giá, đơn lặp). Mỗi mặt hàng cùng dạng với
+ * GET /prices/quote; hàng không có giá (và không có gợi ý) → null. Số lệnh D1 cố định (resolvePricesFor + suggestFromCostMany).
+ */
+priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (c) => {
+  const b = await parseBody(c, z.object({
+    productIds: z.array(z.number().int().positive()).min(1).max(500),
+    channel: z.enum(["pos", "online", "b2b"]).default("b2b"),
+    customerGroupId: z.number().int().positive().optional(),
+    customerId: z.number().int().positive().optional(),
+    priceListId: z.number().int().positive().optional(),
+  }));
+  const db = c.env.DB;
+  const canCost = can(c.get("user").role, "prices.view_cost");
+  const ids = [...new Set(b.productIds)];
+  // nhóm khách: lấy theo hồ sơ khách khi không gửi (giống lúc lưu đơn)
+  let group = b.customerGroupId ?? null;
+  if (group == null && b.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(b.customerId).first<{ g: number | null }>())?.g ?? null;
+  const prices = await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId });
+  const sugs = b.channel === "b2b" ? await suggestFromCostMany(db, ids.filter((x) => !prices.has(x))) : new Map();
+  const { results: vats } = await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<{ id: number; vat_rate_bp: number | null }>();
+  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  const vat = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defaultVat]));
+  const items: Record<string, unknown> = {};
+  for (const id of ids) {
+    const r = prices.get(id);
+    const s = sugs.get(id);
+    items[id] = r
+      ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat }
+      : s
+        ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, suggested: s.suggested,
+            ...(canCost ? { marginBp: s.marginBp, lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}) }
+        : null;
+  }
+  return c.json({ items, defaultVatBp: defaultVat });
 });
 
 priceRoutes.get("/prices/suggested", requirePerm("prices.view_cost"), async (c) => {
