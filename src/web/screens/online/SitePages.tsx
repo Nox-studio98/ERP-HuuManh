@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { del, get, items, post, put } from "../../api";
-import { Badge, Button, Card, EmptyState, Input, Segmented, Spinner } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Input, Segmented } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { fmtDateTime } from "../../format";
 import { Markdown } from "../../../shop/web/lib/md";
 import { Handle, MoveButtons, move, siteUrl, useDragSort } from "./cms-kit";
+import { SkeletonDetail, SkeletonTable } from "../../components/skeleton";
 
 type PageRow = { id: number; slug: string; title: string; status: "draft" | "published"; inFooter: boolean; sort: number; updatedAt: string | null; updatedBy: string | null; bodyMd?: string };
 
@@ -31,7 +32,7 @@ export function PagesTab() {
     try { setList(items<PageRow>(await put("/cms/pages/order", { ids: next.map((p) => p.id) }))); toast("Đã đổi thứ tự trang ở chân trang", "ok"); } catch { void load(); }
   };
   const dnd = useDragSort(moveRow);
-  if (!list) return <Spinner />;
+  if (!list) return <SkeletonTable cols={4} rows={6} />;
   return (
     <div className={"cms-pages" + (sel != null ? " has-sel" : "")}>
       <section className="cms-list stack" aria-label="Danh sách trang tĩnh">
@@ -55,7 +56,7 @@ export function PagesTab() {
       {sel != null && (
         <div className="cms-editor">
           {sel === "new" ? <PageEditor key="new" page={null} onSaved={(p) => { void load(p.id); }} onClose={() => setSel(null)} />
-            : full ? <PageEditor key={full.id + ":" + full.updatedAt} page={full} onSaved={() => { void load(); }} onDeleted={() => { setSel(null); void load(); }} onClose={() => setSel(null)} /> : <Spinner />}
+            : full ? <PageEditor key={full.id + ":" + full.updatedAt} page={full} onSaved={() => { void load(); }} onDeleted={() => { setSel(null); void load(); }} onClose={() => setSel(null)} /> : <SkeletonDetail title pairs={6} />}
         </div>
       )}
     </div>

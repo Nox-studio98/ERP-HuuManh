@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { ApiError, get, items, post } from "../api";
-import { Banner, Button, DecInput, Input, MoneyInput, Select, Spinner, TextArea, useAsync, useDebounced } from "../components/ui";
+import { Banner, Button, DecInput, Input, MoneyInput, Select, TextArea, useAsync, useDebounced } from "../components/ui";
 import { lineName } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { METHODS, money, unitLabel, uuid } from "../format";
 import { priceOf, type Product } from "./Pos";
+import { SkeletonRows } from "../components/skeleton";
 
 /**
  * G9: Sửa chi tiết hoá đơn POS đã lập. Không sửa chứng từ cũ: hệ thống lập phiếu trả toàn bộ đơn cũ (nhập lại đúng lô) + đơn bán mới đã sửa,
@@ -76,7 +77,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
         </div>
       ))}
       <Input label="Thêm hàng" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã…" />
-      {dq.trim() && (prods.loading ? <Spinner /> : (
+      {dq.trim() && (prods.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm hàng" /> : (
         <div className="ex-results">
           {(prods.data ?? []).length === 0 ? <div className="muted small">Không tìm thấy hàng phù hợp.</div> : (prods.data ?? []).map((p) => (
             <button key={p.id} type="button" className="ex-pick" onClick={() => add(p)}>

@@ -15,7 +15,8 @@ import { usePageMeta } from "../lib/router";
 import { reorder } from "../lib/reorder";
 import { useSite } from "../lib/site";
 import { useAuth } from "../lib/store";
-import { ErrorBox, Img, Loading, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
+import { ErrorBox, Img, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
+import { SkHomePage } from "../kit-skeleton";
 
 type Group = { id: number; name: string };
 
@@ -167,7 +168,7 @@ export function Home() {
   const { data, error, loading, reload } = useAsync(() => api<HomeData>("/home"), []);
   const site = useSite();
   const { me } = useAuth();
-  if (loading) return <Page><Loading fill /></Page>;
+  if (loading) return <SkHomePage />;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   const blocks = data.blocks ?? legacyBlocks(data);
   const cat = blocks.find((b) => b.key === "categories");

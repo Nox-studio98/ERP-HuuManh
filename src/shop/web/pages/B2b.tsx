@@ -19,8 +19,9 @@ import { api, ApiError, errMsg, type Card as ProductData, type OrderView } from 
 import { money, parseDec, todayVN, unitName, uuid } from "../lib/format";
 import { usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
-import { Empty, ErrorBox, Loading, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
+import { Empty, ErrorBox, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
 import { Notice } from "../kit-more";
+import { SkFormPage, SkList } from "../kit-skeleton";
 
 interface Credit { creditLimit: number; balance: number; available: number; overdueAmount: number; overdue: boolean }
 interface B2bAddr { id: number; label: string | null; address: string; isDefault: boolean }
@@ -140,7 +141,7 @@ function QuickOrder() {
             <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 360} />
             <Switch label={`Chỉ hiện dòng đã nhập (${lines.length})`} value={onlyEntered} onChange={setOnlyEntered} />
           </HStack>
-          {!onlyEntered && cat.loading && !cat.data ? <Loading /> : !onlyEntered && cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : rows.length === 0 ? <Empty title={onlyEntered ? "Chưa nhập số lượng mặt hàng nào" : "Không có mặt hàng phù hợp"} /> : (
+          {!onlyEntered && cat.loading && !cat.data ? <SkList rows={6} label="Đang tải bảng hàng" /> : !onlyEntered && cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : rows.length === 0 ? <Empty title={onlyEntered ? "Chưa nhập số lượng mặt hàng nào" : "Không có mặt hàng phù hợp"} /> : (
             <Card padding={0}>
               <Table
                 data={rows as any} idKey="id" density="balanced"
@@ -186,7 +187,7 @@ function QuickOrder() {
 export function B2bPage() {
   usePageMeta("Mua sỉ", "Đặt hàng sỉ rau củ quả cho nhà hàng, quán ăn, cửa hàng — giá sỉ, giao đúng ngày, công nợ cho khách được duyệt.");
   const { me, ready } = useAuth();
-  if (!ready) return <Page><Loading fill /></Page>;
+  if (!ready) return <SkFormPage label="Đang tải trang đặt sỉ" />;
   return (
     <Page width={1000} gap={6}>
       <Heading level={1}>Mua sỉ</Heading>

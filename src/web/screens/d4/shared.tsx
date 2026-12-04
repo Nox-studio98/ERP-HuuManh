@@ -1,8 +1,9 @@
 import "./d4.css";
 import { useMemo, useState, type ReactNode } from "react";
 import { get, items } from "../../api";
-import { Button, Input, Sheet, Spinner, useAsync, useDebounced } from "../../components/ui";
+import { Button, Input, Sheet, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
+import { SkeletonRows } from "../../components/skeleton";
 import { money } from "../../format";
 import { copyToClipboard } from "../../lib/share-text";
 
@@ -54,7 +55,7 @@ export function ProductPicker({ open, onClose, onPick, title = "Chọn sản ph�
     <Sheet open={open} onClose={onClose} title={title}>
       <div className="stack">
         <Input label="Tìm sản phẩm" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        {loading ? <Spinner /> : list.length === 0 ? <div className="muted">Không có sản phẩm phù hợp.</div> : (
+        {loading ? <SkeletonRows rows={4} height={48} label="Đang tìm sản phẩm" /> : list.length === 0 ? <div className="muted">Không có sản phẩm phù hợp.</div> : (
           <div className="stack" style={{ gap: 6 }}>
             {list.map((p) => (
               <button key={p.id} type="button" className="dt-card" onClick={() => { onPick(p); setQ(""); onClose(); }}>
@@ -69,7 +70,7 @@ export function ProductPicker({ open, onClose, onPick, title = "Chọn sản ph�
   );
 }
 
-export const Loading = ({ on }: { on: boolean }) => (on ? <Spinner /> : null);
+export const Loading = ({ on }: { on: boolean }) => (on ? <SkeletonRows rows={4} /> : null);
 export const act = async <T,>(fn: () => Promise<T>, okMsg?: string): Promise<T | undefined> => {
   try { const r = await fn(); if (okMsg) toast(okMsg, "ok"); return r; } catch { return undefined; }
 };

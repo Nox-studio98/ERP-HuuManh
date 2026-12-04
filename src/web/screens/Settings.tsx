@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, get, post, put } from "../api";
-import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../components/ui";
+import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
 import { fmtDateTime, money, num } from "../format";
 import { useCan } from "../store";
+import { SkeletonCardGrid, SkeletonRows } from "../components/skeleton";
 
 type Opt = { value: string; label: string };
 type Item = {
@@ -185,7 +186,7 @@ function Params() {
   const data = d.data;
   const canWrite = !!data?.canWrite && can("settings.manage");
   const all = useMemo(() => data?.groups.flatMap((g) => g.items) ?? [], [data]);
-  if (d.loading && !data) return <Spinner />;
+  if (d.loading && !data) return <SkeletonRows rows={8} cols={2} height={40} label="Đang tải cài đặt" />;
   if (!data) return <Banner tone="danger">Không tải được cài đặt.</Banner>;
   const keys = Object.keys(draft);
   const needle = q.trim().toLowerCase();
@@ -320,7 +321,7 @@ function Periods() {
   const [act, setAct] = useState<{ kind: "lock" | "unlock"; period: string } | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  if (p.loading && !p.data) return <Spinner />;
+  if (p.loading && !p.data) return <SkeletonCardGrid count={6} lines={1} />;
   const cur: string = p.data?.current ?? "";
   const byP = new Map<string, any>((p.data?.items ?? []).map((x: any) => [x.period, x]));
   const periods = [...new Set([...byP.keys(), ...prevPeriods(cur, 12)])].sort().reverse();
@@ -437,7 +438,7 @@ function AuditLog() {
         ))}
         {!rows.length && !loading && <div className="empty">Không có bản ghi nào khớp bộ lọc.</div>}
       </div>
-      {loading && <Spinner />}
+      {loading && <SkeletonRows rows={rows.length ? 2 : 6} height={56} label="Đang tải nhật ký" />}
       {cursor && !loading && <Button variant="ghost" onClick={() => load(true)}>Tải thêm</Button>}
       </SplitLayout>
     </div>
@@ -470,7 +471,7 @@ function ChargeTypes() {
     <div className="stack" data-testid="charge-types">
       <Banner tone="info">Khoản thu thêm thu ngân chọn ở giỏ hàng (nút “+ Thu khác”). Cộng vào tổng hoá đơn, không áp khuyến mãi, voucher, điểm. Số tiền mặc định &gt; 0 thì thu ngân không được sửa; để 0 thì thu ngân tự nhập số tiền. Quản lý được nhập tay khoản khác.</Banner>
       {write && <div><Button onClick={() => open("new")} data-testid="charge-type-new">+ Thêm loại thu khác</Button></div>}
-      {list.loading && !list.data ? <Spinner /> : (
+      {list.loading && !list.data ? <SkeletonCardGrid count={3} lines={1} /> : (
         <div className="card-grid">
           {(list.data ?? []).map((t) => (
             <div className="card flat period-row" key={t.id} data-testid="charge-type-row">

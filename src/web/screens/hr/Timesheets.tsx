@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DetailPanel, ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, SplitLayout } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { navigate } from "../../router";
 import { Confirm, WD_SHORT, dm, hm, periodLabel, shiftPeriod, thisPeriod, wdOf, days10, dmy } from "./kit";
+import { SkeletonTable } from "../../components/skeleton";
 
 export default function Timesheets() {
   const can = useCan();
@@ -43,7 +44,7 @@ export default function Timesheets() {
         { label: "Tăng ca", value: hm(sum((r) => r.totals.overtimeMinutes)) },
         { label: "Ngày thiếu công", value: sum((r) => r.totals.missingDays), tone: sum((r) => r.totals.missingDays) ? "danger" : "ok", sub: `Đi trễ ${sum((r) => r.totals.lateMinutes)} phút` },
       ]} />}
-      {l.loading ? <Spinner /> : !ts || !ts.employees.length ? <EmptyState title="Chưa có dữ liệu công kỳ này" hint="Nhân viên cần có ca hoặc lần chấm công trong tháng." action={<div className="row wrap" style={{ justifyContent: "center" }}><Button variant="soft" onClick={() => setPeriod(shiftPeriod(period, -1))}>Xem tháng trước</Button><Button variant="ghost" onClick={() => navigate("/hr/schedule")}>Xếp lịch ca</Button></div>} /> : (
+      {l.loading ? <SkeletonTable cols={7} rows={8} /> : !ts || !ts.employees.length ? <EmptyState title="Chưa có dữ liệu công kỳ này" hint="Nhân viên cần có ca hoặc lần chấm công trong tháng." action={<div className="row wrap" style={{ justifyContent: "center" }}><Button variant="soft" onClick={() => setPeriod(shiftPeriod(period, -1))}>Xem tháng trước</Button><Button variant="ghost" onClick={() => navigate("/hr/schedule")}>Xếp lịch ca</Button></div>} /> : (
         <SplitLayout open={!!emp} panel={emp ? <DayDrill e={emp} onClose={() => setEmp(null)} /> : null}>
         <DataTable<any> rows={rows} rowKey={(r) => r.employeeId} onRowClick={setEmp} selectedKey={emp?.employeeId} rowClass={(r) => (r.totals.missingDays ? "bad" : "")}
           cols={[

@@ -11,9 +11,10 @@ import { api, type Card, type Home } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { useSite } from "../lib/site";
-import { s, Crumbs, Empty, ErrorBox, Loading, Page, ProductCard, useAsync, useMobile } from "../kit";
+import { s, Crumbs, Empty, ErrorBox, Page, ProductCard, useAsync, useMobile } from "../kit";
 import { Notice } from "../kit-more";
 import { Field } from "../kit-field";
+import { SkProductGrid } from "../kit-skeleton";
 
 const FilterSheet = lazy(() => import("./FilterSheet"));
 
@@ -164,7 +165,7 @@ export function Catalog() {
   const grid = (
     <VStack gap={5}>
       {toolbar}
-      {state.loading ? <Loading /> : state.error && !items.length ? <ErrorBox error={state.error} onRetry={() => setTick((t) => t + 1)} /> : shown.length === 0 ? (
+      {state.loading ? <SkProductGrid count={6} columns={{ minWidth: mobile ? 150 : 230, max: 3 }} /> : state.error && !items.length ? <ErrorBox error={state.error} onRetry={() => setTick((t) => t + 1)} /> : shown.length === 0 ? (
         <Empty title={q ? `Không tìm thấy “${q}”` : "Chưa có sản phẩm phù hợp"} actions={<Button label="Xem tất cả" href="/san-pham" onClick={clearAll} />}>Thử từ khoá khác, bỏ bớt bộ lọc hoặc xem tất cả sản phẩm.</Empty>
       ) : (
         <>

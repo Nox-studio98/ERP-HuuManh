@@ -29,6 +29,7 @@ import { selectAllOnFocus } from "../../components/ui";
 import { loadCatalog, type Prod } from "../d4/shared";
 import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
+import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 
@@ -40,7 +41,7 @@ function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy
   const [err, setErr] = useState(false);
   useEffect(() => { get(`/purchase-receipts/${r.id}`).then(setD).catch(() => setErr(true)); }, [r.id]);
   if (err) return <VStack padding={3}><Banner status="error" title="Không tải được chi tiết phiếu" /></VStack>;
-  if (!d) return <VStack padding={3}><Note>Đang tải chi tiết…</Note></VStack>;
+  if (!d) return <VStack padding={3}><SkeletonDetail title pairs={6} /></VStack>;
   const bill = d.bill;
   const cost = can("prices.view_cost");
   return (
@@ -436,7 +437,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
       <HStack gap={2} padding={2} vAlign="center"><StackItem size="fill"><TabList value={String(active)} onChange={(v) => { if (v === "new") onNewTab(); else onSelectTab(Number(v)); }} size="sm">
         {tabs.map((t) => <Tab key={t.key} value={String(t.key)} label={t.key === active && docId ? `${t.label}` : t.label} />)}<Tab value="new" label="+" />
       </TabList></StackItem></HStack>
-      {loading ? <VStack padding={4}><Note>Đang tải phiếu…</Note></VStack> : (
+      {loading ? <VStack padding={4}><SkeletonRows rows={6} height={36} label="Đang tải phiếu" /></VStack> : (
         <StackItem size="fill"><Layout height="fill" padding={0}
           content={<LayoutContent padding={3} label="Dòng hàng">
             {err ? <Banner status="error" title="Chưa lưu được phiếu" description={err} /> : null}

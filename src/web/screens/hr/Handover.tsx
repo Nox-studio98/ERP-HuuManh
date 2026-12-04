@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { get, post } from "../../api";
-import { Badge, Banner, Button, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { ROLES } from "../../format";
+import { SkeletonRows } from "../../components/skeleton";
 
 /**
  * EC-39: màn chuyển việc đang làm cho người khác (khi nhân viên nghỉ việc / khoá tài khoản).
@@ -37,7 +38,7 @@ export default function Handover({ userId, employeeId, onClose, onDone }: { user
     <Sheet open portal wide onClose={onClose} title={`Chuyển việc đang làm${data?.name ? ` của ${data.name}` : ""}`}
       footer={<div className="row"><Button variant="ghost" onClick={onClose}>Đóng</Button><Button className="grow" loading={busy} disabled={!chosen.length || !reason.trim()} onClick={submit} data-testid="handover-submit">Chuyển {chosen.length ? `${chosen.length} nhóm việc` : "việc"}</Button></div>}>
       <div className="stack" data-testid="handover">
-        {d.loading && <Spinner />}
+        {d.loading && <SkeletonRows rows={4} height={44} />}
         {data && (
           <>
             {data.openShifts > 0 && <Banner tone="danger">Còn <b>{data.openShifts}</b> ca bán hàng đang mở. Ca POS không chuyển được — hãy chốt ca (quản lý đóng thay) trước khi cho nghỉ việc / khoá.</Banner>}

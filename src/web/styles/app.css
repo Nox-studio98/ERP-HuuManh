@@ -1310,3 +1310,17 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 
 /* Điện thoại: nút ≡ mở điều hướng nằm bên trái (trước logo), cùng phía với ngăn kéo (side="start" trong App.tsx) và với nút ≡ của màn Bán hàng. */
 .astryx-app-shell-header [aria-label="Điều hướng di động"] > button[aria-label="Mở điều hướng"] { order: -1; margin-inline-end: var(--spacing-1); }
+
+/* ---------- Khung xương khi tải (components/skeleton.tsx, docs/UI-KIT.md "Trạng thái tải") ---------- */
+/* Giảm chuyển động: Astryx đã tắt nhịp nháy (animation-name: none) nhưng để khối ở độ mờ .25, quá nhạt → nâng lên. */
+@media (prefers-reduced-motion: reduce) { .astryx-skeleton { opacity: .6 !important; } }
+.sk-kpi .l, .sk-kpi .v { display: flex; align-items: center; }
+.sk-kpi .l { min-height: 1.2em; } .sk-kpi .v { min-height: 1.6em; }
+.sk-table .dt-table td { height: 45px; }
+.sk-card-m { pointer-events: none; }
+@media (max-width: 767px) { .sk-row .sk-col-extra { display: none; } }
+/* Thanh tải lại mảnh nằm đè lên mép trên của bảng/khối, không đẩy nội dung (không nhảy bố cục). */
+.dt-wrap, .dt-cards, .sk-host, .rpt-main { position: relative; }
+/* Nằm ngoài luồng (absolute) nên không chiếm khoảng `gap` của .stack; khối cha cần `.sk-host` (position: relative). */
+.sk-bar { position: absolute; inset-inline: 0; top: 0; z-index: 6; pointer-events: none; }
+.sk-line { display: inline-flex; vertical-align: middle; max-width: 100%; }

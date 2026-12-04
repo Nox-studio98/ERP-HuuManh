@@ -27,9 +27,10 @@ import { navigate, usePageMeta } from "../lib/router";
 import { announce, cartActions, prefs, ss, unitPriceOf, useAuth, useCart } from "../lib/store";
 import { useTurnstile } from "../lib/turnstile";
 import { brandName, useSite } from "../lib/site";
-import { Crumbs, Empty, Img, Loading, MoneyRow, Page, s, useMobile } from "../kit";
+import { Crumbs, Empty, Img, MoneyRow, Page, s, useMobile } from "../kit";
 import { Notice } from "../kit-more";
 import { DiscountRows, VoucherBox, useVoucher, voucherReason, voucherStore } from "../lib/voucher";
+import { SkFormPage, SkList } from "../kit-skeleton";
 
 const PAY = [
   { v: "cod", t: "Thanh toán khi nhận hàng (COD)", d: "Trả tiền mặt cho nhân viên giao hàng." },
@@ -121,7 +122,7 @@ export function CheckoutPage() {
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
   const hasWeight = cart.some((c) => c.sellByWeight);
 
-  if (!ready) return <Page><Loading fill /></Page>;
+  if (!ready) return <SkFormPage label="Đang tải trang thanh toán" />;
   if (!cart.length)
     return <Page><Empty title="Giỏ hàng đang trống" actions={<Button label="Xem sản phẩm" variant="primary" href="/san-pham" />} /></Page>;
 
@@ -251,7 +252,7 @@ export function CheckoutPage() {
             </Step>
 
             <Step n={2} title="Ngày và giờ giao">
-              {!district ? <Text color="secondary">Chọn quận/huyện để xem các khung giờ giao.</Text> : dl.loading && !dl.slots.length ? <Loading /> : (
+              {!district ? <Text color="secondary">Chọn quận/huyện để xem các khung giờ giao.</Text> : dl.loading && !dl.slots.length ? <SkList rows={2} label="Đang tải khung giờ giao" /> : (
                 <VStack gap={4}>
                   <ToggleButtonGroup label="Chọn ngày giao" value={date} onChange={(v) => v && setDate(v)}>
                     {dates.map((d) => {

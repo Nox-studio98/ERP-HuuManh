@@ -22,9 +22,10 @@ import { fmtDateTime, money, num } from "../lib/format";
 import { match, navigate, usePageMeta } from "../lib/router";
 import { announce, LOGGED_FLAG, ls, useAuth } from "../lib/store";
 import { reorder } from "../lib/reorder";
-import { Crumbs, Empty, ErrorBox, Loading, Page, s, useAsync, useMobile } from "../kit";
+import { Crumbs, Empty, ErrorBox, Page, s, useAsync, useMobile } from "../kit";
 import { Notice } from "../kit-more";
 import { MyOrderPage } from "./Track";
+import { SkList, SkListPage } from "../kit-skeleton";
 
 const STATUS_BADGE: Record<string, "success" | "warning" | "error" | "info" | "neutral"> = { completed: "success", cancelled: "neutral", returned: "neutral", delivery_failed: "error", awaiting_payment: "warning", shipping: "info" };
 
@@ -35,7 +36,7 @@ function Orders() {
   const { data, error, loading, reload } = useAsync(() => api<OrderView[]>("/me/orders"), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  if (loading) return <Loading />;
+  if (loading) return <SkList rows={4} label="Đang tải đơn hàng" />;
   if (error || !data) return <ErrorBox error={error} onRetry={reload} />;
   if (!data.length) return <Empty title="Bạn chưa có đơn hàng nào" actions={<Button label="Bắt đầu mua sắm" variant="primary" href="/san-pham" />}>Đơn hàng của bạn sẽ hiện ở đây.</Empty>;
   const open = data.filter((o) => !["completed", "cancelled", "returned"].includes(o.status)).length;
@@ -131,7 +132,7 @@ function Addresses() {
   const { data, error, loading, reload } = useAsync(() => api<{ items: Address[] }>("/me/addresses"), []);
   const [edit, setEdit] = useState<Address | "new" | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  if (loading) return <Loading />;
+  if (loading) return <SkList rows={3} label="Đang tải sổ địa chỉ" />;
   if (error || !data) return <ErrorBox error={error} onRetry={reload} />;
   const del = async (a: Address) => {
     setErr(null);
@@ -183,7 +184,7 @@ function Points({ me }: { me: Me }) {
       </Grid>
       <VStack gap={3}>
         <Heading level={3}>Lịch sử điểm</Heading>
-        {hist.loading && !hist.data ? <Loading /> : hist.error || !hist.data ? <ErrorBox error={hist.error} onRetry={hist.reload} /> : !hist.data.items.length ? <Text color="secondary">Chưa có giao dịch điểm nào.</Text> : (
+        {hist.loading && !hist.data ? <SkList rows={4} label="Đang tải lịch sử điểm" /> : hist.error || !hist.data ? <ErrorBox error={hist.error} onRetry={hist.reload} /> : !hist.data.items.length ? <Text color="secondary">Chưa có giao dịch điểm nào.</Text> : (
           <Card padding={0}>
             <VStack gap={0} data-testid="points-history">
               {hist.data.items.map((r, i) => (
@@ -306,7 +307,7 @@ export function AccountPage({ path }: { path: string }) {
   const { me, ready } = useAuth();
   usePageMeta("Tài khoản");
   useEffect(() => { if (ready && !me) navigate(`/dang-nhap?next=${encodeURIComponent(path)}`, true); }, [ready, me, path]);
-  if (!ready || !me) return <Page><Loading fill /></Page>;
+  if (!ready || !me) return <SkListPage label="Đang tải tài khoản" />;
   const m = match("/tai-khoan/don-hang/:code", path);
   const tab = path.startsWith("/tai-khoan/don-hang") ? "orders" : path.startsWith("/tai-khoan/dia-chi") ? "addr" : path.startsWith("/tai-khoan/diem") ? "points" : "profile";
   return (

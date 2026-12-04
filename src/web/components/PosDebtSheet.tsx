@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ApiError, get, items, post } from "../api";
-import { Badge, Banner, Button, EmptyState, Input, MoneyInput, Segmented, Sheet, Spinner, useAsync, useDebounced } from "./ui";
+import { Badge, Banner, Button, EmptyState, Input, MoneyInput, Segmented, Sheet, useAsync, useDebounced } from "./ui";
 import { QrImage } from "./QrImage";
 import { toast } from "./toast";
 import { fmtDate, money, uuid } from "../format";
 import { useCan } from "../store";
+import { SkeletonDetail, SkeletonRows } from "./skeleton";
 
 type Cust = { id: number; name: string; phone?: string | null; code?: string };
 
@@ -30,7 +31,7 @@ function Pick({ onPick }: { onPick: (c: Cust) => void }) {
     <div className="stack">
       <Input label="Tên, mã hoặc số điện thoại khách" type="search" autoFocus data-testid="debt-search" value={q} onChange={(e) => setQ(e.target.value)} />
       {res.data?.denied && <Banner tone="info">Tài khoản này không có quyền tra cứu khách — nhờ quản lý thu nợ.</Banner>}
-      {res.loading ? <Spinner /> : res.data?.list.map((c) => (
+      {res.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm khách" /> : res.data?.list.map((c) => (
         <button key={c.id} className="dt-card" data-testid="debt-pick" onClick={() => onPick({ id: c.id, name: c.name, phone: c.phone, code: c.code })}>
           <div className="ttl">{c.name}</div><div className="small muted">{c.code}{c.phone ? " · " + c.phone : ""}</div>
         </button>
@@ -52,7 +53,7 @@ function DebtBody({ cust, onBack }: { cust: Cust; onBack: () => void }) {
   const [done, setDone] = useState<{ code: string; amount: number } | null>(null);
   const [qr, setQr] = useState<any>(null);
   const data = d.data;
-  if (d.loading || !data) return <Spinner />;
+  if (d.loading || !data) return <SkeletonDetail pairs={5} />;
   const invoices: any[] = data.invoices;
   const target = sel ? invoices.find((i) => i.id === sel) : null;
   const cap = target ? target.outstanding : data.outstanding;

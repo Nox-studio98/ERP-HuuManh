@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { get, items } from "../api";
-import { Badge, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../components/ui";
+import { Badge, Button, Card, DataTable, EmptyState, useAsync } from "../components/ui";
 import { DateRangeFilter, KpiRow, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, SearchInput, rangeOf, useWide, type DateRange } from "../components/list";
 import { ExportButton } from "../components/list";
 import { BarChart } from "../components/charts";
 import { CHANNELS, downloadHref, fmtDay, money, qtyText, todayVN } from "../format";
+import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
 export default function Reports() {
   const [tab, setTab] = useState<"pnl" | "inv">("pnl");
@@ -39,7 +40,8 @@ function Pnl({ kind }: { kind: ReactNode }) {
         <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
         <ReportSec title="Nhóm theo"><ReportTabs label="Nhóm theo" value={by} onChange={setBy} options={[{ v: "day", label: "Theo ngày" }, { v: "channel", label: "Theo kênh" }, { v: "group", label: "Theo nhóm hàng" }]} /></ReportSec>
       </>}>
-      {r.loading ? <Spinner /> : (
+      {r.loading && !!r.data && <LoadingBar />}
+      {r.loading && !r.data ? <SkeletonPage header={false} chart kpis={4} rows={6} /> : (
         <>
           <KpiRow items={[
             { label: "Doanh thu", value: money(rev) },
@@ -101,13 +103,13 @@ function Inv({ kind }: { kind: ReactNode }) {
         <ReportSec title="Thời điểm"><label className="field"><span className="lbl">Tính đến ngày</span><input className="input" type="date" value={asOf} max={todayVN()} onChange={(e) => e.target.value && setAsOf(e.target.value)} /></label></ReportSec>
         <ReportSec title="Tìm hàng"><SearchInput value={q} onSearch={setQ} placeholder="Tên hàng…" label="Tìm hàng" /></ReportSec>
       </>}>
-      {!r.loading && <KpiRow items={[
+      {<KpiRow loading={r.loading} items={[
         { label: "Mặt hàng", value: all.length },
         { label: "Còn tồn", value: all.filter((x) => x.onHandMilli > 0).length, tone: "ok" },
         { label: "Hết hàng", value: all.filter((x) => !(x.onHandMilli > 0)).length, tone: all.some((x) => !(x.onHandMilli > 0)) ? "warn" : undefined },
         ...(hasVal ? [{ label: "Giá trị tồn", value: money(all.reduce((a, x) => a + (x.stockValue ?? 0), 0)) }] : [{ label: "Hao hụt (kỳ)", value: all.filter((x) => x.wasteMilli > 0).length, sub: "mặt hàng" }]),
       ]} />}
-      {r.loading ? <Spinner /> : <DataTable rows={rows} rowKey={(x) => x.productId} pageSize={50} emptyState={<EmptyState title={q ? "Không có hàng nào khớp" : "Chưa có dữ liệu tồn kho"} action={q ? <Button variant="soft" onClick={() => setQ("")}>Xoá lọc</Button> : undefined} />} cols={[
+      {<DataTable loading={r.loading} rows={rows} rowKey={(x) => x.productId} pageSize={50} emptyState={<EmptyState title={q ? "Không có hàng nào khớp" : "Chưa có dữ liệu tồn kho"} action={q ? <Button variant="soft" onClick={() => setQ("")}>Xoá lọc</Button> : undefined} />} cols={[
         { key: "n", label: "Hàng", title: true, sort: (x) => x.name, render: (x) => <b>{x.name}</b> },
         { key: "o", label: "Tồn đầu", num: true, sort: (x) => x.openingMilli, hideBelow: 1280, render: (x) => qtyText(x.openingMilli, x.baseUnit) },
         { key: "i", label: "Nhập", num: true, sort: (x) => x.inMilli, render: (x) => qtyText(x.inMilli, x.baseUnit) },

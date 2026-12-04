@@ -15,8 +15,9 @@ import { fmtDateTime } from "../../lib/format";
 import { nccApi, useNcc } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
 import { announce } from "../../lib/store";
-import { ErrorBox, Loading, useAsync, useMobile } from "../../kit";
+import { ErrorBox, useAsync, useMobile } from "../../kit";
 import { Notice } from "../../kit-more";
+import { SkList } from "../../kit-skeleton";
 
 interface U { id: number; fullName: string; email: string; phone: string | null; status: "invited" | "active" | "locked"; lastLoginAt: string | null; isMe: boolean }
 const U_LABEL = { invited: "Chưa đặt mật khẩu", active: "Đang hoạt động", locked: "Tạm khoá" };
@@ -43,7 +44,7 @@ export function NccAccountPage() {
       setOk(true); setCur(""); setPw(""); setPw2(""); announce("Đã đổi mật khẩu");
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
-  if (!me) return <Loading />;
+  if (!me) return <SkList rows={3} label="Đang tải tài khoản" />;
   return (
     <VStack gap={5}>
       <VStack gap={1}><Heading level={1}>Tài khoản</Heading><Text color="secondary">Thông tin đăng nhập và người dùng của {me.supplier.name}.</Text></VStack>
@@ -76,7 +77,7 @@ export function NccAccountPage() {
         <Card padding={5}>
           <VStack gap={4}>
             <VStack gap={1}><Heading level={3}>Người dùng của nhà cung cấp</Heading><Text type="supporting" size="sm" color="secondary">Chỉ xem. Muốn thêm hoặc khoá người dùng, vui lòng liên hệ cửa hàng.</Text></VStack>
-            {users.loading && !users.data ? <Loading /> : users.error || !users.data ? <ErrorBox error={users.error} onRetry={users.reload} /> : (
+            {users.loading && !users.data ? <SkList rows={3} label="Đang tải người dùng" /> : users.error || !users.data ? <ErrorBox error={users.error} onRetry={users.reload} /> : (
               <VStack gap={3}>
                 {users.data.items.map((u, i) => (
                   <VStack key={u.id} gap={3}>

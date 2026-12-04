@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { get, items, post, del } from "../../api";
-import { Badge, Banner, Button, DataTable, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, DataTable, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { fmtDateTime } from "../../format";
 import { useCan } from "../../store";
 import { Decide } from "./Attendance";
 import { Confirm, WD_SHORT, addDaysS, dm, dmy, hm, mondayOf, moneyFmt, vnTime, wdOf } from "./kit";
 import { METHOD_LABEL, STATUS, type BoardCellT, type BoardResp, type BoardShift, type CellDetail, type CellIncident, type IncidentType, type ManualType } from "./board-types";
+import { SkeletonRows } from "../../components/skeleton";
 
 const hhmm = (iso?: string | null) => { const t = vnTime(iso); return t === "—" ? "" : t; };
 const WD_FULL = ["Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy", "Chủ nhật"];
@@ -130,8 +131,8 @@ export function CellSheet({ cell, board, canWrite, onClose, onChanged }: { cell:
               </div>
             </div>
           )}
-          {tab === "hist" && (d.loading ? <Spinner /> : <History d={d.data} ro={ro} onChanged={changed} />)}
-          {(tab === "penalty" || tab === "bonus") && (d.loading ? <Spinner /> : <Incidents kind={tab} cell={cell} d={d.data} ro={ro} onChanged={changed} />)}
+          {tab === "hist" && (d.loading ? <SkeletonRows rows={4} height={44} /> : <History d={d.data} ro={ro} onChanged={changed} />)}
+          {(tab === "penalty" || tab === "bonus") && (d.loading ? <SkeletonRows rows={3} height={44} /> : <Incidents kind={tab} cell={cell} d={d.data} ro={ro} onChanged={changed} />)}
         </div>
       </Sheet>
       {dlg === "cancel" && (
@@ -317,7 +318,7 @@ export function AddToShiftSheet({ shift, date, taken, onClose, onDone }: { shift
       }}>Thêm {sel.size || ""} nhân viên vào ca</Button>}>
       <div className="stack">
         <div className="muted small">{dayLabel(date)} · {shift.startTime} – {shift.endTime}</div>
-        {emps.loading ? <Spinner /> : <EmployeePicker emps={emps.data ?? []} sel={sel} setSel={setSel} hide={taken} />}
+        {emps.loading ? <SkeletonRows rows={6} height={40} label="Đang tải nhân viên" /> : <EmployeePicker emps={emps.data ?? []} sel={sel} setSel={setSel} hide={taken} />}
       </div>
     </Sheet>
   );
@@ -360,7 +361,7 @@ export function ScheduleSheet({ anchor, onClose, onDone }: { anchor: string; onC
     <Sheet open onClose={onClose} wide title="Xếp lịch làm việc" footer={
       <Button block loading={busy} disabled={!total || !tplId || total > 3000} onClick={submit}>Xếp {total ? `${total} ca` : "lịch"}</Button>}>
       <div className="stack" data-testid="schedule-sheet">
-        {tpls.loading || emps.loading ? <Spinner /> : (tpls.data ?? []).length === 0 ? <Banner tone="info">Chưa có mẫu ca nào đang dùng. Hãy thêm mẫu ca trước.</Banner> : (
+        {tpls.loading || emps.loading ? <SkeletonRows rows={6} height={40} /> : (tpls.data ?? []).length === 0 ? <Banner tone="info">Chưa có mẫu ca nào đang dùng. Hãy thêm mẫu ca trước.</Banner> : (
           <>
             <Select label="Ca làm việc" value={tplId} onChange={(e) => setTpl(Number(e.target.value))}>{tpls.data!.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.startTime}–{t.endTime})</option>)}</Select>
             <div className="stack" style={{ gap: 6 }}>

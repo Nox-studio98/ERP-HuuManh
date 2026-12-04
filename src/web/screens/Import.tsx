@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ApiError, api, get } from "../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Segmented, useAsync } from "../components/ui";
 import { KpiRow, PageHeader } from "../components/list";
 import { toast } from "../components/toast";
 import { downloadHref } from "../format";
@@ -9,6 +9,7 @@ import { useCan } from "../store";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { Text as AxText } from "@astryxdesign/core/Text";
 import { VStack as AxVStack } from "@astryxdesign/core/Stack";
+import { SkeletonText } from "../components/skeleton";
 
 const OVERWRITE_COLS: [string, string][] = [["name", "Tên hàng"], ["group", "Nhóm hàng"], ["byWeight", "Bán theo cân"], ["barcode", "Mã vạch"], ["origin", "Xuất xứ"], ["shelfLife", "Hạn dùng"], ["minStock", "Tồn tối thiểu"], ["price", "Giá bán chung"]];
 
@@ -101,7 +102,7 @@ function Importer({ kind }: { kind: Kind }) {
               <a className="btn soft" href={downloadHref(`/imports/${kind}/template.xlsx`)} download data-testid="imp-template-xlsx">Tải mẫu Excel (.xlsx)</a>
               <a className="btn ghost" href={downloadHref(`/imports/${kind}/template.csv`)} download>Tải mẫu CSV</a>
             </div>
-            {guide.loading ? <Spinner /> : (
+            {guide.loading ? <SkeletonText lines={4} label="Đang tải hướng dẫn" /> : (
               <details className="imp-cols" open={!pv && !done}>
                 <summary>Các cột trong file ({guide.data?.columns?.length})</summary>
                 <ul>

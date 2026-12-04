@@ -13,6 +13,7 @@ import { useDebounced } from "../../../components/ui";
 import { money, unitLabel } from "../../../format";
 import { FormDialog, HStack, Kpi, VStack } from "../../donsi/kit";
 import { CREDIT_REASON, type ProductLite } from "../kit";
+import { SkeletonRows } from "../../../components/skeleton";
 
 /** Hộp thoại chọn hàng hoá (tìm theo tên/mã). `open` false thì không dựng. */
 export function ProductPickDialog({ open, onClose, onPick, title = "Chọn hàng hoá" }: { open: boolean; onClose: () => void; onPick: (p: ProductLite) => void; title?: string }) {
@@ -30,7 +31,7 @@ export function ProductPickDialog({ open, onClose, onPick, title = "Chọn hàng
     <FormDialog title={title} onClose={onClose} width={520} footer={<HStack justify="end"><Button label="Đóng" variant="ghost" onClick={onClose} /></HStack>}>
       <VStack gap={2}>
         <TextInput label="Tìm hàng" startIcon="search" hasClear value={q} onChange={setQ} placeholder="Tên hoặc mã hàng…" hasAutoFocus />
-        {rows === null ? <Text type="supporting">Đang tải…</Text> : rows.map((p) => (
+        {rows === null ? <SkeletonRows rows={4} height={44} /> : rows.map((p) => (
           <Button key={p.id} label={`Chọn ${p.name}`} variant="secondary" width="100%" onClick={() => { onPick(p); onClose(); }}>
             <VStack gap={0} align="start">
               <Text weight="semibold">{p.name}{p.sku ? ` · ${p.sku}` : ""}</Text>

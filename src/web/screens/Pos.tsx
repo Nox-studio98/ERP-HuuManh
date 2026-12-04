@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, items, post } from "../api";
-import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, Spinner, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
+import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
 import { Receipt } from "../components/Receipt";
 import { toast } from "../components/toast";
@@ -30,6 +30,7 @@ import { PosDebtSheet } from "../components/PosDebtSheet";
 import { PosQuickReturnSheet } from "../components/PosQuickReturnSheet";
 import { useAuth, useCan } from "../store";
 import { reasonText } from "./d4/voucher-text";
+import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../components/skeleton";
 
 export type Unit = { unit: string; factorMilli: number; barcode?: string };
 export type Product = { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean | number; barcode?: string; units?: Unit[]; availableMilli?: number; price?: number | { unitPrice: number } | null; avgCost?: number; [k: string]: any };
@@ -69,7 +70,7 @@ export default function Pos() {
     try { const r = await get("/shifts/current", undefined, { silent: true }); return r?.shift ?? r?.id ? (r.shift ?? r) : null; }
     catch (e) { if (e instanceof ApiError && (e.status === 404 || e.code === "not_found")) return null; throw e; }
   }, []);
-  if (shift.loading) return <Spinner />;
+  if (shift.loading) return <SkeletonTiles count={12} label="Đang tải ca bán hàng" />;
   if (shift.err) return <Banner tone="danger">Không tải được thông tin ca. <Button size="sm" variant="ghost" onClick={shift.reload}>Thử lại</Button></Banner>;
   const s = shift.data;
   if (!s || s.status === "closed") return <OpenShift onOpened={shift.reload} allowed={can("pos.shift")} />;
@@ -106,7 +107,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
         </Card>
         <div className="stack">
           <Card title="Ca gần nhất của bạn">
-            {last.loading ? <Spinner /> : !l ? <div className="muted">Chưa có ca nào đã chốt. Ca đầu tiên sẽ hiện tổng kết ở đây.</div> : (
+            {last.loading ? <SkeletonCard bare lines={3} /> : !l ? <div className="muted">Chưa có ca nào đã chốt. Ca đầu tiên sẽ hiện tổng kết ở đây.</div> : (
               <div className="stack">
                 <div className="muted small">Ca #{l.id} · {fmtDateTime(l.openedAt)} → {fmtTime(l.closedAt)}</div>
                 <div className="grid2">
@@ -559,7 +560,7 @@ function Sell({ shift }: { shift: any }) {
           </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
-        {prods.loading ? <Spinner /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
+        {prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
           <>
           <div className={"pgrid" + (pview === "grid" ? " photos" : "")} data-testid={pview === "grid" ? "pos-photo-grid" : undefined}>
             {prods.data.map((p) => (
@@ -717,7 +718,7 @@ function ChargesSheet({ charges, onChange, onClose }: { charges: Charge[]; onCha
             ))}
           </div>
         )}
-        {types.loading ? <Spinner /> : !!types.data?.some((t) => manual || t.defaultAmount > 0) && (
+        {types.loading ? <SkeletonRows rows={1} height={32} /> : !!types.data?.some((t) => manual || t.defaultAmount > 0) && (
           <div className="stack" style={{ gap: 8 }}>
             <div className="chips" role="group" aria-label="Loại thu khác">
               {types.data.filter((t) => manual || t.defaultAmount > 0).map((t) => <button key={t.id} className="chip" data-testid="pos-charge-type" aria-pressed={typeId === t.id} onClick={() => pickType(t)}>{t.name}{t.defaultAmount > 0 ? ` · ${money(t.defaultAmount)}` : ""}</button>)}
@@ -778,7 +779,7 @@ function CustomerSheet({ onClose, onPick }: { onClose: () => void; onPick: (c: C
       <div className="stack">
         <Input label="Tên, mã hoặc số điện thoại" type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} />
         {res.data?.denied && <div className="banner">Tài khoản này không có quyền tra cứu khách — nhờ quản lý gắn khách.</div>}
-        {res.loading ? <Spinner /> : res.data?.list.map((c) => <button key={c.id} className="dt-card" onClick={() => onPick({ id: c.id, name: c.name, phone: c.phone })}><div className="ttl">{c.name}</div><div className="small muted">{c.code}{c.phone ? " · " + c.phone : ""}</div></button>)}
+        {res.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm khách" /> : res.data?.list.map((c) => <button key={c.id} className="dt-card" onClick={() => onPick({ id: c.id, name: c.name, phone: c.phone })}><div className="ttl">{c.name}</div><div className="small muted">{c.code}{c.phone ? " · " + c.phone : ""}</div></button>)}
         {!res.loading && dq.trim().length >= 2 && !res.data?.denied && !res.data?.list.length && <div className="muted">Không tìm thấy khách.</div>}
         <Button variant="ghost" data-testid="pos-quick-customer" onClick={() => setQuick(true)}>+ Khách mới</Button>
         <QuickAddDialog isOpen={quick} setOpen={setQuick} seed={q} initialTab="khach" onCustomer={onPick} onProduct={() => {}} />

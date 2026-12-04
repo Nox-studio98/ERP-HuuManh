@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, put } from "../../api";
-import { Badge, Button, Card, EmptyState, Input, Sheet, Spinner, useDebounced } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Input, Sheet, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { navigate } from "../../router";
 import { DirtyBar, Handle, MoveButtons, Section, Switch, move, useDragSort } from "./cms-kit";
 import { Img } from "./kit";
+import { SkeletonPage, SkeletonRows } from "../../components/skeleton";
 
 type Block = { key: string; enabled: boolean; config: any };
 type Prod = { id: number; name: string; sku?: string; price: number | null; imageUrl: string | null; online?: boolean };
@@ -47,7 +48,7 @@ export function HomeTab({ go }: { go: (tab: "banners" | "posts" | "products") =>
   const dnd = useDragSort((f, t) => setBlocks((b) => move(b, f, t)));
   const mdnd = useDragSort((f, t) => setMenu((m) => move(m, f, t)));
   const ddnd = useDragSort((f, t) => setBlocks((bs) => bs.map((b) => (b.key === "deals" ? { ...b, config: { ...b.config, productIds: move<number>(b.config.productIds ?? [], f, t) } } : b))));
-  if (!home) return <Spinner />;
+  if (!home) return <SkeletonPage header={false} kpis={0} chart rows={4} cols={3} />;
 
   const upd = (key: string, patch: Partial<Block>) => setBlocks((bs) => bs.map((b) => (b.key === key ? { ...b, ...patch } : b)));
   const cfg = (key: string) => blocks.find((b) => b.key === key)!.config;
@@ -216,7 +217,7 @@ function DealPicker({ have, room, onAdd, onClose }: { have: number[]; room: numb
       footer={<div className="row between wrap" style={{ width: "100%" }}><span><b>Đã chọn {sel.size}</b><span className="muted small"> · còn {room - sel.size} chỗ trong khối</span></span><span className="row"><Button variant="ghost" onClick={onClose}>Huỷ</Button><Button disabled={!sel.size} onClick={() => onAdd([...sel.values()])} data-testid="deal-confirm">Thêm {sel.size} sản phẩm</Button></span></div>}>
       <div className="stack">
         <Input label="Tìm sản phẩm đang bán online" placeholder="Tên hoặc mã hàng…" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
-        {rows === null ? <Spinner /> : !rows.length ? <div className="hint">Không có sản phẩm phù hợp. Chỉ sản phẩm đã bật “Bán online” mới chọn được.</div> : (
+        {rows === null ? <SkeletonRows rows={4} height={48} /> : !rows.length ? <div className="hint">Không có sản phẩm phù hợp. Chỉ sản phẩm đã bật “Bán online” mới chọn được.</div> : (
           <div className="cms-pick" role="listbox" aria-multiselectable="true" aria-label="Sản phẩm bán online">
             {rows.map((p) => {
               const added = have.includes(p.id), on = sel.has(p.id);

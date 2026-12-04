@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput } from "../../components/list";
 import { toast } from "../../components/toast";
 import { fmtDateTime } from "../../format";
 import { useCan } from "../../store";
 import { ProductPicker, unitLabelSafe, type ProductLite } from "./kit";
+import { SkeletonCard } from "../../components/skeleton";
 
 const JOB_TYPE: Record<string, string> = { "einvoice.issue": "Phát hành HĐĐT", "einvoice.adjust": "HĐĐT điều chỉnh", "einvoice.cancel": "Huỷ HĐĐT", "debt.remind": "Nhắc nợ", "notify.order_status": "Thông báo trạng thái đơn", "notify.staff_new_order": "Báo nhân viên có đơn mới", "notify.email": "Gửi email", "notify.managers": "Thông báo quản lý", "notify.approval": "Thông báo duyệt" };
 const REF_TYPE: Record<string, string> = { order: "Đơn hàng", invoice: "Hoá đơn", b2b_order: "Đơn sỉ", customer: "Khách hàng", approval: "Yêu cầu duyệt" };
@@ -42,8 +43,8 @@ function Jobs() {
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={Object.entries(JOB_ST).map(([v, label]) => ({ v, label }))} />
         <span style={{ marginLeft: "auto" }} className="row"><ExportButton filename="tac-vu-nen" rows={rows} columns={[{ label: "#", value: (x) => x.id }, { label: "Loại", value: (x) => JOB_TYPE[x.type] ?? x.type }, { label: "Đối tượng", value: (x) => (x.refType ? refText(x) : "") }, { label: "Trạng thái", value: (x) => JOB_ST[x.status] ?? x.status }, { label: "Lần thử", value: (x) => x.attempts }, { label: "Lỗi", value: (x) => x.lastError }]} /><Button variant="ghost" size="sm" onClick={j.reload}>Làm mới</Button></span>
       </FilterBar>
-      {!j.loading && <KpiRow items={[{ label: "Tác vụ", value: all.length }, { label: "Đang chờ / chạy", value: n(["queued", "running"]), tone: "info" }, { label: "Hoàn tất", value: n(["done"]), tone: "ok" }, { label: "Lỗi / dừng", value: n(["failed", "dead"]), tone: n(["failed", "dead"]) ? "danger" : undefined, onClick: () => setStatus("failed") }]} />}
-      {j.loading ? <Spinner /> : <DataTable rows={rows} rowKey={(x) => x.id} pageSize={50} defaultSort={{ key: "i", dir: "desc" }} emptyState={<EmptyState title="Không có tác vụ nào" hint="Tác vụ nền (phát hành HĐĐT, nhắc nợ…) sẽ hiện ở đây." action={status || q ? <Button variant="soft" onClick={() => { setStatus(""); setQ(""); }}>Xoá lọc</Button> : undefined} />} cols={[
+      {<KpiRow loading={j.loading} items={[{ label: "Tác vụ", value: all.length }, { label: "Đang chờ / chạy", value: n(["queued", "running"]), tone: "info" }, { label: "Hoàn tất", value: n(["done"]), tone: "ok" }, { label: "Lỗi / dừng", value: n(["failed", "dead"]), tone: n(["failed", "dead"]) ? "danger" : undefined, onClick: () => setStatus("failed") }]} />}
+      {<DataTable loading={j.loading} rows={rows} rowKey={(x) => x.id} pageSize={50} defaultSort={{ key: "i", dir: "desc" }} emptyState={<EmptyState title="Không có tác vụ nào" hint="Tác vụ nền (phát hành HĐĐT, nhắc nợ…) sẽ hiện ở đây." action={status || q ? <Button variant="soft" onClick={() => { setStatus(""); setQ(""); }}>Xoá lọc</Button> : undefined} />} cols={[
         { key: "i", label: "#", title: true, sort: (x) => x.id, render: (x) => <b className="nw">#{x.id} · {JOB_TYPE[x.type] ?? x.type}</b> },
         { key: "r", label: "Đối tượng", render: (x) => refText(x) },
         { key: "s", label: "Trạng thái", sort: (x) => x.status, render: (x) => <Badge tone={jobTone(x.status)}>{JOB_ST[x.status] ?? x.status}</Badge> },
@@ -61,7 +62,7 @@ function Settings() {
   const [busy, setBusy] = useState(false);
   const d = s.data;
   const save = async (patch: any) => { setBusy(true); try { await put("/integrations/settings", patch); toast("Đã lưu cài đặt", "ok"); s.reload(); } catch {} finally { setBusy(false); } };
-  if (s.loading && !d) return <Spinner />;
+  if (s.loading && !d) return <SkeletonCard lines={5} />;
   if (!d) return null;
   return (
     <div className="card-grid" style={{ alignItems: "start" }}>
@@ -103,7 +104,7 @@ function Sku() {
           {prod && <Select label="Đơn vị" value={unit || prod.baseUnit} onChange={(e) => setUnit(e.target.value)}>{(prod.units?.length ? prod.units : [{ unit: prod.baseUnit, factorMilli: 1000 }]).map((u) => <option key={u.unit} value={u.unit}>{unitLabelSafe(u.unit)}</option>)}</Select>}</div>
         <div><Button loading={busy} disabled={!sku.trim() || !prod} onClick={save}>Lưu ghép</Button></div>
       </div>
-      <div style={{ minWidth: 0 }}>{m.loading ? <Spinner /> : <DataTable rows={m.data ?? []} rowKey={(x) => x.externalSku} empty="Chưa ghép SKU nào" cols={[
+      <div style={{ minWidth: 0 }}>{<DataTable loading={m.loading} rows={m.data ?? []} rowKey={(x) => x.externalSku} empty="Chưa ghép SKU nào" cols={[
         { key: "s", label: "SKU sàn", title: true, render: (x) => <b>{x.externalSku}</b> },
         { key: "p", label: "Hàng hoá", render: (x) => `${x.productName} (${x.productSku})` },
         { key: "u", label: "Đơn vị", render: (x) => unitLabelSafe(x.unit) },

@@ -4,8 +4,9 @@ import { Button } from "@astryxdesign/core/Button";
 import { api, type Me } from "./lib/api";
 import { match, useLocation, usePageMeta } from "./lib/router";
 import { AuthContext, LOGGED_FLAG, ls, useLive } from "./lib/store";
-import { Empty, Loading, Page, ShopFrame } from "./kit";
+import { Empty, Page, ShopFrame } from "./kit";
 import { Home } from "./pages/Home";
+import { SkListPage, SkPage } from "./kit-skeleton";
 const Catalog = lazy(() => import("./pages/Catalog").then((m) => ({ default: m.Catalog })));
 const ProductPage = lazy(() => import("./pages/Product").then((m) => ({ default: m.ProductPage })));
 const CartPage = lazy(() => import("./pages/Cart").then((m) => ({ default: m.CartPage })));
@@ -46,7 +47,7 @@ function Routes(): ReactNode {
   // Catalog, sản phẩm, bài viết, trang tĩnh không cần nhãn dịch của Astryx: bỏ qua I18n cho nhẹ.
   const light = path === "/san-pham" || path.startsWith("/san-pham/") || path.startsWith("/bai-viet/") || path.startsWith("/trang/");
   const routes = <OtherRoutes path={path} />;
-  return <Suspense fallback={<Page><Loading fill /></Page>}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
+  return <Suspense fallback={<SkPage />}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
 }
 
 function OtherRoutes({ path }: { path: string }): ReactNode {
@@ -80,7 +81,7 @@ function ShopApp() {
   return (
     <AuthContext.Provider value={ctx}>
       <ShopFrame>
-        <Suspense fallback={<Page><Loading fill /></Page>}><Routes /></Suspense>
+        <Suspense fallback={<SkPage />}><Routes /></Suspense>
       </ShopFrame>
       <LiveRegion />
     </AuthContext.Provider>
@@ -89,6 +90,6 @@ function ShopApp() {
 
 export function App() {
   const path = useLocation().split("?")[0];
-  if (path === "/ncc" || path.startsWith("/ncc/")) return <Suspense fallback={<Loading />}><I18n><NccApp /></I18n></Suspense>;
+  if (path === "/ncc" || path.startsWith("/ncc/")) return <Suspense fallback={<SkListPage label="Đang tải cổng nhà cung cấp" />}><I18n><NccApp /></I18n></Suspense>;
   return <ShopApp />;
 }

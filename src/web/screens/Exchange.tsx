@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { ApiError, get, items, post } from "../api";
-import { Banner, Button, DecInput, Input, MoneyInput, Select, Spinner, TextArea, useAsync, useDebounced } from "../components/ui";
+import { Banner, Button, DecInput, Input, MoneyInput, Select, TextArea, useAsync, useDebounced } from "../components/ui";
 import { lineName } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { METHODS, money, qtyText, unitLabel, uuid } from "../format";
 import { priceOf, type Product } from "./Pos";
+import { SkeletonRows } from "../components/skeleton";
 
 // A-13 (EC-10): Đổi hàng tại quầy — trả một phần đơn cũ + lấy hàng mới trong MỘT lần; thu thêm / hoàn phần chênh lệch.
 // Tách đơn con KHÔNG nằm trong phạm vi.
@@ -67,7 +68,7 @@ export function ExchangeForm({ order, onCancel, onDone }: { order: any; onCancel
 
       <div className="ex-step"><span className="ex-n">2</span><b>Hàng khách lấy</b></div>
       <Input label="Tìm hàng mới" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã…" />
-      {dq.trim() && (prods.loading ? <Spinner /> : (
+      {dq.trim() && (prods.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm hàng" /> : (
         <div className="ex-results">
           {(prods.data ?? []).length === 0 ? <div className="muted small">Không tìm thấy hàng phù hợp.</div> : (prods.data ?? []).map((p) => (
             <button key={p.id} type="button" className="ex-pick" onClick={() => addNew(p)}>

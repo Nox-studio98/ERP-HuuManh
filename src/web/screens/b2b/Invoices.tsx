@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, useAsync } from "../../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, usePagedList, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { downloadHref, money, qtyText } from "../../format";
 import { useCan } from "../../store";
 import { QrImage } from "../../components/QrImage";
 import { EINVOICE, INVOICE_KIND, Lnk, einvTone, qparam, ymd } from "./kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 export default function Invoices() {
   const [range, setRange] = useState<DateRange>(() => rangeOf("month"));
@@ -32,15 +33,15 @@ export default function Invoices() {
         <DateRangeFilter value={range} onChange={setRange} presets={["month", "lastMonth", "7d", "custom"]} />
         <SearchInput value={q} onSearch={setQ} placeholder="Số HĐ, khách, số HĐĐT…" label="Tìm hoá đơn" />
       </FilterBar>
-      <KpiRow items={[
+      <KpiRow loading={list.loading && !sum} items={[
         { label: "Số hoá đơn", value: sum?.count ?? "—" },
         { label: "Tổng giá trị", value: sum ? money(sum.total) : "—" },
         { label: "Còn nợ", value: sum ? money(sum.outstanding) : "—", tone: sum?.outstanding ? "warn" : undefined, onClick: () => setF(f === "open" ? "" : "open") },
         { label: "Quá hạn", value: sum ? money(sum.overdue) : "—", tone: sum?.overdue ? "danger" : undefined, onClick: () => setF(f === "overdue" ? "" : "overdue") },
       ]} />
-      {list.loading ? <Spinner /> : (
+      {(
         <SplitLayout open={sel != null} panel={sel != null ? <InvoiceDetail id={sel} onClose={close} onChanged={list.reload} /> : null}>
-          <DataTable rows={rows} rowKey={(x) => x.id} onRowClick={(x) => setSel(x.id)} selectedKey={sel} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
+          <DataTable loading={list.loading} rows={rows} rowKey={(x) => x.id} onRowClick={(x) => setSel(x.id)} selectedKey={sel} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
             footer={sum ? `Hiển thị ${rows.length}/${sum.count} hoá đơn` : undefined}
             emptyState={<EmptyState title={dirty ? "Không có hoá đơn nào khớp bộ lọc" : "Chưa có hoá đơn trong khoảng này"} hint="Hoá đơn được tạo khi giao đơn sỉ." action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}{range.preset !== "lastMonth" && <Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button>}<Lnk to="/b2b-orders" className="btn ghost">Đơn sỉ</Lnk></div>} />}
             cols={[
@@ -90,7 +91,7 @@ function InvoiceDetail({ id, onClose, onChanged }: { id: number; onClose: () => 
   };
   return (
     <DetailPanel onClose={onClose} title={i ? `Hoá đơn ${i.code}` : "Hoá đơn"}>
-      {d.loading || !i ? <Spinner /> : (
+      {d.loading || !i ? <SkeletonDetail pairs={8} /> : (
         <div className="stack">
           <div className="row wrap"><Badge>{INVOICE_KIND[i.kind] ?? i.kind}</Badge>{i.status !== "open" && <Badge tone="danger">Đã huỷ</Badge>}<span className="muted small">{i.customerName} · phát hành {ymd(i.issueDate)} · hạn {ymd(i.dueDate)}</span></div>
           <Card title="Hoá đơn điện tử" className="flat">

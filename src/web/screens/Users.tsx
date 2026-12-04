@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { get, items, post, put } from "../api";
-import { Badge, Button, DataTable, EmptyState, Input, Select, Sheet, Spinner, useAsync } from "../components/ui";
+import { Badge, Button, DataTable, EmptyState, Input, Select, Sheet, useAsync } from "../components/ui";
 import { DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout } from "../components/list";
 import { toast } from "../components/toast";
 import { ROLES, fmtDateTime } from "../format";
 import { useCan } from "../store";
 import Handover from "./hr/Handover";
 import { Banner } from "../components/ui";
+import { SkeletonLine } from "../components/skeleton";
 
 /** Tài khoản nội bộ của hệ thống (không đăng nhập được): ẩn khỏi danh sách để tránh sửa nhầm. */
 const SYSTEM_USERS = ["system", "he-thong-sepay"];
@@ -24,7 +25,7 @@ export default function Users() {
   const byRole = all.reduce<Record<string, number>>((m, x) => ({ ...m, [x.role]: (m[x.role] ?? 0) + 1 }), {});
   return (
     <div className="stack">
-      <PageHeader subtitle={u.loading ? "Đang tải…" : `${rows.length}/${all.length} người dùng`} actions={<>
+      <PageHeader subtitle={u.loading ? <SkeletonLine width={110} /> : `${rows.length}/${all.length} người dùng`} actions={<>
         <ExportButton filename="nguoi-dung" rows={rows} columns={[{ label: "Họ tên", value: (x: any) => x.fullName }, { label: "Tài khoản", value: (x: any) => x.username }, { label: "Vai trò", value: (x: any) => ROLES[x.role] ?? x.role }, { label: "Trạng thái", value: (x: any) => (locked(x) ? "Đã khoá" : "Hoạt động") }, { label: "Tạo lúc", value: (x: any) => fmtDateTime(x.createdAt) }]} />
         <Button size="sm" onClick={() => setEdit({})}>+ Thêm người dùng</Button></>} />
       <FilterBar dirty={dirty} onReset={reset} activeCount={[role, st].filter(Boolean).length}
@@ -34,15 +35,15 @@ export default function Users() {
         </>}>
         <SearchInput value={q} onSearch={setQ} placeholder="Họ tên, tài khoản…" label="Tìm người dùng" />
       </FilterBar>
-      {!u.loading && <KpiRow items={[
+      {<KpiRow loading={u.loading} items={[
         { label: "Tổng người dùng", value: all.length },
         { label: "Đang hoạt động", value: all.filter((x) => !locked(x)).length, tone: "ok", onClick: () => setSt(st === "active" ? "" : "active") },
         { label: "Đã khoá", value: all.filter(locked).length, tone: all.some(locked) ? "danger" : undefined, onClick: () => setSt(st === "locked" ? "" : "locked") },
         { label: "Vai trò", value: Object.keys(byRole).length, sub: Object.entries(byRole).slice(0, 3).map(([k, n]) => `${ROLES[k] ?? k} ${n}`).join(" · ") },
       ]} />}
-      {u.loading ? <Spinner /> : (
+      {(
         <SplitLayout open={!!edit} panel={edit ? <UserForm key={edit.id ?? "new"} u={edit} onClose={() => setEdit(null)} onSaved={(t) => { setEdit(null); u.reload(); if (t) setTemp(t); }} /> : null}>
-          <DataTable rows={rows} rowKey={(x) => x.id} onRowClick={setEdit} selectedKey={edit?.id ?? null} pageSize={50}
+          <DataTable loading={u.loading} rows={rows} rowKey={(x) => x.id} onRowClick={setEdit} selectedKey={edit?.id ?? null} pageSize={50}
             emptyState={<EmptyState title={dirty ? "Không có người dùng nào khớp bộ lọc" : "Chưa có người dùng"} action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}<Button onClick={() => setEdit({})}>+ Thêm người dùng</Button></div>} />}
             cols={[
               { key: "n", label: "Họ tên", title: true, sort: (x) => x.fullName, render: (x) => <b>{x.fullName}</b> },

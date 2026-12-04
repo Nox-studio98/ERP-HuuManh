@@ -29,6 +29,7 @@ import { useAsync } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
 import { ZaloSheet } from "./Zalo";
 import { waitLabel } from "../b2b/kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 type Row = Record<string, unknown> & { id: number };
 const COT: [string, string][] = [["code", "Mã đơn"], ["customer", "Khách / Chi nhánh"], ["day", "Ngày giao"], ["window", "Khung giờ"], ["status", "Trạng thái"], ["total", "Tổng tiền"], ["paid", "Đã thu"], ["os", "Còn nợ"]];
@@ -50,7 +51,7 @@ function Chi({ id }: { id: number }) {
   const d = useAsync(() => get(`/b2b/orders/${id}`), [id]);
   const h = useAsync(() => (t === "ls" ? get(`/b2b/orders/${id}/history`) : Promise.resolve(null)), [id, t]);
   const o: any = d.data;
-  if (!o) return <Text type="supporting">Đang tải…</Text>;
+  if (!o) return <SkeletonDetail title pairs={8} />;
   return (
     <VStack gap={3} padding={3}>
       <TabList value={t} onChange={setT} hasDivider>

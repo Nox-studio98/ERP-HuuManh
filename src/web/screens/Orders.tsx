@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { ApiError, api, get, items, post } from "../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Select, Sheet, Spinner, TextArea, useAsync, type Col } from "../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Select, Sheet, TextArea, useAsync, type Col } from "../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, useWide, rangeOf, useColumnPrefs, usePagedList, type DateRange } from "../components/list";
 import { Receipt, lineName, receiptText } from "../components/Receipt";
 import { toast } from "../components/toast";
@@ -17,6 +17,7 @@ import { OrderExtras, OrderTabsBar, type OrderTab } from "./ban-le/OrderExtras";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 import { MobileOrderView } from "./ban-le/MobileOrderView";
 import { MScreen, useMobile } from "./ban-le/mobile-kit";
+import { SkeletonDetail, SkeletonField, SkeletonRows } from "../components/skeleton";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
 const STATUS_OPTS = [...Object.entries(ORDER_STATUS).filter(([k]) => k !== "draft").map(([v, label]) => ({ v, label })), { v: "returns", label: "Phiếu trả hàng" }];
@@ -26,7 +27,7 @@ const MobileOrders = lazy(() => import("./ban-le/MobileOrders")); // điện tho
 /** ≤ 768px: danh sách + chi tiết là màn riêng (P4/P5); rộng hơn: giữ màn máy tính. Cùng API, bộ lọc và hành động. */
 export default function Orders() {
   const mobile = useMobile();
-  return mobile ? <Suspense fallback={<Spinner />}><MobileOrders /></Suspense> : <OrdersDesktop />;
+  return mobile ? <Suspense fallback={<SkeletonRows rows={8} height={64} />}><MobileOrders /></Suspense> : <OrdersDesktop />;
 }
 
 function OrdersDesktop() {
@@ -111,7 +112,7 @@ function OrdersDesktop() {
       </FilterBar>
       <div className="stack">
       <AdvancedSearch key={JSON.stringify(adv)} value={adv} onApply={setAdv} isOpen={advOpen} setOpen={setAdvOpen} />
-      <div className="orders-kpis"><KpiRow items={[
+      <div className="orders-kpis"><KpiRow loading={list.loading && !sum} items={[
         { label: "Số đơn", value: sum ? sum.orderCount : "—", sub: sum ? `${sum.saleCount} đã hoàn tất` : undefined },
         { label: "Doanh thu", value: sum ? money(sum.revenue) : "—", sub: sum && sum.returnTotal ? `đã trừ trả ${money(sum.returnTotal)}` : "đơn hoàn tất", tone: "ok" },
         { label: "Trả / huỷ", value: sum ? sum.returnCount + sum.cancelledCount : "—", sub: sum ? `${sum.returnCount} trả · ${sum.cancelledCount} huỷ` : undefined, tone: sum && sum.returnCount + sum.cancelledCount > 0 ? "warn" : undefined },
@@ -132,8 +133,8 @@ function OrdersDesktop() {
       {bulkOpen && <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} />}
       {(() => {
         const table = list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>
-          : list.loading ? <Spinner /> : (
-            <DataTable rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(sel === o.id && wide ? null : o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
+          : (
+            <DataTable loading={list.loading} skeletonRows={10} rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(sel === o.id && wide ? null : o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
               expandedKey={wide && !picking ? sel : null} renderExpanded={() => (sel != null ? <OrderDetail inline id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null)}
               hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
               footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.rowsTotal}` : ""} phiếu${sum ? ` · Tổng cộng: bán ${money(sum.saleTotal)} − trả ${money(sum.returnTotal)} = ${money(sum.revenue)}` : ""}`}
@@ -192,7 +193,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   ) : null;
   const voidDlg = d ? <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} /> : null;
   if (mobile) {
-    if (!d || !pmap) return <MScreen title="Đơn hàng" onBack={onClose} backLabel="Về danh sách hoá đơn"><Spinner /></MScreen>;
+    if (!d || !pmap) return <MScreen title="Đơn hàng" onBack={onClose} backLabel="Về danh sách hoá đơn"><SkeletonDetail title pairs={8} /></MScreen>;
     if (form) return <MScreen title={MODE_TITLE[mode] ?? "Đơn hàng"} subtitle={d.code} onBack={() => setMode("view")} backLabel="Quay lại hoá đơn">{form}</MScreen>;
     const returnable = can("pos.return") && d.kind !== "return" && d.status !== "cancelled";
     return (
@@ -213,7 +214,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   }
   return (
     <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
-      {o.loading || !d || !pmap ? <Spinner /> : form ?? (
+      {o.loading || !d || !pmap ? <SkeletonDetail title pairs={8} /> : form ?? (
         <div className="stack">
           <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{d.sourceName ? `${d.sourceName} · ` : ""}{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
           <OrderTabsBar d={d} tab={tab} onChange={setTab} />
@@ -297,7 +298,7 @@ function MetaForm({ order, onCancel, onDone }: { order: any; onCancel: () => voi
   return (
     <div className="stack">
       <div className="muted small">Chỉ sửa người bán và ghi chú. Tiền và hàng của đơn không đổi.</div>
-      {!sellers ? <Spinner /> : (
+      {!sellers ? <SkeletonField label="Đang tải danh sách người bán" /> : (
         <Select label="Người bán" value={seller} onChange={(e) => setSeller(e.target.value)}>
           {sellers.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === order.createdBy ? " (thu ngân)" : ""}</option>)}
         </Select>
@@ -323,7 +324,7 @@ export function MetaSheet({ ids, onClose, onDone }: { ids: number[]; onClose: ()
     <Sheet open onClose={onClose} title={`Sửa ${ids.length} đơn đã chọn`} footer={<Button block size="lg" loading={busy} disabled={nothing} onClick={submit}>Áp dụng cho {ids.length} đơn</Button>}>
       <div className="stack">
         <Banner tone="info">Chỉ đổi người bán và ghi chú, không đổi tiền hay hàng. Việc này được ghi vào nhật ký. Đơn thuộc kỳ đã khoá sổ sẽ không sửa được.</Banner>
-        {!sellers ? <Spinner /> : (
+        {!sellers ? <SkeletonField label="Đang tải danh sách người bán" /> : (
           <Select label="Người bán" value={seller} onChange={(e) => setSeller(e.target.value)}>
             <option value="">— Không đổi —</option>
             {sellers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}

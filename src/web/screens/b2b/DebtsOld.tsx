@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { METHODS, downloadHref, fmtDateTime, money, num, todayVN } from "../../format";
@@ -9,6 +9,7 @@ import { useCan } from "../../store";
 import { MessageSheet } from "../../components/MessageSheet";
 import { debtReminderMessage } from "../../lib/message-templates";
 import { ADJ_TYPE, Lnk, ReasonSheet, SupplierSelect, CustomerSelect, qparam, ymd } from "./kit";
+import { SkeletonCardGrid, SkeletonPage, SkeletonRows, SkeletonTable, SkeletonText } from "../../components/skeleton";
 
 type PT = "customer" | "supplier";
 const BK: { k: string; label: string; color: string }[] = [
@@ -71,8 +72,8 @@ function AllPayments() {
       </FilterBar>
       {kind && <div style={{ maxWidth: 420 }}>{kind === "customer" ? <CustomerSelect value={partner as any} onChange={setPartner} label="Lọc theo khách" /> : <SupplierSelect value={partner} onChange={setPartner} />}</div>}
       <KpiRow items={[{ label: "Số phiếu", value: rows.length }, { label: "Tổng thu (đã ghi)", value: money(sum.in), tone: "ok" }, { label: "Tổng chi (đã ghi)", value: money(sum.out) }, { label: "Chênh lệch", value: money(sum.in - sum.out) }]} />
-      {l.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(p) => p.id} pageSize={50} emptyState={<EmptyState title={dirty ? "Không có phiếu nào khớp bộ lọc" : "Chưa có phiếu trong khoảng này"} action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}<Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button></div>} />} cols={[
+      {(
+        <DataTable loading={l.loading} rows={rows} rowKey={(p) => p.id} pageSize={50} emptyState={<EmptyState title={dirty ? "Không có phiếu nào khớp bộ lọc" : "Chưa có phiếu trong khoảng này"} action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}<Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button></div>} />} cols={[
           { key: "c", label: "Mã", title: true, sort: (p) => p.code, render: (p) => <b className="nw">{p.code}</b> },
           { key: "d", label: "Ngày", sort: (p) => p.paidAt, render: (p) => <span className="nw">{fmtDateTime(p.paidAt)}</span> },
           { key: "k", label: "Loại", render: (p) => <Badge tone={p.direction === "in" ? "ok" : "info"}>{p.direction === "in" ? "Thu" : "Chi"}</Badge> },
@@ -136,8 +137,8 @@ function Aging({ side, onOpen, selected }: { side: "receivable" | "payable"; onO
         <label className="row" style={{ minHeight: 40 }}><input type="checkbox" style={{ width: 20, height: 20 }} checked={od} onChange={(e) => setOd(e.target.checked)} /> Chỉ quá hạn</label>
         <span style={{ marginLeft: "auto" }} className="row"><a className="btn ghost sm" href={downloadHref(`/debts/aging.pdf?side=${side}`)} download data-testid="aging-pdf">Tải PDF tuổi nợ</a><ExportButton filename={side === "receivable" ? "cong-no-phai-thu" : "cong-no-phai-tra"} rows={rows} columns={[{ label: side === "receivable" ? "Khách hàng" : "Nhà cung cấp", value: nameOf }, ...BK.map((b) => ({ label: b.label, value: (x: any) => x.buckets?.[b.k] ?? 0 })), { label: "Quá hạn", value: (x: any) => x.overdueAmount }, { label: "Trả trước", value: (x: any) => x.unapplied }, { label: "Số dư", value: (x: any) => x.balance }]} /></span>
       </FilterBar>
-      {r.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(x) => x.customerId ?? x.supplierId} onRowClick={onOpen} selectedKey={selected} defaultSort={{ key: "b", dir: "desc" }} pageSize={50}
+      {(
+        <DataTable loading={r.loading} rows={rows} rowKey={(x) => x.customerId ?? x.supplierId} onRowClick={onOpen} selectedKey={selected} defaultSort={{ key: "b", dir: "desc" }} pageSize={50}
           emptyState={<EmptyState title={dirty ? "Không có công nợ nào khớp bộ lọc" : "Không có công nợ"} hint={dirty ? undefined : side === "receivable" ? "Khách chưa nợ khoản nào." : "Chưa nợ nhà cung cấp nào."} action={dirty ? <Button variant="soft" onClick={reset}>Xoá lọc</Button> : undefined} />}
           cols={[
             { key: "n", label: side === "receivable" ? "Khách hàng" : "Nhà cung cấp", title: true, sort: (x) => nameOf(x), render: (x) => <b>{nameOf(x)}</b> },
@@ -177,7 +178,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
         {tab === "stmt" && (
           <>
             <div className="grid2"><Input label="Từ ngày" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><Input label="Đến ngày" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
-            {s.loading ? <Spinner /> : d && (
+            {s.loading ? <SkeletonPage header={false} kpis={4} rows={6} /> : d && (
               <>
                 <div className="kpis">
                   <div className="kpi"><div className="l">Số dư đầu kỳ</div><div className="v">{money(d.opening)}</div></div>
@@ -203,7 +204,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
             )}
           </>
         )}
-        {tab === "pays" && (pays.loading ? <Spinner /> : (
+        {tab === "pays" && (pays.loading ? <SkeletonTable cols={4} rows={5} /> : (
           <DataTable rows={pays.data ?? []} rowKey={(p) => p.id} empty="Chưa có phiếu thu/chi" cols={[
             { key: "c", label: "Mã", title: true, render: (p) => <b>{p.code}</b> },
             { key: "d", label: "Ngày", render: (p) => fmtDateTime(p.paidAt) },
@@ -228,7 +229,7 @@ function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: st
 /** Tin nhắc nợ gửi khách: dựng từ các hoá đơn còn nợ (quá hạn / sắp đến hạn) + tài khoản nhận tiền trong Cài đặt. */
 function DebtMessage({ customerId, name, onClose }: { customerId: number; name: string; onClose: () => void }) {
   const inv = useAsync(() => get("/invoices", { customerId, status: "open", limit: 200 }).then((r) => items<any>(r)), [customerId]);
-  if (inv.loading) return <Sheet portal open onClose={onClose} title={`Nhắc nợ — ${name}`}><Spinner /></Sheet>;
+  if (inv.loading) return <Sheet portal open onClose={onClose} title={`Nhắc nợ — ${name}`}><SkeletonText lines={6} label="Đang soạn tin nhắc nợ" /></Sheet>;
   const docs = (inv.data ?? []).filter((x) => x.outstanding > 0 && x.kind !== "adjustment").map((x) => ({ code: x.code, issueDate: x.issueDate, dueDate: x.dueDate, outstanding: x.outstanding }));
   if (!docs.length) return <Sheet portal open onClose={onClose} title={`Nhắc nợ — ${name}`} footer={<Button block size="lg" disabled data-testid="msg-send">Chia sẻ / Sao chép</Button>}><div data-testid="msg-no-debt"><Banner tone="info">Khách không còn nợ</Banner></div></Sheet>;
   return <MessageSheet open onClose={onClose} title={`Nhắc nợ — ${name}`} shareTitle="Nhắc công nợ"
@@ -284,7 +285,7 @@ export function PaymentSheet({ partnerType, partnerId, partnerName, direction, o
           </div>
           <Input label="Mã tham chiếu / số giao dịch (tuỳ chọn)" value={ref} onChange={(e) => setRef(e.target.value)} />
           <Segmented value={mode} onChange={(m) => { setMode(m); setAlloc({}); }} options={[{ v: "auto", label: "Tự gạch (cũ nhất trước)" }, { v: "manual", label: "Chọn hoá đơn" }]} />
-          {docs.loading ? <Spinner /> : manual ? (
+          {docs.loading ? <SkeletonRows rows={4} height={44} /> : manual ? (
             <div className="stack" data-testid="manual-alloc">
               {(docs.data ?? []).map((d: any) => (
                 <div key={d.key} className="card flat row between wrap">
@@ -358,7 +359,7 @@ function Adjustments() {
       </FilterBar>
       <KpiRow items={[{ label: "Số điều chỉnh", value: rows.length }, { label: "Chờ duyệt", value: rows.filter((x) => x.status === "pending_approval").length, tone: rows.some((x) => x.status === "pending_approval") ? "warn" : undefined }, { label: "Tổng đã ghi", value: money(rows.filter((x) => x.status === "posted").reduce((s2, x) => s2 + x.amount, 0)) }]} />
       <div className="hint">Lập điều chỉnh từ màn sao kê của từng khách / nhà cung cấp (Phải thu → chọn đối tác).</div>
-      {a.loading ? <Spinner /> : <DataTable rows={rows} rowKey={(x) => x.id} pageSize={50} emptyState={<EmptyState title="Chưa có điều chỉnh công nợ" hint="Chiết khấu, xoá nợ, cấn trừ lập từ sao kê từng đối tác." />} cols={[
+      {<DataTable loading={a.loading} rows={rows} rowKey={(x) => x.id} pageSize={50} emptyState={<EmptyState title="Chưa có điều chỉnh công nợ" hint="Chiết khấu, xoá nợ, cấn trừ lập từ sao kê từng đối tác." />} cols={[
         { key: "c", label: "Mã", title: true, sort: (x) => x.code, render: (x) => <b className="nw">{x.code}</b> },
         { key: "t", label: "Loại", sort: (x) => x.type, render: (x) => ADJ_TYPE[x.type] ?? x.type },
         { key: "p", label: "Đối tác", render: (x) => `${x.partnerType === "customer" ? "Khách" : "NCC"} #${x.partnerId}` },
@@ -382,8 +383,8 @@ function Reminders() {
         <div style={{ width: 200 }}><Input label="Sắp đến hạn trong (ngày)" inputMode="numeric" value={String(days)} onChange={(e) => setDays(Math.max(0, Math.min(60, parseInt(e.target.value) || 0)))} /></div>
         {can("debt.write") && <Button disabled={!sel.length} loading={busy} onClick={async () => { setBusy(true); try { const x = await post("/debts/reminders/send", { customerIds: sel }); toast(`Đã xếp lịch nhắc ${x.queued} khách`, "ok"); setSel([]); } catch {} finally { setBusy(false); } }}>Gửi nhắc ({sel.length})</Button>}
       </FilterBar>
-      {!r.loading && rows.length > 0 && <KpiRow items={[{ label: "Khách cần nhắc", value: rows.length }, { label: "Tổng cần thu", value: money(rows.reduce((a, x) => a + x.total, 0)) }, { label: "Đã quá hạn", value: money(rows.reduce((a, x) => a + (x.overdueAmount ?? 0), 0)), tone: "warn" }]} />}
-      {r.loading ? <Spinner /> : !rows.length ? <EmptyState title="Không có khoản nào sắp đến hạn / quá hạn" /> : (
+      {((r.loading && !r.data) || rows.length > 0) && <KpiRow loading={r.loading && !r.data} items={[{ label: "Khách cần nhắc", value: rows.length }, { label: "Tổng cần thu", value: money(rows.reduce((a, x) => a + x.total, 0)) }, { label: "Đã quá hạn", value: money(rows.reduce((a, x) => a + (x.overdueAmount ?? 0), 0)), tone: "warn" }]} />}
+      {r.loading && !r.data ? <SkeletonCardGrid count={4} lines={2} /> : !rows.length ? <EmptyState title="Không có khoản nào sắp đến hạn / quá hạn" /> : (
         <div className="card-grid">
           {rows.map((x) => (
             <div key={x.customerId} className="card flat">

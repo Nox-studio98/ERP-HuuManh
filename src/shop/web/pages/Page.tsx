@@ -7,7 +7,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
 import { useSite } from "../lib/site";
 import { usePageMeta } from "../lib/router";
-import { Crumbs, ErrorBox, Loading, Page, s, useAsync, useMobile } from "../kit";
+import { Crumbs, ErrorBox, Page, s, useAsync, useMobile } from "../kit";
+import { SkArticle } from "../kit-skeleton";
 
 interface StaticPage { slug: string; title: string; bodyMd: string; updatedAt: string | null }
 
@@ -17,7 +18,7 @@ export function StaticPage({ slug }: { slug: string }) {
   const site = useSite();
   const { data, error, loading, reload } = useAsync(() => api<StaticPage>(`/pages/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Trang thông tin");
-  if (loading) return <Page><Loading fill /></Page>;
+  if (loading) return <SkArticle />;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   const toc = tocOf(data.bodyMd);
   const others = (site?.footerPages ?? []).filter((p) => p.slug !== slug);

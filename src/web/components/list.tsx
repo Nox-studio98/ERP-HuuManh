@@ -8,6 +8,7 @@ import { get, items as asItems } from "../api";
 import { downloadCsv } from "../csv";
 import { todayVN } from "../format";
 import { Button, Sheet, type Col } from "./ui";
+import { SkeletonDetail, SkeletonKpis } from "./skeleton";
 
 /* ---------------- PageHeader ---------------- */
 /** Tiêu đề màn hình nằm ở thanh trên cùng (tự lấy từ menu). PageHeader chỉ thêm phụ đề + nút thao tác bên phải. `title` chỉ dùng cho màn con (vd. "Đơn DS-001"). */
@@ -114,7 +115,8 @@ export function FilterBar({ children, advanced, dirty, onReset, activeCount, sid
 
 /* ---------------- KpiRow ---------------- */
 export type Kpi = { label: string; value: ReactNode; sub?: ReactNode; tone?: "ok" | "warn" | "danger" | "info"; onClick?: () => void; delta?: { pct: number | null; label?: string } };
-export function KpiRow({ items, cols }: { items: Kpi[]; cols?: number }) {
+export function KpiRow({ items, cols, loading }: { items: Kpi[]; cols?: number; /** đang tải lần đầu: giữ nhãn, con số thành khung xương */ loading?: boolean }) {
+  if (loading) return <SkeletonKpis cols={cols} count={items.length || 4} labels={items.length ? items.map((k) => k.label) : undefined} sub={items.some((k) => k.sub || k.delta)} />;
   return (
     <div className="kpis kpi-row" style={cols ? ({ ["--kpi-cols" as any]: cols } as any) : undefined}>
       {items.map((k) => {
@@ -214,8 +216,9 @@ export function SplitLayout({ open, panel, children }: { open: boolean; panel: R
   if (wide && open) return <div className="split open"><div className="split-main">{children}</div><div className="split-side">{panel}</div></div>;
   return <>{children}{open && panel}</>;
 }
-export function DetailPanel({ title, onClose, children, footer, inline }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; /** mở rộng dưới dòng của bảng (BL3) thay vì khung bên phải */ inline?: boolean }) {
+export function DetailPanel({ title, onClose, children: kids, footer, inline, loading }: { title: string; onClose: () => void; children?: ReactNode; footer?: ReactNode; /** mở rộng dưới dòng của bảng (BL3) thay vì khung bên phải */ inline?: boolean; /** đang tải chi tiết: thân panel là các cặp nhãn/giá trị giả */ loading?: boolean }) {
   const wide = useWide();
+  const children = loading ? <SkeletonDetail title /> : kids;
   useEffect(() => {
     if (!wide) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !(document.querySelector(".sheet-back"))) onClose(); };

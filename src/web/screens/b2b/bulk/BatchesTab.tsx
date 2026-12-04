@@ -16,6 +16,7 @@ import { navigate } from "../../../router";
 import { ymd } from "../kit";
 import { StatusBadge, Tien, FormDialog, Gate, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { ReasonDialog } from "./AxParts";
+import { SkeletonRows } from "../../../components/skeleton";
 
 const SOURCE: Record<string, string> = { sheet: "Bảng Excel", image: "Ảnh bảng", chat: "Tin nhắn" };
 const STATUS: Record<string, string> = { created: "Đã tạo", pending_approval: "Chờ duyệt hạn mức", cancelled: "Đã huỷ" };
@@ -105,7 +106,7 @@ function BatchDetail({ id, canWrite, onClose, onChanged }: { id: string; canWrit
           </HStack>
           <Button label="Đóng" variant="ghost" onClick={onClose} />
         </HStack>}>
-        {!b ? <Text type="supporting">Đang tải…</Text> : (
+        {!b ? <SkeletonRows rows={5} height={40} /> : (
           <VStack gap={3}>
             <HStack gap={1} wrap="wrap"><Badge variant={tone(b.status)} label={STATUS[b.status] ?? b.status} /><Badge variant="neutral" label={SOURCE[b.source] ?? b.source} /></HStack>
             <VStack gap={1}>

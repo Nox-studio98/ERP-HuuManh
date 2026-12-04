@@ -22,8 +22,9 @@ import { fmtDate, fmtDateTime, money, num, unitName } from "../lib/format";
 import { QrCode } from "../lib/qr";
 import { useQuery, usePageMeta } from "../lib/router";
 import { announce, ss, useAuth } from "../lib/store";
-import { Crumbs, ErrorBox, Img, Loading, MoneyRow, Page, s, useMobile } from "../kit";
+import { Crumbs, ErrorBox, Img, MoneyRow, Page, s, useMobile } from "../kit";
 import { CopyButton, Notice } from "../kit-more";
+import { SkOrder } from "../kit-skeleton";
 
 const FINAL = ["completed", "cancelled", "returned"];
 const STATUS_BADGE: Record<string, "success" | "warning" | "error" | "info"> = { completed: "success", cancelled: "error", returned: "error", delivery_failed: "error", awaiting_payment: "warning", shipping: "info" };
@@ -319,7 +320,7 @@ export function TrackPage({ token }: { token: string }) {
     setPhone4(input);
   };
 
-  if (state.loading) return <Page><Loading label="Đang tải đơn hàng…" /></Page>;
+  if (state.loading) return <Page width={760}><SkOrder /></Page>;
   if (!o)
     return (
       <Page width={560} gap={5}>
@@ -364,7 +365,7 @@ export function MyOrderPage({ code }: { code: string }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  if (loading) return <Loading />;
+  if (loading) return <SkOrder />;
   if (error || !o) return <ErrorBox error={error} />;
   const cancel = async () => {
     setBusy(true);

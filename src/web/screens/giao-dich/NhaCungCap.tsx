@@ -23,6 +23,7 @@ import { PaymentSheet } from "../b2b/DebtsOld";
 import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
+import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 
@@ -67,10 +68,10 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
               {ov.earlyPayDays ? <MetadataListItem label="Chiết khấu trả sớm">{(ov.earlyPayDiscountBp / 100).toLocaleString("vi-VN")}% nếu trả trong {ov.earlyPayDays} ngày</MetadataListItem> : null}
               {ov.note ? <MetadataListItem label="Ghi chú">{ov.note}</MetadataListItem> : null}
             </Meta>
-          ) : <Note>Đang tải…</Note>}
+          ) : <SkeletonDetail pairs={6} />}
           {ov?.debt?.credit > 0 ? <Banner status="info" title={`Dư có NCC ${vnd(ov.debt.credit)}`} description="Sẽ tự cấn vào hoá đơn mua kế tiếp." /> : null}
         </VStack>
-      ) : t === "portal" ? <PortalBox supplier={s} /> : !data ? <Note>Đang tải…</Note> : data.error ? <Banner status="error" title="Không tải được dữ liệu" /> : t === "products" ? (
+      ) : t === "portal" ? <PortalBox supplier={s} /> : !data ? <SkeletonRows rows={5} height={36} /> : data.error ? <Banner status="error" title="Không tải được dữ liệu" /> : t === "products" ? (
         compact ? (
           <VStack gap={2}>
             {data.items.length === 0 ? <Text color="secondary">Chưa có hàng nào nhập từ NCC này.</Text> : data.items.map((r: Row) => (

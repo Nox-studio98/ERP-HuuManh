@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Button, Card, EmptyState, Input, Select, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Input, Select, Sheet, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput } from "../../components/list";
 import { todayVN } from "../../format";
 import { CustomerSelect, qtyU, ymd, type CustomerLite } from "./kit";
 import { OrderLinesGrid, gridPayload, lineFor, vatLabel, type GridLine } from "./OrderLines";
+import { SkeletonCardGrid, SkeletonRows } from "../../components/skeleton";
 
 /** Thứ trong tuần theo ISO: 1 = Thứ 2 … 7 = Chủ nhật */
 const WD: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
@@ -36,10 +37,10 @@ export default function Recurring({ tabs }: { tabs?: ReactNode } = {}) {
       </>}>
         <SearchInput value={q} onSearch={setQ} placeholder="Tên khách, mặt hàng…" label="Tìm mẫu đơn lặp" />
       </FilterBar>
-      <KpiRow cols={3} items={[
+      <KpiRow cols={3} loading={list.loading && !list.data} items={[
         { label: "Mẫu đơn lặp", value: all.length }, { label: "Đang chạy", value: all.filter((r) => r.active).length, tone: "ok" }, { label: "Đã tắt", value: all.filter((r) => !r.active).length },
       ]} />
-      {list.loading ? <Spinner /> : !all.length ? <Card><EmptyState title="Chưa có mẫu đơn lặp" hint="Tạo mẫu cho khách đặt hàng đều đặn mỗi tuần." action={<Button onClick={() => setEdit("new")}>+ Mẫu đơn lặp</Button>} /></Card> : !rows.length ? <Card><EmptyState title="Không có mẫu nào khớp bộ lọc" action={<Button variant="soft" onClick={reset}>Xoá lọc</Button>} /></Card> : (
+      {list.loading && !list.data ? <SkeletonCardGrid count={4} lines={3} /> : !all.length ? <Card><EmptyState title="Chưa có mẫu đơn lặp" hint="Tạo mẫu cho khách đặt hàng đều đặn mỗi tuần." action={<Button onClick={() => setEdit("new")}>+ Mẫu đơn lặp</Button>} /></Card> : !rows.length ? <Card><EmptyState title="Không có mẫu nào khớp bộ lọc" action={<Button variant="soft" onClick={reset}>Xoá lọc</Button>} /></Card> : (
        <div className="cards-grid">{
         rows.map((r) => (
           <Card key={r.id} className="flat">
@@ -122,7 +123,7 @@ function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => 
   };
   return (
     <Sheet open wide="xl" onClose={onClose} title={tpl ? "Sửa đơn lặp" : "Mẫu đơn lặp mới"} footer={<Button block size="lg" loading={busy} disabled={!ready} onClick={save}>Lưu</Button>}>
-      {boot.loading ? <Spinner /> : (
+      {boot.loading ? <SkeletonRows rows={6} height={44} /> : (
         <div className="stack">
           {tpl ? <div className="field"><span className="lbl">Khách hàng</span><div className="card flat" style={{ padding: "8px 12px" }}><b>{tpl.customerName}</b></div></div> : <CustomerSelect value={cust} onChange={pick} />}
           {cust && (

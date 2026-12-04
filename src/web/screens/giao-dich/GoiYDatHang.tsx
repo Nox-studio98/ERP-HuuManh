@@ -21,6 +21,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "./catalog";
 import { FormDialog, LoadingBody, Note, Pick, useCompact, vnd } from "./kit";
+import { SkeletonRows } from "../../components/skeleton";
 
 type Sug = {
   productId: number; name: string; baseUnit: string; onHandMilli: number; reservedMilli: number; expiringMilli: number; incomingMilli: number; shortageMilli: number;
@@ -274,7 +275,7 @@ function ProductSuppliers({ onClose, onSaved }: { onClose: () => void; onSaved: 
               </VStack></Card>))}
             {can("products.write") ? <Button label="Thêm nhà cung cấp" icon={<Icon icon={Plus} />} variant="secondary" onClick={() => setRows([...rows, { supplierId: String(sups.find((s) => !rows.some((r) => r.supplierId === String(s.id)))?.id ?? sups[0]?.id ?? ""), leadTimeDays: 1, orderUnit: "", minOrder: 0, preferred: rows.length === 0 }])} /> : <Note>Cần quyền sửa hàng hoá để đổi nhà cung cấp.</Note>}
           </VStack>
-        ) : pid ? <Note>Đang tải…</Note> : null}
+        ) : pid ? <SkeletonRows rows={2} height={56} /> : null}
     </FormDialog>
   );
 }

@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { fmtDateTime, money, todayVN } from "../../format";
 import { useCan } from "../../store";
 import { CustomerSelect, SupplierSelect, ymd } from "./kit";
+import { SkeletonPage } from "../../components/skeleton";
 
 export default function Bank() {
   const can = useCan();
@@ -69,8 +70,8 @@ function BankTxns() {
             {useRange && <DateRangeFilter value={range} onChange={setRange} presets={["month", "lastMonth", "7d", "custom"]} />}
             <span style={{ marginLeft: "auto" }}><ExportButton filename={`giao-dich-ngan-hang-${status}`} rows={rows} columns={[{ label: "Ngày", value: (x) => x.txnDate }, { label: "Nội dung", value: (x) => x.description }, { label: "Mã GD", value: (x) => x.bankRef }, { label: "Trạng thái", value: (x) => x.sepayEventId ? "Đã ghi qua SePay" : ST[x.status] ?? x.status }, { label: "Số tiền", value: (x) => x.amount }]} /></span>
           </FilterBar>
-          {list.loading ? <Spinner /> : (
-            <DataTable rows={rows} rowKey={(x) => x.id} onRowClick={(x) => x.status === "unmatched" && can("debt.write") && setMatch(x)} selectedKey={match?.id} pageSize={50} defaultSort={{ key: "d", dir: "desc" }}
+          {(
+            <DataTable loading={list.loading} rows={rows} rowKey={(x) => x.id} onRowClick={(x) => x.status === "unmatched" && can("debt.write") && setMatch(x)} selectedKey={match?.id} pageSize={50} defaultSort={{ key: "d", dir: "desc" }}
               emptyState={<EmptyState title={status === "unmatched" && !dirty ? "Không có giao dịch chưa khớp" : "Không có giao dịch phù hợp"} hint={status === "unmatched" && !dirty ? "Nhập sao kê CSV để đối chiếu giao dịch với công nợ." : undefined} action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={() => { setQ(""); setUseRange(false); }}>Xoá lọc</Button>}{status !== "matched" && <Button variant="ghost" onClick={() => setStatus("matched")}>Xem đã khớp</Button>}</div>} />}
               cols={[
                 { key: "d", label: "Ngày", title: true, sort: (x) => x.txnDate, render: (x) => <b className="nw">{ymd(x.txnDate)}</b> },
@@ -134,7 +135,7 @@ function Settlements() {
   return (
     <div className="stack">
       <div><Button onClick={() => setAdd(true)}>+ Tạo đợt đối soát</Button></div>
-      {l.loading ? <Spinner /> : <DataTable rows={l.data ?? []} rowKey={(x) => x.id} onRowClick={setSel} empty="Chưa có đợt đối soát" cols={[
+      {<DataTable loading={l.loading} rows={l.data ?? []} rowKey={(x) => x.id} onRowClick={setSel} empty="Chưa có đợt đối soát" cols={[
         { key: "c", label: "Mã", title: true, render: (x) => <b>{x.code}</b> },
         { key: "s", label: "Nguồn", render: (x) => `${x.source} · ${x.externalRef}` },
         { key: "st", label: "Trạng thái", render: (x) => <Badge tone={x.status === "confirmed" ? "ok" : "warn"}>{ST[x.status] ?? x.status}</Badge> },
@@ -190,7 +191,7 @@ function SettlementDetail({ id, onClose, onChanged }: { id: number; onClose: () 
   const d = s.data;
   return (
     <Sheet open wide onClose={onClose} title={d ? `Đối soát ${d.code}` : "Đối soát"} footer={d?.status === "draft" && can("finance.write") ? <Button block size="lg" loading={busy} onClick={async () => { setBusy(true); try { await post(`/settlements/${id}/confirm`); toast("Đã xác nhận — lập phiếu thu và phiếu chi phí", "ok"); s.reload(); onChanged(); } catch {} finally { setBusy(false); } }}>Xác nhận đối soát</Button> : undefined}>
-      {s.loading || !d ? <Spinner /> : (
+      {s.loading || !d ? <SkeletonPage header={false} kpis={3} rows={6} /> : (
         <div className="stack">
           <div className="kpis">
             <div className="kpi"><div className="l">Phải nhận</div><div className="v">{money(d.expectedAmount)}</div></div>

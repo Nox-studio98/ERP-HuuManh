@@ -21,9 +21,10 @@ import { fmtDate, fmtDateTime, money, num, parseDec, todayVN } from "../../lib/f
 import { nccApi, qtyKg, STATUS_LABEL, type NccLine, type NccOrder, type NccOrderDetail } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
 import { announce } from "../../lib/store";
-import { Empty, ErrorBox, Loading, MoneyRow, s, useAsync, useMobile } from "../../kit";
+import { Empty, ErrorBox, MoneyRow, s, useAsync, useMobile } from "../../kit";
 import { Notice } from "../../kit-more";
 import { DateField, ResponsiveTable } from "../../kit-table";
+import { SkList, SkOrder } from "../../kit-skeleton";
 
 const TONE: Record<string, "warning" | "info" | "success" | "error" | "neutral"> = { sent: "warning", supplier_proposed: "info", confirmed: "info", partially_received: "info", received: "success", rejected: "error", cancelled: "error", closed: "neutral" };
 const Status = ({ st }: { st: string }) => <Badge variant={TONE[st] ?? "neutral"} label={STATUS_LABEL[st] ?? st} />;
@@ -98,7 +99,7 @@ export function NccOrdersPage() {
           {dirty && <Button label="Xoá lọc" variant="ghost" onClick={() => { setStatus(""); setFrom(""); setTo(""); setQ(""); }} />}
         </HStack>
       </VStack>
-      {loading && !data ? <Loading /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
+      {loading && !data ? <SkList rows={5} label="Đang tải đơn đặt hàng" /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
         <Empty title={dirty ? "Không có đơn nào khớp bộ lọc" : "Chưa có đơn đặt hàng"}>{dirty ? "Thử bỏ bớt bộ lọc." : "Khi Rau Huy Hùng gửi đơn đặt hàng, đơn sẽ hiện ở đây."}</Empty>
       ) : (
         <>
@@ -136,7 +137,7 @@ export function NccOrderDetailPage({ id }: { id: number }) {
   usePageMeta(o ? `Đơn ${o.code}` : "Đơn đặt hàng");
   const [action, setAction] = useState<Action>(null);
   const [conflict, setConflict] = useState<string | null>(null);
-  if (loading && !o) return <Loading />;
+  if (loading && !o) return <SkOrder />;
   if (error || !o) {
     const nf = error instanceof ApiError && error.status === 404;
     return nf ? <Empty title="Không tìm thấy đơn đặt hàng" actions={<Button label="Về danh sách đơn" variant="primary" href="/ncc" />}>Đơn không tồn tại hoặc chưa được gửi cho bạn.</Empty> : <ErrorBox error={error} onRetry={reload} />;

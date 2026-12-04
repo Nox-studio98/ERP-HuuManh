@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout } from "../../components/list";
 import { toast } from "../../components/toast";
 import { money, ROLES, todayVN } from "../../format";
 import { useAuth, useCan } from "../../store";
 import Handover from "./Handover";
 import { Confirm, EMP_STATUS, PAY_TYPE, dmy, errCode, useLeaveTypes } from "./kit";
+import { SkeletonDetail, SkeletonLine } from "../../components/skeleton";
 
 const EMPTY = { fullName: "", position: "Nhân viên bán hàng", hireDate: todayVN(), payType: "monthly", baseSalary: 0, hourlyRate: 0, shiftRate: 0, insuranceSalary: 0, dependents: 0, annualLeaveDays: 12, locationExempt: false, pitEnabled: false, phone: "", email: "", idNumber: "", dob: "", address: "", bankName: "", bankAccount: "", note: "" };
 
@@ -28,7 +29,7 @@ export default function Employees() {
   const salary = (r: any) => (r.payType === "monthly" ? r.baseSalary : r.payType === "hourly" ? r.hourlyRate : r.shiftRate);
   return (
     <div className="stack">
-      <PageHeader subtitle={l.loading ? "Đang tải…" : `${rows.length}/${all.length} nhân viên`} actions={<>
+      <PageHeader subtitle={l.loading ? <SkeletonLine width={110} /> : `${rows.length}/${all.length} nhân viên`} actions={<>
         <ExportButton filename="nhan-vien" rows={rows} columns={[{ label: "Mã", value: (r: any) => r.code }, { label: "Họ tên", value: (r: any) => r.fullName }, { label: "Vị trí", value: (r: any) => r.position }, { label: "Hình thức", value: (r: any) => PAY_TYPE[r.payType] ?? r.payType }, ...(sens ? [{ label: "Lương", value: salary }] : []), { label: "Tài khoản", value: (r: any) => r.username }, { label: "Trạng thái", value: (r: any) => EMP_STATUS[r.status] ?? r.status }]} />
         {manage && <Button size="sm" variant="soft" onClick={() => setLt(true)}>Loại nghỉ phép</Button>}{manage && <Button size="sm" onClick={() => setForm({})}>+ Thêm nhân viên</Button>}</>} />
       <Segmented fit value={status} onChange={setStatus} options={[{ v: "active", label: "Đang làm" }, { v: "terminated", label: "Đã nghỉ" }, { v: "all", label: "Tất cả" }]} />
@@ -38,16 +39,16 @@ export default function Employees() {
       </>}>
         <SearchInput value={q} onSearch={setQ} placeholder="Tên hoặc mã nhân viên…" label="Tìm theo tên hoặc mã" />
       </FilterBar>
-      {!l.loading && <KpiRow items={[
+      {<KpiRow loading={l.loading} items={[
         { label: "Nhân viên", value: all.length },
         { label: "Có tài khoản đăng nhập", value: all.filter((r) => r.username).length, tone: "ok" },
         { label: "Chưa có tài khoản", value: all.filter((r) => !r.username).length },
         { label: "Vị trí", value: positions.length, sub: positions.slice(0, 2).join(" · ") },
       ]} />}
       {!sens && <Banner tone="info">Bạn không có quyền xem lương và thông tin cá nhân nhạy cảm.</Banner>}
-      {l.loading ? <Spinner /> : (
+      {(
         <SplitLayout open={sel != null} panel={sel != null ? <Detail key={sel} id={sel} sens={sens} manage={manage} onClose={() => setSel(null)} onChanged={l.reload} onEdit={(e) => { setSel(null); setForm(e); }} /> : null}>
-          <DataTable<any> rows={rows} rowKey={(r) => r.id} onRowClick={(r) => setSel(r.id)} selectedKey={sel} pageSize={50}
+          <DataTable<any> loading={l.loading} rows={rows} rowKey={(r) => r.id} onRowClick={(r) => setSel(r.id)} selectedKey={sel} pageSize={50}
             emptyState={<EmptyState title={dirty ? "Không có nhân viên nào khớp bộ lọc" : status === "terminated" ? "Chưa có nhân viên nào đã nghỉ" : "Chưa có nhân viên"} action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}{manage && <Button onClick={() => setForm({})}>+ Thêm nhân viên</Button>}</div>} />}
             cols={[
               { key: "code", label: "Mã", sort: (r) => r.code, render: (r) => <span className="num">{r.code}</span> },
@@ -84,7 +85,7 @@ function Detail({ id, sens, manage, onClose, onChanged, onEdit }: { id: number; 
   const reload = () => { d.reload(); onChanged(); };
   return (
     <DetailPanel onClose={onClose} title={e ? `${e.fullName} · ${e.code}` : "Nhân viên"}>
-      {!e ? <Spinner /> : (
+      {!e ? <SkeletonDetail title pairs={8} /> : (
         <div className="stack">
           <div className="row wrap">
             <Badge tone={e.status === "active" ? "ok" : undefined}>{EMP_STATUS[e.status]}</Badge>

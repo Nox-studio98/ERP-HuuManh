@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, usePagedList, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { downloadHref, money, todayVN, unitLabel } from "../../format";
@@ -11,6 +11,7 @@ import { quoteMessage } from "../../lib/message-templates";
 import { CreditBlocked, CustomerSelect, Lnk, QUOTE_STATUS, ReasonSheet, errCode, qparam, qtyU, quoteTone, ymd, type CustomerLite } from "./kit";
 import { OrderLinesGrid, gridPayload, gridPrice, gridTotals, vatLabel, type GridLine } from "./OrderLines";
 import { ApiError } from "../../api";
+import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 
 export default function Quotes() {
   const can = useCan();
@@ -43,15 +44,15 @@ export default function Quotes() {
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "7d", "month", "lastMonth", "custom"]} />
         <SearchInput value={q} onSearch={setQ} placeholder="Mã báo giá, tên khách…" label="Tìm báo giá" />
       </FilterBar>
-      <KpiRow items={[
+      <KpiRow loading={list.loading && !sum} items={[
         { label: "Số báo giá", value: sum ? sum.count : "—", sub: sum ? `${by("draft").count} nháp` : undefined },
         { label: "Tổng giá trị", value: sum ? money(sum.total) : "—" },
         { label: "Đang chờ khách", value: sum ? by("sent").count : "—", sub: sum ? money(by("sent").total) : undefined, tone: "info", onClick: () => setStatus("sent") },
         { label: "Đã chốt đơn", value: sum ? by("accepted").count : "—", sub: sum ? money(by("accepted").total) : undefined, tone: "ok", onClick: () => setStatus("accepted") },
       ]} />
       <SplitLayout open={sel != null} panel={sel != null ? <QuoteDetail id={sel} onClose={() => setSel(null)} onChanged={list.reload} /> : null}>
-        {list.loading ? <Spinner /> : (
-          <DataTable rows={list.rows} rowKey={(x) => x.id} onRowClick={(x) => setSel(x.id)} selectedKey={sel} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
+        {(
+          <DataTable loading={list.loading} rows={list.rows} rowKey={(x) => x.id} onRowClick={(x) => setSel(x.id)} selectedKey={sel} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
             footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.count}` : ""} báo giá`}
             emptyState={<EmptyState title={dirty ? "Không có báo giá nào khớp bộ lọc" : "Chưa có báo giá trong khoảng này"} hint="Báo giá gửi khách sỉ, sau đó chuyển thành đơn giữ hàng."
               action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}{can("b2b.write") && <Button onClick={() => setCreating(true)}>+ Tạo báo giá</Button>}{range.preset !== "lastMonth" && <Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button>}</div>} />}
@@ -123,7 +124,7 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
   const showCost = q?.lines?.some((l: any) => l.marginBp != null);
   return (
     <DetailPanel onClose={onClose} title={q ? `Báo giá ${q.code}` : "Báo giá"}>
-      {qd.loading || !q ? <Spinner /> : (
+      {qd.loading || !q ? <SkeletonDetail pairs={8} /> : (
         <div className="stack">
           <div className="row wrap"><Badge tone={quoteTone(q.status)}>{QUOTE_STATUS[q.status] ?? q.status}</Badge><span className="muted small">{q.customerName} · hiệu lực {ymd(q.validFrom)} → {ymd(q.validUntil)}</span></div>
           {q.status === "pending_approval" && <Banner>Báo giá đang chờ chủ duyệt{q.approvalId ? ` (yêu cầu #${q.approvalId})` : ""} — chưa gửi khách được.</Banner>}
@@ -207,7 +208,7 @@ function ConvertSheet({ q, onClose, onDone, onExtend }: { q: any; onClose: () =>
   const pname = (pid: number) => q.lines.find((l: any) => l.productId === pid)?.productName ?? `#${pid}`;
   return (
     <Sheet open wide onClose={onClose} title={`Chuyển ${q.code} thành đơn`} footer={!res ? <Button block size="lg" loading={busy} disabled={!addrId || !date || missing.length > 0} onClick={submit}>Tạo đơn & giữ hàng</Button> : undefined}>
-      {cu.loading ? <Spinner /> : res?.kind === "ok" ? (
+      {cu.loading ? <SkeletonRows rows={4} height={44} /> : res?.kind === "ok" ? (
         <div className="stack">
           <Banner tone="info">Đã tạo đơn <b>{res.data.code}</b> — trạng thái {res.data.status === "confirmed" ? "đã giữ hàng" : res.data.status}.</Banner>
           {warn.length > 0 && <Banner>Cảnh báo biên lợi nhuận âm theo giá vốn hiện tại: {warn.map((w: any) => `${pname(w.productId)} (${(w.marginBp / 100).toFixed(1)}%)`).join("; ")}. Giá báo vẫn được giữ.</Banner>}

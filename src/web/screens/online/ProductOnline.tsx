@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { del, get, put } from "../../api";
-import { Badge, Banner, Button, DecInput, Input, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, DecInput, Input, TextArea, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { Img, ImagePicker, Markdown, Toggle } from "./kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 /** Tab "Bán online" của hàng hoá: bật bán, slug, mô tả (markdown + xem trước), ảnh. */
 export function ProductOnline({ productId }: { productId: number }) {
@@ -11,7 +12,7 @@ export function ProductOnline({ productId }: { productId: number }) {
   const [f, setF] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const cur = p ?? d.data;
-  if (d.loading && !cur) return <Spinner />;
+  if (d.loading && !cur) return <SkeletonDetail pairs={8} />;
   if (!cur) return <Banner tone="danger">Không tải được cài đặt bán online.</Banner>;
   const form = f ?? { slug: cur.slug ?? "", description: cur.description ?? "", publishedOnline: cur.publishedOnline, featured: cur.featured, onlineSort: cur.onlineSort ?? 0, step: cur.onlineStepMilli ? cur.onlineStepMilli / 1000 : ("" as number | "") };
   const set = (k: string, v: any) => setF({ ...form, [k]: v });

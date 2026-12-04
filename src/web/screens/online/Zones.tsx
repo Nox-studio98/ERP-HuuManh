@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, type Col, DecInput, EmptyState, Input, MoneyInput, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, type Col, DecInput, EmptyState, Input, MoneyInput, Sheet, useAsync } from "../../components/ui";
 import { DetailPanel, PageHeader, useWide } from "../../components/list";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
@@ -29,9 +29,9 @@ function ZoneList({ wide, addNew, onAddDone }: { wide?: boolean; addNew?: boolea
   // Máy tính rộng: mở sẵn khu vực đầu tiên để sửa (giống bố cục chủ đã duyệt)
   useEffect(() => { if (wide && w && !picked && l.data?.length) { setEdit(l.data[0]); setPicked(true); } }, [wide, w, picked, l.data]);
   useEffect(() => { if (addNew) { setEdit({}); onAddDone?.(); } }, [addNew]); // eslint-disable-line
-  const table = l.loading && !l.data ? <Spinner /> : (
+  const table = (
     <div data-testid="zone-list">
-      <DataTable rows={l.data ?? []} rowKey={(z) => z.id} onRowClick={w ? setEdit : undefined} selectedKey={wide ? edit?.id : undefined}
+      <DataTable loading={l.loading} rows={l.data ?? []} rowKey={(z) => z.id} onRowClick={w ? setEdit : undefined} selectedKey={wide ? edit?.id : undefined}
         emptyState={<EmptyState title="Chưa có khu vực giao" hint="Thêm khu vực để khách chọn khi đặt hàng online." action={w ? <Button onClick={() => setEdit({})}>+ Thêm khu vực</Button> : undefined} />}
         cols={[
           { key: "n", label: "Khu vực", title: true, sort: (z) => z.name, render: (z) => <b className="nw">{z.name}</b> },
@@ -127,9 +127,9 @@ function SlotList({ slim }: { slim?: boolean }) {
     <div className="stack">
       <div className="row between wrap"><span className="muted small">{w ? "Bấm vào một khung giờ để sửa." : "Chỉ quản lý/chủ mới sửa được khung giờ."}</span>{w && <Button variant={slim ? "soft" : "primary"} onClick={() => setEdit({})}>+ Thêm khung giờ</Button>}</div>
       {!w && !slim && <Banner tone="info">Chỉ quản lý/chủ mới sửa được khu vực và khung giờ.</Banner>}
-      {l.loading ? <Spinner /> : (
+      {(
         <div data-testid="slot-list">
-          <DataTable rows={l.data ?? []} rowKey={(s) => s.id} onRowClick={w ? setEdit : undefined}
+          <DataTable loading={l.loading} rows={l.data ?? []} rowKey={(s) => s.id} onRowClick={w ? setEdit : undefined}
             emptyState={<EmptyState title="Chưa có khung giờ" hint="Thêm khung giờ để khách hẹn giờ nhận hàng." action={w ? <Button onClick={() => setEdit({})}>+ Thêm khung giờ</Button> : undefined} />}
             cols={([
               { key: "n", label: "Khung giờ", title: true, sort: (s) => s.startTime, render: (s) => <b>{s.label}</b> },

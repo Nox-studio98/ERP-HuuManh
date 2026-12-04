@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { get, items } from "../../api";
-import { Banner, Button, EmptyState, Segmented, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Banner, Button, EmptyState, Segmented, Sheet, useAsync } from "../../components/ui";
 import { SearchInput, useMedia } from "../../components/list";
 import { downloadCsv } from "../../csv";
 import { toast } from "../../components/toast";
@@ -11,6 +11,7 @@ import { AddToShiftSheet, BulkEditSheet, CellSheet, ScheduleSheet } from "./Boar
 import { TplForm } from "./Schedule";
 import { LEGEND, STATUS, type BoardCellT, type BoardResp, type BoardShift, type CellStatus } from "./board-types";
 import { WD_SHORT, addDaysS, dm, mondayOf, moneyFmt, shiftPeriod, vnTime, wdOf } from "./kit";
+import { SkeletonTable } from "../../components/skeleton";
 
 type Range = "week" | "month";
 type View = "shift" | "emp";
@@ -291,7 +292,7 @@ export default function Board() {
     <div className="bd" data-testid="board">
       {toolbar}
       {data.err && !b ? <Banner>Không tải được bảng chấm công. <Button size="sm" variant="ghost" onClick={reload}>Thử lại</Button></Banner> : null}
-      {!b && !data.err && <Spinner />}
+      {!b && !data.err && <SkeletonTable cols={9} rows={6} label="Đang tải bảng chấm công" />}
       {b && b.mode === "window" && <div className="bd-ro">Đang chấm công theo khung giờ làm việc (không theo ca).</div>}
       {b && (pc ? (
         <div className="stack" style={{ opacity: data.loading ? 0.6 : 1, transition: "opacity .15s" }}>

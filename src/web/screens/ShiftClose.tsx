@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/list";
 import { ApiError, get, post } from "../api";
-import { Badge, Banner, Button, Card, DataTable, MoneyInput, Spinner, TextArea, useAsync } from "../components/ui";
+import { Badge, Banner, Button, Card, DataTable, MoneyInput, TextArea, useAsync } from "../components/ui";
 import { CHANNELS, METHODS, fmtDateTime, fmtTime, money, qtyText } from "../format";
 import { toast } from "../components/toast";
 import { navigate } from "../router";
@@ -15,6 +15,7 @@ import { DENOMS, denomsTotal, type Denoms } from "./ban-le/kit";
 import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { MobileShiftClose } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
+import { SkeletonPage } from "../components/skeleton";
 
 /** Báo cáo cuối ca (backend salesSummary): byChannel[{channel,orders,revenue}], byMethod[{method,amount}], topProducts[{productId,name,qtyMilli,revenue}] */
 type Row = { label: string; value: number; extra?: string };
@@ -41,7 +42,7 @@ export default function ShiftClose() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   closeRef.current = null;
-  if (cur.loading) return <Spinner />;
+  if (cur.loading) return <SkeletonPage header={false} kpis={4} rows={0} chart />;
   const s = cur.data;
   if (report) return <Summary r={report} />;
   if (!s) return <NoShift />;

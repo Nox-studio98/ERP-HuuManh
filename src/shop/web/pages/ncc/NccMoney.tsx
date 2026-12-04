@@ -14,8 +14,9 @@ import { addDaysYmd } from "./util";
 import { fmtDate, money, todayVN } from "../../lib/format";
 import { DOC_LABEL, downloadCsv, METHOD_LABEL, nccApi, type NccBill, type NccStatementLine } from "../../lib/ncc";
 import { usePageMeta } from "../../lib/router";
-import { Empty, ErrorBox, Loading, MoneyRow, s, useAsync } from "../../kit";
+import { Empty, ErrorBox, MoneyRow, s, useAsync } from "../../kit";
 import { DateField, ResponsiveTable } from "../../kit-table";
+import { SkList } from "../../kit-skeleton";
 
 /** Công nợ + sao kê, và lịch sử thanh toán — chỉ dữ liệu của chính nhà cung cấp, khớp sổ công nợ phải trả của cửa hàng. */
 
@@ -44,7 +45,7 @@ export function NccDebtPage() {
   return (
     <VStack gap={5}>
       <VStack gap={1}><Heading level={1}>Công nợ</Heading><Text color="secondary">Số tiền Rau Huy Hùng còn phải trả bạn, hoá đơn mua và sao kê theo khoảng ngày. Số liệu lấy trực tiếp từ sổ công nợ của cửa hàng.</Text></VStack>
-      {loading && !data ? <Loading /> : error || !data || !s ? <ErrorBox error={error} onRetry={reload} /> : (
+      {loading && !data ? <SkList rows={4} label="Đang tải công nợ" /> : error || !data || !s ? <ErrorBox error={error} onRetry={reload} /> : (
         <>
           <Grid columns={{ minWidth: 220, max: 4 }} gap={4}>
             <Kpi label="Cửa hàng còn nợ bạn" value={money(s.balance)} tone={s.balance > 0 ? "green" : undefined} testId="debt-balance" />
@@ -100,7 +101,7 @@ export function NccDebtPage() {
                 </HStack>
               </form>
             </Card>
-            {st.loading && !st.data ? <Loading /> : st.error || !st.data ? <ErrorBox error={st.error} onRetry={st.reload} /> : (
+            {st.loading && !st.data ? <SkList rows={4} label="Đang tải sao kê" /> : st.error || !st.data ? <ErrorBox error={st.error} onRetry={st.reload} /> : (
               <VStack gap={3}>
                 <Card variant="muted" padding={3}><MoneyRow label={`Số dư đầu kỳ (${fmtDate(st.data.from)})`} value={money(st.data.opening)} strong /></Card>
                 {!st.data.lines.length ? <Text color="secondary">Không có phát sinh trong khoảng này.</Text> : (
@@ -180,7 +181,7 @@ export function NccPaymentsPage() {
         <DateField label="Đến ngày" value={to} min={from || undefined} onChange={setTo} />
         {(from || to) && <Button label="Xoá lọc" variant="ghost" onClick={() => { setFrom(""); setTo(""); }} />}
       </HStack>
-      {loading && !data ? <Loading /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
+      {loading && !data ? <SkList rows={5} label="Đang tải giao dịch" /> : error || !data ? <ErrorBox error={error} onRetry={reload} /> : !rows.length ? (
         <Empty title="Chưa có khoản thanh toán nào" actions={<Button label="Xem công nợ" variant="secondary" href="/ncc/cong-no" />}>{from || to ? "Không có khoản thanh toán trong khoảng ngày đã chọn." : "Khi cửa hàng thanh toán, từng khoản sẽ hiện ở đây."}</Empty>
       ) : (
         <>

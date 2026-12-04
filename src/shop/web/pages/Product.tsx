@@ -18,8 +18,9 @@ import { useSite } from "../lib/site";
 import { Content } from "../lib/content";
 import { navigate, usePageMeta } from "../lib/router";
 import { cartActions, stepInUnit, unitPriceOf, useCart, itemFromCard } from "../lib/store";
-import { Crumbs, Empty, ErrorBox, Img, Loading, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
+import { Crumbs, Empty, ErrorBox, Img, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
 import { Stepper } from "../kit-more";
+import { SkProductPage } from "../kit-skeleton";
 
 function Gallery({ images, name }: { images: string[]; name: string }) {
   const [i, setI] = useState(0);
@@ -56,7 +57,7 @@ export function ProductPage({ slug }: { slug: string }) {
   const [unit, setUnit] = useState<string>("");
   const [qty, setQty] = useState<number | null>(null);
   useEffect(() => { if (p) { setUnit(p.units[0]?.unit ?? p.baseUnit); setQty(null); } }, [p]);
-  if (loading) return <Page><Loading fill /></Page>;
+  if (loading) return <SkProductPage />;
   if (error || !p) {
     const nf = (error as { status?: number })?.status === 404;
     return <Page>{nf ? <Empty title="Không tìm thấy sản phẩm" actions={<Button label="Xem sản phẩm khác" href="/san-pham" />}>Sản phẩm có thể đã ngừng bán.</Empty> : <ErrorBox error={error} onRetry={reload} />}</Page>;
