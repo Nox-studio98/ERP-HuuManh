@@ -12,7 +12,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Trash2 } from "lucide-react";
 import { get, items } from "../../api";
-import { unitLabel } from "../../format";
+import { unitLabel, num } from "../../format";
 import { useAsync, useDebounced } from "../../components/ui";
 import { VAT_OPTIONS, gridAmount, gridPrice, lineFor, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
@@ -35,7 +35,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true }: {
   const bo = (key: string) => setLines((a) => a.filter((l) => l.key !== key));
   const units = (l: GridLine) => [l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)];
   const qtyInput = (l: GridLine) => (
-    <NumberInput label={`Số lượng ${l.product.name}`} isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(l.key, { qty: v || 0 })} width={92} />
+    <NumberInput label={`Số lượng ${l.product.name}`} isLabelHidden size="sm" hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => dat(l.key, { qty: v || 0 })} width={92} />
   );
   const unitInput = (l: GridLine) => (l.product.units?.length ?? 0) > 0
     ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => dat(l.key, { unit: v })} options={units(l).map((u) => ({ value: u, label: unitLabel(u) }))} width={84} />

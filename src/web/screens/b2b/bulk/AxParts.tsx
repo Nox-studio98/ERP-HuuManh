@@ -64,7 +64,7 @@ export function UnitFixAx({ text, unitText, baseUnit, canUnit, onAdd }: { text: 
       <Text size="xsm" weight="semibold">{text}</Text>
       {canUnit ? (
         <HStack gap={2} wrap="wrap" align="end">
-          <NumberInput label={`1 ${unitText} = ? ${unitLabel(baseUnit)}`} value={v ?? undefined} onChange={(x: number | null) => setV(x)} min={0} step={0.1} width={160} />
+          <NumberInput label={`1 ${unitText} = ? ${unitLabel(baseUnit)}`} hasClear value={v ?? undefined} onChange={(x: number | null) => setV(x)} min={0} step={0.1} width={160} />
           <Button size="sm" label="Thêm đơn vị" isDisabled={!(Number(v) > 0)} onClick={() => onAdd(Number(v))} />
         </HStack>
       ) : <Text type="supporting" size="xsm">Nhờ quản lý thêm đơn vị, hoặc bỏ dòng / chọn sản phẩm khác.</Text>}

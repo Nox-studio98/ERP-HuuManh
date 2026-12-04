@@ -15,7 +15,7 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { ApiError, get, items, post } from "../../api";
 import { useAsync } from "../../components/ui";
-import { fmtDay, unitLabel } from "../../format";
+import { fmtDay, unitLabel, num } from "../../format";
 import { navigate } from "../../router";
 import { toast } from "../../components/toast";
 import { FormDialog, HStack, VStack, useNarrow, vnd } from "./kit";
@@ -120,7 +120,7 @@ export default function ReturnDialog({ d, onClose, onDone }: { d: any; onClose: 
                   </HStack>
                   {x.on ? (
                     <HStack gap={2} wrap="wrap" align="end">
-                      <NumberInput label={`SL trả (${unitLabel(l.unit)})`} size="sm" value={x.qty || undefined} min={0} step={0.5} onChange={(v: number) => dat(l.id, { qty: v || 0 })} width={140}
+                      <NumberInput label={`SL trả (${unitLabel(l.unit)})`} size="sm" hasClear formatValue={num} value={x.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => dat(l.id, { qty: v || 0 })} width={140}
                         status={x.qty > dl + 1e-9 ? { type: "error", message: `Tối đa ${Math.round(dl * 1000) / 1000}` } : undefined} />
                       <Selector label="Lý do" size="sm" value={x.ly} onChange={(v) => dat(l.id, { ly: v })} options={LY_DO} width={170} />
                       {x.ly === "" ? <TextInput label="Lý do khác" size="sm" value={x.khac} onChange={(v) => dat(l.id, { khac: v })} width={170} /> : null}

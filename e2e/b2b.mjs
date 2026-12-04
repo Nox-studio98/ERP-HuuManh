@@ -169,10 +169,10 @@ try {
   // Giao diện Astryx: ô "Tìm hàng", bấm kết quả để thêm
   await o.page.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
   await o.page.getByRole("button", { name: /Táo Envy/ }).first().click();
-  await o.page.getByLabel("Số lượng Táo Envy").waitFor();
-  assert((await o.page.getByLabel("Số lượng Táo Envy").inputValue()) === "", "báo giá: dòng mới có số lượng TRỐNG");
+  await o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }).waitFor();
+  assert((await o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }).inputValue()) === "", "báo giá: dòng mới có số lượng TRỐNG");
   assert(await o.page.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "chưa nhập số lượng → khoá Lưu báo giá");
-  await fillNum(o.page.getByLabel("Số lượng Táo Envy"), "10");
+  await fillNum(o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "10");
   await o.page.getByText("143.000").first().waitFor();
   assert(true, "hiện giá bảng sỉ cấp 1 = 143.000 ₫/kg khi chọn hàng");
   await o.page.getByRole("button", { name: "Lưu báo giá" }).click();
@@ -500,10 +500,10 @@ try {
     const qd = pg.getByRole("dialog", { name: "Tạo báo giá" });
     await qd.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
     await qd.getByRole("button", { name: /Táo Envy/ }).first().click();
-    await qd.getByLabel("Số lượng Táo Envy").waitFor();
+    await qd.getByRole("spinbutton", { name: "Số lượng Táo Envy" }).waitFor();
     assert(await qd.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "báo giá: thiếu số lượng → khoá Lưu");
     await dsShot(pg, "bao-gia-thieu-so-luong-1440.png");
-    await fillNum(qd.getByLabel("Số lượng Táo Envy"), "4");
+    await fillNum(qd.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "4");
     await qd.getByRole("combobox", { name: "Thuế Táo Envy" }).click();
     await pg.getByRole("option", { name: "8%", exact: true }).click();
     await dsShot(pg, "bao-gia-du-1440.png");
@@ -528,7 +528,7 @@ try {
     await rd.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
     await rd.getByRole("button", { name: /Táo Envy/ }).first().click();
     assert(await rd.getByRole("button", { name: "Lưu", exact: true }).isDisabled(), "đơn lặp: thiếu số lượng → khoá Lưu");
-    await fillNum(rd.getByLabel("Số lượng Táo Envy"), "2");
+    await fillNum(rd.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "2");
     await rd.getByRole("combobox", { name: "Thuế Táo Envy" }).click();
     await pg.getByRole("option", { name: "5%", exact: true }).click();
     await dsShot(pg, "don-lap-1440.png");

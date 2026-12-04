@@ -120,12 +120,12 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
               <Selector label="So sánh" isLabelHidden size="sm" value={c.op} onChange={(v) => upd({ op: v })} options={(k === "enum" || k === "text" ? ["eq", "neq"] : Object.keys(OPS)).map((v) => ({ value: v, label: OPS[v] }))} />
               {k === "enum" ? <Selector label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Chọn" options={Object.entries(GENDER).map(([v, l]) => ({ value: v, label: l }))} />
                 : k === "text" ? <TextInput label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-                : <NumberInput label="Giá trị" isLabelHidden size="sm" value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} units={k === "money" ? "₫" : undefined} min={k === "money" ? undefined : 0} formatValue={(v) => v.toLocaleString("vi-VN")} />}
+                : <NumberInput label="Giá trị" isLabelHidden size="sm" hasClear value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} units={k === "money" ? "₫" : undefined} min={k === "money" ? undefined : 0} formatValue={(v) => v.toLocaleString("vi-VN")} />}
               <HStack><IconButton label="Bỏ điều kiện" tooltip="Bỏ điều kiện" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => set({ conds: d.conds.filter((_, j) => j !== i) })} /></HStack>
             </Grid>
           );
         })}
-        {d.conds.some((c) => c.field === "spend" || c.field === "orders_count") ? <NumberInput label="Khung thời gian (ngày)" size="sm" isOptional value={d.windowDays ? Number(d.windowDays) : null} onChange={(v) => set({ windowDays: v ? String(v) : "" })} min={1} max={3650} description="Chỉ tính đơn trong khoảng này (Tổng bán, Số lần mua). Trống = từ trước đến nay." /> : null}
+        {d.conds.some((c) => c.field === "spend" || c.field === "orders_count") ? <NumberInput label="Khung thời gian (ngày)" size="sm" isOptional hasClear value={d.windowDays ? Number(d.windowDays) : null} onChange={(v) => set({ windowDays: v ? String(v) : "" })} min={1} max={3650} description="Chỉ tính đơn trong khoảng này (Tổng bán, Số lần mua). Trống = từ trước đến nay." /> : null}
         {complete ? <Banner status="info" title={count.n === null ? (count.err ? "Không đếm được số khách" : "Đang đếm số khách…") : `Có ${count.n.toLocaleString("vi-VN")} khách đủ điều kiện`} description={count.err} collapsible={false} /> : null}
       </VStack>
       {conflict ? <Banner status="error" title={conflict} collapsible={false} /> : null}

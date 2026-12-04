@@ -284,7 +284,7 @@ function FixLine({ r, onApply, onSkip }: { r: Row; onApply: (n: string, q: numbe
         <Text weight="semibold">Chưa đọc được dòng này — sửa tay</Text>
         <TextInput label="Tên hàng" value={name} onChange={setName} />
         <HStack gap={2} wrap="wrap" align="end">
-          <NumberInput label="Số lượng" value={qty ?? undefined} onChange={(v: number | null) => setQty(v)} min={0} step={0.5} width={140} />
+          <NumberInput label="Số lượng" hasClear value={qty ?? undefined} onChange={(v: number | null) => setQty(v)} min={0} step={0.5} width={140} />
           <Selector label="Đơn vị" value={unit} onChange={setUnit} width={170} options={FIX_UNITS.map(([value, label]) => ({ value, label }))} />
         </HStack>
         <HStack gap={2}><Button size="sm" variant="primary" label="Áp dụng" isDisabled={!name.trim() || !(Number(qty) > 0)} onClick={() => onApply(name.trim(), Number(qty), unit)} /><Button size="sm" variant="ghost" label="Bỏ dòng" onClick={onSkip} /></HStack>
