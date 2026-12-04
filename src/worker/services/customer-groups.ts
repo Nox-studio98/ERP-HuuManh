@@ -69,10 +69,10 @@ export function validateRule(rule: Rule) {
 
 /** Mẫu gợi ý nhanh (KiotViet: "gợi ý nhanh") — giao diện đếm số khách trước khi tạo. */
 export const RULE_TEMPLATES: { key: string; name: string; appliesTo: "retail" | "b2b" | "all"; rule: Rule; updateMode: "add_only" | "add_remove" }[] = [
-  { key: "than_thiet", name: "Khách thân thiết", appliesTo: "retail", updateMode: "add_remove", rule: { all: [{ field: "spend", op: "gte", value: 2_000_000 }, { field: "orders_count", op: "gte", value: 5 }], windowDays: 180 } },
-  { key: "vip", name: "VIP chi tiêu cao", appliesTo: "retail", updateMode: "add_remove", rule: { all: [{ field: "spend", op: "gte", value: 10_000_000 }], windowDays: 365 } },
-  { key: "sinh_nhat_thang", name: "Sinh nhật tháng này", appliesTo: "retail", updateMode: "add_remove", rule: { all: [{ field: "birth_month", op: "eq", value: Number(vnDate().slice(5, 7)) }] } },
-  { key: "lau_khong_mua", name: "Lâu không mua (60 ngày)", appliesTo: "retail", updateMode: "add_remove", rule: { all: [{ field: "last_purchase_days", op: "gte", value: 60 }] } },
+  { key: "than_thiet", name: "Khách thân thiết", appliesTo: "all", updateMode: "add_remove", rule: { all: [{ field: "spend", op: "gte", value: 2_000_000 }, { field: "orders_count", op: "gte", value: 5 }], windowDays: 180 } },
+  { key: "vip", name: "VIP chi tiêu cao", appliesTo: "all", updateMode: "add_remove", rule: { all: [{ field: "spend", op: "gte", value: 10_000_000 }], windowDays: 365 } },
+  { key: "sinh_nhat_thang", name: "Sinh nhật tháng này", appliesTo: "all", updateMode: "add_remove", rule: { all: [{ field: "birth_month", op: "eq", value: Number(vnDate().slice(5, 7)) }] } },
+  { key: "lau_khong_mua", name: "Lâu không mua (60 ngày)", appliesTo: "all", updateMode: "add_remove", rule: { all: [{ field: "last_purchase_days", op: "gte", value: 60 }] } },
   { key: "no_qua_han", name: "Đang có nợ", appliesTo: "all", updateMode: "add_remove", rule: { all: [{ field: "debt", op: "gt", value: 0 }] } },
 ];
 
@@ -110,10 +110,10 @@ export function eligibleSql(rule: Rule, appliesTo: "all" | "retail" | "b2b", tod
   const where: string[] = ["cu.active = 1", "cu.merged_into IS NULL", "cu.anonymized_at IS NULL"];
   const whereBinds: unknown[] = [];
   if (onlyCustomerId !== undefined) where.push(`cu.id = ${onlyCustomerId}`);
-  if (appliesTo !== "all") {
-    where.push("cu.type = ?");
-    whereBinds.push(appliesTo);
-  }
+  // PR 4b: không còn lọc theo loại lẻ/sỉ. Thay vào đó nhóm tự động KHÔNG kéo khách đang ở nhóm thủ công có bảng giá sỉ
+  // (giá sỉ do nhóm quyết định — kéo đi sẽ đổi giá của khách). `appliesTo` chỉ còn là nhãn cũ; 'b2b' vẫn không chạy tự động.
+  void appliesTo;
+  where.push(`NOT EXISTS (SELECT 1 FROM customer_groups wg WHERE wg.id = cu.customer_group_id AND wg.update_mode = 'manual' AND ${WHOLESALE_GROUP_SQL("wg.id")})`);
   for (const c of rule.all) {
     if (c.field === "age") whereBinds.push(today);
     if (c.field === "last_purchase_days") whereBinds.push(today);
@@ -139,9 +139,8 @@ export async function eligibleIds(db: D1Database, rule: Rule, appliesTo: "all" |
 }
 
 // ---------------------------------------------------------------- chạy tự động
-/** Nhóm "mặc định" để đưa khách về khi không còn đủ điều kiện (retail → code 'le'). Null nếu không có. */
-export async function fallbackGroupId(db: D1Database, type: "retail" | "b2b"): Promise<number | null> {
-  if (type !== "retail") return null;
+/** Nhóm "mặc định" để đưa khách về khi không còn đủ điều kiện (code 'le', mọi khách — PR 4b). Null nếu không có. */
+export async function fallbackGroupId(db: D1Database): Promise<number | null> {
   const g = await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le' ORDER BY id LIMIT 1`).first<{ id: number }>();
   return g?.id ?? null;
 }
@@ -192,11 +191,11 @@ export async function runGroup(db: D1Database, g: GroupRow): Promise<{ added: nu
   // bỏ
   if (g.update_mode === "add_remove") {
     const members = (
-      await db.prepare(`SELECT id, type FROM customers WHERE customer_group_id = ? AND group_locked = 0 AND active = 1 AND merged_into IS NULL`).bind(g.id).all<{ id: number; type: "retail" | "b2b" }>()
+      await db.prepare(`SELECT id FROM customers WHERE customer_group_id = ? AND group_locked = 0 AND active = 1 AND merged_into IS NULL`).bind(g.id).all<{ id: number }>()
     ).results;
+    const fb = await fallbackGroupId(db);
     for (const m of members) {
       if (ids.has(m.id)) continue;
-      const fb = await fallbackGroupId(db, m.type);
       if (fb && fb !== g.id) moves.push({ id: m.id, from: g.id, to: fb, why: `Không còn đủ điều kiện nhóm "${g.name}"` });
     }
   }
@@ -248,11 +247,11 @@ export { applyMoves };
  */
 export async function regroupCustomer(db: D1Database, customerId: number, reason: string, groups?: GroupRow[]): Promise<{ from: number | null; to: number } | null> {
   const cu = await db
-    .prepare(`SELECT cu.id, cu.type, cu.customer_group_id AS gid FROM customers cu WHERE cu.id = ? AND cu.group_locked = 0 AND cu.active = 1 AND cu.merged_into IS NULL AND cu.anonymized_at IS NULL`)
+    .prepare(`SELECT cu.id, cu.customer_group_id AS gid FROM customers cu WHERE cu.id = ? AND cu.group_locked = 0 AND cu.active = 1 AND cu.merged_into IS NULL AND cu.anonymized_at IS NULL`)
     .bind(customerId)
-    .first<{ id: number; type: "retail" | "b2b"; gid: number | null }>();
+    .first<{ id: number; gid: number | null }>();
   if (!cu) return null;
-  const list = (groups ?? (await autoGroups(db))).filter((g) => g.applies_to !== "b2b" && (g.applies_to === "all" || g.applies_to === cu.type));
+  const list = (groups ?? (await autoGroups(db))).filter((g) => g.applies_to !== "b2b");
   if (!list.length) return null;
   const meta = new Map((await db.prepare(`SELECT id, priority, update_mode FROM customer_groups`).all<{ id: number; priority: number; update_mode: string }>()).results.map((r) => [r.id, r]));
   const excluded = new Set((await db.prepare(`SELECT group_id FROM customer_group_exclusions WHERE customer_id = ?`).bind(customerId).all<{ group_id: number }>()).results.map((r) => r.group_id));
@@ -266,7 +265,7 @@ export async function regroupCustomer(db: D1Database, customerId: number, reason
     if (eligible) {
       if (cur !== g.id && !excluded.has(g.id) && !holdsAgainst({ gid: cur, gprio: curMeta?.priority ?? null, gmode: curMeta?.update_mode ?? null }, g)) cur = g.id;
     } else if (g.update_mode === "add_remove" && cur === g.id) {
-      const fb = await fallbackGroupId(db, cu.type);
+      const fb = await fallbackGroupId(db);
       if (fb && fb !== g.id) cur = fb;
     }
   }
@@ -313,10 +312,55 @@ export async function drainRegroupQueue(db: D1Database, limit = 50): Promise<{ d
   return out;
 }
 
-/** Nhóm phải tồn tại và áp dụng đúng loại khách (N3: nhóm có phạm vi Lẻ/Sỉ). */
-export async function assertGroupFits(db: D1Database, groupId: number, type: "retail" | "b2b") {
-  const g = await db.prepare(`SELECT id, applies_to FROM customer_groups WHERE id = ?`).bind(groupId).first<{ id: number; applies_to: string }>();
+/** Nhóm phải tồn tại. PR 4b: nhóm KHÔNG còn giới hạn theo loại lẻ/sỉ — mọi khách vào được mọi nhóm (nhóm quyết định bảng giá). */
+export async function assertGroupExists(db: D1Database, groupId: number) {
+  const g = await db.prepare(`SELECT id FROM customer_groups WHERE id = ?`).bind(groupId).first<{ id: number }>();
   if (!g) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
-  if (g.applies_to !== "all" && g.applies_to !== type) throw new AppError(422, "group_type_mismatch", `Nhóm này chỉ áp dụng cho khách ${g.applies_to === "retail" ? "lẻ" : "sỉ"}`);
+}
+
+/**
+ * Điều kiện SQL: nhóm `gid` là "nhóm giá sỉ" = có bảng giá nhóm đang bật cho kênh sỉ (channel 'b2b'). Đây là thứ quyết định khách
+ * được đặt theo giá sỉ (thay cho cột `customers.type` cũ): website (`b2bStatus`), nhóm mặc định của khách mới có MST/chi nhánh…
+ */
+export const WHOLESALE_GROUP_SQL = (gid: string) =>
+  `EXISTS (SELECT 1 FROM price_lists wpl WHERE wpl.customer_group_id = ${gid} AND wpl.customer_id IS NULL AND wpl.channel = 'b2b' AND wpl.active = 1)`;
+
+export async function isWholesaleGroup(db: D1Database, groupId: number | null | undefined): Promise<boolean> {
+  if (!groupId) return false;
+  return !!(await db.prepare(`SELECT ${WHOLESALE_GROUP_SQL("?")} AS w`).bind(groupId).first<{ w: number }>())?.w;
+}
+
+/**
+ * Đổi nhóm có làm đổi giá bán của khách không (PR 4b — một luật cho mọi khách): có, khi nhóm cũ hoặc nhóm mới có bảng giá nhóm
+ * đang bật (bất kỳ kênh) hoặc giảm giá mặc định. Khi đó đổi nhóm cần quyền duyệt (b2b.approve); còn lại chỉ cần b2b.write.
+ */
+export async function groupChangeAffectsPrice(db: D1Database, from: number | null | undefined, to: number | null | undefined): Promise<boolean> {
+  const ids = [from, to].filter((x): x is number => !!x);
+  if (!ids.length || from === to) return false;
+  const r = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM price_lists pl WHERE pl.customer_group_id IN (?1, ?2) AND pl.customer_id IS NULL AND pl.active = 1)
+           OR EXISTS (SELECT 1 FROM customer_groups g WHERE g.id IN (?1, ?2) AND g.discount_bp > 0) AS x`,
+    )
+    .bind(ids[0], ids[1] ?? ids[0])
+    .first<{ x: number }>();
+  return !!r?.x;
+}
+
+/** Mã nhóm giá sỉ mặc định (seed/prod-base.sql: 3 = 'si_1' "Sỉ cấp 1"). */
+export const DEFAULT_WHOLESALE_GROUP_CODE = "si_1";
+
+/**
+ * Nhóm mặc định cho khách mới khi người tạo KHÔNG chọn nhóm (PR 4b, sửa rủi ro PR 4a): khách có dấu hiệu mua sỉ (MST, chi nhánh,
+ * hạn mức nợ nhập tay > 0) → nhóm 'si_1' nếu còn tồn tại; còn lại (hoặc không có 'si_1') → nhóm 'le'. Null nếu không có nhóm nào.
+ */
+export async function defaultGroupFor(db: D1Database, b: { taxCode?: string | null; creditLimit?: number; addresses?: unknown[] }): Promise<number | null> {
+  const wholesale = !!b.taxCode?.trim() || (b.creditLimit ?? 0) > 0 || (b.addresses?.length ?? 0) > 0;
+  const codes = wholesale ? [DEFAULT_WHOLESALE_GROUP_CODE, "le"] : ["le"];
+  for (const code of codes) {
+    const g = await db.prepare(`SELECT id FROM customer_groups WHERE code = ?`).bind(code).first<{ id: number }>();
+    if (g) return g.id;
+  }
+  return null;
 }
 

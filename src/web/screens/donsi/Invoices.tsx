@@ -105,7 +105,7 @@ export default function Invoices() {
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mo, setMo] = useState<Set<string>>(new Set(sp.get("id") ? [sp.get("id")!] : []));
-  const customers = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const customers = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const range = PERIODS[period]();
   const list = usePagedList<any>("/invoices", { status: pay === "open" ? "open" : undefined, overdue: pay === "overdue" ? 1 : undefined, customerId: cust, addressId: branch, q, from: range.from, to: range.to, limit: 100 }, [pay, cust, branch, q, period]);

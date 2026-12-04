@@ -152,7 +152,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
   const cid = z.coerce.number().int().positive().parse(c.req.param("id"));
   const q = z.object({ date: z.string().regex(DATE_RE).optional(), days: z.coerce.number().int().min(1).max(365).default(90) }).parse(c.req.query());
   const cu = await db.prepare(`SELECT id, type, customer_group_id FROM customers WHERE id = ?`).bind(cid).first<{ id: number; type: string; customer_group_id: number | null }>();
-  if (!cu || cu.type !== "b2b") throw notFound("customer_not_found", "Không tìm thấy khách hàng sỉ");
+  if (!cu) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   const now = new Date().toISOString();
   const until = q.date ? new Date(Date.parse(`${q.date}T00:00:00+07:00`) + 86400_000).toISOString() : undefined;
   const since = new Date(Date.parse(until ?? now) - q.days * 86400_000).toISOString();

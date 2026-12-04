@@ -7,6 +7,7 @@ import { vnDay } from "../lib/time";
 import { getSettingInt } from "./settings";
 import { onceStmt } from "./guard";
 import { normName } from "./name-match";
+import { DEFAULT_WHOLESALE_GROUP_CODE } from "./customer-groups";
 import { nextBranchCode } from "./branch-code";
 import { looksLikeFormula, normHeader, type ParsedSheet } from "./import-parse";
 
@@ -360,15 +361,16 @@ async function analyzeProducts(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   };
 }
 
-// ---------------------------------------------------------------- KHÁCH SỈ
+// ---------------------------------------------------------------- KHÁCH HÀNG — mẫu có MST / chi nhánh / công nợ (trước đây "Khách sỉ")
+// PR 4b: không còn phân biệt lẻ/sỉ — khớp khách đã có theo Mã hoặc SĐT trên MỌI khách; cột "Loại" của file cũ (nếu có) bị bỏ qua.
 const CUSTOMER_COLS: ColDef[] = [
   { key: "code", header: "Mã khách", aliases: ["Mã KH", "Mã"], example: ["", ""], hint: "Để trống: hệ thống tự sinh KH-xxxx. Trùng mã khách đã có → hỏi cập nhật." },
   { key: "name", header: "Tên khách", aliases: ["Tên", "Tên khách hàng"], required: true, example: ["Nhà hàng Hải Sản Biển Xanh", "Quán cà phê Ban Mai"], hint: "Tên công ty / cửa hàng." },
-  { key: "group", header: "Nhóm khách", aliases: ["Nhóm"], required: true, example: ["Sỉ cấp 1", "Sỉ cấp 2"], hint: "Tên hoặc mã nhóm khách (xem ở màn Khách sỉ)." },
+  { key: "group", header: "Nhóm khách", aliases: ["Nhóm"], example: ["Sỉ cấp 1", "Sỉ cấp 2"], hint: "Tên hoặc mã nhóm khách (xem ở màn Khách hàng → Nhóm). Trống: khách mới có MST/địa chỉ/hạn mức vào nhóm Sỉ cấp 1 (nếu có), còn lại nhóm Khách lẻ." },
   { key: "phone", header: "SĐT", aliases: ["Số điện thoại", "Điện thoại"], example: ["0901234567", "0912345678"], hint: "Khách đã có cùng SĐT được coi là trùng khi để trống Mã khách." },
   { key: "email", header: "Email", example: ["", ""], hint: "Tuỳ chọn." },
   { key: "taxCode", header: "Mã số thuế", aliases: ["MST"], example: ["0312345678", ""], hint: "Tuỳ chọn." },
-  { key: "address", header: "Địa chỉ giao hàng", aliases: ["Địa chỉ"], required: true, example: ["12 Tràng Tiền, Hoàn Kiếm, Hà Nội", "45 Kim Mã, Ba Đình, Hà Nội"], hint: "Bắt buộc với khách mới (dùng cho giao hàng + địa chỉ xuất hoá đơn)." },
+  { key: "address", header: "Địa chỉ giao hàng", aliases: ["Địa chỉ"], example: ["12 Tràng Tiền, Hoàn Kiếm, Hà Nội", "45 Kim Mã, Ba Đình, Hà Nội"], hint: "Tuỳ chọn. Có địa chỉ: tạo chi nhánh giao hàng đầu tiên + địa chỉ xuất hoá đơn." },
   { key: "receiver", header: "Người nhận", aliases: ["Người liên hệ"], example: ["Chị Lan", ""], hint: "Để trống: dùng tên khách." },
   { key: "receiverPhone", header: "SĐT người nhận", example: ["", ""], hint: "Để trống: dùng SĐT khách." },
   { key: "creditLimit", header: "Hạn mức nợ", aliases: ["Hạn mức"], example: ["20000000", "0"], hint: "VND. Người không phải chủ chỉ đặt được trong ngưỡng cho phép khi tạo mới." },
@@ -377,7 +379,7 @@ const CUSTOMER_COLS: ColDef[] = [
 ];
 
 interface CustItem {
-  line: number; code: string | null; name: string; groupId: number; phone: string | null; email: string | null; taxCode: string | null; address: string;
+  line: number; code: string | null; name: string; groupId: number | null; phone: string | null; email: string | null; taxCode: string | null; address: string;
   receiver: string; receiverPhone: string | null; creditLimit: number | null; terms: number | null; note: string | null; existing: any | null; row: PreviewRow;
 }
 
@@ -400,10 +402,12 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   const byCode = new Map<string, any>();
   const byPhone = new Map<string, any>();
   const takenCodes = new Set<string>();
-  for (const r of (await db.prepare(`SELECT id, code, type, name, phone FROM customers`).all<any>()).results) {
+  for (const r of (await db.prepare(`SELECT id, code, type, name, phone, active, merged_into FROM customers`).all<any>()).results) {
     byCode.set(r.code.toLowerCase(), r); takenCodes.add(r.code.toLowerCase());
-    if (r.type === "b2b" && r.phone) byPhone.set(r.phone.replace(/\D/g, ""), r);
+    if (r.phone && r.active && !r.merged_into) byPhone.set(r.phone.replace(/\D/g, ""), r);
   }
+  const defRetail = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
+  const defWholesale = (await db.prepare(`SELECT id FROM customer_groups WHERE code = ?`).bind(DEFAULT_WHOLESALE_GROUP_CODE).first<{ id: number }>())?.id ?? defRetail;
   const groups = new Map<string, number>();
   for (const g of (await db.prepare(`SELECT id, code, name FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), g.id); groups.set(lc(g.code), g.id); }
   const owner = can(user.role, "b2b.credit_override");
@@ -428,18 +432,17 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
     textMax(errors, "Người nhận", f.receiver, 100);
     textMax(errors, "Ghi chú", f.note, 500);
     const gid = f.group ? groups.get(lc(f.group)) : undefined;
-    if (!f.group) errors.push("Thiếu Nhóm khách"); else if (!gid) errors.push(`Nhóm khách "${f.group}" không tồn tại`);
+    if (f.group && !gid) errors.push(`Nhóm khách "${f.group}" không tồn tại`);
     const credit = parseMoney(f.creditLimit);
     if (credit === undefined) errors.push("Hạn mức nợ phải là số tiền VND không âm");
     const terms = intIn(f.terms, 0, 365);
     if (terms === undefined) errors.push("Hạn thanh toán phải là số ngày từ 0 đến 365");
     const ex = f.code ? byCode.get(f.code.toLowerCase()) : f.phone ? byPhone.get(f.phone.replace(/\D/g, "")) : undefined;
-    if (f.code && ex && ex.type !== "b2b") errors.push(`Mã ${f.code} đang là khách lẻ, không cập nhật được qua file khách sỉ`);
+    if (ex?.merged_into) errors.push(`Khách ${ex.code} đã được gộp vào hồ sơ khác`);
     const key = ex ? ex.code.toLowerCase() : "";
     if (ex && seenKey.has(key)) errors.push(`Trùng khách với dòng ${seenKey.get(key)} trong file`);
     else if (ex) seenKey.set(key, raw.line);
     if (!ex && f.code) { if (seenKey.has("c:" + f.code.toLowerCase())) errors.push(`Trùng mã khách với dòng ${seenKey.get("c:" + f.code.toLowerCase())}`); else seenKey.set("c:" + f.code.toLowerCase(), raw.line); }
-    if (!ex && !f.address) errors.push("Thiếu Địa chỉ giao hàng (khách sỉ mới phải có ít nhất 1 địa chỉ)");
     if (ex) {
       row.status = "exists";
       row.key = ex.code;
@@ -450,7 +453,8 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
       if (!owner && ((terms ?? 0) > maxDays)) errors.push(`Hạn thanh toán vượt ngưỡng ${maxDays} ngày — chỉ chủ cửa hàng đặt được`);
     }
     items.push({
-      line: raw.line, code: ex ? ex.code : f.code || null, name: f.name, groupId: gid ?? 0, phone: f.phone || null, email: f.email || null, taxCode: f.taxCode || null, address: f.address,
+      line: raw.line, code: ex ? ex.code : f.code || null, name: f.name,
+      groupId: gid ?? (ex ? null : f.taxCode || f.address || (credit ?? 0) > 0 ? defWholesale : defRetail), phone: f.phone || null, email: f.email || null, taxCode: f.taxCode || null, address: f.address,
       receiver: f.receiver || f.name, receiverPhone: f.receiverPhone || f.phone || null, creditLimit: credit ?? null, terms: terms ?? null, note: f.note || null, existing: ex ?? null, row,
     });
   }
@@ -470,18 +474,24 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
         if (!it.existing) {
           created++;
           const byCode = `(SELECT id FROM customers WHERE code = ?)`;
+          // cột `type` cũ chỉ điền cho dữ liệu cũ/báo cáo (như inferType ở routes/customers.ts), không quyết định quyền
+          const legacyType = it.taxCode || it.address || (it.creditLimit ?? 0) > 0 ? "b2b" : "retail";
           stmts.push(
-            db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,'b2b',?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
-              .bind(it.code, it.name, it.phone, it.email, it.groupId, it.taxCode, it.creditLimit ?? 0, it.terms ?? 0, it.address, it.note),
-            db.prepare(`INSERT INTO customer_contacts(customer_id, name, phone, email, role, is_receiver) VALUES (${byCode},?,?,?,NULL,1)`).bind(it.code, it.receiver, it.receiverPhone, it.email),
-            db.prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default)
-                        VALUES (${byCode}, ?, 'Địa chỉ giao hàng', ?, (SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1), NULL, 1)`).bind(it.code, nextBranchCode(it.code!, new Set()), it.address, it.code),
+            db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+              .bind(it.code, legacyType, it.name, it.phone, it.email, it.groupId, it.taxCode, it.creditLimit ?? 0, it.terms ?? 0, it.address || null, it.note),
           );
+          if (it.address)
+            stmts.push(
+              db.prepare(`INSERT INTO customer_contacts(customer_id, name, phone, email, role, is_receiver) VALUES (${byCode},?,?,?,NULL,1)`).bind(it.code, it.receiver, it.receiverPhone, it.email),
+              db.prepare(`INSERT INTO customer_addresses(customer_id, code, label, address, receiver_contact_id, delivery_note, is_default)
+                          VALUES (${byCode}, ?, 'Địa chỉ giao hàng', ?, (SELECT id FROM customer_contacts WHERE customer_id = ${byCode} ORDER BY id LIMIT 1), NULL, 1)`).bind(it.code, nextBranchCode(it.code!, new Set()), it.address, it.code),
+            );
         } else {
           updated++;
           const owner = can(user.role, "b2b.credit_override");
-          const sets = ["name = ?", "customer_group_id = ?", "version = version + 1"];
-          const binds: unknown[] = [it.name, it.groupId];
+          const sets = ["name = ?", "version = version + 1"];
+          const binds: unknown[] = [it.name];
+          if (it.groupId) { sets.push("customer_group_id = ?"); binds.push(it.groupId); }
           if (it.phone) { sets.push("phone = ?"); binds.push(it.phone); }
           if (it.email) { sets.push("email = ?"); binds.push(it.email); }
           if (it.taxCode) { sets.push("tax_code = ?"); binds.push(it.taxCode); }
@@ -489,7 +499,7 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           if (it.note) { sets.push("note = ?"); binds.push(it.note); }
           if (owner && it.creditLimit != null) { sets.push("credit_limit = ?"); binds.push(it.creditLimit); }
           if (owner && it.terms != null) { sets.push("payment_terms_days = ?"); binds.push(it.terms); }
-          stmts.push(db.prepare(`UPDATE customers SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, it.existing.id));
+          stmts.push(db.prepare(`UPDATE customers SET ${sets.join(", ")} WHERE id = ? AND anonymized_at IS NULL`).bind(...binds, it.existing.id));
         }
       }
       if (created) stmts.push(seqStmt(db, "KH", "-", gen.seq));
@@ -500,17 +510,17 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
 }
 
 
-// ---------------------------------------------------------------- KHÁCH LẺ (N8)
+// ---------------------------------------------------------------- KHÁCH HÀNG — mẫu cá nhân / tích điểm (trước đây "Khách lẻ", N8). PR 4b: khớp trên MỌI khách, mã mới KH-
 const RETAIL_COLS: ColDef[] = [
-  { key: "code", header: "Mã khách", aliases: ["Mã KH", "Mã"], example: ["", ""], hint: "Để trống: hệ thống tự sinh KL-xxxx. Trùng mã khách lẻ đã có → hỏi cập nhật." },
+  { key: "code", header: "Mã khách", aliases: ["Mã KH", "Mã"], example: ["", ""], hint: "Để trống: hệ thống tự sinh KH-xxxx. Trùng mã khách đã có → hỏi cập nhật." },
   { key: "name", header: "Tên khách", aliases: ["Tên", "Tên khách hàng"], required: true, example: ["Nguyễn Thị Hương", "Trần Quốc Bảo"], hint: "Bắt buộc." },
-  { key: "phone", header: "SĐT", aliases: ["Số điện thoại", "Điện thoại"], example: ["0901234567", "0912345678"], hint: "Trùng SĐT khách lẻ đang hoạt động = khách đã có (hỏi cập nhật). Trùng SĐT khách sỉ: vẫn tạo khách lẻ riêng, kèm cảnh báo." },
+  { key: "phone", header: "SĐT", aliases: ["Số điện thoại", "Điện thoại"], example: ["0901234567", "0912345678"], hint: "Trùng SĐT khách đang hoạt động = khách đã có (hỏi cập nhật)." },
   { key: "email", header: "Email", example: ["", ""], hint: "Tuỳ chọn." },
   { key: "birthday", header: "Ngày sinh", aliases: ["Sinh nhật"], example: ["1990-05-12", "03-21"], hint: "YYYY-MM-DD hoặc MM-DD (khách không nhớ năm)." },
   { key: "gender", header: "Giới tính", example: ["Nữ", "Nam"], hint: "Nam / Nữ / Khác (tuỳ chọn)." },
   { key: "address", header: "Địa chỉ", example: ["12 Tràng Tiền, Hoàn Kiếm", ""], hint: "Tuỳ chọn." },
   { key: "area", header: "Khu vực", aliases: ["Quận"], example: ["Hoàn Kiếm", ""], hint: "Quận/huyện, tuỳ chọn." },
-  { key: "group", header: "Nhóm khách", aliases: ["Nhóm"], example: ["Khách lẻ", ""], hint: "Tên hoặc mã nhóm áp dụng cho khách lẻ; trống = nhóm mặc định." },
+  { key: "group", header: "Nhóm khách", aliases: ["Nhóm"], example: ["Khách lẻ", ""], hint: "Tên hoặc mã nhóm khách; trống = nhóm mặc định (Khách lẻ)." },
   { key: "points", header: "Điểm đầu kỳ", aliases: ["Điểm"], example: ["842", "0"], hint: "Chỉ áp cho khách mới; ghi bút toán điều chỉnh \"Nhập đầu kỳ\" vào sổ điểm." },
   { key: "consent", header: "Đồng ý nhận ưu đãi", example: ["Có", ""], hint: "Có / Không. Chỉ ghi \"Có\" khi khách đã đồng ý (NĐ13)." },
   { key: "note", header: "Ghi chú", example: ["", ""], hint: "Tuỳ chọn." },
@@ -523,16 +533,14 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   if (missing.length) throw new ImportFileError(missingColumnsError(missing));
   const byCode = new Map<string, any>();
   const byPhone = new Map<string, any>();
-  const b2bPhone = new Map<string, any>();
   const takenCodes = new Set<string>();
   for (const r of (await db.prepare(`SELECT id, code, type, name, phone, active, merged_into FROM customers`).all<any>()).results) {
     byCode.set(r.code.toLowerCase(), r); takenCodes.add(r.code.toLowerCase());
     const ph = r.phone ? r.phone.replace(/\D/g, "") : "";
-    if (ph && r.type === "retail" && r.active && !r.merged_into) byPhone.set(ph, r);
-    if (ph && r.type === "b2b") b2bPhone.set(ph, r);
+    if (ph && r.active && !r.merged_into) byPhone.set(ph, r);
   }
-  const groups = new Map<string, { id: number; applies: string }>();
-  for (const g of (await db.prepare(`SELECT id, code, name, applies_to FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), { id: g.id, applies: g.applies_to }); groups.set(lc(g.code), { id: g.id, applies: g.applies_to }); }
+  const groups = new Map<string, { id: number }>();
+  for (const g of (await db.prepare(`SELECT id, code, name FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), { id: g.id }); groups.set(lc(g.code), { id: g.id }); }
   const defGroup = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
   const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
   const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
@@ -559,14 +567,13 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
     let gender: string | null = null;
     if (f.gender) { const g = normHeader(f.gender); gender = ["nam", "male", "m"].includes(g) ? "male" : ["nu", "female", "f"].includes(g) ? "female" : ["khac", "other"].includes(g) ? "other" : null; if (!gender) errors.push("Giới tính phải là Nam / Nữ / Khác"); }
     let groupId = defGroup;
-    if (f.group) { const g = groups.get(lc(f.group)); if (!g) errors.push(`Nhóm khách "${f.group}" không tồn tại`); else if (g.applies !== "all" && g.applies !== "retail") errors.push(`Nhóm "${f.group}" không áp dụng cho khách lẻ`); else groupId = g.id; }
+    if (f.group) { const g = groups.get(lc(f.group)); if (!g) errors.push(`Nhóm khách "${f.group}" không tồn tại`); else groupId = g.id; }
     const pts = f.points ? intIn(f.points, 0, 100_000_000) : 0;
     if (pts === undefined) errors.push("Điểm đầu kỳ phải là số nguyên không âm");
     const consent = f.consent ? parseBool(f.consent) : false;
     if (consent === undefined) errors.push("Đồng ý nhận ưu đãi phải là Có / Không");
     const exCode = f.code ? byCode.get(f.code.toLowerCase()) : undefined;
-    if (exCode && exCode.type !== "retail") errors.push(`Mã ${f.code} đang là khách sỉ, không cập nhật được qua file khách lẻ`);
-    const ex = exCode?.type === "retail" ? exCode : !f.code && phone ? byPhone.get(phone.replace(/\D/g, "")) : undefined;
+    const ex = exCode ?? (!f.code && phone ? byPhone.get(phone.replace(/\D/g, "")) : undefined);
     if (ex?.merged_into) errors.push(`Khách ${ex.code} đã được gộp vào hồ sơ khác`);
     const key = ex ? "id:" + ex.id : f.code ? "c:" + f.code.toLowerCase() : phone ? "p:" + phone.replace(/\D/g, "") : "";
     if (key) { if (seen.has(key)) errors.push(`Trùng khách với dòng ${seen.get(key)} trong file`); else seen.set(key, raw.line); }
@@ -575,13 +582,11 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
       row.status = "exists"; row.key = ex.code;
       if (f.name && nfc(ex.name) !== f.name) row.changes.push(`Tên: ${ex.name} → ${f.name}`);
       if (pts) warnings.push("Điểm đầu kỳ chỉ áp cho khách mới — bỏ qua với khách đã có");
-    } else if (phone && b2bPhone.has(phone.replace(/\D/g, ""))) {
-      warnings.push(`SĐT trùng khách sỉ ${b2bPhone.get(phone.replace(/\D/g, "")).code} — vẫn tạo khách lẻ riêng, hãy Liên kết sau nếu cùng một người`);
     }
     if (pts && !errors.length && !can(user.role, "loyalty.adjust")) errors.push("Nhập điểm đầu kỳ cần quyền điều chỉnh điểm");
     items.push({ code: ex ? ex.code : f.code || null, f, groupId, points: pts ?? 0, consent: !!consent, gender, phone: phone || null, existing: ex ?? null, row });
   }
-  const gen = await nextCodes(db, "KL", "-", (n) => `KL-${String(n).padStart(4, "0")}`, takenCodes);
+  const gen = await nextCodes(db, "KH", "-", (n) => `KH-${String(n).padStart(4, "0")}`, takenCodes);
   for (const it of items) if (!it.existing && !it.row.errors.length && !it.code) it.code = gen.next();
   for (const it of items) if (!it.existing && it.code) it.row.key = it.code;
   return {
@@ -620,7 +625,7 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           stmts.push(db.prepare(`UPDATE customers SET ${sets.join(", ")} WHERE id = ? AND anonymized_at IS NULL`).bind(...binds, it.existing.id));
         }
       }
-      if (created) stmts.push(seqStmt(db, "KL", "-", gen.seq));
+      if (created) stmts.push(seqStmt(db, "KH", "-", gen.seq));
       stmts.push(auditStmt(c, { action: "import.retail_customers", entity: "import", entityId: ctx.filename, after: { mode, fileHash: ctx.fileHash, created, updated, skipped, errors: rows.filter((r) => r.errors.length).length } }));
       return { stmts, created, updated, skipped };
     },
@@ -714,16 +719,17 @@ export const IMPORT_KINDS: Record<ImportKind, KindDef> = {
     ],
   },
   customers: {
-    kind: "customers", title: "Khách sỉ", perm: "b2b.write", columns: CUSTOMER_COLS, analyze: analyzeCustomers,
+    kind: "customers", title: "Khách hàng (có MST, chi nhánh, công nợ)", perm: "b2b.write", columns: CUSTOMER_COLS, analyze: analyzeCustomers,
     notes: [
-      "Khách sỉ mới bắt buộc có Nhóm khách và Địa chỉ giao hàng; người nhận mặc định là chính khách.",
+      "Mỗi dòng là một khách. Trùng Mã, hoặc trùng SĐT với khách đang hoạt động (khi để trống Mã), được coi là khách đã có.",
+      "Có Địa chỉ giao hàng: tạo chi nhánh giao đầu tiên, người nhận mặc định là chính khách. Cột \"Loại\" (lẻ/sỉ) của file cũ được bỏ qua.",
       "Hạn mức nợ / hạn thanh toán: chỉ chủ đặt được vượt ngưỡng cho phép và đổi cho khách đã có.",
     ],
   },
   retail_customers: {
-    kind: "retail_customers", title: "Khách lẻ", perm: "b2b.write", columns: RETAIL_COLS, analyze: analyzeRetail,
+    kind: "retail_customers", title: "Khách hàng (cá nhân, tích điểm)", perm: "b2b.write", columns: RETAIL_COLS, analyze: analyzeRetail,
     notes: [
-      "Mỗi dòng là một khách lẻ. Trùng SĐT với khách lẻ đang hoạt động được coi là khách đã có (bỏ qua hoặc cập nhật).",
+      "Mỗi dòng là một khách. Trùng Mã, hoặc trùng SĐT với khách đang hoạt động, được coi là khách đã có (bỏ qua hoặc cập nhật).",
       "Điểm đầu kỳ chỉ áp cho khách mới, ghi vào sổ điểm bằng bút toán \"Nhập đầu kỳ\"; cần quyền điều chỉnh điểm.",
       "Tối đa 1.000 dòng mỗi lần; tải lại cùng một file sẽ bị chặn, không tạo khách trùng.",
     ],

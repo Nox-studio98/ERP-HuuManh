@@ -25,7 +25,6 @@ export function ChiTietTrongDong({ id }: { id: number }) {
   const r = useLoad(() => getCustomer(id), [id]);
   const c = r.data;
   const [tab, setTab] = useState("info");
-  const si = c?.type === "b2b"; // loại đã lưu: chỉ để ẩn nút Tạo đơn sỉ mà máy chủ còn chặn (PR 4b)
   const hasBr = (c?.addresses ?? []).length > 0;
   const prices = useLoad(async () => (tab === "prices" && c?.priceListId ? items<any>(await get("/prices", { priceListId: c.priceListId }, { silent: true })) : []), [id, tab, c?.priceListId]);
   const br = useLoad(async () => {
@@ -55,7 +54,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
         </TabList>
         <HStack gap={2}>
           {canDebt && can("debt.write") && owes && !anon ? <Button label="Thu tiền" size="sm" icon={<Icon icon={HandCoins} />} onClick={() => full("debt")} /> : null}
-          {si && can("b2b.write") ? <Button label="Tạo đơn" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
+          {can("b2b.write") && c.active && !anon ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
           <Button label="Mở hồ sơ đầy đủ" size="sm" variant="ghost" icon={<Icon icon={Maximize2} />} onClick={() => full()} />
         </HStack>
       </HStack>

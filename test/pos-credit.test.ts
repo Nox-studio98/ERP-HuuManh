@@ -48,15 +48,14 @@ describe("B1: bán nợ khách lẻ — điều kiện", () => {
     expect(r.body.error.code).toBe("credit_disabled");
   });
 
-  it("bật: không khách / khách không có SĐT → 422 credit_needs_customer", async () => {
+  it("bật: không chọn khách → 422 credit_needs_customer; PR 4b: khách không SĐT vẫn ghi nợ được", async () => {
     await set("pos.retail_credit_enabled", "1");
     const a = await sell("cashier", { payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
     expect(a.status).toBe(422);
     expect(a.body.error.code).toBe("credit_needs_customer");
     const noPhone = await retail({ phone: null });
     const b = await sell("cashier", { customerId: noPhone, payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
-    expect(b.status).toBe(422);
-    expect(b.body.error.code).toBe("credit_needs_customer");
+    expect(b.status).not.toBe(422);
   });
 
   it("số ghi nợ phải bằng tổng − đã thu → 422 credit_mismatch", async () => {

@@ -34,8 +34,8 @@ export interface MonthlyStatement {
  */
 export async function monthlyStatement(db: D1Database, customerId: number, period: string, byBranch: boolean): Promise<MonthlyStatement> {
   if (!PERIOD_RE.test(period)) throw new AppError(422, "invalid_period", "Kỳ phải dạng YYYY-MM");
-  const cu = await db.prepare(`SELECT id, code, name, tax_code, billing_address, honorific FROM customers WHERE id = ? AND type = 'b2b'`).bind(customerId).first<any>();
-  if (!cu) throw notFound("customer_not_found", "Không tìm thấy khách sỉ");
+  const cu = await db.prepare(`SELECT id, code, name, tax_code, billing_address, honorific FROM customers WHERE id = ?`).bind(customerId).first<any>();
+  if (!cu) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   const from = `${period}-01`, to = lastDay(period);
   const ev = await statementEvents(db, "customer", customerId);
 

@@ -11,12 +11,13 @@ import { pointsStmts, loyaltyConfig } from "../services/loyalty-points";
 import { customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { getSettingInt } from "../services/settings";
 import { vnDate } from "../lib/time";
-import { assertGroupFits } from "../services/customer-groups";
+import { assertGroupExists, groupChangeAffectsPrice } from "../services/customer-groups";
+import { assertPhoneFree } from "./customers";
 
 import { IN_J, jarr } from "../lib/sql-in";
 /**
- * Quản lý khách lẻ (`customers.type = 'retail'`), mount ở /api/v1/retail-customers.
- * Không đụng route khách sỉ (`routes/customers.ts` vẫn ép type = 'b2b').
+ * API cũ /api/v1/retail-customers — giữ để tương thích client cũ. PR 4b: KHÔNG còn lọc theo `customers.type`; mọi khách (chưa gộp)
+ * xem/sửa/gộp được qua đây như qua /customers. Giao diện mới dùng /customers.
  * Quyền: xem = b2b.view (như khách sỉ; SĐT/email che nếu thiếu customers.view_pii); sửa / ngừng / gộp / gán nhóm = b2b.write (chủ, quản lý).
  */
 export const retailCustomerRoutes = new Hono<AppBindings>();
@@ -49,8 +50,8 @@ function shape(r: any, pii: boolean, dv = true) {
 }
 
 async function loadRetail(db: D1Database, id: number) {
-  const r = await db.prepare(`${SEL} WHERE cu.id = ? AND cu.type = 'retail'`).bind(id).first<any>();
-  if (!r) throw notFound("customer_not_found", "Không tìm thấy khách lẻ");
+  const r = await db.prepare(`${SEL} WHERE cu.id = ?`).bind(id).first<any>();
+  if (!r) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   return r;
 }
 
@@ -70,7 +71,7 @@ retailCustomerRoutes.get("/retail-customers", requirePerm("b2b.view"), async (c)
   const pii = can(c.get("user").role, "customers.view_pii");
   const { limit, cursor } = pageParams(c);
   const q = c.req.query();
-  const where: string[] = [`cu.type = 'retail'`, `cu.merged_into IS NULL`];
+  const where: string[] = [`cu.merged_into IS NULL`];
   const binds: unknown[] = [];
   const status = q.status ?? "active";
   if (!["active", "inactive", "all"].includes(status)) throw new AppError(422, "validation_error", "status không hợp lệ");
@@ -199,12 +200,12 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
   if (cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không sửa được");
   const groupChanged = b.customerGroupId !== undefined && b.customerGroupId !== cur.customer_group_id;
-  if (b.customerGroupId) await assertGroupFits(db, b.customerGroupId, "retail");
+  if (b.customerGroupId) await assertGroupExists(db, b.customerGroupId);
+  // cùng luật với PUT /customers/:id: đổi nhóm làm đổi giá bán cần quyền duyệt
+  if (groupChanged && !can(c.get("user").role, "b2b.approve") && (await groupChangeAffectsPrice(db, cur.customer_group_id, b.customerGroupId)))
+    throw new AppError(403, "forbidden", "Đổi sang/khỏi nhóm khách có bảng giá riêng cần quyền duyệt");
   const phone = b.phone === undefined ? undefined : b.phone === null ? null : normPhone(b.phone);
-  if (phone) {
-    const dup = await db.prepare(`SELECT id, code FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL AND id <> ?`).bind(phone, id).first<any>();
-    if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} — hãy dùng chức năng Gộp khách`, { customerId: dup.id });
-  }
+  if (phone && phone !== cur.phone && cur.active) await assertPhoneFree(db, phone, id, cur.tax_code);
   const sets: string[] = [];
   const vals: unknown[] = [];
   const before: Record<string, unknown> = {};
@@ -234,7 +235,7 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
   if (!sets.length) throw new AppError(422, "validation_error", "Không có thông tin nào để cập nhật");
   await guarded(() =>
     db.batch([
-      assertStmt(db, "retail_customer.update", `SELECT version = ? AND type = 'retail' AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
+      assertStmt(db, "retail_customer.update", `SELECT version = ? AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
       db.prepare(`UPDATE customers SET ${sets.join(", ")}, version = version + 1 WHERE id = ?`).bind(...vals, id),
       auditStmt(c, { action: "retail_customer.update", entity: "customer", entityId: id, before, after }),
     ]),
@@ -276,7 +277,7 @@ retailCustomerRoutes.put("/retail-customers/:id/credit", requirePerm("b2b.write"
   const nextTerms = deferred?.paymentTermsDays !== undefined ? cur.payment_terms_days : b.paymentTermsDays ?? cur.payment_terms_days;
   await guarded(() =>
     db.batch([
-      assertStmt(db, "retail_customer.credit", `SELECT version = ? AND type = 'retail' AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
+      assertStmt(db, "retail_customer.credit", `SELECT version = ? AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
       db.prepare(`UPDATE customers SET credit_limit = ?, payment_terms_days = ?, version = version + 1 WHERE id = ?`).bind(nextLimit, nextTerms, id),
       auditStmt(c, {
         action: "retail_customer.credit", entity: "customer", entityId: id,
@@ -304,10 +305,7 @@ retailCustomerRoutes.post("/retail-customers/:id/active", requirePerm("b2b.write
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
   if (b.active && cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không kích hoạt lại được");
-  if (b.active && cur.phone) {
-    const dup = await db.prepare(`SELECT id FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND id <> ?`).bind(cur.phone, id).first();
-    if (dup) throw conflict("phone_duplicate", "Đã có khách khác đang dùng số điện thoại này — hãy gộp khách");
-  }
+  if (b.active && !cur.active) await assertPhoneFree(db, cur.phone, id, cur.tax_code);
   await guarded(() =>
     db.batch([
       assertStmt(db, "retail_customer.active", `SELECT version = ? AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
@@ -325,10 +323,12 @@ retailCustomerRoutes.post("/retail-customers/assign-group", requirePerm("b2b.wri
   const ids = [...new Set(b.ids)];
   const g = await db.prepare(`SELECT id, name FROM customer_groups WHERE id = ?`).bind(b.customerGroupId).first<any>();
   if (!g) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
-  const found = (await db.prepare(`SELECT id FROM customers WHERE type = 'retail' AND merged_into IS NULL AND id ${IN_J}`).bind(jarr(ids)).all<{ id: number }>()).results;
-  if (found.length !== ids.length) throw new AppError(422, "customer_not_found", "Có khách không tồn tại hoặc không phải khách lẻ");
+  const found = (await db.prepare(`SELECT id, customer_group_id AS gid FROM customers WHERE merged_into IS NULL AND id ${IN_J}`).bind(jarr(ids)).all<{ id: number; gid: number | null }>()).results;
+  if (found.length !== ids.length) throw new AppError(422, "customer_not_found", "Có khách không tồn tại hoặc đã gộp");
+  if (!can(c.get("user").role, "b2b.approve"))
+    for (const f of found) if (await groupChangeAffectsPrice(db, f.gid, b.customerGroupId)) throw new AppError(403, "forbidden", "Đổi sang/khỏi nhóm khách có bảng giá riêng cần quyền duyệt");
   await db.batch([
-    db.prepare(`UPDATE customers SET customer_group_id = ?, version = version + 1 WHERE type = 'retail' AND merged_into IS NULL AND id ${IN_J}`).bind(b.customerGroupId, jarr(ids)),
+    db.prepare(`UPDATE customers SET customer_group_id = ?, version = version + 1 WHERE merged_into IS NULL AND id ${IN_J}`).bind(b.customerGroupId, jarr(ids)),
     auditStmt(c, { action: "retail_customer.assign_group", entity: "customer", entityId: ids.length === 1 ? ids[0] : "bulk", after: { ids, customerGroupId: b.customerGroupId, groupName: g.name } }),
   ]);
   return c.json({ updated: ids.length });
@@ -339,10 +339,11 @@ retailCustomerRoutes.post("/retail-customers/assign-group", requirePerm("b2b.wri
 const UNPAID_INVOICES_SQL = `EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement') AND ${INVOICE_OUTSTANDING_SQL} > 0)`;
 
 /**
- * Gộp khách `:id` (nguồn, bị ngừng) vào `targetId` (đích, giữ lại):
- *  - chuyển đơn hàng, voucher cá nhân + lượt dùng voucher, tài khoản website sang khách đích;
+ * Gộp khách `:id` (nguồn, bị ngừng) vào `targetId` (đích, giữ lại) — PR 4b: MỌI khách (khách lẻ cũ + khách sỉ cũ cùng người gộp được):
+ *  - chuyển đơn hàng, báo giá, đơn lặp, chi nhánh, người liên hệ, bảng giá riêng, voucher cá nhân + lượt dùng voucher, tài khoản website sang khách đích;
  *  - điểm: sổ điểm bất biến nên ghi 2 bút toán `adjust` (trừ nguồn, cộng đích), KHÔNG sửa/xoá dòng cũ;
- *  - bổ sung vào đích các trường còn trống (SĐT, email, ngày sinh, giới tính, địa chỉ);
+ *  - bổ sung vào đích các trường còn trống (SĐT, email, ngày sinh, giới tính, địa chỉ, MST, địa chỉ xuất hoá đơn);
+ *  - hoá đơn ĐÃ TRẢ HẾT ở lại hồ sơ nguồn (lịch sử, hoá đơn đã phát hành bất biến); còn hoá đơn chưa trả hết → chặn;
  *  - nguồn: active = 0, merged_into = đích. Một batch + audit; assertStmt kiểm version hai bên và số điểm nguồn ở đầu batch.
  */
 retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"), async (c) => {
@@ -365,12 +366,7 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
   if (dst.merged_into) throw conflict("customer_merged", "Khách đích đã được gộp vào hồ sơ khác");
   if (!dst.active) throw new AppError(422, "target_inactive", "Khách đích đang ngừng hoạt động");
   if (src.version !== b.version || dst.version !== b.targetVersion) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: src.version, targetVersion: dst.version });
-  // C2-09: chỉ chặn khi khách nguồn còn hoá đơn CHƯA trả hết (hoá đơn đã trả hết ở lại hồ sơ nguồn làm lịch sử); báo giá / đơn lặp vẫn chặn
-  const hasB2b = await db
-    .prepare(`SELECT (SELECT COUNT(*) FROM quotes WHERE customer_id = ?1) + (SELECT COUNT(*) FROM recurring_orders WHERE customer_id = ?1) AS n`)
-    .bind(srcId)
-    .first<{ n: number }>();
-  if (hasB2b?.n) throw new AppError(422, "has_b2b_documents", "Khách nguồn có báo giá/đơn lặp — không gộp được");
+  // C2-09: chỉ chặn khi khách nguồn còn hoá đơn CHƯA trả hết (hoá đơn đã trả hết ở lại hồ sơ nguồn làm lịch sử). PR 4b: báo giá / đơn lặp chuyển sang đích.
   const unpaid = await db.prepare(`SELECT ${UNPAID_INVOICES_SQL} AS bad`).bind(srcId).first<{ bad: number }>();
   if (unpaid?.bad) throw new AppError(422, "has_unpaid_invoices", "Khách nguồn còn hoá đơn chưa trả hết — hãy thu/xử lý hết công nợ rồi mới gộp");
   const pts = src.points as number;
@@ -381,8 +377,8 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
       assertStmt(
         db,
         "retail_customer.merge",
-        `SELECT (SELECT version = ? AND points = ? AND type = 'retail' AND merged_into IS NULL FROM customers WHERE id = ?)
-            AND (SELECT version = ? AND active = 1 AND type = 'retail' AND merged_into IS NULL FROM customers WHERE id = ?)`,
+        `SELECT (SELECT version = ? AND points = ? AND merged_into IS NULL FROM customers WHERE id = ?)
+            AND (SELECT version = ? AND active = 1 AND merged_into IS NULL FROM customers WHERE id = ?)`,
         [b.version, pts, srcId, b.targetVersion, b.targetId],
       ),
       // Hoá đơn còn nợ kiểm TRONG batch: đơn ghi nợ đồng thời không để lại hoá đơn nợ trên hồ sơ đã gộp
@@ -394,6 +390,10 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
         .bind(b.targetId, srcId),
       db.prepare(`UPDATE customer_contacts SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
       db.prepare(`UPDATE price_lists SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
+      db.prepare(`UPDATE quotes SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
+      db.prepare(`UPDATE recurring_orders SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
+      db.prepare(`UPDATE customers SET linked_retail_id = NULL WHERE id = ? AND linked_retail_id = ?`).bind(b.targetId, srcId),
+      db.prepare(`UPDATE customers SET linked_retail_id = ? WHERE linked_retail_id = ? AND id <> ?`).bind(b.targetId, srcId, b.targetId),
       db
         .prepare(`UPDATE approvals SET status = 'rejected', decided_by = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decision_note = ? WHERE type = 'customer.credit_change' AND ref_type = 'customer' AND ref_id = ? AND status = 'pending'`)
         .bind(user.id, `Hồ sơ khách đã gộp vào ${dst.code}`, String(srcId)),
@@ -404,10 +404,11 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
         .prepare(
           `UPDATE customers SET
              phone = COALESCE(NULLIF(phone, ''), ?1), email = COALESCE(NULLIF(email, ''), ?2), birthday = COALESCE(birthday, ?3),
-             gender = COALESCE(gender, ?4), address = COALESCE(NULLIF(address, ''), ?5), version = version + 1
+             gender = COALESCE(gender, ?4), address = COALESCE(NULLIF(address, ''), ?5),
+             tax_code = COALESCE(NULLIF(tax_code, ''), ?7), billing_address = COALESCE(NULLIF(billing_address, ''), ?8), version = version + 1
            WHERE id = ?6`,
         )
-        .bind(src.phone ?? null, src.email ?? null, src.birthday ?? null, src.gender ?? null, src.address ?? null, b.targetId),
+        .bind(src.phone ?? null, src.email ?? null, src.birthday ?? null, src.gender ?? null, src.address ?? null, b.targetId, src.tax_code ?? null, src.billing_address ?? null),
       ...pointsStmts(db, null, srcId, "adjust", -pts, note("to"), user.id),
       ...pointsStmts(db, null, b.targetId, "adjust", pts, note("from"), user.id),
       db.prepare(`UPDATE customers SET active = 0, merged_into = ?, version = version + 1 WHERE id = ?`).bind(b.targetId, srcId),

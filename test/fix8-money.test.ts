@@ -176,14 +176,13 @@ describe("PA-5: đảo phiếu thu nợ tại quầy trừ khỏi tiền mặt d
 });
 
 describe("C2-02: địa chỉ giao và người giao", () => {
-  it("delivery-addresses: khách sỉ/không tồn tại → rỗng; khách lẻ → trả địa chỉ, SĐT che theo quyền", async () => {
+  it("delivery-addresses: PR 4b mọi khách (kể cả hồ sơ sỉ cũ) → trả địa chỉ; không tồn tại → rỗng; SĐT che theo quyền", async () => {
     const si = await api("cashier", "GET", `${V}/pos/delivery-addresses?customerId=9801`);
     expect(si.status).toBe(200);
-    expect(JSON.stringify(si.body)).not.toContain("Hẻm Bí Mật");
-    expect(JSON.stringify(si.body)).not.toContain("Đường Riêng");
-    expect(si.body).toEqual({ receiverName: null, receiverPhone: null, items: [] });
+    expect(si.body.items.length).toBeGreaterThan(0);
+    expect(si.body.receiverPhone).toBeNull();
     const none = await api("cashier", "GET", `${V}/pos/delivery-addresses?customerId=424242`);
-    expect(none.body).toEqual(si.body);
+    expect(none.body).toEqual({ receiverName: null, receiverPhone: null, items: [] });
     const le = await api("cashier", "GET", `${V}/pos/delivery-addresses?customerId=9802`);
     expect(JSON.stringify(le.body)).toContain("Ngõ Kín");
     expect(le.body.receiverPhone).toBeNull();

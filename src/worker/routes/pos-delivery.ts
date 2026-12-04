@@ -246,12 +246,12 @@ posDeliveryRoutes.get("/pos/deliverers", requirePerm("pos.sell"), async (c) => {
   return c.json({ items: rows.map((u) => ({ id: u.id, fullName: u.full_name })) });
 });
 
-/** Gợi ý địa chỉ giao của khách LẺ đang chọn ở quầy (C2-02: không trả địa chỉ khách sỉ/khách không tồn tại — cùng một câu trả lời rỗng, không lộ sự tồn tại). */
+/** Gợi ý địa chỉ giao (địa chỉ khách + chi nhánh) của khách đang chọn ở quầy — mọi khách đang hoạt động (PR 4b). Khách không tồn tại/ngừng → câu trả lời rỗng, không lộ sự tồn tại (C2-02). */
 posDeliveryRoutes.get("/pos/delivery-addresses", requirePerm("pos.sell"), async (c) => {
   const cid = Number(c.req.query("customerId"));
   if (!Number.isInteger(cid) || cid <= 0) throw new AppError(422, "validation_error", "customerId không hợp lệ");
   const db = c.env.DB;
-  const cu = await db.prepare(`SELECT name, phone, address FROM customers WHERE id = ? AND type = 'retail' AND active = 1`).bind(cid).first<any>();
+  const cu = await db.prepare(`SELECT name, phone, address FROM customers WHERE id = ? AND active = 1 AND merged_into IS NULL`).bind(cid).first<any>();
   if (!cu) return c.json({ receiverName: null, receiverPhone: null, items: [] });
   const book = (await db.prepare(`SELECT label, address FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id LIMIT 10`).bind(cid).all<any>()).results;
   const items = [...(cu?.address ? [{ label: "Địa chỉ khách", address: cu.address as string }] : []), ...book];

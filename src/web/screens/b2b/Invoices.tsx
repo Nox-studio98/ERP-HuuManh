@@ -12,7 +12,7 @@ export default function Invoices() {
   const [range, setRange] = useState<DateRange>(() => rangeOf("month"));
   const [f, setF] = useState<"" | "open" | "overdue">(""), [cust, setCust] = useState(""), [q, setQ] = useState(() => qparam("q") ?? "");
   const [sel, setSel] = useState<number | null>(qparam("id") ? Number(qparam("id")) : null);
-  const customers = useAsync(() => get("/customers", { type: "b2b", limit: 100 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const customers = useAsync(() => get("/customers", { status: "active", limit: 100 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const list = usePagedList<any>("/invoices", { status: f === "open" ? "open" : undefined, overdue: f === "overdue" ? 1 : undefined, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [f, cust, q, range.from, range.to]);
   const rows = list.rows, sum = list.extra?.summary;
   const dirty = !!(f || cust || q);

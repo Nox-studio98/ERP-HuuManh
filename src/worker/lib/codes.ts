@@ -42,6 +42,21 @@ export const PREFIX = {
 } as const;
 
 /** N11: mã khách lẻ ngắn KL-0132 (dãy doc_sequences 'KL','-'); bỏ qua số đã bị mã khác chiếm. Mã cũ KL-yyyymmdd-nnnn giữ nguyên. */
+/**
+ * Mã khách thống nhất KH-0001 (PR 4a/4b): số tăng liên tục, nguyên tử qua doc_sequences; bỏ qua số đã bị mã nhập tay chiếm.
+ * Dùng cho MỌI khách tạo mới trong ERP (form khách, thêm nhanh ở quầy). KL- chỉ còn cho khách tạo từ website.
+ */
+export async function nextCustomerCode(db: D1Database): Promise<string> {
+  for (let i = 0; i < 50; i++) {
+    const r = await db
+      .prepare(`INSERT INTO doc_sequences(prefix, day, seq) VALUES ('KH','-',1) ON CONFLICT(prefix, day) DO UPDATE SET seq = seq + 1 RETURNING seq`)
+      .first<{ seq: number }>();
+    const code = `KH-${String(r!.seq).padStart(4, "0")}`;
+    if (!(await db.prepare(`SELECT 1 FROM customers WHERE code = ?`).bind(code).first())) return code;
+  }
+  throw new Error("Không sinh được mã khách");
+}
+
 export async function nextRetailCode(db: D1Database): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const r = await db

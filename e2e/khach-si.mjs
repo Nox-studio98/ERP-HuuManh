@@ -136,7 +136,7 @@ try {
 
   step("Chi tiết khách sỉ → nút \"Tạo đơn\" → /b2b-orders/moi?customerId=… (đúng khách, không về route cũ)");
   await go(o.page, `/khach-hang/${cust.id}`);
-  await o.page.getByRole("button", { name: "Tạo đơn", exact: true }).first().click();
+  await o.page.getByRole("button", { name: "Tạo đơn sỉ", exact: true }).first().click();
   await o.page.waitForURL(new RegExp(`/b2b-orders/moi\\?customerId=${cust.id}$`));
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).first().waitFor();

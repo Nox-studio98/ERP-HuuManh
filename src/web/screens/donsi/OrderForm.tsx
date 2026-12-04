@@ -54,11 +54,17 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const [dupBatch, setDupBatch] = useState<any[] | null>(null);
   const loaded = useRef(false);
 
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const cd = useAsync(() => (t.customerId ? get(`/customers/${t.customerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [t.customerId]);
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
   const pls = useAsync(() => (t.customerId ? get("/price-lists/applicable", { channel: "b2b", customerId: t.customerId }, { silent: true }).then((r: any) => (r?.current?.name as string) ?? null).catch(() => null) : Promise.resolve(null)), [t.customerId]);
-  const cust: any = (custs.data ?? []).find((c: any) => String(c.id) === t.customerId);
+  // PR 4b: mọi khách đang hoạt động đều chọn được; khách mở từ hồ sơ (ngoài 200 khách nạp sẵn) vẫn hiện trong ô chọn
+  const custList: any[] = (() => {
+    const base = custs.data ?? [];
+    const d: any = cd.data;
+    return d?.id && String(d.id) === t.customerId && !base.some((c: any) => c.id === d.id) ? [d, ...base] : base;
+  })();
+  const cust: any = custList.find((c: any) => String(c.id) === t.customerId);
   const addrs: any[] = (cd.data as any)?.addresses ?? [];
   const addrLabel = (id: string) => addrs.find((a) => String(a.id) === id)?.label as string | undefined;
 
@@ -413,7 +419,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
     </>
   ) : null;
 
-  const deliv = <DeliveryCard t={t} custs={custs.data ?? []} addrs={addrs} wins={wins.data ?? []} priceList={pls.data ?? null} busyEdit={!!t.orderId}
+  const deliv = <DeliveryCard t={t} custs={custList} addrs={addrs} wins={wins.data ?? []} priceList={pls.data ?? null} busyEdit={!!t.orderId}
     onSet={(x) => set(x.addressId !== undefined && x.addressId !== "" ? { ...x, branch: addrLabel(x.addressId) } : x)} />;
   const credit = <CreditCard cp={cp} soDon={soDon} canCollect={can("debt.write")} customerId={t.customerId} />;
   const kg = totalKg(t.lines);

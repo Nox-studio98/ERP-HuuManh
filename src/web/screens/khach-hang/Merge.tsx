@@ -42,7 +42,7 @@ function Profile({ title, tone, p }: { title: string; tone: "keep" | "stop"; p: 
   );
 }
 
-const WHY: Record<string, string> = { phone: "Cùng số điện thoại", name: "Cùng tên", phone_cross: "Lẻ và sỉ cùng số điện thoại" };
+const WHY: Record<string, string> = { phone: "Cùng số điện thoại", tax_code: "Cùng mã số thuế", name: "Cùng tên" };
 
 export default function GopTrung() {
   const compact = useCompact();
@@ -54,11 +54,10 @@ export default function GopTrung() {
   const [busy, setBusy] = useState(false);
   const pv = useLoad(async () => (pair ? await get<any>("/customers/merge-preview", { sourceId: pair.src, targetId: pair.dst }) : null), [pair?.src, pair?.dst]);
   const clusters: any[] = dup.data?.items ?? [];
-  const pick = (c: any) => { const [a, b] = c.customers; setPair({ src: (c.reason === "phone_cross" ? b : b).id, dst: a.id }); setWhy(c.reason === "phone" ? "Cùng một khách, trùng số điện thoại" : ""); };
+  const pick = (c: any) => { const [a, b] = c.customers; setPair({ src: b.id, dst: a.id }); setWhy(c.reason === "phone" ? "Cùng một khách, trùng số điện thoại" : c.reason === "tax_code" ? "Cùng một công ty, trùng mã số thuế" : ""); };
   useEffect(() => { if (!pair && clusters.length && !qs.get("nguon")) pick(clusters[0]); }, [clusters.length]); // eslint-disable-line
   useEffect(() => { if (pair && !why) setWhy("Cùng một khách, trùng số điện thoại"); }, [pair?.src]); // eslint-disable-line
   const d = pv.data;
-  const cross = d && (d.source.type !== "retail" || d.target.type !== "retail");
   const doMerge = async () => {
     if (!d) return;
     setBusy(true);
@@ -69,12 +68,11 @@ export default function GopTrung() {
       navigate(`/khach-hang/${d.target.id}`);
     } catch { /* toast */ } finally { setBusy(false); }
   };
+  // Không muốn gộp (VD hai hồ sơ cố ý tách: công ty và cá nhân chủ quán) → liên kết để bỏ khỏi danh sách nghi trùng
   const doLink = async () => {
     if (!d) return;
-    const b2b = d.source.type === "b2b" ? d.source : d.target;
-    const retail = d.source.type === "retail" ? d.source : d.target;
     setBusy(true);
-    try { await post(`/customers/${b2b.id}/link-retail`, { retailId: retail.id, version: b2b.version }); toast("Đã liên kết khách sỉ với khách lẻ", "ok"); setPair(null); dup.reload(); } catch { /* toast */ } finally { setBusy(false); }
+    try { await post(`/customers/${d.target.id}/link-retail`, { retailId: d.source.id, version: d.target.version }); toast("Đã liên kết hai hồ sơ", "ok"); setPair(null); dup.reload(); } catch { /* toast */ } finally { setBusy(false); }
   };
   const list = (
     <VStack gap={2} padding={compact ? 0 : 0}>
@@ -82,7 +80,7 @@ export default function GopTrung() {
       <List hasDividers edge="bleed">
         {clusters.map((c, n) => <Item key={n} label={c.customers.map((x: any) => x.name).join(" và ")} description={`${WHY[c.reason] ?? c.reason} · ${c.key}`} isSelected={!!pair && c.customers.some((x: any) => x.id === pair.src) && c.customers.some((x: any) => x.id === pair.dst)} onClick={() => pick(c)} />)}
       </List>
-      <Text type="supporting">Chỉ gộp được khách lẻ với khách lẻ. Chủ quán sỉ mua lẻ lấy điểm: dùng liên kết, không gộp hồ sơ.</Text>
+      <Text type="supporting">Gộp được mọi khách. Muốn giữ hai hồ sơ riêng (công ty và cá nhân chủ quán), dùng liên kết.</Text>
     </VStack>
   );
   if (!can("b2b.write")) return <EmptyState title="Bạn không có quyền gộp khách" />;
@@ -90,7 +88,7 @@ export default function GopTrung() {
     <VStack gap={4}>
       <PageTitle
         back={<Link href="/khach-hang" onClick={(e) => { e.preventDefault(); navigate("/khach-hang"); }}><HStack gap={1} vAlign="center"><Icon icon={ArrowLeft} size="sm" /><Text type="supporting">Tất cả khách</Text></HStack></Link>}
-        title="Gộp khách trùng" sub="Phát hiện trùng theo số điện thoại và tên; so sánh hai hồ sơ trước khi gộp"
+        title="Gộp khách trùng" sub="Phát hiện trùng theo số điện thoại, mã số thuế và tên; so sánh hai hồ sơ trước khi gộp"
         actions={<Button label="Quét lại" size="sm" icon={<Icon icon={Copy} />} onClick={dup.reload} />} />
       {dup.err ? <ErrorBanner err={dup.err} onRetry={dup.reload} /> : dup.loading && !dup.data ? <LoadingRows rows={4} /> : clusters.length === 0 && !pair ? (
         <EmptyState icon={<Icon icon={CheckCircle2} size="lg" />} title="Không phát hiện khách trùng" description="Mọi số điện thoại khách đang hoạt động đều khác nhau. Quét lại sau khi nhập file." />
@@ -114,25 +112,21 @@ export default function GopTrung() {
                       <MetadataListItem label="Điểm">{d.result.points}</MetadataListItem>
                       <MetadataListItem label="Tài khoản web">{d.result.shopAccounts}</MetadataListItem>
                       <MetadataListItem label="Voucher">{d.result.vouchers}</MetadataListItem>
+                      {d.result.b2bDocs ? <MetadataListItem label="Báo giá, đơn lặp">{d.result.b2bDocs}</MetadataListItem> : null}
                     </MetadataList>
                   </VStack>
                   <VStack gap={3}>
-                    {cross ? (
-                      <Banner status="info" title="Khách lẻ và khách sỉ không gộp hồ sơ" description="Cùng một người: liên kết để xem chung điểm và đơn lẻ; công nợ sỉ không đổi." collapsible={false} />
-                    ) : d.blockers.length ? (
+                    {d.blockers.length ? (
                       d.blockers.map((b: any) => <Banner key={b.code} status="error" title={`Không gộp được: ${b.message}`} collapsible={false}
                         endContent={b.code === "has_unpaid_invoices" ? <Button label="Thu nợ rồi gộp" size="sm" onClick={() => navigate(`/khach-hang/${d.source.id}?tab=debt`)} /> : undefined} />)
                     ) : (
-                      <Banner status="warning" title="Hồ sơ ngừng sẽ chuyển sang khách đã gộp" description="Đơn, sổ điểm, voucher và tài khoản web chuyển sang hồ sơ giữ lại; hồ sơ cũ giữ lịch sử, không xoá. Thao tác ghi nhật ký và không hoàn tác." collapsible={false} />
+                      <Banner status="warning" title="Hồ sơ ngừng sẽ chuyển sang khách đã gộp" description="Đơn, sổ điểm, chi nhánh, người liên hệ, giá riêng, báo giá, đơn lặp, voucher và tài khoản web chuyển sang hồ sơ giữ lại; hồ sơ cũ giữ lịch sử, không xoá. Thao tác ghi nhật ký và không hoàn tác." collapsible={false} />
                     )}
-                    {cross ? (
-                      <Button label="Liên kết hai hồ sơ" variant="primary" icon={<Icon icon={Link2} />} isLoading={busy} onClick={doLink} />
-                    ) : (
-                      <>
-                        <TextArea label="Lý do gộp" isRequired rows={2} value={why} onChange={setWhy} />
-                        <Button label="Gộp hai hồ sơ" variant="primary" icon={<Icon icon={Merge} />} isLoading={busy} isDisabled={!d.canMerge || why.trim().length < 3} onClick={doMerge} />
-                      </>
-                    )}
+                    <TextArea label="Lý do gộp" isRequired rows={2} value={why} onChange={setWhy} />
+                    <HStack gap={2} wrap="wrap">
+                      <Button label="Gộp hai hồ sơ" variant="primary" icon={<Icon icon={Merge} />} isLoading={busy} isDisabled={!d.canMerge || why.trim().length < 3} onClick={doMerge} />
+                      <Button label="Chỉ liên kết, không gộp" variant="ghost" icon={<Icon icon={Link2} />} isLoading={busy} onClick={doLink} />
+                    </HStack>
                   </VStack>
                 </Grid>
               </VStack>

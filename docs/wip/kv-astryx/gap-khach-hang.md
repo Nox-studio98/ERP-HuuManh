@@ -249,3 +249,22 @@ Trạng thái chung cho mọi màn: **tải** (khung xương/Spinner), **rỗng*
 ## 9. Artboard HTML đã vẽ (giữ nguyên, ngừng vẽ thêm)
 
 18 file `project/KH-*.dc.html`, danh sách trong `boards-khach-hang.json`. Chưa vẽ: nhóm khách và gộp khách trên điện thoại (dùng máy tính); trạng thái rỗng/lỗi từng màn (mô tả ở mục 7); hộp thoại sửa hạn mức nợ (đã có: `CreditSheet`).
+
+## PR 4b: khách theo khả năng (nhánh `claude/khach-theo-kha-nang`)
+
+`customers.type` chỉ còn là dữ liệu cũ (lọc hồ sơ cũ, báo cáo cũ). Mọi khách đang hoạt động, chưa gộp đều làm được: MST, chi nhánh,
+người liên hệ, hạn mức / kỳ hạn nợ, bảng giá / nhóm, tích điểm, ngày sinh, đơn sỉ, báo giá, nhập hàng loạt, bảng kê tháng, đơn lặp, bán nợ tại quầy.
+
+| Quy tắc | Cách làm |
+|---|---|
+| Tích điểm | Theo kênh: POS và website tích, đơn sỉ không tích (như cũ). Thêm cờ nhóm `customer_groups.loyalty_earn` (migration 0088, mặc định 1 → không đổi điểm cũ). Nhóm tắt cờ → khách trong nhóm không tích. |
+| Nhóm mặc định khách mới | Có MST, chi nhánh hoặc hạn mức → `si_1`; còn lại `le`. Nhóm không còn giới hạn theo loại. |
+| Hạn mức | Một hạn mức chung: nợ hoá đơn mở + đơn sỉ đang mở chưa lập hoá đơn, dùng cho cả đơn sỉ và bán nợ tại quầy. |
+| Đổi nhóm | Đổi sang/từ nhóm có bảng giá nhóm hoặc giảm giá → cần quyền `b2b.approve`. |
+| Trùng SĐT | Chặn khi cả hai khách cùng không có MST (gợi ý gộp); có MST → chỉ cảnh báo. Trùng MST → cảnh báo. |
+| Gộp / ẩn danh | Mọi khách. Gộp chuyển cả chi nhánh, liên hệ, giá riêng, báo giá, đơn lặp. Ẩn danh bị chặn khi có HĐ GTGT đã phát hành (`has_issued_vat_invoice`). |
+| Hoá đơn GTGT | `buyer_tax_code` lấy từ MST của khách; không MST → người mua cá nhân. |
+| Website giá sỉ | Liên kết tài khoản cần khách thuộc nhóm có bảng giá sỉ hoặc có giá riêng (hồ sơ sỉ cũ được giữ quyền); thiếu → `not_wholesale_customer`. |
+| Nhập Excel | Hai mẫu (có MST / cá nhân) chỉ khác cột; khớp SĐT trên mọi khách; mã mới `KH-`. |
+
+Còn để lại: bí danh tên hàng, mẫu ảnh nhập hàng loạt, lô nhập hàng loạt của khách nguồn chưa chuyển khi gộp; website vẫn tạo mã `KL-` khi khách tự đăng ký; ô chọn khách ở đơn sỉ / báo giá nạp sẵn 200 khách đang hoạt động (đơn mở từ hồ sơ khách vẫn chọn đúng).

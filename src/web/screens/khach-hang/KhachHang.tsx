@@ -113,7 +113,7 @@ export default function KhachHang() {
   const rows: Cust[] = list.data?.items ?? [];
   const sum = list.data?.summary;
   const owners = (users.data ?? []).map((u: any) => ({ value: String(u.id), label: u.fullName ?? u.username }));
-  const groupOpts = (groups.data ?? []).filter((g) => !f.type || g.appliesTo === "all" || g.appliesTo === f.type).map((g) => ({ value: String(g.id), label: g.name }));
+  const groupOpts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const setFilters = (x: Filters) => { setF(x); setPage(1); setSel(new Set()); };
 
   const { selectionConfig, selectionState } = useTableSelectionState<Cust>({ data: rows, idKey: "id", selectedKeys: sel as Set<any>, setSelectedKeys: setSel as any });
@@ -199,7 +199,7 @@ export default function KhachHang() {
             startContent={<>
               {can("b2b.approve") ? <Button label="Gán nhóm" icon={<Icon icon={FolderTree} />} onClick={() => setDlg("group")} /> : null}
               {can("b2b.write") && owners.length ? <Button label="Đổi người phụ trách" icon={<Icon icon={UserCog} />} onClick={() => setDlg("owner")} /> : null}
-              {can("b2b.write") && selRows.length === 2 && selRows.every((r) => r.type === "retail") ? <Button label="Gộp" icon={<Icon icon={Merge} />} onClick={() => navigate(`/khach-hang/gop-trung?nguon=${selRows[1].id}&dich=${selRows[0].id}`)} /> : null}
+              {can("b2b.write") && selRows.length === 2 ? <Button label="Gộp" icon={<Icon icon={Merge} />} onClick={() => navigate(`/khach-hang/gop-trung?nguon=${selRows[1].id}&dich=${selRows[0].id}`)} /> : null}
               {can("b2b.write") ? <Button label="Ngừng hoạt động" icon={<Icon icon={Ban} />} onClick={() => setDlg("off")} /> : null}
               <Button label="Xuất" icon={<Icon icon={Download} />} onClick={() => setDlg("xuat")} />
             </>} />
@@ -252,7 +252,7 @@ export default function KhachHang() {
           {detail}
         </BottomSheet>
       ) : null}
-      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} onCreated={(c) => { list.reload(); if (c?.type === "b2b") navigate(`/khach-hang/${c.id}`); else if (c?.id) setOpen(c.id); }} />
+      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} onCreated={(c) => { list.reload(); if (c?.id) setOpen(c.id); }} />
       <NhapDialog isOpen={dlg === "nhap"} onOpenChange={(o) => setDlg(o ? "nhap" : null)} onDone={list.reload} />
       <XuatDialog isOpen={dlg === "xuat"} onOpenChange={(o) => setDlg(o ? "xuat" : null)} filters={f} sort={sort} total={sum?.count ?? 0} selected={selIds} canDebt={canDebt} />
       <CotDialog isOpen={dlg === "cot"} onOpenChange={(o) => setDlg(o ? "cot" : null)} cols={cols} setCols={setCols} canDebt={canDebt} />
@@ -271,13 +271,11 @@ export default function KhachHang() {
 function GanNhomDialog({ isOpen, onOpenChange, rows, groups, onDone }: { isOpen: boolean; onOpenChange: (o: boolean) => void; rows: Cust[]; groups: { id: number; name: string; appliesTo: string }[]; onDone: () => void }) {
   const [g, setG] = useState("");
   const [busy, setBusy] = useState(false);
-  const types = useMemo(() => new Set(rows.map((r) => r.type)), [rows]);
-  const opts = groups.filter((x) => x.appliesTo === "all" || [...types].every((t) => x.appliesTo === t)).map((x) => ({ value: String(x.id), label: x.name }));
+  const opts = groups.map((x) => ({ value: String(x.id), label: x.name }));
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={460} title={`Gán nhóm cho ${rows.length} khách`} subtitle="Gán tay là ghim: cron nhóm tự động không chuyển khách đi"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Gán nhóm" variant="primary" isLoading={busy} isDisabled={!g} onClick={async () => { setBusy(true); try { await post("/customers/bulk/group", { ids: rows.map((r) => r.id), customerGroupId: Number(g) }); toast("Đã gán nhóm", "ok"); onDone(); onOpenChange(false); } catch { /* toast */ } finally { setBusy(false); } }} /></>}>
       <Selector label="Nhóm khách" value={g} onChange={setG} placeholder="Chọn nhóm" options={opts} />
-      {types.size > 1 ? <Banner status="info" title="Chỉ hiện nhóm áp dụng được cho mọi khách đã chọn" description="Một số nhóm cũ chỉ dành cho hồ sơ lẻ hoặc hồ sơ sỉ." collapsible={false} /> : null}
     </Modal>
   );
 }

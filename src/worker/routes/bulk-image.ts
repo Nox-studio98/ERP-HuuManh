@@ -51,8 +51,8 @@ bulkImageRoutes.post("/bulk-import/read-image", requirePerm("b2b.write"), async 
   if (!ai) throw new AppError(503, "ai_not_configured", "Chưa bật AI đọc ảnh trên máy chủ này (thiếu Workers AI) — hãy dùng “Dán từ Excel”");
 
   const db = c.env.DB;
-  const cu = await db.prepare(`SELECT id, name FROM customers WHERE id = ? AND type = 'b2b' AND active = 1`).bind(b.customerId).first<{ id: number; name: string }>();
-  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id, name FROM customers WHERE id = ? AND active = 1 AND merged_into IS NULL`).bind(b.customerId).first<{ id: number; name: string }>();
+  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
 
   // giữ chỗ trong hạn mức ngày (nguyên tử); lần lỗi sẽ chuyển 'failed' và không tính
   const day = vnDate();
@@ -111,8 +111,8 @@ const templateSchema = z.object({
 bulkImageRoutes.put("/bulk-import/image-template", requirePerm("b2b.write"), async (c) => {
   const b = await parseBody(c, templateSchema);
   const db = c.env.DB;
-  const cu = await db.prepare(`SELECT id FROM customers WHERE id = ? AND type = 'b2b'`).bind(b.customerId).first();
-  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id FROM customers WHERE id = ? AND merged_into IS NULL`).bind(b.customerId).first();
+  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
   const lines = b.colLines.map((v) => Math.round(v * 10000) / 10000);
   await db.batch([
     db.prepare(

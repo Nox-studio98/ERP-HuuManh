@@ -1,6 +1,6 @@
 /**
  * POS-KV đợt B — route phụ cho quầy bán hàng:
- *  - B1 thu nợ khách lẻ tại quầy (`/pos/customers/:id/debts`, `/pos/debt-payments`, `/pos/invoices/:id/pay-info`);
+ *  - B1 thu nợ tại quầy (mọi khách, PR 4b) (`/pos/customers/:id/debts`, `/pos/debt-payments`, `/pos/invoices/:id/pay-info`);
  *  - B2 danh mục loại thu khác (`/charge-types`).
  * Việc ghi tiền công nợ đi qua `createPayment` (services/debt-ledger.ts) — cùng một batch phiếu thu M6 + debt_payments + gạch nợ + audit.
  */
@@ -14,7 +14,7 @@ import { vnDate } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { createPayment } from "../services/debt-ledger";
-import { creditSettings } from "../services/pos-credit";
+import { creditExposureOf, creditSettings } from "../services/pos-credit";
 import { assertStmt } from "../services/guard";
 import { guarded, parseBody } from "../services/http";
 import { ensurePayCode, sepayConfig } from "../services/sepay";
@@ -31,12 +31,12 @@ const idParam = (v: string) => {
   return n;
 };
 
-async function retailCustomer(db: D1Database, id: number) {
+async function posCustomer(db: D1Database, id: number) {
   const r = await db
-    .prepare(`SELECT id, code, name, phone, credit_limit, payment_terms_days, active FROM customers WHERE id = ? AND type = 'retail'`)
+    .prepare(`SELECT id, code, name, phone, credit_limit, payment_terms_days, active FROM customers WHERE id = ? AND merged_into IS NULL`)
     .bind(id)
     .first<{ id: number; code: string; name: string; phone: string | null; credit_limit: number; payment_terms_days: number; active: number }>();
-  if (!r) throw notFound("customer_not_found", "Không tìm thấy khách lẻ");
+  if (!r) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   return r;
 }
 
@@ -63,10 +63,10 @@ posCreditRoutes.get("/pos/credit-config", requirePerm("pos.sell"), async (c) => 
   return c.json({ enabled: cs.enabled, approvalVnd: cs.approvalVnd, canOverride: can(c.get("user").role, "pos.credit") });
 });
 
-// ---------------------------------------------------------------- B1: nợ của một khách lẻ (cho nút "Thu nợ")
+// ---------------------------------------------------------------- B1: nợ của một khách (cho nút "Thu nợ"; mọi khách, PR 4b)
 posCreditRoutes.get("/pos/customers/:id/debts", requirePerm("pos.sell"), async (c) => {
   const db = c.env.DB;
-  const cu = await retailCustomer(db, idParam(c.req.param("id")));
+  const cu = await posCustomer(db, idParam(c.req.param("id")));
   const invoices = await openInvoices(db, cu.id);
   const outstanding = invoices.reduce((s, i) => s + i.outstanding, 0);
   const unapplied = (
@@ -82,7 +82,8 @@ posCreditRoutes.get("/pos/customers/:id/debts", requirePerm("pos.sell"), async (
     customer: { id: cu.id, code: cu.code, name: cu.name, phone: can(c.get("user").role, "customers.view_pii") ? cu.phone : maskPhone(cu.phone, "warehouse"), creditLimit: cu.credit_limit },
     outstanding, unapplied,
     overdueAmount: invoices.filter((i) => i.overdueDays > 0).reduce((s, i) => s + i.outstanding, 0),
-    available: Math.max(0, cu.credit_limit - outstanding),
+    // hạn mức chung với đơn sỉ: trừ cả đơn sỉ đang mở chưa lập hoá đơn (PR 4b)
+    available: Math.max(0, cu.credit_limit - (await creditExposureOf(db, cu.id))),
     invoices,
   });
 });
@@ -108,7 +109,7 @@ posCreditRoutes.post("/pos/debt-payments", requirePerm("pos.sell"), async (c) =>
   const user = c.get("user");
   if (body.method === "transfer" && !can(user.role, "debt.write"))
     throw forbidden("forbidden", "Ghi nhận chuyển khoản thủ công cần quyền kế toán. Khách chuyển khoản: cho quét mã QR thu nợ để hệ thống tự xác nhận.");
-  const cu = await retailCustomer(db, body.customerId);
+  const cu = await posCustomer(db, body.customerId);
   const invoices = await openInvoices(db, cu.id);
   const owed = invoices.reduce((s, i) => s + i.outstanding, 0);
   if (!invoices.length) throw new AppError(422, "no_open_documents", "Khách không có hoá đơn còn nợ");
@@ -148,12 +149,12 @@ posCreditRoutes.post("/pos/debt-payments", requirePerm("pos.sell"), async (c) =>
 
 // ---------------------------------------------------------------- B1: mã QR thu nợ của một hoá đơn nợ khách lẻ (không cần quyền debt.view)
 // POST (không phải GET): lần đầu có thể phát hành mã thanh toán (ghi `pay_codes`) — việc xem không được ghi dữ liệu.
-// Chỉ trả hoá đơn bán của khách lẻ ĐANG CÓ NỢ; hoá đơn khác (đã trả hết, của khách sỉ, điều chỉnh) trả 404 để thu ngân không dò được theo id.
+// Chỉ trả hoá đơn bán ĐANG CÓ NỢ (mọi khách, PR 4b); hoá đơn khác (đã trả hết, điều chỉnh) trả 404 để thu ngân không dò được theo id.
 posCreditRoutes.post("/pos/invoices/:id/pay-info", requirePerm("pos.sell"), async (c) => {
   const db = c.env.DB;
   const id = idParam(c.req.param("id"));
   const inv = await db
-    .prepare(`SELECT i.id, i.code, i.status, i.kind, i.customer_id, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i JOIN customers cu ON cu.id = i.customer_id AND cu.type = 'retail' WHERE i.id = ?`)
+    .prepare(`SELECT i.id, i.code, i.status, i.kind, i.customer_id, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i JOIN customers cu ON cu.id = i.customer_id WHERE i.id = ?`)
     .bind(id)
     .first<{ id: number; code: string; status: string; kind: string; customer_id: number; os: number }>();
   if (!inv || inv.kind === "adjustment" || inv.status !== "open" || !(inv.os > 0)) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn nợ");

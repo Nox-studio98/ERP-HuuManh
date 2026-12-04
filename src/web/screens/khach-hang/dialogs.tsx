@@ -38,7 +38,7 @@ const digits = (s: string) => s.replace(/\D/g, "");
 
 /** Kiểm trùng SĐT / MST khi gõ trên MỌI khách (GET /customers/check-duplicate) — chỉ cảnh báo; ưu tiên trùng MST rồi trùng SĐT. */
 function useDuplicate(phone: string, taxCode: string, excludeId?: number) {
-  const [hit, setHit] = useState<{ id: number; code: string; name: string; type: string; active: boolean; reason: string } | null>(null);
+  const [hit, setHit] = useState<{ id: number; code: string; name: string; type: string; active: boolean; hasTaxCode?: boolean; reason: string } | null>(null);
   useEffect(() => {
     const p = digits(phone), t = taxCode.replace(/\s/g, "");
     if (p.length < 8 && t.length < 8) { setHit(null); return; }
@@ -75,12 +75,6 @@ const useOwners = () => {
 const HONORIFICS = [{ value: "", label: "Quý khách (mặc định)" }, { value: "anh", label: "Anh" }, { value: "chị", label: "Chị" }, { value: "cô", label: "Cô" }, { value: "chú", label: "Chú" }, { value: "bác", label: "Bác" }, { value: "anh/chị", label: "Anh/chị" }];
 const GENDERS = [{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }];
 
-/**
- * Loại lưu cho khách mới — PHẢI khớp `inferType` ở routes/customers.ts (tạm tới PR 4b): có MST, hạn mức, chi nhánh
- * hoặc nhóm chỉ dành cho khách sỉ → 'b2b'; còn lại 'retail'. Giao diện không hiện loại; chỉ dùng để lọc nhóm hợp lệ và báo trùng SĐT.
- */
-const storedType = (taxCode: string, limit: number, branches: number, groupAppliesTo?: string) => (taxCode.trim() || limit > 0 || branches > 0 || groupAppliesTo === "b2b" ? "b2b" : "retail");
-
 const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" };
 
 export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & { onCreated: (c: any) => void }) {
@@ -94,13 +88,11 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const setBr = (i: number, p: Partial<BranchRow>) => setBranches(branches.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  const grp = (groups.data ?? []).find((g) => String(g.id) === f.groupId);
-  const type = storedType(f.taxCode, f.limit, branches.length, grp?.appliesTo);
   const dup = useDuplicate(f.phone, f.taxCode);
-  // Quy tắc còn giữ tới PR 4b: hai hồ sơ "khách lẻ" đang hoạt động không dùng chung SĐT → máy chủ từ chối, nên khoá Lưu sớm
-  const blocked = !!dup && dup.reason === "phone" && dup.type === "retail" && dup.active && type === "retail";
-  const hasB2bSignal = !!f.taxCode.trim() || f.limit > 0 || branches.length > 0;
-  const opts = (groups.data ?? []).filter((g) => !hasB2bSignal || g.appliesTo !== "retail").map((g) => ({ value: String(g.id), label: g.name }));
+  // PR 4b: hai khách cùng KHÔNG có MST không dùng chung SĐT (máy chủ từ chối, gợi ý gộp) → khoá Lưu sớm; có MST thì chỉ cảnh báo
+  const blocked = !!dup && dup.reason === "phone" && dup.active && !dup.hasTaxCode && !f.taxCode.trim();
+  // PR 4b: mọi nhóm dùng được cho mọi khách; bỏ trống → máy chủ chọn nhóm mặc định (có MST / chi nhánh / hạn mức → Sỉ cấp 1, còn lại Khách lẻ)
+  const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = !!f.name.trim() && branches.every((b) => b.address.trim().length >= 3) && !blocked;
   const reset = () => { setF(EMPTY_FORM); setBranches([]); setMore(false); };
   const save = async (again: boolean) => {
@@ -177,7 +169,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           <VStack gap={3}>
             {sub("Nhóm và phụ trách")}
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder="Mặc định: Khách lẻ" options={opts} description="Nhóm quyết định bảng giá." />
+              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || f.limit > 0 || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
               {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
               <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
               <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
@@ -210,8 +202,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const dup = useDuplicate(f.phone, f.taxCode, c.id);
-  // Nhóm phải hợp với loại đã lưu của khách (quy tắc máy chủ giữ tới PR 4b)
-  const opts = (groups.data ?? []).filter((g) => g.appliesTo === "all" || g.appliesTo === c.type).map((g) => ({ value: String(g.id), label: g.name }));
+  const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const masked = (s: string) => s.includes("*");
   const save = async () => {
     setBusy(true);
@@ -641,7 +632,7 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Nhập khách từ file Excel" subtitle="Tối đa 1.000 dòng mỗi lần; dùng lúc go-live để nhập khách và điểm đầu kỳ"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label={s ? `Nhập ${s.create + (mode === "update" ? s.exists : 0)} dòng hợp lệ` : "Nhập"} variant="primary" isLoading={busy} isDisabled={!s || s.create + (mode === "update" ? s.exists : 0) === 0} onClick={commit} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <Selector label="Loại khách trong file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách lẻ (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách sỉ (kèm địa chỉ giao)" }]} />
+        <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh, hạn mức" }]} />
         <Selector label="Dòng trùng khách đã có" value={mode} onChange={setMode} options={[{ value: "skip", label: "Bỏ qua" }, { value: "update", label: "Cập nhật" }]} />
       </Grid>
       <HStack gap={3} wrap="wrap">

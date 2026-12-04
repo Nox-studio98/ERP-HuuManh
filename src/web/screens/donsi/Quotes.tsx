@@ -48,7 +48,7 @@ export default function Quotes() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
   const [creating, setCreating] = useState<boolean>(!!pre);
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const range = PERIODS[period]();
   const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, period]);
   const sum = list.extra?.summary;
@@ -101,7 +101,7 @@ export default function Quotes() {
 
 function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: number; onClose: () => void; onSaved: (q: any) => void }) {
   const can = useCan();
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [cid, setCid] = useState(presetCustomerId ? String(presetCustomerId) : "");
   const [lines, setLines] = useState<GridLine[]>([]);
   const [days, setDays] = useState(7), [note, setNote] = useState(""), [busy, setBusy] = useState(false);

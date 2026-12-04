@@ -42,8 +42,9 @@ meRoutes.put("/me", async (c) => {
   const stmts = [
     db.prepare(`UPDATE shop_accounts SET full_name = ?, phone = ?, marketing_opt_in = ? WHERE id = ?`).bind(full, ph, (b.marketingOptIn ?? a.marketingOptIn) ? 1 : 0, a.id),
   ];
-  // hồ sơ khách lẻ đồng bộ theo; hồ sơ sỉ do ERP quản lý nên không ghi đè
-  if (a.kind === "retail") stmts.push(db.prepare(`UPDATE customers SET name = ?, phone = ? WHERE id = ? AND type = 'retail'`).bind(full, ph, a.customerId));
+  // hồ sơ khách của chính tài khoản (tài khoản cá nhân) đồng bộ theo; hồ sơ công ty đã liên kết (kind b2b) do ERP quản lý nên không ghi đè.
+  // PR 4b: theo loại TÀI KHOẢN, không theo customers.type
+  if (a.kind === "retail") stmts.push(db.prepare(`UPDATE customers SET name = ?, phone = ? WHERE id = ? AND anonymized_at IS NULL`).bind(full, ph, a.customerId));
   await db.batch(stmts);
   return c.json(meShape({ ...a, fullName: full, phone: ph, marketingOptIn: b.marketingOptIn ?? a.marketingOptIn }));
 });
@@ -116,9 +117,16 @@ meRoutes.delete("/me", async (c) => {
     db.prepare(`UPDATE shop_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL`).bind(now, a.id),
     sysAuditStmt(db, { action: "shop.account_delete", entity: "shop_account", entityId: a.id, after: { customerId: a.customerId, anonymized: true } }),
   ];
-  // NĐ13 (S-3): ẩn danh hồ sơ khách lẻ hiện tại VÀ hồ sơ khách lẻ tạo lúc đăng ký (kể cả khi đã liên kết khách sỉ — hồ sơ sỉ giữ nguyên)
+  // NĐ13 (S-3): ẩn danh hồ sơ cá nhân hiện tại VÀ hồ sơ cá nhân tạo lúc đăng ký (kể cả khi đã liên kết công ty — hồ sơ công ty giữ nguyên).
+  // PR 4b: "hồ sơ cá nhân" theo loại TÀI KHOẢN (kind <> 'b2b' → customer_id; retail_customer_id), không theo customers.type; khách đã có hoá đơn GTGT điện tử phát hành giữ nguyên
   stmts.push(
-    db.prepare(`UPDATE customers SET name = ?, phone = NULL, email = NULL, active = 0 WHERE type = 'retail' AND id IN (SELECT customer_id FROM shop_accounts WHERE id = ? UNION SELECT retail_customer_id FROM shop_accounts WHERE id = ?)`).bind(`Khách đã xoá #${a.id}`, a.id, a.id),
+    db
+      .prepare(
+        `UPDATE customers SET name = ?, phone = NULL, email = NULL, active = 0
+          WHERE id IN (SELECT CASE WHEN kind <> 'b2b' THEN customer_id END FROM shop_accounts WHERE id = ? UNION SELECT retail_customer_id FROM shop_accounts WHERE id = ?)
+            AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = customers.id AND i.einvoice_status = 'issued')`,
+      )
+      .bind(`Khách đã xoá #${a.id}`, a.id, a.id),
   );
   await db.batch(stmts);
   deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });

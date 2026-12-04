@@ -59,13 +59,13 @@ describe("tạo khách thống nhất", () => {
     expect(r.body.marketingConsentSource).toBe("store");
   });
 
-  it("luồng cũ vẫn chạy: type retail → KL-, type b2b → bắt buộc địa chỉ", async () => {
+  it("PR 4b: client cũ gửi `type` → bị bỏ qua, vẫn tạo theo biểu mẫu thống nhất (KH-, không bắt buộc địa chỉ)", async () => {
     const r = await api("manager", "POST", `${V}/customers`, { type: "retail", name: "Lẻ kiểu cũ" });
     expect(r.status).toBe(201);
-    expect(r.body.code).toMatch(/^KL-/);
+    expect(r.body.code).toMatch(/^KH-/);
     const s = await api("manager", "POST", `${V}/customers`, { type: "b2b", name: "Sỉ kiểu cũ", customerGroupId: 1, creditLimit: 0, paymentTermsDays: 0, contacts: [], addresses: [] });
-    expect(s.status).toBe(422);
-    expect(s.body.error.code).toBe("address_required");
+    expect(s.status).toBe(201);
+    expect(s.body.code).toMatch(/^KH-/);
   });
 
   it("khách cũ KL-/KH- giữ nguyên mã và loại", async () => {
@@ -98,13 +98,24 @@ describe("sửa khách qua một API", () => {
     expect(br.body.addresses[0].code).toBe("KL-0701-CN01");
   });
 
-  it("đổi SĐT khách lẻ trùng khách lẻ khác vẫn bị chặn (quy tắc giữ tới PR 4b)", async () => {
+  it("PR 4b: trùng SĐT giữa hai khách cá nhân (không MST) bị chặn bất kể loại cũ; khách có MST chỉ cảnh báo", async () => {
     const n = await api("manager", "POST", `${V}/customers`, { name: "Người trùng", phone: "0917555666" });
-    const a = await api("owner", "GET", `${V}/customers/9701`);
-    const r = await api("manager", "PUT", `${V}/customers/9701`, { version: a.body.version, phone: "0917555666" });
     expect(n.status).toBe(201);
+    // khách sỉ cũ không MST đổi sang SĐT của khách cá nhân → chặn (trước đây chỉ chặn giữa khách lẻ)
+    await db().prepare(`INSERT INTO customers(id, code, type, name, phone, customer_group_id) VALUES (9719,'KH-0719','b2b','Sỉ cũ không MST','0917000709',1)`).run();
+    const b = await api("owner", "GET", `${V}/customers/9719`);
+    const r = await api("manager", "PUT", `${V}/customers/9719`, { version: b.body.version, phone: "0917555666" });
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("phone_duplicate");
+    // có MST thì được trùng (một chủ nhiều cơ sở)
+    const ok = await api("manager", "PUT", `${V}/customers/9719`, { version: b.body.version, phone: "0917555666", taxCode: "0109990002" });
+    expect(ok.status).toBe(200);
+    // tạo mới không MST trùng SĐT → chặn; có MST → tạo được kèm cảnh báo
+    const dup = await api("manager", "POST", `${V}/customers`, { name: "Người trùng 2", phone: "0917555666" });
+    expect(dup.status).toBe(409);
+    const co = await api("manager", "POST", `${V}/customers`, { name: "Cty trùng", phone: "0917555666", taxCode: "0109990001" });
+    expect(co.status).toBe(201);
+    expect(co.body.warnings.samePhone).toBeTruthy();
   });
 });
 
@@ -169,11 +180,14 @@ describe("xoá khách", () => {
     expect(del.body.error.details.suggestions).toEqual(["deactivate", "anonymize"]);
     expect(del.body.error.details.history.orders).toBe(1);
     expect((await api("owner", "GET", `${V}/customers/${id}`)).status).toBe(200);
-    // khách sỉ có lịch sử: chỉ gợi ý ngừng hoạt động (route ẩn danh chỉ cho khách lẻ)
+    // PR 4b: khách sỉ cũ có lịch sử cũng được gợi ý ẩn danh (không còn theo loại) — trừ khi đã có hoá đơn GTGT điện tử phát hành
     await db().prepare(`INSERT INTO orders(code, channel, kind, store_id, customer_id, status, total, created_at) VALUES ('TN-O2','b2b','sale',1,9702,'completed',50000,?)`).bind(new Date().toISOString()).run();
     const d2 = await api("owner", "DELETE", `${V}/customers/9702`);
     expect(d2.status).toBe(409);
-    expect(d2.body.error.details.suggestions).toEqual(["deactivate"]);
+    expect(d2.body.error.details.suggestions).toEqual(["deactivate", "anonymize"]);
+    await db().prepare(`INSERT INTO invoices(code, kind, customer_id, issue_date, due_date, subtotal, total, einvoice_status, status) VALUES ('TN-HD1','sale',9702,'2026-11-01','2026-11-01',50000,50000,'issued','cancelled')`).run();
+    const d3 = await api("owner", "DELETE", `${V}/customers/9702`);
+    expect(d3.body.error.details.suggestions).toEqual(["deactivate"]);
   });
 
   it("sai version → 409; thiếu quyền b2b.approve → 403", async () => {

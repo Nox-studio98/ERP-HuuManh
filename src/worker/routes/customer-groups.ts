@@ -6,7 +6,7 @@ import { AppError, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { guarded, parseBody } from "../services/http";
 import {
-  FIELDS, RULE_TEMPLATES, countEligible, eligibleIds, fallbackGroupId, parseRule, ruleSchema, runGroup, validateRule, type Rule,
+  FIELDS, RULE_TEMPLATES, countEligible, eligibleIds, fallbackGroupId, isWholesaleGroup, parseRule, ruleSchema, runGroup, validateRule, type Rule,
 } from "../services/customer-groups";
 import { SPEND } from "../services/customer-query";
 
@@ -29,6 +29,7 @@ const slug = (s: string) =>
 function groupView(g: any, extra: Record<string, unknown> = {}) {
   return {
     id: g.id, code: g.code, name: g.name, appliesTo: g.applies_to, discountBp: g.discount_bp, updateMode: g.update_mode, priority: g.priority,
+    loyaltyEarn: g.loyalty_earn !== 0,
     rule: parseRule(g.auto_rule_json), ownerUserId: g.owner_user_id ?? null, ownerName: g.owner_name ?? null, note: g.note ?? null,
     createdAt: g.created_at ?? null, lastAutoRunAt: g.last_auto_run_at ?? null, lastAutoReason: g.last_auto_reason ?? null,
     ...extra,
@@ -76,13 +77,14 @@ const groupBase = z.object({
   priority: z.number().int().min(0).max(1000).default(0),
   ownerUserId: z.number().int().positive().nullish(),
   note: z.string().trim().max(300).nullish(),
+  /** PR 4b: khách trong nhóm có được tích điểm không (mặc định có). */
+  loyaltyEarn: z.boolean().default(true),
 });
 
 function checkConsistency(b: { appliesTo: string; discountBp: number; rule?: Rule | null; updateMode: string }) {
   if (b.rule) validateRule(b.rule);
   if (b.updateMode !== "manual" && !b.rule) throw new AppError(422, "rule_required", "Nhóm tự động cần ít nhất một điều kiện");
   if (b.updateMode !== "manual" && b.appliesTo === "b2b") throw new AppError(422, "b2b_group_manual", "Nhóm khách sỉ chỉ cập nhật thủ công và dùng bảng giá (không tự động)");
-  if (b.discountBp > 0 && b.appliesTo !== "retail") throw new AppError(422, "discount_retail_only", "Giảm giá mặc định chỉ dùng cho nhóm khách lẻ; nhóm sỉ dùng bảng giá");
 }
 
 customerGroupRoutes.post("/customer-groups/preview", requirePerm("b2b.view"), async (c) => {
@@ -114,11 +116,11 @@ customerGroupRoutes.post("/customer-groups", requirePerm("b2b.approve"), async (
     db.batch([
       db
         .prepare(
-          `INSERT INTO customer_groups(code, name, applies_to, discount_bp, auto_rule_json, update_mode, priority, owner_user_id, note, created_at)
-           VALUES (?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+          `INSERT INTO customer_groups(code, name, applies_to, discount_bp, auto_rule_json, update_mode, priority, owner_user_id, note, loyalty_earn, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
         )
-        .bind(code, b.name, b.appliesTo, b.discountBp, b.rule ? JSON.stringify(b.rule) : null, b.updateMode, b.priority, b.ownerUserId ?? null, b.note ?? null),
-      auditStmt(c, { action: "customer_group.create", entity: "customer_group", entityId: code, after: { name: b.name, appliesTo: b.appliesTo, updateMode: b.updateMode, rule: b.rule ?? null, discountBp: b.discountBp } }, user.id),
+        .bind(code, b.name, b.appliesTo, b.discountBp, b.rule ? JSON.stringify(b.rule) : null, b.updateMode, b.priority, b.ownerUserId ?? null, b.note ?? null, b.loyaltyEarn ? 1 : 0),
+      auditStmt(c, { action: "customer_group.create", entity: "customer_group", entityId: code, after: { name: b.name, appliesTo: b.appliesTo, updateMode: b.updateMode, rule: b.rule ?? null, discountBp: b.discountBp, loyaltyEarn: b.loyaltyEarn } }, user.id),
     ]),
   );
   const id = r[0].meta.last_row_id as number;
@@ -145,7 +147,7 @@ customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), asyn
   const user = c.get("user");
   const id = idOf(c.req.param("id"));
   const cur = await loadGroup(db, id);
-  const b = await parseBody(c, groupBase.partial().omit({ code: true }));
+  const b = await parseBody(c, groupBase.omit({ code: true, loyaltyEarn: true }).partial().extend({ loyaltyEarn: z.boolean().optional() }));
   const next = {
     name: b.name ?? cur.name,
     appliesTo: (b.appliesTo ?? cur.applies_to) as "all" | "retail" | "b2b",
@@ -155,22 +157,19 @@ customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), asyn
     priority: b.priority ?? cur.priority,
     ownerUserId: b.ownerUserId !== undefined ? b.ownerUserId : cur.owner_user_id,
     note: b.note !== undefined ? b.note : cur.note,
+    loyaltyEarn: b.loyaltyEarn ?? cur.loyalty_earn !== 0,
   };
   checkConsistency(next);
-  if (next.appliesTo !== "all" && next.appliesTo !== cur.applies_to) {
-    const bad = await db.prepare(`SELECT COUNT(*) n FROM customers WHERE customer_group_id = ? AND type <> ?`).bind(id, next.appliesTo).first<{ n: number }>();
-    if (bad!.n) throw new AppError(422, "group_has_other_type", `Nhóm đang có ${bad!.n} khách khác loại — chuyển họ sang nhóm khác trước khi đổi phạm vi`);
-  }
   if (b.name && b.name.toLowerCase() !== String(cur.name).toLowerCase() && (await db.prepare(`SELECT 1 FROM customer_groups WHERE lower(name) = lower(?) AND id <> ?`).bind(b.name, id).first()))
     throw conflict("group_name_taken", "Đã có nhóm khách trùng tên");
   if (next.ownerUserId && !(await db.prepare(`SELECT 1 FROM users WHERE id = ?`).bind(next.ownerUserId).first())) throw new AppError(422, "invalid_owner", "Người phụ trách không tồn tại");
   await db.batch([
     db
-      .prepare(`UPDATE customer_groups SET name=?, applies_to=?, discount_bp=?, auto_rule_json=?, update_mode=?, priority=?, owner_user_id=?, note=? WHERE id=?`)
-      .bind(next.name, next.appliesTo, next.discountBp, next.rule ? JSON.stringify(next.rule) : null, next.updateMode, next.priority, next.ownerUserId ?? null, next.note ?? null, id),
+      .prepare(`UPDATE customer_groups SET name=?, applies_to=?, discount_bp=?, auto_rule_json=?, update_mode=?, priority=?, owner_user_id=?, note=?, loyalty_earn=? WHERE id=?`)
+      .bind(next.name, next.appliesTo, next.discountBp, next.rule ? JSON.stringify(next.rule) : null, next.updateMode, next.priority, next.ownerUserId ?? null, next.note ?? null, next.loyaltyEarn ? 1 : 0, id),
     auditStmt(c, {
       action: "customer_group.update", entity: "customer_group", entityId: id,
-      before: { name: cur.name, appliesTo: cur.applies_to, discountBp: cur.discount_bp, updateMode: cur.update_mode, rule: parseRule(cur.auto_rule_json), priority: cur.priority },
+      before: { name: cur.name, appliesTo: cur.applies_to, discountBp: cur.discount_bp, updateMode: cur.update_mode, rule: parseRule(cur.auto_rule_json), priority: cur.priority, loyaltyEarn: cur.loyalty_earn !== 0 },
       after: next,
     }, user.id),
   ]);
@@ -259,7 +258,6 @@ customerGroupRoutes.post("/customer-groups/:id/members", requirePerm("b2b.write"
   const rows = await loadCustomers(db, b.customerIds);
   for (const r of rows) {
     if (r.merged_into || r.anonymized_at) throw new AppError(422, "customer_unavailable", "Có khách đã gộp hoặc đã ẩn danh");
-    if (g.applies_to !== "all" && r.type !== g.applies_to) throw new AppError(422, "group_type_mismatch", `Nhóm này chỉ áp dụng cho khách ${g.applies_to === "retail" ? "lẻ" : "sỉ"}`);
   }
   const rowIds = jarr(rows.map((r) => r.id));
   await db.batch([
@@ -276,12 +274,12 @@ async function leaveStmts(c: any, db: D1Database, g: any, rows: any[], toGroupId
     if (r.gid !== g.id) {
       if (!exclude) continue; // không ở nhóm này thì không có gì để gỡ
     } else {
-      let to = toGroupId ?? (await fallbackGroupId(db, r.type));
-      if (!to) throw new AppError(422, "target_group_required", "Cần chọn nhóm khác để chuyển khách (khách sỉ không có nhóm mặc định)");
+      // PR 4b: khách đang ở nhóm giá sỉ không tự rơi về nhóm "le" (đổi giá) — phải chọn nhóm đích
+      const to = toGroupId ?? ((await isWholesaleGroup(db, g.id)) ? null : await fallbackGroupId(db));
+      if (!to) throw new AppError(422, "target_group_required", "Cần chọn nhóm khác để chuyển khách (nhóm giá sỉ không có nhóm mặc định)");
       if (to === g.id) throw new AppError(422, "target_same_group", "Nhóm đích trùng nhóm hiện tại");
-      const t = await db.prepare(`SELECT applies_to FROM customer_groups WHERE id = ?`).bind(to).first<{ applies_to: string }>();
+      const t = await db.prepare(`SELECT id FROM customer_groups WHERE id = ?`).bind(to).first<{ id: number }>();
       if (!t) throw new AppError(422, "invalid_group", "Nhóm đích không tồn tại");
-      if (t.applies_to !== "all" && t.applies_to !== r.type) throw new AppError(422, "group_type_mismatch", "Nhóm đích không áp dụng cho loại khách này");
       stmts.push(
         db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = 0, version = version + 1 WHERE id = ? AND customer_group_id = ?`).bind(to, r.id, g.id),
         auditStmt(c, { action: "customer.group_change", entity: "customer", entityId: r.id, before: { customerGroupId: g.id, locked: !!r.locked }, after: { customerGroupId: to, locked: false }, reason }),

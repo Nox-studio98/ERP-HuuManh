@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppBindings } from "../env";
 import { requirePerm, maskPhone } from "../lib/rbac";
 import { AppError, conflict, notFound } from "../lib/errors";
+import { WHOLESALE_GROUP_SQL } from "../services/customer-groups";
 import { auditStmt } from "../lib/audit";
 import { addVnRange, guarded, parseBody } from "../services/http";
 import { registerApprovalHandler } from "../services/approval-registry";
@@ -460,13 +461,26 @@ onlineOrderRoutes.get("/shop-accounts", requirePerm("customers.view_pii"), async
   });
 });
 
-/** Gắn tài khoản shop với khách sỉ có sẵn: kind b2b + b2b_status approved. */
+/**
+ * Gắn tài khoản shop với khách có sẵn để đặt theo bảng giá sỉ: kind b2b + b2b_status approved (tên trường giữ nguyên cho client cũ).
+ * PR 4b: không còn xét `customers.type`. Điều kiện "được đặt theo bảng giá sỉ" = khách đang hoạt động, chưa gộp, và có nhóm giá sỉ
+ * (nhóm có bảng giá nhóm kênh sỉ) hoặc bảng giá riêng kênh sỉ/tất cả; hồ sơ sỉ cũ (type = 'b2b') được giữ nguyên quyền để dữ liệu cũ
+ * không gãy. Thiếu → 422 `not_wholesale_customer` (gán nhóm sỉ cho khách trước).
+ */
 async function linkStmts(db: D1Database, accountId: number, customerId: number) {
   const acc = await db.prepare(`SELECT id FROM shop_accounts WHERE id=? AND deleted_at IS NULL`).bind(accountId).first();
   if (!acc) throw notFound("account_not_found", "Không tìm thấy tài khoản");
-  const cu = await db.prepare(`SELECT id, type FROM customers WHERE id=? AND active=1`).bind(customerId).first<{ id: number; type: string }>();
+  const cu = await db
+    .prepare(
+      `SELECT cu.id, ${WHOLESALE_GROUP_SQL("cu.customer_group_id")}
+              OR EXISTS (SELECT 1 FROM price_lists pl WHERE pl.customer_id = cu.id AND pl.active = 1 AND pl.channel IN ('b2b','all'))
+              OR cu.type = 'b2b' AS wholesale
+         FROM customers cu WHERE cu.id=? AND cu.active=1 AND cu.merged_into IS NULL`,
+    )
+    .bind(customerId)
+    .first<{ id: number; wholesale: number }>();
   if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
-  if (cu.type !== "b2b") throw new AppError(422, "not_b2b_customer", "Chỉ gắn với khách sỉ (type b2b)");
+  if (!cu.wholesale) throw new AppError(422, "not_wholesale_customer", "Khách chưa có nhóm giá sỉ hoặc bảng giá riêng — hãy gán nhóm khách có bảng giá sỉ trước khi liên kết");
   return [db.prepare(`UPDATE shop_accounts SET retail_customer_id = COALESCE(retail_customer_id, CASE WHEN kind = 'retail' THEN customer_id END), customer_id=?, kind='b2b', b2b_status='approved' WHERE id=?`).bind(customerId, accountId)];
 }
 
