@@ -462,7 +462,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} canEditPrice={canEditPrice} canCost={canCost} />}
       <span className="ds-spacer" />
       <div className="ds-foot">
-        <NumberInput label="Chiết khấu cả đơn (₫)" value={t.discount || undefined} min={0} step={1000} onChange={(v: number) => set({ discount: Math.round(v || 0) })} width={170} />
+        <NumberInput label="Chiết khấu cả đơn (₫)" hasClear value={t.discount || undefined} min={0} step={1000} onChange={(v: number | null) => set({ discount: Math.round(v || 0) })} width={170} />
         {(t.discount > 0 || t.lines.some((l) => l.disc > 0)) && <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" width={230} />}
         <span className="grow"><TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} placeholder="Ghi chú đơn / ghi chú in phiếu giao" width="100%" /></span>
         <span className="sum">{linesToSave(t).length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>

@@ -220,7 +220,8 @@ try {
 
   step("Một tab bị chặn (Láng Hạ: chiết khấu cả đơn vượt tiền hàng) → không lưu đơn nào, nhảy đúng tab, báo rõ chi nhánh");
   await tab(BR[1]).click();
-  await d.page.getByLabel("Chiết khấu cả đơn (₫)").fill("5000000");
+  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).fill("5000000");
+  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).blur(); // NumberInput (Astryx) chỉ ghi số khi rời ô / Enter
   await d.page.getByLabel("Lý do chiết khấu").fill("Khách quen lâu năm");
   await tab(BR[0]).click();
   allowN(422, /\/b2b\/orders\/batch$/);
@@ -228,7 +229,7 @@ try {
   await saveAll.click();
   const br = await blockedResp;
   assert(br.status() === 422 && (await br.json()).error.details.addressId === cu.addresses.find((a) => a.label === BR[1]).id, "máy chủ chặn cả lô, lỗi kèm đúng chi nhánh Láng Hạ");
-  await d.page.getByRole("alert").filter({ hasText: /Chiết khấu/ }).waitFor();
+  await d.page.getByRole("alert").filter({ hasText: /Chiết khấu/ }).first().waitFor();
   assert((await tab(BR[1]).getAttribute("aria-selected")) === "true", "màn nhảy sang đúng tab Láng Hạ");
   assert(/lỗi/.test(await tab(BR[1]).innerText()), "tab Láng Hạ gắn nhãn lỗi");
   assert(await d.page.getByText(new RegExp(`Chưa lưu đơn nào — ${BR[1]}`)).first().isVisible(), "thông báo nói rõ: chưa lưu đơn nào — Láng Hạ: …");
@@ -237,8 +238,8 @@ try {
   await shot(d.page, "h-desktop-tab-bi-chan.png");
 
   step("Sửa tab Láng Hạ (bỏ chiết khấu) → Lưu tất cả → một lô 3 đơn, đúng chi nhánh, tổng đúng theo số đã duyệt");
-  await d.page.getByLabel("Chiết khấu cả đơn (₫)").fill("");
-  await d.page.getByLabel("Chiết khấu cả đơn (₫)").blur();
+  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).fill("");
+  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).blur();
   await saveAll.click();
   await d.page.waitForURL(/\/b2b-orders\/bulk\?tab=batches&open=LO-/);
   const batches = (await apiGet(d.ctx, `/bulk-import/batches?customerId=${cu.id}`)).items;
