@@ -20,6 +20,7 @@ import { Gate, FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
 import type { ProductLite } from "../kit";
 import { ProductPickDialog } from "./AxParts";
 import { QuickProduct, type NewProduct } from "./QuickProduct";
+import { SkeletonRows } from "../../../components/skeleton";
 
 type Sub = "unmatched" | "dictionary" | "customer";
 
@@ -278,7 +279,7 @@ function Rules({ canEdit }: { canEdit: boolean }) {
     <Card padding={3}>
       <VStack gap={2}>
         <HStack justify="between" align="center"><Heading level={5}>Quy tắc tự hiểu</Heading><Text type="supporting" size="xsm">áp cho mọi khách</Text></HStack>
-        {!r.data ? <Text type="supporting">Đang tải…</Text> : RULES.map((x) => (
+        {!r.data ? <SkeletonRows rows={5} height={44} /> : RULES.map((x) => (
           <Switch key={x.k} label={x.title} description={x.hint} value={!!r.data[x.k]} isDisabled={!canEdit} onChange={(v: boolean) => set(x.k, v)} />
         ))}
         {!canEdit && <Text type="supporting" size="xsm">Chỉ chủ / quản lý đổi được.</Text>}

@@ -19,6 +19,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { dmy, Note, useCompact, vnd } from "./kit";
+import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 const qty = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
@@ -46,7 +47,7 @@ export default function NhanHangPo({ poId, onClose, onDone }: { poId?: number; o
 function PickPo({ onPick }: { onPick: (id: number) => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   useEffect(() => { get("/purchase-orders", { receivable: 1, limit: 100 }).then((r) => setRows(items<Row>(r))).catch(() => setRows([])); }, []);
-  if (!rows) return <Note>Đang tải…</Note>;
+  if (!rows) return <SkeletonRows rows={4} height={44} />;
   if (!rows.length) return <EmptyState title="Chưa có PO nào chờ nhận hàng" description="PO cần được gửi NCC và NCC xác nhận (hoặc cửa hàng ghi nhận hộ) trước khi nhận hàng." />;
   return (
     <List hasDividers>
@@ -75,7 +76,7 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
     get(`/purchase-orders/${id}`).then(setPo).catch(() => setPo(false));
     get("/supplier-submissions", undefined, { silent: true }).then((r) => setDeliveries((r.deliveries ?? []).filter((d: Row) => d.poId === id))).catch(() => {});
   }, [id]);
-  if (po == null) return <Note>Đang tải…</Note>;
+  if (po == null) return <SkeletonDetail title pairs={6} />;
   if (po === false) return <EmptyState title="Không tìm thấy PO" />;
   if (res) {
     const r = res.result;

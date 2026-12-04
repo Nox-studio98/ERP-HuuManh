@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { get, items, post } from "../../api";
-import { Badge, Button, Input, MoneyInput, Sheet, Spinner, useDebounced } from "../../components/ui";
+import { Badge, Button, Input, MoneyInput, Sheet, useDebounced } from "../../components/ui";
 import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
 import { fallbackVatBp } from "./vat-default";
+import { SkeletonRows } from "../../components/skeleton";
 
 /** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT). */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
@@ -136,7 +137,7 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
         {subtitle && <div className="muted small">{subtitle}</div>}
         <Input label="Tìm hàng" placeholder="Tên hoặc mã hàng… (Enter: tick hàng đầu tiên)" value={q} autoFocus onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && rows?.[0]) { e.preventDefault(); toggle(rows[0]); } }} />
-        {rows === null ? <Spinner /> : (
+        {rows === null ? <SkeletonRows rows={4} height={48} label="Đang tìm hàng" /> : (
           <div className="og-picklist" role="listbox" aria-multiselectable="true" aria-label="Danh sách hàng">
             {rows.map((p) => {
               const on = sel.has(p.id);

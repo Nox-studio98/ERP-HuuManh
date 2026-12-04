@@ -20,6 +20,7 @@ import { toast } from "../../components/toast";
 import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -30,7 +31,7 @@ function ReturnDetail({ r, reload }: { r: Row; reload: () => void }) {
   const can = useCan();
   const [d, setD] = useState<any>(null);
   useEffect(() => { get(`/purchase-returns/${r.id}`).then(setD).catch(() => {}); }, [r.id]);
-  if (!d) return <VStack padding={3}><Note>Đang tải chi tiết…</Note></VStack>;
+  if (!d) return <VStack padding={3}><SkeletonDetail title pairs={6} /></VStack>;
   return (
     <VStack gap={3} padding={3}>
       <Table<Row> data={d.lines} idKey="id" density="compact" dividers="rows" columns={[

@@ -2,10 +2,11 @@ import { ReactNode } from "react";
 import { get } from "../api";
 import { BarChart } from "../components/charts";
 import { KpiRow, PageHeader, deltaPct, type Kpi } from "../components/list";
-import { Banner, Button, Card, Spinner, useAsync } from "../components/ui";
+import { Banner, Button, Card, useAsync } from "../components/ui";
 import { CHANNELS, fmtDate, money, num } from "../format";
 import { navigate } from "../router";
 import { DebtCard, type DebtAlerts, type Receivables } from "./DashboardDebt";
+import { SkeletonCard, SkeletonKpis, SkeletonLine } from "../components/skeleton";
 
 type Day = { day: string; orders: number; revenue: number; returns: number; grossProfit?: number; byChannel: { channel: string; orders: number; revenue: number }[] };
 type Dash = {
@@ -35,7 +36,16 @@ function TodoRow({ n, tone, label, hint, to }: { n: number; tone: "warn" | "dang
 
 export default function Dashboard() {
   const d = useAsync(() => get<Dash>("/dashboard"), []);
-  if (d.loading && !d.data) return <Spinner />;
+  if (d.loading && !d.data) return (
+    <div className="dash" role="status" aria-label="Đang tải tổng quan" aria-busy="true">
+      <PageHeader subtitle={<SkeletonLine width={150} label="" />} />
+      <SkeletonKpis count={4} sub label="" />
+      <div className="dash-cols">
+        <SkeletonCard lines={7} rowHeight={48} label="" />
+        <div className="stack"><SkeletonCard lines={1} rowHeight={190} label="" /><SkeletonCard lines={2} rowHeight={20} label="" /></div>
+      </div>
+    </div>
+  );
   if (!d.data) return <Banner tone="danger">Không tải được dữ liệu tổng quan. <Button size="sm" variant="ghost" onClick={d.reload}>Tải lại</Button></Banner>;
   const D = d.data, s = D.sales, t = D.todo;
   const kpis: Kpi[] = [];

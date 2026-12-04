@@ -9,6 +9,7 @@ import { q3 } from "../../b2b/kit";
 import { enterXuong, n3 } from "./LinesGrid";
 import { lineNet, shortMilli, type FLine } from "./model";
 import PriceCell from "./PriceCell";
+import { SkeletonRows } from "../../../components/skeleton";
 
 /** Thông tin phụ của dòng bảng (từ GET /b2b/customers/:id/order-sheet). */
 export type SheetMeta = { rank: number | null; orders: number; lastPrice: number | null; lastDate: string | null; lastUnit: string | null };
@@ -94,7 +95,7 @@ export default function SheetGrid({ lines, meta, nho, loading, filter, onFilter,
     </div>
   );
   const empty = loading && !lines.length
-    ? <p className="ds-empty">Đang tải bảng hàng của khách…</p>
+    ? <SkeletonRows rows={6} cols={4} height={36} label="Đang tải bảng hàng của khách" />
     : !lines.length
       ? <p className="ds-empty">Khách chưa có hàng hay đặt và chưa có bảng giá riêng. Gõ tên hàng ở ô tìm phía trên (F2) để thêm vào bảng.</p>
       : !shown.length

@@ -5,14 +5,15 @@ import { api } from "../lib/api";
 import { Content } from "../lib/content";
 import { fmtDate } from "../lib/format";
 import { usePageMeta } from "../lib/router";
-import { Crumbs, ErrorBox, Img, Loading, Page, useAsync } from "../kit";
+import { Crumbs, ErrorBox, Img, Page, useAsync } from "../kit";
+import { SkArticle } from "../kit-skeleton";
 
 interface Post { slug: string; title: string; excerpt: string | null; bodyMd: string; coverUrl: string | null; publishedAt: string | null }
 
 export function PostPage({ slug }: { slug: string }) {
   const { data, error, loading, reload } = useAsync(() => api<Post>(`/posts/${encodeURIComponent(slug)}`), [slug]);
   usePageMeta(data?.title ?? "Bài viết", data?.excerpt ?? undefined);
-  if (loading) return <Page><Loading fill /></Page>;
+  if (loading) return <SkArticle label="Đang tải bài viết" />;
   if (error || !data) return <Page><ErrorBox error={error} onRetry={reload} /></Page>;
   return (
     <Page width={800} gap={5}>

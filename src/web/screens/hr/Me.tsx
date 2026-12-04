@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { Scanner } from "../../components/Scanner";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { downloadHref, money, todayVN } from "../../format";
 import { CORR_TYPE, KIND, PUNCH_METHOD, PUNCH_STATUS, REQ_STATUS, addDaysS, days10, dm, dmy, errCode, hm, periodLabel, reqTone, useLeaveTypes, vnIso, vnTime, WD_SHORT, wdOf } from "./kit";
+import { SkeletonCard, SkeletonDetail, SkeletonLine, SkeletonPage, SkeletonRows } from "../../components/skeleton";
 
 type Tab = "today" | "schedule" | "swap" | "leave" | "ot" | "corr" | "payslip";
 const TABS: { v: Tab; label: string }[] = [
@@ -39,7 +40,7 @@ export default function Me() {
       .then((r) => setLinked(r && r.employee === null ? "no" : "yes"))
       .catch((e) => setLinked(e instanceof ApiError && e.code === "employee_not_linked" ? "no" : "yes")); // lỗi khác: để các tab tự báo
   }, []);
-  if (linked === "loading") return <Spinner />;
+  if (linked === "loading") return <SkeletonPage header={false} kpis={2} rows={4} cols={3} />;
   if (linked === "no") return <NoProfile />;
   return (
     <div className="stack me-page">
@@ -161,7 +162,7 @@ function Today({ onCorrection }: { onCorrection: (p: any) => void }) {
     } finally { setBusy(false); }
   };
 
-  if (loading) return <Spinner />;
+  if (loading) return <SkeletonCard lines={4} label="Đang tải chấm công" />;
   if (noEmp) return <EmptyState title="Tài khoản chưa gắn hồ sơ nhân viên" hint="Hãy báo quản lý để được tạo hồ sơ nhân viên và chấm công." />;
   if (!d) return <Banner tone="danger">Không tải được dữ liệu chấm công. Kiểm tra mạng rồi thử lại. <Button size="sm" variant="ghost" onClick={load}>Tải lại</Button></Banner>;
 
@@ -238,7 +239,7 @@ function Today({ onCorrection }: { onCorrection: (p: any) => void }) {
 function MySchedule() {
   const from = todayVN(), to = addDaysS(from, 13);
   const l = useAsync(() => get("/me/schedule", { from, to }).then((r) => items<any>(r)), []);
-  if (l.loading) return <Spinner />;
+  if (l.loading) return <SkeletonRows rows={6} height={56} />;
   const byDate: Record<string, any[]> = {};
   for (const s of l.data ?? []) (byDate[s.workDate] ??= []).push(s);
   const days = Array.from({ length: 14 }, (_, i) => addDaysS(from, i));
@@ -277,7 +278,7 @@ function Leave() {
   return (
     <div className="stack">
       <Card title="Số dư phép năm">
-        {bal ? <div className="row between" data-testid="leave-balance"><span>Còn lại <b>{days10(bal.remainingX10)}</b> / {days10(bal.entitledX10)} ngày</span><span className="muted small">Đã dùng {days10(bal.usedX10)}</span></div> : <Spinner />}
+        {bal ? <div className="row between" data-testid="leave-balance"><span>Còn lại <b>{days10(bal.remainingX10)}</b> / {days10(bal.entitledX10)} ngày</span><span className="muted small">Đã dùng {days10(bal.usedX10)}</span></div> : <SkeletonLine width="60%" height={16} />}
       </Card>
       <Card title="Xin nghỉ">
         <div className="stack">
@@ -294,7 +295,7 @@ function Leave() {
         </div>
       </Card>
       <Card title="Đơn đã gửi">
-        {l.loading ? <Spinner /> : !(l.data?.items ?? []).length ? <div className="muted">Chưa có đơn nào.</div> : (
+        {l.loading ? <SkeletonRows rows={3} height={48} /> : !(l.data?.items ?? []).length ? <div className="muted">Chưa có đơn nào.</div> : (
           <div className="stack" style={{ gap: 8 }}>
             {l.data.items.map((r: any) => (
               <div key={r.id} className="row between" style={{ borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>
@@ -388,7 +389,7 @@ function Correction({ prefill }: { prefill: any }) {
 function Payslips() {
   const l = useAsync(() => get("/me/payslips", undefined, { silent: true }).then((r) => items<any>(r)).catch(() => []), []);
   const [open, setOpen] = useState<string | null>(null);
-  if (l.loading) return <Spinner />;
+  if (l.loading) return <SkeletonRows rows={4} height={56} />;
   return (
     <div className="stack">
       {!(l.data ?? []).length ? <EmptyState title="Chưa có phiếu lương" hint="Phiếu lương hiện sau khi chủ duyệt bảng lương kỳ đó." /> : (
@@ -411,7 +412,7 @@ function PayslipSheet({ period, onClose }: { period: string; onClose: () => void
   const grp = (g: string) => (p?.lines ?? []).filter((x: any) => x.group === g);
   return (
     <Sheet open onClose={onClose} title={`Phiếu lương ${periodLabel(period)}`}>
-      {!p ? <Spinner /> : (
+      {!p ? <SkeletonDetail pairs={10} /> : (
         <div className="stack" data-testid="payslip-detail">
           <div className="card flat" style={{ textAlign: "center" }}>
             <div className="muted small">Thực lĩnh</div>

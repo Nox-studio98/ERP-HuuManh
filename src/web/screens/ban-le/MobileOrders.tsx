@@ -18,7 +18,6 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Spinner as AxSpinner } from "@astryxdesign/core/Spinner";
 import { Scanner } from "../../components/Scanner";
 import { Sheet } from "../../components/ui";
 import { rangeOf, usePagedList, type DateRange, type Preset } from "../../components/list";
@@ -29,6 +28,7 @@ import { MetaSheet, OrderDetail, useOrderSources, useSellers } from "../Orders";
 import { BulkVoidDialog } from "./VoidDialog";
 import { statusLabel, statusVariant } from "./MobileOrderView";
 import { MScreen } from "./mobile-kit";
+import { SkeletonRows } from "../../components/skeleton";
 
 const SHOW_KEY = "hm_m_orders_show";
 const loadShow = (): string[] => { try { const j = JSON.parse(localStorage.getItem(SHOW_KEY) ?? "null"); if (Array.isArray(j)) return j.filter((x) => typeof x === "string"); } catch { /* bị chặn */ } return ["khach"]; };
@@ -94,7 +94,7 @@ export default function MobileOrders() {
         </SegmentedControl>
       </VStack>
       {list.error ? <Banner status="error" title="Không tải được danh sách đơn" endContent={<Button label="Tải lại" size="sm" onClick={list.reload} />} />
-        : list.loading ? <HStack hAlign="center" padding={4}><AxSpinner /></HStack>
+        : list.loading ? <VStack padding={3}><SkeletonRows rows={8} height={64} label="Đang tải hoá đơn" /></VStack>
         : !rows.length ? <EmptyState title="Không có hoá đơn nào khớp" description="Thử bỏ bớt bộ lọc hoặc đổi khoảng thời gian." />
         : (
           <VStack gap={0} data-testid="m-orders-list">

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get } from "../api";
-import { Badge, Banner, Button, EmptyState, DataTable, Spinner, useAsync } from "../components/ui";
+import { Badge, Banner, Button, EmptyState, DataTable, useAsync } from "../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SplitLayout, rangeOf, usePagedList, type DateRange } from "../components/list";
 import { PrintButtons, usePrintDoc, type Paper } from "../components/report-print";
 import { ShiftDetailBody, ShiftHandoverDoc } from "../components/shift-detail";
@@ -8,6 +8,7 @@ import { fmtDateTime, fmtTime, money } from "../format";
 import { navigate, setQuery } from "../router";
 import { useMobile } from "./ban-le/mobile-kit";
 import { useCan } from "../store";
+import { SkeletonDetail, SkeletonRows } from "../components/skeleton";
 
 /** Lịch sử ca: thu ngân thấy ca của mình, quản lý/chủ/kế toán thấy mọi ca. Bấm một ca để xem chi tiết và in / in lại phiếu bàn giao. */
 export default function ShiftHistory() {
@@ -56,7 +57,7 @@ export default function ShiftHistory() {
           <button type="button" className="chip" aria-pressed={onlyDiff} onClick={() => setOnlyDiff(!onlyDiff)}>Chỉ ca lệch</button>
         </div>
       )}
-      {mobile ? (list.loading ? <Spinner /> : (
+      {mobile ? (list.loading && !rows.length ? <SkeletonRows rows={6} height={88} /> : (
         <div className="sh-cards">
           {rows.filter((r) => !onlyDiff || (r.status === "closed" && r.diffCash)).map((r) => (
             <button key={r.id} type="button" className="card flat sh-card" onClick={() => open(r.id)}>
@@ -72,8 +73,8 @@ export default function ShiftHistory() {
         </div>
       )) : null}
       {!mobile && <SplitLayout open={sel != null} panel={sel != null ? <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} /> : null}>
-        {list.loading ? <Spinner /> : (
-          <DataTable rows={rows} rowKey={(r: any) => r.id} selectedKey={sel} onRowClick={(r: any) => open(r.id)} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
+        {(
+          <DataTable loading={list.loading} rows={rows} rowKey={(r: any) => r.id} selectedKey={sel} onRowClick={(r: any) => open(r.id)} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
             emptyState={<EmptyState title="Chưa có ca nào trong khoảng này" hint="Đổi khoảng ngày hoặc bộ lọc." action={<Button variant="soft" onClick={() => setRange(rangeOf("month"))}>Xem tháng này</Button>} />}
             cols={[
               { key: "id", label: "Ca", title: true, sort: (r: any) => r.id, render: (r: any) => <b>#{r.id}</b> },
@@ -111,7 +112,7 @@ function ChipSelect({ label, value, onChange, options }: { label: string; value:
 function ShiftPanel({ id, onClose, r, paper, print }: { id: number; onClose: () => void; r: { loading: boolean; data?: any }; paper: Paper; print: (p: Paper) => void }) {
   return (
     <DetailPanel title={`Ca #${id}`} onClose={onClose} footer={<div className="row wrap"><PrintButtons print={print} disabled={!r.data} /><span className="muted small">Phiếu bàn giao in được và in lại bất cứ lúc nào.</span></div>}>
-      {r.loading ? <Spinner /> : !r.data ? <Banner tone="danger">Không xem được ca này.</Banner> : <ShiftDetailBody s={r.data} />}
+      {r.loading ? <SkeletonDetail pairs={10} /> : !r.data ? <Banner tone="danger">Không xem được ca này.</Banner> : <ShiftDetailBody s={r.data} />}
     </DetailPanel>
   );
 }

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { get, items, put } from "../../api";
-import { Banner, Button, Card, Input, Spinner, useAsync } from "../../components/ui";
+import { Banner, Button, Card, Input, useAsync } from "../../components/ui";
 import { PageHeader } from "../../components/list";
 import { toast } from "../../components/toast";
+import { SkeletonCardGrid } from "../../components/skeleton";
 
 /** Cấu hình cửa hàng cho chấm công GPS: toạ độ + bán kính hợp lệ (audit C-07). */
 export default function Stores() {
   const l = useAsync(() => get("/stores").then((r) => items<any>(r)), []);
-  if (l.loading) return <Spinner />;
+  if (l.loading) return <SkeletonCardGrid count={2} lines={4} />;
   return (
     <div className="stack" data-testid="stores">
       <PageHeader subtitle="Cửa hàng & vị trí chấm công" />

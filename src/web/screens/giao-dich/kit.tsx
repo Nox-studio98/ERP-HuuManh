@@ -14,7 +14,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { SkeletonRows } from "../../components/skeleton";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Card } from "@astryxdesign/core/Card";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -93,7 +93,7 @@ export function KV({ k, v, bold }: { k: string; v: ReactNode; bold?: boolean }) 
 }
 
 export function LoadingBody() {
-  return <VStack gap={3} padding={4}>{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} width="100%" height={36} index={i} />)}</VStack>;
+  return <VStack padding={4}><SkeletonRows rows={6} height={36} /></VStack>;
 }
 export function ErrorBody({ onRetry }: { onRetry?: () => void }) {
   return <VStack gap={3} padding={4}><Banner status="error" title="Không tải được dữ liệu" description="Máy chủ không phản hồi hoặc mất kết nối. Dữ liệu cũ chưa bị thay đổi." endContent={onRetry ? <Button label="Thử lại" variant="secondary" size="sm" onClick={onRetry} /> : undefined} /></VStack>;

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput } from "../../components/list";
 import { ApiError, get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync, when } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync, when } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { CHANNELS, fmtDate, money } from "../../format";
 import { useCan } from "../../store";
 import { reasonText } from "./voucher-text";
 import { BtnRow, Group, ProductPicker, Tile, bpPct, copyText, downloadCsv, useCatalog, type Prod } from "./shared";
+import { SkeletonRows } from "../../components/skeleton";
 
 const KIND: Record<string, string> = { percent: "Giảm %", amount: "Giảm số tiền", fixed_price: "Giá cố định", combo: "Combo", end_of_day: "Xả cuối ngày" };
 const STATUS: Record<string, { l: string; t?: "ok" | "warn" | "danger" | "info" }> = {
@@ -71,8 +72,8 @@ function PromoList({ canWrite }: { canWrite: boolean }) {
         {canWrite && <Button onClick={() => setEdit(blank())}>+ Khuyến mãi mới</Button>}
       </FilterBar>
       {pending > 0 && <Banner>{pending} khuyến mãi đang chờ quản lý duyệt — vào mục “Duyệt” để kích hoạt.</Banner>}
-      {list.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(p) => p.id} onRowClick={open}
+      {(
+        <DataTable loading={list.loading} rows={rows} rowKey={(p) => p.id} onRowClick={open}
           emptyState={<EmptyState title={status || q ? "Không có khuyến mãi nào khớp bộ lọc" : "Chưa có khuyến mãi"} hint="Tạo khuyến mãi giảm %, giảm tiền, combo hoặc xả cuối ngày." action={<div className="row wrap" style={{ justifyContent: "center" }}>{(status || q) && <Button variant="soft" onClick={() => { setStatus(""); setQ(""); }}>Xoá lọc</Button>}{canWrite && <Button onClick={() => setEdit(blank())}>+ Khuyến mãi mới</Button>}</div>} />} cols={[
           { key: "n", label: "Khuyến mãi", title: true, sort: (p) => p.name, render: (p) => <span><b>{p.name}</b><div className="small muted">{p.code} · {KIND[p.kind] ?? p.kind}</div></span> },
           { key: "v", label: "Giá trị", num: true, sort: (p) => p.valueBp ?? p.valueAmount ?? 0, render: (p) => (p.valueBp ? bpPct(p.valueBp) : p.valueAmount != null ? money(p.valueAmount) : "—") },
@@ -215,7 +216,7 @@ function Vouchers({ canWrite }: { canWrite: boolean }) {
   const sel = promos.data?.find((p) => String(p.id) === pid);
   return (
     <div className="stack">
-      {promos.loading ? <Spinner /> : !promos.data?.length ? <EmptyState title="Chưa có khuyến mãi để tạo voucher" hint="Tạo khuyến mãi (tick “Chỉ áp dụng khi nhập voucher”) trước." /> : (
+      {promos.loading ? <SkeletonRows rows={3} height={48} /> : !promos.data?.length ? <EmptyState title="Chưa có khuyến mãi để tạo voucher" hint="Tạo khuyến mãi (tick “Chỉ áp dụng khi nhập voucher”) trước." /> : (
         <>
           <Select label="Khuyến mãi" value={pid} onChange={(e) => { setPid(e.target.value); setFresh([]); }}>{promos.data.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}{p.requiresVoucher ? "" : " (không bắt buộc voucher)"}</option>)}</Select>
           {sel && !sel.requiresVoucher && <Banner tone="info">Khuyến mãi này tự áp dụng — voucher chỉ cần khi bật “Chỉ áp dụng khi nhập voucher”.</Banner>}
@@ -237,7 +238,7 @@ function Vouchers({ canWrite }: { canWrite: boolean }) {
             </Card>
           )}
           <Card title={`Danh sách voucher (${list.length})`} actions={list.length > 0 && <Button size="sm" variant="ghost" onClick={() => downloadCsv(`voucher-${sel?.code ?? pid}-dung.csv`, [["Mã", "Đã dùng", "Tối đa", "Lượt/khách", "Trạng thái"], ...list.map((v) => [v.code, v.usedCount, v.maxUses ?? "không giới hạn", v.perCustomerLimit, v.active ? "hoạt động" : "khoá"])])}>Xuất CSV</Button>}>
-            {vs.loading ? <Spinner /> : list.length === 0 ? <div className="muted">Chưa có voucher.</div> : (
+            {vs.loading ? <SkeletonRows rows={4} height={40} /> : list.length === 0 ? <div className="muted">Chưa có voucher.</div> : (
               <div>{list.map((v) => (
                 <div className="li" key={v.id}>
                   <div className="t"><b style={{ fontFamily: "ui-monospace, monospace" }}>{v.code}</b><span className="small muted">Đã dùng {v.usedCount}/{v.maxUses ?? "∞"}{v.customerId ? " · voucher cá nhân" : ""}</span></div>

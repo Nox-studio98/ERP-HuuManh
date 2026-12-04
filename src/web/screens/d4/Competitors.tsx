@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { ApiError, get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync, when } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync, when } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput } from "../../components/list";
 import { fmtDate, fmtDateTime, money, todayVN } from "../../format";
 import { useCan } from "../../store";
 import { Group, ProductPicker, Tile, diffText, downloadCsv, useCatalog, type Prod } from "./shared";
+import { SkeletonLine, SkeletonRows } from "../../components/skeleton";
 
 type Tab = "cmp" | "match" | "src" | "manual" | "alert" | "sug";
 
@@ -59,8 +60,8 @@ function Comparison() {
           { label: "Chênh so TB (%)", value: (r) => (r.diffAvgBp == null ? "" : r.diffAvgBp / 100) }, { label: "Cập nhật", value: (r) => fmtDateTime(r.latestObservedAt) },
         ]} />
       </FilterBar>
-      {cmp.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(r) => r.productId} onRowClick={setOpen}
+      {(
+        <DataTable loading={cmp.loading} rows={rows} rowKey={(r) => r.productId} onRowClick={setOpen}
           emptyState={<EmptyState title="Chưa có giá đối thủ đã ghép sản phẩm" hint="Dữ liệu trong 7 ngày gần đây. Thêm nguồn thu thập, nhập giá thủ công và duyệt ghép sản phẩm để so sánh." />} cols={[
           { key: "n", label: "Sản phẩm", title: true, sort: (r) => r.name, render: (r) => <b>{r.name}</b> },
           { key: "o", label: "Giá ta", num: true, sort: (r) => r.ourPrice, render: (r) => money(r.ourPrice) },
@@ -83,7 +84,7 @@ function HistorySheet({ row, onClose }: { row: any; onClose: () => void }) {
     <Sheet open onClose={onClose} title={row.name} wide>
       <div className="stack">
         <div className="chips">{[7, 30, 90].map((d) => <button key={d} className="chip" aria-pressed={days === d} onClick={() => setDays(d)}>{d} ngày</button>)}</div>
-        {h.loading ? <Spinner /> : h.data && <HistoryChart data={h.data} />}
+        {h.loading ? <SkeletonLine width="100%" height={180} label="Đang tải biểu đồ" /> : h.data && <HistoryChart data={h.data} />}
         <div>{row.competitors.map((c: any) => (
           <div className="li" key={c.competitorProductId}>
             <div className="t"><b>{c.competitorName}</b><span className="small muted">{c.productName} · {fmtDateTime(c.observedAt)}{c.promoText ? " · " + c.promoText : ""}</span></div>
@@ -137,14 +138,14 @@ function Matching({ canWrite }: { canWrite: boolean }) {
   return (
     <div className="stack">
       <Card title={`Hộp thư gợi ý ghép (${m.data?.length ?? 0})`} actions={canWrite && <Button size="sm" variant="soft" loading={busy} onClick={suggest}>Tạo gợi ý</Button>}>
-        {m.loading ? <Spinner /> : !m.data?.length ? <div className="muted">Không có gợi ý chờ duyệt.</div> : m.data.map((x) => (
+        {m.loading ? <SkeletonRows rows={3} height={48} /> : !m.data?.length ? <div className="muted">Không có gợi ý chờ duyệt.</div> : m.data.map((x) => (
           <div className="li" key={x.id}>
             <div className="t"><b>{x.productName}</b><span className="small muted">↔ {x.competitorProductName} ({x.competitorName}){x.packText ? " · " + x.packText : ""} · giống {Math.round(x.score * (x.score <= 1 ? 100 : 1))}%</span></div>
             {canWrite && <div className="row"><Button size="sm" onClick={() => decide(x.id, "approved")}>Duyệt</Button><Button size="sm" variant="ghost" onClick={() => decide(x.id, "rejected")}>Từ chối</Button></div>}
           </div>))}
       </Card>
       <Card title={`Sản phẩm đối thủ chưa ghép (${un.data?.length ?? 0})`}>
-        {un.loading ? <Spinner /> : !un.data?.length ? <div className="muted">Mọi sản phẩm đối thủ đều đã ghép.</div> : un.data.map((x) => (
+        {un.loading ? <SkeletonRows rows={3} height={48} /> : !un.data?.length ? <div className="muted">Mọi sản phẩm đối thủ đều đã ghép.</div> : un.data.map((x) => (
           <div className="li" key={x.id}>
             <div className="t"><b>{x.name}</b><span className="small muted">{x.competitorName} · {x.packKnown ? x.packText ?? "đã có quy cách" : "chưa rõ quy cách"} · {money(x.lastPrice)}</span></div>
             {canWrite && <div className="row">{!x.packKnown && <Button size="sm" variant="ghost" onClick={() => setPack(x)}>Quy cách</Button>}<Button size="sm" variant="soft" onClick={() => setManual(x)}>Ghép tay</Button></div>}
@@ -200,7 +201,7 @@ function Sources({ canWrite }: { canWrite: boolean }) {
         {canWrite && <Button variant="soft" onClick={() => setNewComp(true)} style={{ alignSelf: "flex-end" }}>+ Đối thủ</Button>}
       </div>
       <Card title="Nguồn dữ liệu" actions={canWrite && cur ? <Button size="sm" onClick={() => setEdit({ kind: "website", parser: "jsonld" })}>+ Nguồn</Button> : undefined}>
-        {srcs.loading ? <Spinner /> : !srcs.data?.length ? <div className="muted">Chưa có nguồn.</div> : srcs.data.map((s) => (
+        {srcs.loading ? <SkeletonRows rows={3} height={48} /> : !srcs.data?.length ? <div className="muted">Chưa có nguồn.</div> : srcs.data.map((s) => (
           <div className="li" key={s.id} style={{ alignItems: "flex-start" }}>
             <div className="t"><b>{s.kind === "manual" ? "Nhập tay" : s.kind === "marketplace" ? "Sàn TMĐT" : "Website"}{s.parser === "css" ? " · CSS" : s.parser === "jsonld" ? " · JSON-LD" : ""}</b>
               <span className="small muted" style={{ overflowWrap: "anywhere" }}>{s.url ?? "—"}</span>
@@ -267,7 +268,7 @@ function RunsSheet({ src, onClose }: { src: any; onClose: () => void }) {
   const r = useAsync(() => get(`/competitor-sources/${src.id}/runs`).then((x) => items<any>(x)), []);
   return (
     <Sheet open onClose={onClose} title="Lịch sử thu thập">
-      {r.loading ? <Spinner /> : !r.data?.length ? <div className="muted">Chưa có lần chạy nào.</div> : r.data.map((x) => (
+      {r.loading ? <SkeletonRows rows={3} height={48} /> : !r.data?.length ? <div className="muted">Chưa có lần chạy nào.</div> : r.data.map((x) => (
         <div className="li" key={x.id}><div className="t"><b>{fmtDateTime(x.startedAt)}</b><span className="small muted">{x.pages ?? 0} trang · {x.items ?? 0} mục{x.error ? " · " + x.error : ""}</span></div>{runBadge(x.status)}</div>))}
     </Sheet>
   );
@@ -334,7 +335,7 @@ function Alerts({ canWrite }: { canWrite: boolean }) {
   return (
     <div className="stack">
       <Card title={`Giá bất thường chờ duyệt (${out.data?.length ?? 0})`}>
-        {out.loading ? <Spinner /> : !out.data?.length ? <div className="muted">Không có quan sát bất thường.</div> : out.data.map((o) => (
+        {out.loading ? <SkeletonRows rows={3} height={48} /> : !out.data?.length ? <div className="muted">Không có quan sát bất thường.</div> : out.data.map((o) => (
           <div className="li" key={o.obsId}>
             <div className="t"><b>{o.name}</b><span className="small muted">{o.competitorName} · {money(o.unitPrice ?? o.price)} (trung vị {money(o.medianUnitPrice)}{o.deviationBp != null ? `, lệch ${diffText(o.deviationBp)}` : ""}) · {fmtDateTime(o.observedAt)}</span></div>
             <div className="row"><Button size="sm" onClick={() => decide(o.obsId, "approved")}>Chấp nhận</Button><Button size="sm" variant="ghost" onClick={() => decide(o.obsId, "rejected")}>Loại</Button></div>
@@ -342,7 +343,7 @@ function Alerts({ canWrite }: { canWrite: boolean }) {
         <div className="hint" style={{ marginTop: 6 }}>Quan sát bất thường không được đưa vào bảng so sánh cho tới khi bạn chấp nhận.</div>
       </Card>
       <Card title={`Cảnh báo chưa xử lý (${al.data?.length ?? 0})`}>
-        {al.loading ? <Spinner /> : !al.data?.length ? <div className="muted">Không có cảnh báo.</div> : al.data.map((a) => (
+        {al.loading ? <SkeletonRows rows={3} height={48} /> : !al.data?.length ? <div className="muted">Không có cảnh báo.</div> : al.data.map((a) => (
           <div className="li" key={a.id}>
             <div className="t"><Badge tone={a.kind === "source_failed" ? "danger" : a.kind === "competitor_cheaper" ? "warn" : "info"}>{ALERT[a.kind] ?? a.kind}</Badge><span style={{ marginTop: 4 }}>{a.message}</span><span className="small muted">{fmtDateTime(a.createdAt)}</span></div>
             {canWrite && <Button size="sm" variant="soft" onClick={() => ack(a.id)}>Đã xem</Button>}
@@ -371,7 +372,7 @@ function Suggestions({ canWrite, canPrice }: { canWrite: boolean; canPrice: bool
       <Banner tone="info">Đề xuất chỉ là tham khảo: khi bạn chấp nhận, giá đi qua luồng đổi giá hiện có (có lịch sử giá; nếu bạn không có quyền duyệt giá thì phải chờ quản lý duyệt). Hệ thống không bao giờ tự đổi giá và không đề xuất dưới giá vốn + biên mục tiêu.</Banner>
       {note && <Banner>{note}</Banner>}
       {canWrite && <div><Button loading={busy} onClick={gen}>Tạo gợi ý từ giá thị trường</Button></div>}
-      {s.loading ? <Spinner /> : !s.data?.length ? <EmptyState title="Không có gợi ý chờ xử lý" /> : s.data.map((x) => {
+      {s.loading ? <SkeletonRows rows={3} height={48} /> : !s.data?.length ? <EmptyState title="Không có gợi ý chờ xử lý" /> : s.data.map((x) => {
         const d = Math.round(((x.suggestedPrice - x.currentPrice) * 10000) / x.currentPrice);
         return (
           <Card key={x.id}>

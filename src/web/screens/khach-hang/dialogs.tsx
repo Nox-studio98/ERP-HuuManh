@@ -32,6 +32,7 @@ import { useAuth, useCan } from "../../store";
 import { uuid } from "../../format";
 import { Modal, errCode, errText, useCompact, vnd, ymd, useLoad } from "./kit";
 import { getGroups, getUsers, filterQuery, type Filters } from "./data";
+import { SkeletonRows } from "../../components/skeleton";
 
 type OpenDlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -413,7 +414,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
             <SegmentedControlItem value="hand" label="Chọn tay" />
           </SegmentedControl>
         </HStack>
-        {invs.loading ? <Spinner label="Đang tải hoá đơn" /> : list.length === 0 ? <Text type="supporting">Khách không còn hoá đơn nợ: số tiền ghi thành tiền trả trước.</Text> : (
+        {invs.loading ? <SkeletonRows rows={3} height={44} label="Đang tải hoá đơn" /> : list.length === 0 ? <Text type="supporting">Khách không còn hoá đơn nợ: số tiền ghi thành tiền trả trước.</Text> : (
           <Table density="compact" idKey="id" data={hand ? list : autoRows} columns={[
             { key: "code", header: "Hoá đơn", renderCell: (r: any) => <VStack gap={0}><Text weight="medium">{r.code}</Text><Text type="supporting">hạn {ymd(r.dueDate)}{r.overdueDays > 0 ? ` · quá ${r.overdueDays} ngày` : ""}</Text></VStack> },
             { key: "left", header: "Còn nợ", align: "end", renderCell: (r: any) => <Text hasTabularNumbers>{vnd(r.outstanding)}</Text> },

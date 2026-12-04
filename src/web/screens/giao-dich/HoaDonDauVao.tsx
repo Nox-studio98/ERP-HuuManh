@@ -19,6 +19,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { loadCatalog, type Prod } from "../d4/shared";
 import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -30,7 +31,7 @@ function InvoiceDetail({ r, reload }: { r: Row; reload: () => void }) {
   const [busy, setBusy] = useState(false);
   const load = () => get(`/purchase-invoices/${r.id}`).then(setD).catch(() => {});
   useEffect(() => { void load(); loadCatalog().then((c) => setCat(c.products)).catch(() => {}); }, [r.id]); // eslint-disable-line
-  if (!d) return <VStack padding={3}><Note>Đang tải hoá đơn…</Note></VStack>;
+  if (!d) return <VStack padding={3}><SkeletonDetail title pairs={6} /></VStack>;
   const handle = can("purchasing.approve", "debt.write");
   const setProduct = async (lineId: number, productId: string | null) => { if (!productId) return; try { await fetchPatch(r.id, { lines: [{ lineId, productId: Number(productId) }] }); void load(); } catch { /* toast */ } };
   return (

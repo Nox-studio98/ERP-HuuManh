@@ -14,7 +14,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { SkeletonRows } from "../../components/skeleton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ApiError } from "../../api";
@@ -43,9 +43,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 
 export function LoadingRows({ rows = 6, label = "Đang tải" }: { rows?: number; label?: string }) {
   return (
-    <VStack gap={2} role="status" aria-label={label}>
-      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} width="100%" height={44} index={i} />)}
-    </VStack>
+    <SkeletonRows rows={rows} height={44} label={label} />
   );
 }
 

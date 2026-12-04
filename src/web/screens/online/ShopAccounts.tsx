@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Segmented, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, Segmented, Sheet, useAsync } from "../../components/ui";
 import { ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { fmtDateTime } from "../../format";
@@ -36,9 +36,9 @@ export default function ShopAccounts() {
         { label: "Đã xác minh email", value: rows.filter((a) => a.emailVerified).length },
         { label: "Giá sỉ", value: rows.filter((a) => a.b2bStatus === "approved").length, tone: "ok" },
       ]} />
-      {l.loading && !rows.length ? <Spinner /> : (
+      {(
         <div data-testid="account-list">
-          <DataTable rows={rows} rowKey={(a) => a.id} onRowClick={setSel} hasMore={l.hasMore} loadingMore={l.loadingMore} onLoadMore={l.loadMore}
+          <DataTable loading={l.loading} rows={rows} rowKey={(a) => a.id} onRowClick={setSel} hasMore={l.hasMore} loadingMore={l.loadingMore} onLoadMore={l.loadMore}
             emptyState={<EmptyState title={dirty ? "Không có tài khoản nào khớp bộ lọc" : tab === "pending" ? "Không có yêu cầu liên kết" : "Chưa có tài khoản"} hint={tab === "pending" ? "Khi khách xin đặt theo giá sỉ trên website, yêu cầu sẽ hiện ở đây để bạn liên kết với hồ sơ khách." : undefined}
               action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}{tab === "pending" && <Button variant="ghost" onClick={() => setTab("all")}>Xem tất cả tài khoản</Button>}</div>} />}
             cols={[

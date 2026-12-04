@@ -20,6 +20,7 @@ import { Notice } from "../../kit-more";
 import { NccOrderDetailPage, NccOrdersPage } from "./NccOrders";
 import { NccDebtPage, NccPaymentsPage } from "./NccMoney";
 import { NccAccountPage } from "./NccAccount";
+import { SkList } from "../../kit-skeleton";
 
 /** Cổng nhà cung cấp /ncc — vỏ ứng dụng, đăng nhập, đặt mật khẩu từ link mời. Phiên riêng (cookie __Host-ncc), không dùng chung phiên khách. */
 
@@ -208,7 +209,7 @@ export default function NccApp() {
   let m: Record<string, string> | null;
   if (path === "/ncc/dat-mat-khau") body = <SetPasswordPage />;
   else if (path === "/ncc/dang-nhap") body = <LoginPage />;
-  else if (!ready || !me) body = <Loading />;
+  else if (!ready || !me) body = <SkList rows={5} label="Đang tải cổng nhà cung cấp" />;
   else {
     let page: ReactNode;
     if (path === "/ncc") page = <NccOrdersPage />;

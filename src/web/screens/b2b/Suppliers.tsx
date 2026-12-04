@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { fmtDateTime, money } from "../../format";
@@ -8,6 +8,7 @@ import { useCan } from "../../store";
 import { PaymentSheet } from "./DebtsOld";
 import { ymd } from "./kit";
 import { copyText } from "../d4/shared";
+import { SkeletonTable } from "../../components/skeleton";
 
 export function FinalizeSheet({ bill, onClose, onDone }: { bill: any; onClose: () => void; onDone: () => void }) {
   const [ref, setRef] = useState(bill.supplierRef ?? ""), [total, setTotal] = useState(bill.total), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
@@ -56,7 +57,7 @@ export function PortalBox({ supplier }: { supplier: any }) {
         <Button size="sm" variant="soft" onClick={() => setInviting(true)} data-testid="portal-invite">Mời vào cổng</Button>
       </div>
       {r.data && !r.data.enabled && <Banner>Cổng đang <b>tắt</b> trong Cài đặt (ncc.portal_enabled) — NCC chưa đăng nhập được.</Banner>}
-      {r.loading ? <Spinner /> : !(r.data?.items.length) ? (
+      {r.loading && !r.data ? <SkeletonTable cols={4} rows={5} /> : !(r.data?.items.length) ? (
         <div className="muted small">Chưa có tài khoản nào. Mời người của nhà cung cấp để họ xem và xác nhận đơn đặt hàng, đối chiếu công nợ trên website (/ncc).</div>
       ) : (
         <div className="stack" style={{ gap: 6 }}>

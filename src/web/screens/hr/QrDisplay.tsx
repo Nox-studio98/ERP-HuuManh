@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { get } from "../../api";
-import { Banner, Button, Spinner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { useAuth } from "../../store";
 import { navigate } from "../../router";
 import { QrSvg } from "./kit";
+import { SkeletonLine } from "../../components/skeleton";
 
 /** Màn hình QR chấm công cho máy tính bảng tại cửa hàng: tự làm mới trước khi mã hết hạn. */
 export default function QrDisplay() {
@@ -43,7 +44,7 @@ export default function QrDisplay() {
       <div style={{ position: "absolute", top: 12, right: 12 }}><Button variant="ghost" size="sm" onClick={() => navigate("/hr/attendance")}>Đóng</Button></div>
       <h1 style={{ margin: 0, textAlign: "center" }}>Quét mã để chấm công</h1>
       {err && <Banner tone="danger">{err}</Banner>}
-      {!q ? <Spinner /> : (
+      {!q ? <SkeletonLine width={280} height={280} label="Đang tạo mã QR" /> : (
         <>
           <QrSvg value={q.code} size={Math.min(560, Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.7))} label="Mã QR chấm công" />
           <div className="num" style={{ fontSize: "1.1rem" }}>Mã đổi sau <b>{Math.max(1, left)}</b> giây</div>

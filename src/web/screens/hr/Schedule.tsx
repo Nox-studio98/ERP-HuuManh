@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { get, items, post, put, del } from "../../api";
-import { Badge, Banner, Button, Card, Input, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, Input, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { KpiRow, PageHeader } from "../../components/list";
 import { toast } from "../../components/toast";
 import { todayVN } from "../../format";
 import { useCan } from "../../store";
 import { Confirm, REQ_STATUS, WD_SHORT, addDaysS, dm, mondayOf, reqTone, vnTime } from "./kit";
+import { SkeletonPage, SkeletonRows } from "../../components/skeleton";
 
 type Tab = "week" | "swaps" | "templates";
 export default function Schedule() {
@@ -55,7 +56,7 @@ function Week({ write }: { write: boolean }) {
     } catch { /* toast */ }
   };
   const today = todayVN();
-  if (emps.loading || tpls.loading) return <Spinner />;
+  if (emps.loading || tpls.loading) return <SkeletonPage kpis={0} rows={8} cols={8} label="Đang tải lịch làm việc" />;
   return (
     <div className="stack">
       <div className="row wrap between">
@@ -131,7 +132,7 @@ function Swaps() {
     setBusy(id);
     try { await post(`/schedule/swaps/${id}/decide`, { decision }); toast(decision === "approved" ? "Đã duyệt đổi ca" : "Đã từ chối", "ok"); l.reload(); } catch { /* toast */ } finally { setBusy(null); }
   };
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonRows rows={4} height={72} />;
   const rows = l.data ?? [];
   return (
     <div className="stack">
@@ -156,7 +157,7 @@ function Swaps() {
 function Templates({ write }: { write: boolean }) {
   const l = useAsync(() => get("/shift-templates").then((r) => items<any>(r)), []);
   const [edit, setEdit] = useState<any>(null);
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonRows rows={4} height={64} />;
   return (
     <div className="stack">
       {write && <div className="row"><Button onClick={() => setEdit({})}>+ Thêm mẫu ca</Button></div>}

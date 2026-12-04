@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PageHeader, SearchInput, FilterBar } from "../../components/list";
 import { del, get, items, post, put } from "../../api";
-import { Badge, Banner, Button, Card, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "../../components/ui";
+import { Badge, Banner, Button, Card, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { Img, ImagePicker, Markdown, ShopLink, Toggle, ymdShow } from "./kit";
@@ -9,6 +9,7 @@ import { ProductOnline } from "./ProductOnline";
 import { SiteInfoTab } from "./SiteInfo";
 import { PagesTab } from "./SitePages";
 import { HomeTab } from "./SiteHome";
+import { SkeletonRows } from "../../components/skeleton";
 
 export default function Website() {
   const [tab, setTab] = useState<"banners" | "posts" | "products" | "info" | "pages" | "home">("banners");
@@ -30,7 +31,7 @@ function OnlineProducts() {
   return (
     <div className="stack">
       <FilterBar dirty={!!q} onReset={() => setQ("")}><SearchInput value={q} onSearch={setQ} placeholder="Tên, SKU, mã vạch…" label="Tìm hàng hoá" /><span className="muted small">Chọn một mặt hàng để cấu hình ảnh, mô tả và hiển thị trên website.</span></FilterBar>
-      {l.loading ? <Spinner /> : !(l.data ?? []).length ? <Card><EmptyState title="Không tìm thấy hàng hoá" action={q ? <Button variant="soft" onClick={() => setQ("")}>Xoá lọc</Button> : undefined} /></Card> : (
+      {l.loading && !l.data ? <SkeletonRows rows={5} height={64} /> : !(l.data ?? []).length ? <Card><EmptyState title="Không tìm thấy hàng hoá" action={q ? <Button variant="soft" onClick={() => setQ("")}>Xoá lọc</Button> : undefined} /></Card> : (
         <div className="cards-grid sm">{(l.data ?? []).map((p) => (
           <button key={p.id} className="dt-card" onClick={() => setSel(p)}>
             <div className="row between"><b>{p.name}</b><span className="small muted num">{p.sku}</span></div>
@@ -49,7 +50,7 @@ function Banners() {
   return (
     <div className="stack">
       <div className="row between wrap"><span className="muted small">{(l.data ?? []).length} banner · hiển thị theo thứ tự ở trang chủ website</span><Button onClick={() => setEdit({})}>+ Thêm banner</Button></div>
-      {l.loading ? <Spinner /> : !(l.data ?? []).length ? <Card><EmptyState title="Chưa có banner" hint="Banner hiển thị ở trang chủ website." action={<Button onClick={() => setEdit({})}>+ Thêm banner</Button>} /></Card> : (
+      {l.loading && !l.data ? <SkeletonRows rows={5} height={64} /> : !(l.data ?? []).length ? <Card><EmptyState title="Chưa có banner" hint="Banner hiển thị ở trang chủ website." action={<Button onClick={() => setEdit({})}>+ Thêm banner</Button>} /></Card> : (
         <div className="cards-grid" data-testid="banner-list">
           {l.data!.map((b) => (
             <button key={b.id} className="dt-card" onClick={() => setEdit(b)}>
@@ -94,7 +95,7 @@ function Posts() {
   return (
     <div className="stack">
       <div className="row between wrap"><span className="muted small">{(l.data ?? []).length} bài viết</span><Button onClick={() => open({})}>+ Viết bài</Button></div>
-      {l.loading ? <Spinner /> : !(l.data ?? []).length ? <Card><EmptyState title="Chưa có bài viết" hint="Viết bài giới thiệu, mẹo chọn trái cây, thông báo khuyến mãi…" action={<Button onClick={() => open({})}>+ Viết bài</Button>} /></Card> : (
+      {l.loading && !l.data ? <SkeletonRows rows={5} height={64} /> : !(l.data ?? []).length ? <Card><EmptyState title="Chưa có bài viết" hint="Viết bài giới thiệu, mẹo chọn trái cây, thông báo khuyến mãi…" action={<Button onClick={() => open({})}>+ Viết bài</Button>} /></Card> : (
         <div className="cards-grid" data-testid="post-list">
           {l.data!.map((p) => (
             <button key={p.id} className="dt-card" onClick={() => open(p)}>

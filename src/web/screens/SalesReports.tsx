@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { get, items } from "../api";
-import { Badge, Button, Card, DataTable, EmptyState, Segmented, Spinner, useAsync } from "../components/ui";
+import { Badge, Button, Card, DataTable, EmptyState, Segmented, useAsync } from "../components/ui";
 import { DateRangeFilter, ExportButton, FilterSelect, KpiRow, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../components/list";
 import { BarChart } from "../components/charts";
 import { CHANNELS, fmtDate, money, qtyText } from "../format";
 import { useCan } from "../store";
+import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
 type Tab = "sellers" | "products" | "customers" | "suppliers";
 const SUB: Record<Tab, string> = {
@@ -54,9 +55,10 @@ const EMPTY = <EmptyState title="Chưa có số liệu trong khoảng này" hint
 function Sellers({ q, cost }: { q: Q; cost: boolean }) {
   const r = useReport("sellers", q), wide = useWide();
   const d = r.data, rows: any[] = d?.items ?? [], t = d?.totals;
-  if (r.loading) return <Spinner />;
+  if (r.loading && !r.data) return <SkeletonPage header={false} chart kpis={4} rows={6} />;
   return (
-    <div className="stack">
+    <div className="stack sk-host">
+      {r.loading && <LoadingBar />}
       <KpiRow items={[
         { label: "Doanh thu thuần", value: money(t?.revenue ?? 0) },
         { label: "Số đơn bán", value: t?.saleCount ?? 0, sub: `Trả hàng: ${money(t?.returns ?? 0)} (${t?.returnCount ?? 0} phiếu)` },
@@ -91,12 +93,13 @@ function Sellers({ q, cost }: { q: Q; cost: boolean }) {
 function Products({ q, cost }: { q: Q; cost: boolean }) {
   const r = useReport("products", q);
   const [view, setView] = useState<"best" | "slow" | "unsold">("best");
-  if (r.loading) return <Spinner />;
+  if (r.loading && !r.data) return <SkeletonPage header={false} chart kpis={4} rows={6} />;
   const d = r.data, rows: any[] = d?.items ?? [], unsold: any[] = d?.unsold ?? [], t = d?.totals;
   const unit = (x: any) => qtyText(x.qtyMilli, x.baseUnit);
   const slow = [...rows].sort((a, b) => a.qtyMilli - b.qtyMilli);
   return (
-    <div className="stack">
+    <div className="stack sk-host">
+      {r.loading && <LoadingBar />}
       <KpiRow items={[
         { label: "Doanh thu hàng hoá", value: money(t?.revenue ?? 0), sub: "Chưa gồm phí giao hàng" },
         { label: "Mặt hàng có bán", value: rows.length },
@@ -136,10 +139,11 @@ function Products({ q, cost }: { q: Q; cost: boolean }) {
 
 function Customers({ q }: { q: Q }) {
   const r = useReport("customers", q);
-  if (r.loading) return <Spinner />;
+  if (r.loading && !r.data) return <SkeletonPage header={false} chart kpis={4} rows={6} />;
   const d = r.data, rows: any[] = d?.items ?? [], w = d?.walkIn;
   return (
-    <div className="stack">
+    <div className="stack sk-host">
+      {r.loading && <LoadingBar />}
       <KpiRow items={[
         { label: "Doanh thu thuần", value: money(d?.totals?.revenue ?? 0) },
         { label: "Khách có mua", value: rows.length, sub: "Khách đã lưu thông tin" },
@@ -167,10 +171,11 @@ function Customers({ q }: { q: Q }) {
 
 function Suppliers({ q }: { q: Q }) {
   const r = useAsync(() => get("/reports/sales/suppliers", { from: q.from, to: q.to }), [q.from, q.to]);
-  if (r.loading) return <Spinner />;
+  if (r.loading && !r.data) return <SkeletonPage header={false} chart kpis={4} rows={6} />;
   const d = r.data, rows: any[] = d?.items ?? [], t = d?.totals, hasDebt = t?.debt != null;
   return (
-    <div className="stack">
+    <div className="stack sk-host">
+      {r.loading && <LoadingBar />}
       <KpiRow items={[
         { label: "Giá trị nhập", value: money(t?.purchased ?? 0), sub: `${t?.receiptCount ?? 0} phiếu nhập` },
         { label: "Trả hàng NCC", value: money(t?.returned ?? 0) },

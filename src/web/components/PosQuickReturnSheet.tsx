@@ -1,11 +1,12 @@
 import { PinApprovalPanel } from "../screens/ban-le/PinApproval";
 import { useRef, useState } from "react";
 import { ApiError, get, items, post } from "../api";
-import { Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "./ui";
+import { Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync, useDebounced } from "./ui";
 import { toast } from "./toast";
 import { METHODS, money, unitLabel, uuid } from "../format";
 import { priceOf, type Product } from "../screens/Pos";
 import { useCan } from "../store";
+import { SkeletonRows } from "./skeleton";
 
 /**
  * G9: "Trả hàng nhanh" tại quầy — khách trả hàng không mang hoá đơn. Hoàn theo GIÁ BÁN HIỆN HÀNH (thu ngân chỉ được sửa giảm), bắt buộc lý do,
@@ -51,7 +52,7 @@ export function PosQuickReturnSheet({ customer, onClose, onDone }: { customer?: 
       <div className="stack" data-testid="quick-return">
         <div className="hint">Khách trả hàng không có hoá đơn. Hoàn theo giá bán hiện hành (chỉ được giảm); thu ngân cần quản lý duyệt.{customer ? <> Khách: <b>{customer.name}</b>.</> : null}</div>
         <Input label="Tìm hàng khách trả" type="search" data-testid="qr-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã…" />
-        {dq.trim() && (prods.loading ? <Spinner /> : (
+        {dq.trim() && (prods.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm hàng" /> : (
           <div className="ex-results">
             {(prods.data ?? []).length === 0 ? <div className="muted small">Không tìm thấy hàng phù hợp.</div> : (prods.data ?? []).map((p) => (
               <button key={p.id} type="button" className="ex-pick" onClick={() => add(p)}>

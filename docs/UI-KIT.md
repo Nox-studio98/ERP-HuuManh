@@ -26,6 +26,30 @@ Giữ nguyên ngôn ngữ thị giác hiện có (xanh thương hiệu, `Card`, 
 | `ExportButton` | `filename`, `rows`, `columns:{label,value}[]`, `disabled?` | Xuất CSV (UTF-8 BOM, mở Excel được, chống CSV-injection như server — `src/web/csv.ts`). Không có thư viện xlsx trong package.json nên chỉ CSV. Xuất số thật, không kèm "₫". |
 | `EmptyState` (ui.tsx) | `title`, `hint?`, `action?` | `action` là ReactNode ⇒ đặt hàng nút (vd. "Bán hàng", "Xem hôm qua", "Xoá lọc"). |
 | `SplitLayout` + `DetailPanel` | `<SplitLayout open panel={<DetailPanel title onClose>…</DetailPanel>}>danh sách</SplitLayout>` | ≥1280px: panel chi tiết bên phải, danh sách vẫn hiện; nhỏ hơn: `DetailPanel` tự rơi về `Sheet`. `useWide()` cho logic riêng. |
+| Trạng thái tải (`components/skeleton.tsx`) | xem mục "Trạng thái tải" bên dưới | `DataTable loading`, `KpiRow loading`, `DetailPanel loading` là prop tuỳ chọn (không đổi hành vi cũ). |
+
+## Trạng thái tải (skeleton) — `src/web/components/skeleton.tsx`
+Không dùng vòng xoay (`Spinner`) hay chữ "Đang tải…" cho **nội dung** đang tải. Dùng khung xương (Astryx `Skeleton`) đúng hình nội dung thật để trang không nhảy khi dữ liệu về. Ảnh: `docs/screenshots/skeleton-*.png` (script `e2e/skeleton-shots.mjs` giữ các yêu cầu `/api/**` để chụp).
+
+| Tình huống | Dùng |
+|---|---|
+| Bảng `DataTable` tải lần đầu (chưa có dòng) | `<DataTable loading={list.loading} … />` → hàng tiêu đề thật + dòng giả (máy tính), thẻ giả (điện thoại). **Không** hiện "Chưa có dữ liệu" khi đang tải. `skeletonRows` đổi số dòng giả. |
+| Tải lại / đổi bộ lọc khi **đã có dữ liệu** | Giữ dữ liệu cũ + thanh mảnh chạy trên mép bảng: tự có khi `DataTable loading` và `rows` khác rỗng. Khối khác: `<LoadingBar />` đặt trong khung có lớp `sk-host` (hoặc `.rpt-main` của báo cáo) — thanh nằm đè, không đẩy bố cục. Mẫu: `if (r.loading && !r.data) return <SkeletonPage …/>; … {r.loading && <LoadingBar />}`. |
+| Hàng KPI | `<KpiRow loading={list.loading && !sum} items={…} />` → giữ nhãn thật, con số thành khung xương (có dòng phụ nếu KPI có `sub`/`delta`). |
+| Panel chi tiết | `<DetailPanel loading title … />` hoặc `SkeletonDetail` (cặp nhãn/giá trị) trong Sheet/MScreen. |
+| Cả màn (Suspense, màn báo cáo, màn tải một lần) | `SkeletonPage` (`header`, `kpis`, `chart`, `rows`, `cols`). Suspense cấp ứng dụng ở `App.tsx` dùng `SkeletonPage`. |
+| Danh sách thẻ / việc chờ duyệt | `SkeletonRows` (`rows`, `height`, `cols`), `SkeletonCardGrid` (lưới `.card-grid`), `SkeletonCard` (`lines`, `rowHeight`, `bare`). |
+| Lưới sản phẩm POS | `SkeletonTiles` (`className="pgrid"`, hoặc `inline` để đặt thẳng vào `.pk-grid`). |
+| Ô chọn đang tải danh sách (người bán, quỹ) | `SkeletonField`. Phụ đề/số đếm nhỏ: `SkeletonLine` (thay chữ "Đang tải…"). Đoạn văn: `SkeletonText`. |
+| Ô tìm kiếm (gõ → tìm) | `SkeletonRows rows={3}` — **không** giữ kết quả cũ (bấm nhầm kết quả cũ là sai nghiệp vụ). |
+
+**Giữ `Spinner`** (vòng xoay) chỉ cho: nút đang xử lý (`Button loading` / Astryx `isLoading`), chờ khách chuyển khoản (QR SePay ở `ban-le/Checkout.tsx`, `khach-hang/dialogs.tsx`), xử lý tác vụ không biết thời gian (AI đọc ảnh `b2b/bulk/ImageMode.tsx`, kiểm tra file), và màn kiểm tra phiên đăng nhập trước khi có khung ứng dụng (`App.tsx`). Chữ trên nút ("Đang lưu…", "Đang tải…" của nút Xem thêm) giữ nguyên.
+
+Khả năng tiếp cận: mỗi khối ngoài cùng có `role="status"`, `aria-busy="true"`, `aria-label` (mặc định "Đang tải", truyền `label` cụ thể hơn khi có ích); các khối `Skeleton` bên trong là `aria-hidden`. Astryx tự tắt nhịp nháy khi người dùng bật giảm chuyển động (`app.css` nâng độ đậm cho dễ thấy). Nhịp nháy chỉ bắt đầu sau ~1 giây nên tải nhanh không bị chớp.
+
+Các kit cũ giữ tên/props nhưng dựng trên bộ chung: `Gate` (donsi), `LoadingBody` (giao-dich), `LoadingRows` (khach-hang), `Loading` (d4).
+
+**Website** (`src/shop/web/kit-skeleton.tsx`, chỉ dùng component Astryx + token theme shop): `SkProductGrid`/`SkProductCard` (lưới sản phẩm, cùng khung `ProductCard`), `SkHomePage`, `SkProductPage`, `SkList` (đơn hàng, sổ địa chỉ, cổng NCC), `SkListPage`, `SkOrder` (theo dõi đơn), `SkFormPage` (thanh toán, đặt sỉ), `SkArticle` (trang nội dung, bài viết), `SkPage` (Suspense). `Loading` (lá + chữ) chỉ còn cho bước xác minh ngắn (xác minh email, kiểm tra liên kết đặt mật khẩu NCC).
 
 ## Mẫu một màn danh sách
 ```tsx
@@ -43,9 +67,9 @@ export default function Foo() {
         <DateRangeFilter value={range} onChange={setRange} />
         <SearchInput value={q} onSearch={setQ} placeholder="Mã, tên…" />
       </FilterBar>
-      <KpiRow items={[{ label: "Số phiếu", value: sum?.count ?? "—" }]} />
+      <KpiRow loading={list.loading && !sum} items={[{ label: "Số phiếu", value: sum?.count ?? "—" }]} />
       <SplitLayout open={sel != null} panel={sel != null ? <DetailPanel title="Phiếu #…" onClose={() => setSel(null)}>…</DetailPanel> : null}>
-        <DataTable rows={list.rows} rowKey={(r) => r.id} onRowClick={(r) => setSel(r.id)} selectedKey={sel}
+        <DataTable loading={list.loading} rows={list.rows} rowKey={(r) => r.id} onRowClick={(r) => setSel(r.id)} selectedKey={sel}
           hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
           emptyState={<EmptyState title="Chưa có …" action={<Button>…</Button>} />}
           cols={[{ key: "code", label: "Mã", title: true, sort: (r) => r.code, render: (r) => <b className="nw">{r.code}</b> },

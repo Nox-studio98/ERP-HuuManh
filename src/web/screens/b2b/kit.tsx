@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, get, items } from "../../api";
-import { Badge, Button, DecInput, Input, MoneyInput, Select, Sheet, Spinner, useDebounced } from "../../components/ui";
+import { Badge, Button, DecInput, Input, MoneyInput, Select, Sheet, useDebounced } from "../../components/ui";
 import { money, unitLabel } from "../../format";
 import { navigate, onLink } from "../../router";
+import { SkeletonRows } from "../../components/skeleton";
 
 /* ---------- nhãn trạng thái ---------- */
 export const QUOTE_STATUS: Record<string, string> = { draft: "Nháp", pending_approval: "Chờ duyệt", sent: "Đã gửi", accepted: "Đã chốt đơn", expired: "Hết hạn", cancelled: "Đã huỷ" };
@@ -117,7 +118,7 @@ export function ProductPicker({ open, onClose, onPick }: { open: boolean; onClos
     <Sheet open={open} onClose={onClose} title="Chọn hàng hoá">
       <div className="stack">
         <Input label="Tìm hàng" placeholder="Tên hoặc mã hàng…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        {rows === null ? <Spinner /> : rows.map((p) => (
+        {rows === null ? <SkeletonRows rows={4} height={48} label="Đang tìm hàng" /> : rows.map((p) => (
           <button key={p.id} className="dt-card" onClick={() => { onPick(p); onClose(); }} aria-label={`Chọn ${p.name}`}>
             <div className="row between"><b>{p.name}</b><span className="muted small">{p.sku}</span></div>
             <div className="small muted">Đơn vị: {unitLabel(p.baseUnit)}{p.availableMilli != null ? ` · Tồn khả dụng ${q3(p.availableMilli / 1000)}` : ""}</div>

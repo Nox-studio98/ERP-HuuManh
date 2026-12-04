@@ -20,6 +20,7 @@ import { gridPayload, lineFor, vatLabel, type GridLine } from "../b2b/OrderLines
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Trang, VStack, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
 import RecurringPreview from "./RecurringPreview";
+import { SkeletonRows } from "../../components/skeleton";
 
 const WD: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 const wdText = (w: number[]) => (w.length === 7 ? "Hằng ngày" : WD.filter(([n]) => w.includes(n)).map(([, l]) => l).join(", "));
@@ -135,7 +136,7 @@ function RecurForm({ tpl, custs, onClose, onSaved }: { tpl: any | null; custs: a
   return (
     <FormDialog title={tpl ? "Sửa đơn lặp" : "Mẫu đơn lặp mới"} subtitle={cust?.name} onClose={onClose} width={860} tall
       footer={<HStack gap={2} justify="end"><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={busy || !ready} onClick={save} /></HStack>}>
-      {boot.loading ? <Text type="supporting">Đang tải…</Text> : (
+      {boot.loading ? <SkeletonRows rows={6} height={40} /> : (
         <VStack gap={3}>
           <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
             <Selector label="Khách hàng" hasSearch value={cid} isDisabled={!!tpl} placeholder="Chọn khách" onChange={(v) => { setCid(v); setAddr(""); setLines([]); load(v, false); }} options={custs.map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} />

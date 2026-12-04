@@ -27,6 +27,7 @@ import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
 import { gridPayload, gridPrice, gridTotals, linesFor, vatLabel, type GridLine } from "../b2b/OrderLines";
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
+import { SkeletonRows } from "../../components/skeleton";
 
 const TT: Record<string, "neutral" | "info" | "success" | "warning" | "error"> = { draft: "neutral", pending_approval: "warning", sent: "info", accepted: "success", expired: "warning", cancelled: "neutral" };
 export const QuoteBadge = ({ s }: { s: string }) => <Badge variant={TT[s] ?? "neutral"} label={QUOTE_STATUS[s] ?? s} />;
@@ -290,7 +291,7 @@ function ConvertDialog({ q, onClose, onDone, onExtend }: { q: any; onClose: () =
     : <HStack gap={2} justify="end"><Button label="Đóng" onClick={res.kind === "ok" ? onDone : onClose} /></HStack>;
   return (
     <FormDialog title={`Chuyển ${q.code} thành đơn`} onClose={onClose} footer={footer} width={760} tall>
-      {cu.loading ? <Text type="supporting">Đang tải…</Text> : res?.kind === "ok" ? (
+      {cu.loading ? <SkeletonRows rows={4} height={44} /> : res?.kind === "ok" ? (
         <VStack gap={3}>
           <Banner status="success" title={`Đã tạo đơn ${res.data.code}`} description={`Trạng thái: ${res.data.status === "confirmed" ? "đã giữ hàng" : res.data.status}.`} />
           {warn.length > 0 && <Banner status="warning" title="Biên lợi nhuận âm theo giá vốn hiện tại" description={`${warn.map((w: any) => `${pname(w.productId)} (${(w.marginBp / 100).toFixed(1)}%)`).join("; ")}. Giá báo vẫn được giữ.`} />}

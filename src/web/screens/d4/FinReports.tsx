@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ApiError, get, items, put } from "../../api";
-import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { DateRangeFilter, FilterBar, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { CHANNELS, money, todayVN } from "../../format";
 import { useCan } from "../../store";
 import { Tile, bpPct, downloadCsv } from "./shared";
+import { SkeletonPage, SkeletonRows } from "../../components/skeleton";
 
 type Tab = "cash" | "pnl" | "vat" | "budget";
 const first = () => todayVN().slice(0, 8) + "01";
@@ -81,7 +82,7 @@ function KvRows({ rows }: { rows: { category: string; amount: number }[] }) {
 // ---------------------------------------------------------------- dòng tiền
 function CashFlow({ from, to }: { from: string; to: string }) {
   const r = useAsync(() => get("/reports/cash-flow", { from, to }), [from, to]);
-  if (r.loading) return <Spinner />;
+  if (r.loading) return <SkeletonPage header={false} kpis={3} rows={6} />;
   const d = r.data;
   if (!d) return <Banner tone="danger">Không tải được báo cáo dòng tiền.</Banner>;
   const net = d.totalInflow - d.totalOutflow;
@@ -106,7 +107,7 @@ function Pnl({ from, to }: { from: string; to: string }) {
   const can = useCan();
   const r = useAsync(() => get("/reports/pnl-by-channel", { from, to }), [from, to]);
   const [rules, setRules] = useState(false);
-  if (r.loading) return <Spinner />;
+  if (r.loading) return <SkeletonPage header={false} kpis={3} rows={6} />;
   const d = r.data;
   if (!d) return <Banner tone="danger">Không tải được báo cáo lãi lỗ.</Banner>;
   const t = d.totals;
@@ -152,7 +153,7 @@ function RulesEditor({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
   };
   return (
     <Sheet open onClose={onClose} title="Quy tắc phân bổ chi phí chung" footer={<div className="stack" style={{ width: "100%" }}>{err && <div className="err" role="alert">{err}</div>}<Button block disabled={!rules} onClick={save}>Lưu quy tắc</Button></div>}>
-      {!rules || cats.loading ? <Spinner /> : (
+      {!rules || cats.loading ? <SkeletonRows rows={5} height={40} /> : (
         <div className="stack">
           <div className="hint">Chi phí không gắn kênh sẽ được chia vào các kênh theo quy tắc. Không có quy tắc = không phân bổ (chỉ trừ ở lãi ròng tổng).</div>
           {(cats.data ?? []).map((c) => {
@@ -178,7 +179,7 @@ function RulesEditor({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
 // ---------------------------------------------------------------- GTGT
 function Vat({ period }: { period: string }) {
   const r = useAsync(() => get("/reports/vat", { period }), [period]);
-  if (r.loading) return <Spinner />;
+  if (r.loading) return <SkeletonPage header={false} kpis={3} rows={6} />;
   const d = r.data;
   if (!d) return <Banner tone="danger">Không tải được báo cáo thuế.</Banner>;
   return (
@@ -200,7 +201,7 @@ function Budget({ period }: { period: string }) {
   const can = useCan();
   const r = useAsync(() => get("/reports/budget-vs-actual", { period }), [period]);
   const [edit, setEdit] = useState(false);
-  if (r.loading) return <Spinner />;
+  if (r.loading) return <SkeletonPage header={false} kpis={3} rows={6} />;
   const rows: any[] = r.data?.items ?? [];
   const totBudget = rows.filter((x) => x.line && x.line !== "revenue").reduce((s, x) => s + x.budget, 0);
   const totAct = rows.filter((x) => x.line && x.line !== "revenue").reduce((s, x) => s + x.actual, 0);
@@ -244,7 +245,7 @@ function BudgetEditor({ period, onClose, onSaved }: { period: string; onClose: (
   const label = (r: BRow) => (r.line ? `${LINES[r.line]} (tổng)` : cats.data?.find((c) => c.id === r.categoryId)?.name ?? `Nhóm #${r.categoryId}`);
   return (
     <Sheet open onClose={onClose} title={`Ngân sách ${period}`} footer={<Button block disabled={!rows} onClick={save}>Lưu ngân sách</Button>}>
-      {!rows ? <Spinner /> : (
+      {!rows ? <SkeletonRows rows={6} height={40} /> : (
         <div className="stack">
           {rows.map((r, i) => (
             <div className="row" key={r.key} style={{ alignItems: "flex-end" }}>

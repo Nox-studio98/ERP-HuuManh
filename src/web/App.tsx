@@ -32,6 +32,7 @@ const Approvals = lazy(() => import("./screens/Approvals"));
 const Users = lazy(() => import("./screens/Users"));
 const Settings = lazy(() => import("./screens/Settings"));
 import { KhachHangRouter, NhomRouter, Redirect } from "./screens/khach-hang";
+import { SkeletonPage } from "./components/skeleton";
 const Quotes = lazy(() => import("./screens/donsi/Quotes"));
 const B2bOrders = lazy(() => import("./screens/b2b/B2bOrders"));
 const MessageTemplates = lazy(() => import("./screens/donsi/Zalo").then((m) => ({ default: m.MessageTemplates })));
@@ -347,7 +348,7 @@ function Shell() {
         </div>
       </header>
       <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
-        <Suspense fallback={<Spinner />}>{cur ? <Fragment key={cur.path + search}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} search={search} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <Spinner /> : <NoAccess path={path} />}</Suspense>
+        <Suspense fallback={<SkeletonPage />}>{cur ? <Fragment key={cur.path + search}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} search={search} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <SkeletonPage /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
       {pw && <ChangePasswordSheet onClose={() => setPw(false)} />}

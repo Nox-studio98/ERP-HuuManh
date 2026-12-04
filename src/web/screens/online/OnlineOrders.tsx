@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Select, Sheet, Spinner, TextArea, useAsync, useDebounced } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Select, Sheet, TextArea, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { fmtDateTime, money, todayVN, unitLabel, uuid } from "../../format";
 import { navigate, usePath } from "../../router";
@@ -8,6 +8,7 @@ import { useCan } from "../../store";
 import { Back, Lnk, q3, waitLabel } from "../b2b/kit";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, usePagedList, useWide, type DateRange } from "../../components/list";
 import { CHANNEL_LABEL, PAY_METHOD, PAY_STATUS, payText, STATUS_LABEL, TABS, WEIGHT_LABEL, statusTone, ymdShow } from "./kit";
+import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 
 export default function OnlineOrders() {
   const path = usePath();
@@ -60,16 +61,16 @@ function OrderList() {
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "yesterday", "7d", "month", "lastMonth", "custom"]} />
         <SearchInput value={q} onSearch={setQ} placeholder="Mã đơn, tên, SĐT" label="Tìm" />
       </FilterBar>
-      <KpiRow items={[
+      <KpiRow loading={l.loading && !sum} items={[
         { label: "Số đơn", value: sum ? sum.count : "—", sub: sum ? `${sum.cancelled} huỷ / trả` : undefined },
         { label: "Doanh thu đã hoàn tất", value: sum ? money(sum.revenue) : "—", tone: "ok" },
         { label: "Đang xử lý", value: sum ? money(sum.pipelineTotal) : "—", sub: "giá trị đơn chưa hoàn tất", tone: "info" },
         { label: "Chờ xác nhận / thanh toán", value: l.extra ? pending : "—", tone: pending ? "warn" : undefined, onClick: () => setStatus("new") },
       ]} />
       <SplitLayout open={sel != null && wide} panel={sel != null ? <OrderDetail key={sel} id={sel} panel={{ onClose: () => setSel(null), onChanged: l.reload }} /> : null}>
-        {l.loading && !rows.length ? <Spinner /> : (
+        {(
           <div data-testid="online-list">
-            <DataTable rows={rows} rowKey={(o) => o.id} onRowClick={openRow} selectedKey={sel} hasMore={l.hasMore} loadingMore={l.loadingMore} onLoadMore={l.loadMore}
+            <DataTable loading={l.loading} rows={rows} rowKey={(o) => o.id} onRowClick={openRow} selectedKey={sel} hasMore={l.hasMore} loadingMore={l.loadingMore} onLoadMore={l.loadMore}
               footer={`Đang hiển thị ${rows.length}${sum ? ` / ${sum.count}` : ""} đơn`}
               emptyState={<EmptyState title={dirty ? "Không có đơn online nào khớp bộ lọc" : "Chưa có đơn online trong khoảng này"} hint="Đơn từ website, Fresco và mạng xã hội sẽ hiện ở đây."
                 action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}<Lnk to="/online-orders/new" className="btn">+ Tạo đơn mạng xã hội</Lnk>{range.preset !== "lastMonth" && <Button variant="ghost" onClick={() => setRange(rangeOf("lastMonth"))}>Xem tháng trước</Button>}</div>} />}
@@ -109,7 +110,7 @@ function OrderDetail({ id, panel }: { id: number; panel?: { onClose: () => void;
   const [mode, setMode] = useState<Mode>("");
   const [busy, setBusy] = useState(false);
   useEffect(() => setData(null), [id]);
-  if (d.loading && !o) return panel ? <DetailPanel title="Đơn online" onClose={panel.onClose}><Spinner /></DetailPanel> : <Spinner />;
+  if (d.loading && !o) return panel ? <DetailPanel title="Đơn online" onClose={panel.onClose} loading /> : <SkeletonDetail title pairs={8} />;
   if (!o) return panel ? <DetailPanel title="Đơn online" onClose={panel.onClose}><EmptyState title="Không tìm thấy đơn" /></DetailPanel> : <div className="stack"><Back to="/online-orders" label="Đơn online" /><EmptyState title="Không tìm thấy đơn" /></div>;
 
   const run = async (path: string, body: unknown, okMsg: string) => {
@@ -376,7 +377,7 @@ function PaidSheet({ o, busy, onClose, onSubmit }: { o: any; busy: boolean; onCl
     <Sheet open onClose={onClose} wide title="Xác nhận đã nhận tiền" footer={<Button block loading={busy} disabled={!sel && ref.trim().length < 3} onClick={() => onSubmit(sel ? { bankTxnId: sel } : { ref: ref.trim() })}>Xác nhận đã nhận {money(o.total)}</Button>}>
       <div className="stack">
         <div className="small muted">Chọn giao dịch ngân hàng chưa khớp có đúng số tiền {money(o.total)}, hoặc nhập mã giao dịch.</div>
-        {txns.loading ? <Spinner /> : list.length === 0 ? <div className="hint">Không có giao dịch chưa khớp.</div> : (
+        {txns.loading ? <SkeletonRows rows={3} height={48} /> : list.length === 0 ? <div className="hint">Không có giao dịch chưa khớp.</div> : (
           <div className="stack" role="listbox" aria-label="Giao dịch ngân hàng chưa khớp" style={{ gap: 6 }}>
             {list.map((t) => (
               <button key={t.id} role="option" aria-selected={sel === t.id} className="dt-card" disabled={t.amount !== o.total} onClick={() => setSel(sel === t.id ? null : t.id)} style={{ borderColor: sel === t.id ? "var(--accent)" : undefined, borderWidth: sel === t.id ? 2 : undefined }}>

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { ApiError, api, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { FilterBar, KpiRow, PageHeader } from "../../components/list";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { useCan } from "../../store";
 import { useCatalog } from "../d4/shared";
 import { MonthSelect, periodLabel, thisPeriod } from "./kit";
+import { SkeletonPage } from "../../components/skeleton";
 
 const SCOPE: Record<string, string> = { all: "Mọi mặt hàng", group: "Nhóm hàng", product: "Mặt hàng" };
 const pctText = (bp: number) => `${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
@@ -38,8 +39,8 @@ function Rules() {
         <span className="muted small">{activeN} quy tắc đang áp dụng / {rows.length} quy tắc</span>
         {can("payroll.approve") && <Button size="sm" onClick={() => setEdit("new")} data-testid="rule-new">Thêm quy tắc</Button>}
       </FilterBar>
-      {l.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(r) => r.id} onRowClick={can("payroll.approve") ? setEdit : undefined} rowClass={(r) => (r.active ? "" : "muted")}
+      {(
+        <DataTable loading={l.loading} rows={rows} rowKey={(r) => r.id} onRowClick={can("payroll.approve") ? setEdit : undefined} rowClass={(r) => (r.active ? "" : "muted")}
           emptyState={<EmptyState title="Chưa có quy tắc hoa hồng" hint="Chưa có quy tắc nào nên lương vẫn tính thưởng doanh số theo tỉ lệ cố định (nếu có đặt trong Cài đặt)." action={can("payroll.approve") ? <Button onClick={() => setEdit("new")}>Thêm quy tắc đầu tiên</Button> : undefined} />}
           cols={[
             { key: "n", label: "Tên quy tắc", title: true, sort: (r) => r.name, render: (r) => <b>{r.name}</b> },
@@ -108,7 +109,7 @@ function Preview() {
   return (
     <div className="stack">
       <FilterBar><MonthSelect label="Kỳ lương (tháng)" value={period} onChange={setPeriod} /></FilterBar>
-      {r.loading ? <Spinner /> : !d ? null : !d.rulesActive ? (
+      {r.loading ? <SkeletonPage header={false} kpis={3} rows={6} /> : !d ? null : !d.rulesActive ? (
         <Card><EmptyState title={`Kỳ ${periodLabel(period)} chưa có quy tắc hoa hồng nào`} hint={d.legacySalesBonusBp > 0 ? `Bảng lương kỳ này tính thưởng doanh số cố định ${pctText(d.legacySalesBonusBp)} trên doanh thu bán của mỗi người.` : "Bảng lương kỳ này không có thưởng doanh số."} /></Card>
       ) : (
         <>

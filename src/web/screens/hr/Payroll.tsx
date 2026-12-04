@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, Spinner, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { BarChart } from "../../components/charts";
 import { DetailPanel, ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, SplitLayout, useMedia, useWide } from "../../components/list";
 import { toast } from "../../components/toast";
@@ -8,6 +8,7 @@ import { downloadHref, money } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { Confirm, ENTRY_KIND, MonthSelect, moneyFmt, PAY_TYPE, PERIOD_STATUS, days10, dmy, hm, periodLabel, periodTone, shiftPeriod, thisPeriod } from "./kit";
+import { SkeletonField, SkeletonPage, SkeletonTable } from "../../components/skeleton";
 
 type Tab = "periods" | "entries" | "advances" | "cost";
 export default function Payroll() {
@@ -67,7 +68,7 @@ function Periods({ period, onOpen }: { period: string | null; onOpen: (p: string
         )}
       </div>
       {open409 && <Banner>Bảng công {periodLabel(open409)} chưa chốt nên chưa tính lương được. <a href={`/hr/timesheets?period=${open409}`} onClick={(e) => { e.preventDefault(); navigate(`/hr/timesheets?period=${open409}`); }}>Mở bảng công để chốt</a></Banner>}
-      {l.loading && !l.data ? <Spinner /> : cur ? <Detail key={cur} period={cur} onBack={() => onOpen("")} onChanged={l.reload} /> : !list.length ? <EmptyState title="Chưa có kỳ lương nào" hint="Chốt bảng công của một tháng rồi bấm Tính lương." action={<Button variant="soft" onClick={() => navigate("/hr/timesheets")}>Mở bảng công</Button>} /> : (
+      {l.loading && !l.data ? <SkeletonTable cols={4} rows={4} /> : cur ? <Detail key={cur} period={cur} onBack={() => onOpen("")} onChanged={l.reload} /> : !list.length ? <EmptyState title="Chưa có kỳ lương nào" hint="Chốt bảng công của một tháng rồi bấm Tính lương." action={<Button variant="soft" onClick={() => navigate("/hr/timesheets")}>Mở bảng công</Button>} /> : (
         <div data-testid="period-list"><DataTable<any> rows={list} rowKey={(p) => p.period} onRowClick={(p) => onOpen(p.period)}
           cols={[
             { key: "p", label: "Kỳ lương", title: true, render: (p) => <b>{periodLabel(p.period)}</b> },
@@ -149,7 +150,7 @@ function Detail({ period, onBack, onChanged }: { period: string; onBack: () => v
       )}
       {d?.stale && <Banner tone="danger">Dữ liệu đầu vào (hồ sơ, bảng công, thưởng/phạt, tạm ứng...) đã thay đổi sau lần tính cuối. Hãy bấm <b>Tính lại</b> trước khi duyệt.</Banner>}
       {d && d.items.some((x: any) => x.advancesCarried > 0) && <Banner>Có nhân viên không đủ thực lĩnh để trừ hết tạm ứng: phần còn lại tự chuyển sang kỳ lương kế tiếp khi chi lương (xem dòng "Tạm ứng chuyển kỳ sau" trên phiếu lương).</Banner>}
-      {l.err && !d ? <EmptyState title="Chưa có bảng lương kỳ này" hint="Hãy tính lương cho kỳ này sau khi chốt bảng công." /> : l.loading && !d ? <Spinner /> : d && (
+      {l.err && !d ? <EmptyState title="Chưa có bảng lương kỳ này" hint="Hãy tính lương cho kỳ này sau khi chốt bảng công." /> : l.loading && !d ? <SkeletonPage header={false} kpis={4} rows={8} /> : d && (
         <>
           <KpiRow items={[
             { label: "Tổng thực lĩnh", value: <span data-testid="total-net">{money(d.totals.net)}</span>, tone: "ok", sub: `${d.items.length} nhân viên` },
@@ -217,7 +218,7 @@ function PayForm({ period, total, onClose, onDone }: { period: string; total: nu
     <Confirm title="Chi lương" confirmLabel="Chi lương" busy={busy} disabled={!fid} onClose={onClose}
       onConfirm={async () => { setBusy(true); try { const r = await post(`/payroll/periods/${period}/pay`, { fundId: fid }); toast(`Đã lập ${r.vouchers.length} phiếu chi lương`, "ok"); onDone(); } catch { /* toast */ } finally { setBusy(false); } }}>
       <div>Mỗi nhân viên một phiếu chi (khoản mục LƯƠNG). Tổng thực lĩnh: <b>{money(total)}</b>.</div>
-      {funds.loading ? <Spinner /> : <Select label="Chi từ quỹ" value={fund || String(funds.data?.[0]?.id ?? "")} onChange={(e) => setFund(e.target.value)}>{(funds.data ?? []).map((f) => <option key={f.id} value={f.id}>{f.name} — số dư {money(f.balance)}</option>)}</Select>}
+      {funds.loading ? <SkeletonField label="Đang tải danh sách quỹ" /> : <Select label="Chi từ quỹ" value={fund || String(funds.data?.[0]?.id ?? "")} onChange={(e) => setFund(e.target.value)}>{(funds.data ?? []).map((f) => <option key={f.id} value={f.id}>{f.name} — số dư {money(f.balance)}</option>)}</Select>}
     </Confirm>
   );
 }
@@ -238,9 +239,9 @@ function Entries() {
         <SearchInput value={q} onSearch={setQ} placeholder="Nhân viên, lý do…" label="Tìm khoản" />
         <span style={{ marginLeft: "auto" }} className="row"><ExportButton filename={`thuong-phat-${period}`} rows={rows} columns={[{ label: "Nhân viên", value: (r: any) => r.employeeName }, { label: "Loại", value: (r: any) => ENTRY_KIND[r.kind] }, { label: "Số tiền", value: (r: any) => r.amount }, { label: "Lý do", value: (r: any) => r.reason }]} /><Button size="sm" onClick={() => setAdd(true)}>+ Thêm khoản</Button></span>
       </FilterBar>
-      {!l.loading && <KpiRow items={[{ label: "Số khoản", value: all.length }, { label: "Thưởng & phụ cấp", value: money(tot(["bonus", "allowance"])), tone: "ok" }, { label: "Phạt", value: money(tot(["penalty"])), tone: tot(["penalty"]) ? "danger" : undefined }, { label: "Điều chỉnh", value: money(tot(["adjustment"])) }]} />}
-      {l.loading ? <Spinner /> : (
-        <DataTable<any> rows={rows} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản thưởng/phạt nào trong kỳ" action={<Button onClick={() => setAdd(true)}>+ Thêm khoản</Button>} />}
+      {<KpiRow loading={l.loading} items={[{ label: "Số khoản", value: all.length }, { label: "Thưởng & phụ cấp", value: money(tot(["bonus", "allowance"])), tone: "ok" }, { label: "Phạt", value: money(tot(["penalty"])), tone: tot(["penalty"]) ? "danger" : undefined }, { label: "Điều chỉnh", value: money(tot(["adjustment"])) }]} />}
+      {(
+        <DataTable<any> loading={l.loading} rows={rows} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản thưởng/phạt nào trong kỳ" action={<Button onClick={() => setAdd(true)}>+ Thêm khoản</Button>} />}
           cols={[
             { key: "e", label: "Nhân viên", title: true, sort: (r) => r.employeeName, render: (r) => <b>{r.employeeName}</b> },
             { key: "k", label: "Loại", sort: (r) => r.kind, render: (r) => <Badge tone={r.kind === "penalty" ? "danger" : r.kind === "adjustment" ? "info" : "ok"}>{ENTRY_KIND[r.kind]}</Badge> },
@@ -283,8 +284,8 @@ function Advances() {
   return (
     <div className="stack">
       <div className="row between wrap"><span className="muted">{(l.data ?? []).length} khoản · chưa khấu trừ {money((l.data ?? []).filter((r: any) => r.status === "paid").reduce((a: number, r: any) => a + r.amount, 0))}</span><span className="row"><ExportButton filename="tam-ung-luong" rows={l.data ?? []} columns={[{ label: "Nhân viên", value: (r: any) => r.employeeName }, { label: "Số tiền", value: (r: any) => r.amount }, { label: "Ngày ứng", value: (r: any) => r.advanceDate }, { label: "Khấu trừ kỳ", value: (r: any) => r.deductPeriod }, { label: "Trạng thái", value: (r: any) => ADV_STATUS[r.status] ?? r.status }]} /><Button size="sm" onClick={() => setAdd(true)}>+ Tạm ứng lương</Button></span></div>
-      {l.loading ? <Spinner /> : (
-        <DataTable<any> rows={l.data ?? []} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản tạm ứng" action={<Button onClick={() => setAdd(true)}>+ Tạm ứng lương</Button>} />}
+      {(
+        <DataTable<any> loading={l.loading} rows={l.data ?? []} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản tạm ứng" action={<Button onClick={() => setAdd(true)}>+ Tạm ứng lương</Button>} />}
           cols={[
             { key: "e", label: "Nhân viên", title: true, sort: (r) => r.employeeName, render: (r) => <b>{r.employeeName}</b> },
             { key: "a", label: "Số tiền", num: true, sort: (r) => r.amount, render: (r) => money(r.amount) },
@@ -321,7 +322,7 @@ function AdvForm({ emps, funds, onClose, onSaved }: { emps: any[]; funds: any[];
 function Cost() {
   const wide = useWide();
   const l = useAsync(() => get("/payroll/reports/cost"), []);
-  if (l.loading) return <Spinner />;
+  if (l.loading) return <SkeletonPage header={false} kpis={3} chart rows={6} />;
   const d = l.data;
   if (!d || !d.byMonth.length) return <EmptyState title="Chưa có dữ liệu chi phí" hint="Chi phí chỉ tính từ các kỳ lương đã duyệt hoặc đã chi." action={<Button variant="soft" onClick={() => navigate("/hr/timesheets")}>Mở bảng công</Button>} />;
   return (

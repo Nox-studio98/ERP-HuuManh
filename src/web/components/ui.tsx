@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { fmtDateTime, parseDec } from "../format";
+import { LoadingBar, SkeletonTable } from "./skeleton";
 
 export function Button({ variant = "primary", size, block, loading, className = "", children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "soft" | "ghost" | "danger"; size?: "sm" | "lg"; block?: boolean; loading?: boolean }) {
   const v = variant === "primary" ? "" : variant;
@@ -170,7 +171,12 @@ export type Col<T> = {
 export type SortState = { key: string; dir: "asc" | "desc" } | null;
 const cmp = (a: unknown, b: unknown) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "vi", { numeric: true }));
 
-export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer, totalRow, expandedKey, renderExpanded }: {
+export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, emptyState, defaultSort, selectedKey, hasMore, loadingMore, onLoadMore, pageSize, footer, totalRow, expandedKey, renderExpanded, loading, skeletonRows }: {
+  /**
+   * đang tải: chưa có dòng nào → bảng khung xương (đúng số cột đang hiện, không chớp "Chưa có dữ liệu");
+   * đã có dòng (tải lại / đổi bộ lọc) → giữ dòng cũ + thanh tiến trình mảnh trên mép bảng.
+   */
+  loading?: boolean; /** số dòng giả khi tải lần đầu (mặc định 6) */ skeletonRows?: number;
   /** dòng đang mở rộng ngay dưới nó (bảng máy tính) */ expandedKey?: string | number | null; renderExpanded?: (r: T) => ReactNode;
   cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string | number; onRowClick?: (r: T) => void; empty?: string; rowClass?: (r: T) => string;
   /** thay cho EmptyState mặc định (vd. có nút hành động) */ emptyState?: ReactNode;
@@ -190,7 +196,10 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
     const f = c.sort, m = sort!.dir === "asc" ? 1 : -1;
     return [...rows].sort((a, b) => m * cmp(f(a), f(b)));
   }, [rows, sort, cols]);
-  if (!rows.length) return <>{emptyState ?? <EmptyState title={empty ?? "Chưa có dữ liệu"} />}</>;
+  if (!rows.length) {
+    if (loading) return <SkeletonTable cols={cols.filter((c) => !c.hideDesktop).map((c) => ({ key: c.key, label: c.label, right: c.right, num: c.num, hideBelow: c.hideBelow }))} rows={skeletonRows ?? 6} />;
+    return <>{emptyState ?? <EmptyState title={empty ?? "Chưa có dữ liệu"} />}</>;
+  }
   const view = sorted.slice(0, shown);
   const title = cols.find((c) => c.title) ?? cols[0];
   const toggle = (c: Col<T>) => setSort((s) => (s?.key !== c.key ? { key: c.key, dir: c.right || c.num ? "desc" : "asc" } : s.dir === "asc" ? { key: c.key, dir: "desc" } : s.dir === "desc" && !defaultSort ? null : { key: c.key, dir: "asc" }));
@@ -199,7 +208,8 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
   const cls = (c: Col<T>) => (c.right || c.num ? "right" : "") + (c.num ? " num" : "") + (c.hideBelow ? " hb-" + c.hideBelow : "");
   return (
     <>
-      <div className="dt-wrap">
+      <div className="dt-wrap" aria-busy={loading || undefined}>
+        {loading && <LoadingBar />}
         <table className="dt-table">
           <thead>
             <tr>
@@ -227,7 +237,8 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
           {totalRow && <tfoot><tr className="dt-total">{cols.filter((c) => !c.hideDesktop).map((c) => <td key={c.key} className={cls(c)}>{totalRow[c.key]}</td>)}</tr></tfoot>}
         </table>
       </div>
-      <div className="dt-cards">
+      <div className="dt-cards" aria-busy={loading || undefined}>
+        {loading && <LoadingBar />}
         {view.map((r) => {
           const inner = (
             <>

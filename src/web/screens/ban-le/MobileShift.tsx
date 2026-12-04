@@ -15,11 +15,11 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Heading } from "@astryxdesign/core/Heading";
-import { Spinner as AxSpinner } from "@astryxdesign/core/Spinner";
 import { fmtDate, fmtDateTime, money } from "../../format";
 import { PAY_LABEL, payTotals, type PayRow } from "../../components/pay-breakdown";
 import { DENOMS, MoneyField, denomsTotal, type Denoms } from "./kit";
 import { MScreen } from "./mobile-kit";
+import { SkeletonLine } from "../../components/skeleton";
 
 const nf = new Intl.NumberFormat("vi-VN");
 
@@ -62,7 +62,7 @@ export function MobileOpenShift(p: MobileOpenShiftProps) {
         <Button label="Mở ca" variant="primary" size="lg" width="100%" isLoading={p.busy} isDisabled={!p.allowed} onClick={p.onOpen} />
         {!p.allowed ? <Text type="supporting" color="secondary">Bạn không có quyền mở ca.</Text> : null}
       </>}>
-      {p.lastLoading ? <HStack hAlign="center"><AxSpinner /></HStack> : l ? (
+      {p.lastLoading ? <SkeletonLine width="100%" height={72} label="Đang tải ca trước" /> : l ? (
         <Banner status="info" container="card" title={`Ca trước: kiểm đếm ${money(l.countedCash)}${kept > 0 && kept !== l.countedCash ? `, giữ lại ${money(kept)}` : ""}`}
           description={`Ca #${l.id} · chốt ${fmtDateTime(l.closedAt)} · doanh thu ${money(l.revenue)} (${l.orderCount} đơn) · ${l.diffCash ? `${l.diffCash > 0 ? "thừa" : "thiếu"} ${money(Math.abs(l.diffCash))}` : "khớp tiền"}`}
           endContent={kept > 0 && !p.byDenom ? <Button label="Dùng số này" size="sm" onClick={() => p.onCash(kept)} /> : undefined} />

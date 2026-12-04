@@ -10,7 +10,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Banner } from "@astryxdesign/core/Banner";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { SkeletonRows } from "../../components/skeleton";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Table } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -39,7 +39,7 @@ export const Tien = ({ v, bold }: { v: string; bold?: boolean }) => (
 export function Gate({ loading, error, empty, emptyTitle = "Chưa có dữ liệu", emptyHint, emptyAction, onRetry, children }: {
   loading?: boolean; error?: boolean; empty?: boolean; emptyTitle?: string; emptyHint?: string; emptyAction?: ReactNode; onRetry?: () => void; children: ReactNode;
 }) {
-  if (loading) return <VStack gap={3} padding={2}>{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} height={44} index={i} />)}</VStack>;
+  if (loading) return <VStack padding={2}><SkeletonRows rows={5} height={44} /></VStack>;
   if (error) return <Banner status="error" title="Không tải được dữ liệu" description="Máy chủ chưa trả lời. Dữ liệu cũ vẫn an toàn." endContent={onRetry ? <Button label="Thử lại" size="sm" onClick={onRetry} /> : undefined} />;
   if (empty) return <EmptyState title={emptyTitle} description={emptyHint} actions={emptyAction} />;
   return <>{children}</>;

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { get, post } from "../api";
-import { Badge, Banner, Button, DataTable, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../components/ui";
+import { Badge, Banner, Button, DataTable, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, usePagedList } from "../components/list";
 import { toast } from "../components/toast";
 import { fmtDateTime, money } from "../format";
 import { useCan } from "../store";
+import { SkeletonDetail } from "../components/skeleton";
 
 type St = "pending" | "pos_waiting" | "unmatched" | "refund_pending" | "pos_unused" | "matched" | "refunded" | "ignored";
 const TABS: { v: St; label: string }[] = [
@@ -65,7 +66,7 @@ export default function Sepay() {
         </Banner>
       )}
       {canAct && sum?.hold?.legacy?.count > 0 && <LegacyBanner legacy={sum.hold.legacy} onDone={() => list.reload()} />}
-      <KpiRow cols={3} items={[
+      <KpiRow cols={3} loading={list.loading && !sum} items={[
         { label: "Chưa khớp", value: sum?.unmatched?.count ?? "—", sub: sum ? money(sum.unmatched.amount) : undefined, tone: sum?.unmatched?.count ? "warn" : undefined, onClick: () => setSt("unmatched") },
         { label: "Chờ hoàn tiền", value: sum?.refundPending?.count ?? "—", sub: sum ? money(sum.refundPending.amount) : undefined, tone: sum?.refundPending?.count ? "danger" : undefined, onClick: () => setSt("refund_pending") },
         { label: "Chuyển khoản chờ xử lý (trong quỹ)", value: sum?.hold ? money(sum.hold.balance) : "—", sub: sum?.hold ? `${sum.hold.openCount} giao dịch chưa xử lý xong` : undefined, tone: sum?.hold?.balance ? "warn" : undefined, onClick: () => setShowHold((v) => !v) },
@@ -75,8 +76,8 @@ export default function Sepay() {
       <FilterBar dirty={!!q} onReset={() => setQ("")}>
         <SearchInput value={q} onSearch={setQ} placeholder="Mã thanh toán, mã tham chiếu, nội dung…" />
       </FilterBar>
-      {list.loading ? <Spinner /> : (
-        <DataTable rows={list.rows} rowKey={(r: any) => r.id} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
+      {(
+        <DataTable loading={list.loading} rows={list.rows} rowKey={(r: any) => r.id} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
           emptyState={<EmptyState title={st === "pending" ? "Không có giao dịch cần xử lý" : "Không có giao dịch"} hint="Giao dịch khớp tự động sẽ nằm ở tab “Đã khớp”." />}
           cols={[
             { key: "t", label: "Thời gian", title: true, sort: (r: any) => r.txnAt ?? "", render: (r: any) => <span className="nw">{fmtDateTime(r.txnAt ?? r.createdAt)}</span> },
@@ -166,8 +167,8 @@ function HoldVouchers() {
     <div className="card" style={{ padding: 12 }}>
       <div className="row between"><b>Phiếu “Chuyển khoản chờ xử lý”</b><span className="muted small">Số dư khoản chờ: <b className="money">{money(q.data?.summary?.balance ?? 0)}</b></span></div>
       <div className="small muted" style={{ margin: "4px 0 8px" }}>Khoản này nằm trong số dư quỹ ngân hàng nhưng không tính vào lãi lỗ. Phiếu thu = tiền SePay báo về chưa gán; phiếu chi = đã gán đơn / hoàn khách / chuyển khoản mục khác.</div>
-      {q.loading ? <Spinner /> : (
-        <DataTable rows={rows} rowKey={(r: any) => r.id} emptyState={<EmptyState title="Chưa có phiếu" />}
+      {(
+        <DataTable loading={q.loading} rows={rows} rowKey={(r: any) => r.id} emptyState={<EmptyState title="Chưa có phiếu" />}
           cols={[
             { key: "c", label: "Phiếu", title: true, render: (r: any) => <span className="num">{r.code}</span> },
             { key: "d", label: "Ngày", render: (r: any) => <span className="nw">{fmtDateTime(r.createdAt)}</span> },
@@ -203,7 +204,7 @@ function LegacyBanner({ legacy, onDone }: { legacy: { count: number; amount: num
         <Sheet open onClose={() => setOpen(false)} title="Ghi các giao dịch chờ cũ vào sổ" footer={<Button block size="lg" loading={busy} disabled={!pre.data?.count} onClick={run}>Ghi {pre.data?.count ?? 0} giao dịch vào khoản chờ</Button>}>
           <div className="stack">
             <Banner tone="info">Mỗi giao dịch được lập một phiếu thu “Chuyển khoản chờ xử lý” (không vào lãi lỗ) vào ngày giao dịch (kỳ đã khoá thì ghi vào hôm nay). Làm một lần.</Banner>
-            {pre.loading ? <Spinner /> : (
+            {pre.loading ? <SkeletonDetail pairs={2} /> : (
               <>
                 <div className="row between"><span className="muted">Số giao dịch</span><b>{pre.data?.count ?? 0}</b></div>
                 <div className="row between"><span className="muted">Tổng tiền</span><b className="money">{money(pre.data?.amount ?? 0)}</b></div>

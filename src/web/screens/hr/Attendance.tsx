@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Segmented, Select, Sheet, Spinner, TextArea, useAsync } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, rangeOf, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { fmtDateTime, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { Confirm, CORR_TYPE, KIND, PUNCH_METHOD, PUNCH_STATUS, REQ_STATUS, days10, dmy, errCode, hm, reqTone, useLeaveTypes } from "./kit";
+import { SkeletonCardGrid } from "../../components/skeleton";
 
 type Tab = "punches" | "corr" | "leave" | "ot" | "dev" | "alerts" | "log";
 
@@ -24,7 +25,7 @@ export default function Attendance({ onChange }: { onChange?: () => void } = {})
   return (
     <div className="stack">
       <PageHeader subtitle="Duyệt chấm công, bổ sung công, nghỉ phép, tăng ca và thiết bị" actions={<Button variant="soft" size="sm" onClick={() => navigate("/hr/qr")}>Mở màn hình QR cửa hàng</Button>} />
-      <KpiRow items={[
+      <KpiRow loading={counts.loading && !c} items={[
         { label: "Chấm công cần xem", value: c?.punches ?? "—", tone: c?.punches ? "warn" : undefined, onClick: () => setTab("punches") },
         { label: "Bổ sung công", value: c?.corr ?? "—", tone: c?.corr ? "warn" : undefined, onClick: () => setTab("corr") },
         { label: "Nghỉ phép chờ duyệt", value: c?.leave ?? "—", tone: c?.leave ? "warn" : undefined, onClick: () => setTab("leave") },
@@ -74,7 +75,7 @@ function Alerts({ onChange }: { onChange: () => void }) {
         <Input label="Từ ngày" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <Input label="Đến ngày" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
-      {l.loading ? <Spinner /> : (
+      {l.loading && !l.data ? <SkeletonCardGrid /> : (
         <div className="card-grid">
           {!(l.data ?? []).length && <Empty t="Không có cảnh báo nào." />}
           {l.data!.map((a) => (
@@ -99,7 +100,7 @@ function Punches({ onChange }: { onChange: () => void }) {
     const [a, b] = await Promise.all([get("/attendance/punches", { status: "pending", limit: 100 }), get("/attendance/punches", { reviewFlag: 1, limit: 100 })]);
     return [...items<any>(a), ...items<any>(b)];
   }, []);
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonCardGrid />;
   return (
     <div className="stack" data-testid="pending-punches">
       <div className="hint">Chấm công offline (mất mạng) được tính công theo giờ máy nhân viên nếu hợp lý và hiện ở đây để quản lý xem lại; bạn có thể xác nhận hoặc từ chối (từ chối sẽ không tính công).</div>
@@ -123,7 +124,7 @@ function Punches({ onChange }: { onChange: () => void }) {
 
 function Corrections({ onChange }: { onChange: () => void }) {
   const l = useAsync(() => get("/attendance/corrections", { status: "pending", limit: 100 }).then((r) => items<any>(r)), []);
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonCardGrid />;
   return (
     <div className="stack" data-testid="pending-corrections">
       <div className="card-grid">
@@ -153,7 +154,7 @@ function Leaves({ onChange }: { onChange: () => void }) {
   const [over, setOver] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [exReason, setExReason] = useState("");
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonCardGrid />;
   const done = (t: string) => { toast(t, "ok"); l.reload(); onChange(); };
   return (
     <div className="stack" data-testid="pending-leaves">
@@ -190,7 +191,7 @@ function Overtime({ onChange }: { onChange: () => void }) {
   const l = useAsync(() => get("/overtime-requests", { status: "pending" }).then((r) => items<any>(r)), []);
   const emps = useAsync(() => get("/employees", { status: "active", limit: 200 }).then((r) => items<any>(r)), []);
   const [add, setAdd] = useState(false);
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonCardGrid />;
   return (
     <div className="stack" data-testid="pending-ot">
       <div className="row between"><div className="hint">Chỉ phần tăng ca đã duyệt mới được tính lương.</div><Button size="sm" variant="soft" onClick={() => setAdd(true)}>+ Ghi nhận tăng ca</Button></div>
@@ -229,7 +230,7 @@ function OtForm({ emps, onClose, onSaved }: { emps: any[]; onClose: () => void; 
 
 function Devices({ onChange }: { onChange: () => void }) {
   const l = useAsync(() => get("/devices/requests", { status: "pending" }).then((r) => items<any>(r)), []);
-  if (l.loading) return <Spinner />;
+  if (l.loading && !l.data) return <SkeletonCardGrid />;
   return (
     <div className="stack" data-testid="pending-devices">
       <div className="hint">Mỗi nhân viên chỉ chấm công trên một điện thoại đã đăng ký. Duyệt thiết bị mới sẽ thu hồi thiết bị cũ.</div>
@@ -264,8 +265,8 @@ function Log() {
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "yesterday", "7d", "month", "lastMonth", "custom"]} />
         <span style={{ marginLeft: "auto" }}><ExportButton filename={`cham-cong-${range.from}_${range.to}`} rows={rows} columns={[{ label: "Giờ máy chủ", value: (r: any) => fmtDateTime(r.serverAt) }, { label: "Nhân viên", value: (r: any) => r.employeeName }, { label: "Loại", value: (r: any) => KIND[r.kind] }, { label: "Cách chấm", value: (r: any) => PUNCH_METHOD[r.method] ?? r.method }, { label: "Khoảng cách (m)", value: (r: any) => r.distanceM }, { label: "Trạng thái", value: (r: any) => PUNCH_STATUS[r.status] ?? r.status }, { label: "Ghi chú", value: (r: any) => r.note }]} /></span>
       </FilterBar>
-      {l.loading ? <Spinner /> : (
-        <DataTable<any> rows={rows} rowKey={(r) => r.id} pageSize={50} footer={`${rows.length} lần chấm công`}
+      {(
+        <DataTable<any> loading={l.loading} rows={rows} rowKey={(r) => r.id} pageSize={50} footer={`${rows.length} lần chấm công`}
           emptyState={<EmptyState title="Không có lần chấm công trong bộ lọc" action={<Button variant="ghost" onClick={() => setRange(rangeOf("month"))}>Xem tháng này</Button>} />}
           cols={[
             { key: "t", label: "Giờ máy chủ", sort: (r) => r.serverAt, render: (r) => <span className="nw">{fmtDateTime(r.serverAt)}</span> },

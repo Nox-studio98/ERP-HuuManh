@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { get, put, items } from "../../api";
-import { Input, Spinner, useAsync } from "../../components/ui";
+import { Input, useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { DirtyBar, Section } from "./cms-kit";
+import { SkeletonCard } from "../../components/skeleton";
 
 type Site = { name: string; tagline: string; hotline: string; zalo: string; email: string; address: string; hours: string; legalName: string; taxCode: string; legalLine: string; facebookUrl: string; zaloOaUrl: string; canEditLegal?: boolean };
 const FIELDS = ["name", "tagline", "hotline", "zalo", "email", "address", "hours", "legalName", "taxCode", "legalLine", "facebookUrl", "zaloOaUrl"] as const;
@@ -17,7 +18,7 @@ export function SiteInfoTab() {
   const [busy, setBusy] = useState(false);
   const pages = useAsync(() => get("/cms/pages").then((r) => items<any>(r)), []);
   useEffect(() => { get("/cms/site").then((s: Site) => { setBase(s); setD(s); }).catch(() => undefined); }, []);
-  if (!d || !base) return <Spinner />;
+  if (!d || !base) return <SkeletonCard lines={6} />;
   const set = (k: keyof Site, v: string) => setD({ ...d, [k]: v });
   const canLegal = base.canEditLegal !== false; // A11-08: chỉ chủ (settings.manage) đổi tên hộ kinh doanh, MST, dòng pháp lý
   const changed = FIELDS.filter((k) => d[k] !== base[k]);

@@ -26,6 +26,7 @@ import { HStack, VStack, Gate, Kpi, KpiRow, Tien, Trang, useNarrow, vnd, BangDT 
 import { ZaloSheet } from "./Zalo";
 import { Modal } from "./OrderDetail";
 import MonthlyStatement from "./MonthlyStatement";
+import { SkeletonPage } from "../../components/skeleton";
 
 const OldDebts = lazy(() => import("../b2b/DebtsOld"));
 
@@ -36,7 +37,7 @@ export default function Debts() {
   if (view === "khac") return (
     <VStack gap={2}>
       <HStack padding={3}><SegmentedControl label="Loại công nợ" value={view} onChange={(v) => { setView(v); setQuery({ view: v === "khac" ? "khac" : undefined }); }} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label="Phải trả, phiếu thu/chi, nhắc nợ, điều chỉnh" /></SegmentedControl></HStack>
-      <Suspense fallback={<Text>Đang tải…</Text>}><OldDebts /></Suspense>
+      <Suspense fallback={<SkeletonPage header={false} kpis={3} rows={6} />}><OldDebts /></Suspense>
     </VStack>
   );
   return <Receivables onOther={() => { setView("khac"); setQuery({ view: "khac" }); }} />;

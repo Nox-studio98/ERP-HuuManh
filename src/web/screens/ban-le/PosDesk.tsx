@@ -10,7 +10,7 @@ import { Button as AxButton } from "@astryxdesign/core/Button";
 import { TextArea as AxTextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { Spinner, focusNextField } from "../../components/ui";
+import { focusNextField } from "../../components/ui";
 import { fmtDateTime, money, parseDec, qtyText, unitLabel } from "../../format";
 import { Dlg, MoneyField } from "./kit";
 import { ROWS, QrLine, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
@@ -20,6 +20,7 @@ import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from ".
 import type { Product, Line, Unit } from "../Pos";
 import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-edit";
 import "../../styles/pos-desk.css";
+import { SkeletonTiles } from "../../components/skeleton";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
@@ -518,7 +519,7 @@ function GridPick({ a, onPay }: { a: DeskApi; onPay: () => void }) {
         </div>
       )}
       <div className="pk-grid" data-testid="pos-photo-grid">
-        {a.productsLoading && !slice.length ? <div className="pk-empty wide"><Spinner /></div> : !slice.length ? <div className="pk-empty wide"><b>Không có sản phẩm</b><span>Thử từ khoá khác hoặc quét mã.</span></div> : null}
+        {a.productsLoading && !slice.length ? <SkeletonTiles inline count={12} height="100%" label="Đang tải sản phẩm" /> : !slice.length ? <div className="pk-empty wide"><b>Không có sản phẩm</b><span>Thử từ khoá khác hoặc quét mã.</span></div> : null}
         {slice.map((p) => (
           <button key={p.id} type="button" className="pk-tile" aria-label={`Thêm ${p.name}`} onClick={() => a.onAddProduct(p)}>
             <Thumb p={p} />

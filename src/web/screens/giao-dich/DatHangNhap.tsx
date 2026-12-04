@@ -27,6 +27,7 @@ import NhanHangPo from "./NhanHangPo";
 import { MessageSheet } from "../../components/MessageSheet";
 import { poMessage } from "../../lib/message-templates";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
+import { SkeletonDetail } from "../../components/skeleton";
 
 type Row = Record<string, any>;
 export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" | "neutral" | "info"]> = {
@@ -172,7 +173,7 @@ function PoDetail({ r, reload }: { r: Row; reload: () => void }) {
     if (can("debt.view")) get(`/purchase-orders/${r.id}/deposits`, undefined, { silent: true }).then((x) => setDeps(items<Row>(x))).catch(() => {});
   };
   useEffect(load, [r.id]); // eslint-disable-line
-  if (po == null) return <VStack padding={3}><Note>Đang tải chi tiết…</Note></VStack>;
+  if (po == null) return <VStack padding={3}><SkeletonDetail title pairs={6} /></VStack>;
   if (po === false) return <VStack padding={3}><Banner status="error" title="Không tải được PO" /></VStack>;
   const done = () => { setMode(""); load(); reload(); };
   const call = async (path: string, body: unknown, ok: string) => {

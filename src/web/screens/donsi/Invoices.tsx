@@ -23,6 +23,7 @@ import { EINVOICE, INVOICE_KIND } from "../b2b/kit";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
 import { ZaloSheet } from "./Zalo";
 import { Modal } from "./OrderDetail";
+import { SkeletonDetail } from "../../components/skeleton";
 
 type Row = Record<string, unknown> & { id: number };
 const PERIODS: Record<string, () => { from?: string; to?: string }> = {
@@ -55,7 +56,7 @@ function Chi({ id, onChanged }: { id: number; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [zalo, setZalo] = useState(false);
   const i: any = d.data;
-  if (!i) return <Text type="supporting">Đang tải…</Text>;
+  if (!i) return <SkeletonDetail title pairs={8} />;
   const retry = async () => { setBusy(true); try { await post(`/invoices/${id}/einvoice`); toast("Đã xếp hàng phát hành hoá đơn điện tử", "ok"); d.reload(); onChanged(); } catch { /* toast */ } finally { setBusy(false); } };
   return (
     <VStack gap={3} padding={3}>

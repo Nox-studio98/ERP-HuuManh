@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { get, items, post } from "../api";
-import { Badge, Button, Card, DataTable, EmptyState, Segmented, Spinner, TextArea, useAsync } from "../components/ui";
+import { Badge, Button, Card, DataTable, EmptyState, Segmented, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout } from "../components/list";
 import { Obj } from "./Inventory";
 import { toast } from "../components/toast";
 import { fmtDateTime, money } from "../format";
 import { Lnk } from "./b2b/kit";
 import { navigate } from "../router";
+import { SkeletonLine } from "../components/skeleton";
 
 /** Loại yêu cầu thật của backend (routes/pos.ts, finance.ts, inventory.ts, prices.ts). */
 const TYPES: Record<string, string> = { "order.below_cost": "Bán dưới giá vốn", "order.discount": "Giảm giá vượt ngưỡng", "order.credit": "Ghi nợ khách lẻ vượt ngưỡng", "order.return": "Trả hàng POS cần duyệt", "order.quick_return": "Trả hàng nhanh (không hoá đơn gốc)", "order.correct": "Sửa hoá đơn đã lập", "stock_doc.post": "Chứng từ kho cần duyệt", "cash_voucher.post": "Chi tiền lớn", "price.activate": "Đổi giá bán", "order.credit_override": "Đơn sỉ vượt hạn mức công nợ", "quote.approve": "Báo giá giảm sâu / dưới giá vốn", "debt_adjustment.post": "Điều chỉnh công nợ", "debt_payment.post": "Chi công nợ vượt ngưỡng", "shop.b2b_link": "Khách web xin liên kết khách sỉ", "customer.credit_change": "Hạn mức nợ / hạn thanh toán khách sỉ", "purchase_order.approve": "Đơn đặt NCC vượt ngưỡng" };
@@ -60,7 +61,7 @@ const detail = (x: any) => {
   ];
   return (
     <div className="stack">
-      <PageHeader subtitle={a.loading ? "Đang tải…" : `${rows.length} yêu cầu${status === "pending" ? " đang chờ" : ""}`}
+      <PageHeader subtitle={a.loading ? <SkeletonLine width={110} /> : `${rows.length} yêu cầu${status === "pending" ? " đang chờ" : ""}`}
         actions={<ExportButton filename={`yeu-cau-duyet-${status}`} rows={rows} columns={[{ label: "Mã", value: (x: any) => x.id }, { label: "Loại", value: (x: any) => TYPES[x.type] ?? x.type }, { label: "Lý do", value: (x: any) => reasonText(x) }, { label: "Người yêu cầu", value: (x: any) => x.requestedByName }, { label: "Lúc", value: (x: any) => fmtDateTime(x.requestedAt) }, { label: "Trạng thái", value: (x: any) => x.status }]} />} />
       <Segmented fit value={status} onChange={(v) => { setStatus(v); setType(""); setSel(null); }} options={[{ v: "pending", label: "Chờ duyệt" }, { v: "approved", label: "Đã duyệt" }, { v: "rejected", label: "Đã từ chối" }]} />
       <FilterBar dirty={dirty} onReset={reset} activeCount={type ? 1 : 0}
@@ -68,7 +69,7 @@ const detail = (x: any) => {
         <SearchInput value={q} onSearch={setQ} placeholder="Mã, người yêu cầu, lý do…" label="Tìm yêu cầu" />
       </FilterBar>
       {status === "pending" && all.length > 0 && <KpiRow cols={Math.min(4, Math.max(2, Object.keys(typeCount).length + 1))} items={[{ label: "Chờ duyệt", value: all.length, tone: "warn" }, ...Object.entries(typeCount).slice(0, 3).map(([v, n]) => ({ label: TYPES[v] ?? v, value: n, onClick: () => setType(type === v ? "" : v) }))]} />}
-      {a.loading ? <Spinner /> : (
+      {(
         <SplitLayout open={!!sel} panel={sel ? (
           <DetailPanel title={`Yêu cầu #${sel.id}`} onClose={() => setSel(null)} footer={sel.status !== "pending" ? undefined : <>
             <Button variant="danger" disabled={busy} onClick={() => decide("rejected")}>Từ chối</Button>
@@ -79,7 +80,7 @@ const detail = (x: any) => {
               {sel.status === "pending" && <TextArea label="Ghi chú quyết định" value={note} onChange={(e) => setNote(e.target.value)} />}
               {sel.status !== "pending" && sel.decisionNote && <div className="small muted">Ghi chú: {sel.decisionNote}</div>}</div>
           </DetailPanel>) : null}>
-          <DataTable rows={rows} rowKey={(x) => x.id} onRowClick={open} selectedKey={sel?.id} defaultSort={{ key: "id", dir: "desc" }} pageSize={50} cols={cols}
+          <DataTable loading={a.loading} rows={rows} rowKey={(x) => x.id} onRowClick={open} selectedKey={sel?.id} defaultSort={{ key: "id", dir: "desc" }} pageSize={50} cols={cols}
             emptyState={<EmptyState title={status === "pending" && !dirty ? "Không có yêu cầu chờ duyệt" : dirty ? "Không có yêu cầu nào khớp bộ lọc" : "Chưa có yêu cầu nào"} hint={status === "pending" && !dirty ? "Mọi thứ đã được xử lý." : undefined}
               action={<div className="row wrap" style={{ justifyContent: "center" }}>{dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}{status === "pending" && <Button variant="ghost" onClick={() => setStatus("approved")}>Xem đã duyệt</Button>}</div>} />} />
         </SplitLayout>

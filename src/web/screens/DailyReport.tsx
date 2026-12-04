@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { get } from "../api";
-import { Badge, Banner, Button, Card, DataTable, EmptyState, Spinner, useAsync } from "../components/ui";
+import { Badge, Banner, Button, Card, DataTable, EmptyState, useAsync } from "../components/ui";
 import { ExportButton, KpiRow, PageHeader, ReportSec, ReportShell } from "../components/list";
 import { PAY_LABEL, PayTable, payTotals, type PayRow } from "../components/pay-breakdown";
 import { PrintButtons, PrintDoc, usePrintDoc, type DocSection } from "../components/report-print";
 import { CHANNELS, fmtDate, fmtDateTime, fmtTime, money, todayVN } from "../format";
 import { navigate } from "../router";
 import { useCan } from "../store";
+import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
 /** Báo cáo cuối ngày (GET /reports/daily): doanh thu theo kênh + hình thức thanh toán, trả hàng, huỷ, thu/chi quỹ, danh sách ca. In A4 / 80mm, xuất CSV. */
 export default function DailyReport() {
@@ -60,7 +61,8 @@ export default function DailyReport() {
           </div>
         </ReportSec>
       </>}>
-      {r.loading ? <Spinner /> : !d ? <Banner tone="danger">Không tải được báo cáo. Thử lại sau.</Banner> : (
+      {r.loading && d && <LoadingBar />}
+      {r.loading && !d ? <SkeletonPage header={false} kpis={4} rows={6} /> : !d ? <Banner tone="danger">Không tải được báo cáo. Thử lại sau.</Banner> : (
         <>
           <KpiRow items={[
             { label: "Doanh thu thuần", value: money(d.revenue), sub: `${d.saleCount} đơn bán${d.otherCharges ? ` · gồm thu khác ${money(d.otherCharges)}` : ""}`, tone: "ok" },
