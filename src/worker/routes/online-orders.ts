@@ -268,6 +268,7 @@ const socialSchema = z.object({
   note: z.string().trim().max(500).nullish(),
   shippingFee: z.number().int().min(0).max(10_000_000).optional(),
   acceptPreorder: z.boolean().optional(),
+  sourceCode: z.string().trim().min(2).max(30).nullish(), // nguồn đơn (Zalo/Facebook/Điện thoại…), kiểm tra với order_sources khi tạo
 }).refine((b) => !!b.slotDate === !!b.slotId, { message: "slotDate và slotId phải đi cùng nhau" });
 
 onlineOrderRoutes.post("/online-orders", requirePerm("orders.online.manage"), async (c) => {

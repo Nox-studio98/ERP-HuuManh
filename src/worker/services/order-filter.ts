@@ -28,6 +28,7 @@ export function buildOrderFilter(q: Record<string, string>, pii: boolean) {
     params.push(vnDayRangeUtc(from).from, vnDayRangeUtc(to).to);
   }
   if (q.channel) { conds.push(`o.channel = ?`); params.push(q.channel); }
+  if (q.source) { conds.push(`o.source_code = ?`); params.push(q.source); }
   if (q.status) { conds.push(`o.status = ?`); params.push(q.status); } else conds.push(`o.status <> 'draft'`);
   if (q.shiftId) { conds.push(`o.shift_id = ?`); params.push(Number(q.shiftId)); }
   if (q.kind) { conds.push(`o.kind = ?`); params.push(q.kind); }

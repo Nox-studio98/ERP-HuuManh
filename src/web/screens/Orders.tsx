@@ -33,18 +33,19 @@ function OrdersDesktop() {
   const can = useCan();
   const wide = useWide();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
-  const [channel, setChannel] = useState(""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
+  const [channel, setChannel] = useState(""), [source, setSource] = useState(() => sp().get("source") ?? ""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [q, setQ] = useState(() => sp().get("q") ?? "");
   const [sort, setSort] = useState(""), [debt, setDebt] = useState(""), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
   const cashiers = useAsync(() => get("/orders/cashiers").then((r) => items<{ id: number; name: string }>(r)), []);
   const sellers = useSellers();
-  const query = { from: range.from, to: range.to, channel, cashierId: cashier, sellerId: seller, method, q, debt, sort, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
-  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, status, cashier, seller, method, q, debt, sort, JSON.stringify(adv)]);
+  const sources = useOrderSources();
+  const query = { from: range.from, to: range.to, channel, source, cashierId: cashier, sellerId: seller, method, q, debt, sort, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
+  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, source, status, cashier, seller, method, q, debt, sort, JSON.stringify(adv)]);
   const sum = list.extra?.summary;
-  const dirty = !!(channel || status || cashier || seller || method || q || debt || Object.values(adv).some(Boolean));
-  const reset = () => { setChannel(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setDebt(""); setSort(""); setAdv(EMPTY_ADV); setQuery({ q: undefined }); };
+  const dirty = !!(channel || source || status || cashier || seller || method || q || debt || Object.values(adv).some(Boolean));
+  const reset = () => { setChannel(""); setSource(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setDebt(""); setSort(""); setAdv(EMPTY_ADV); setQuery({ q: undefined }); };
   const canEdit = can("orders.edit");
   const selectable = (o: any) => o.kind === "sale";
   const toggle = (id: number) => setPicked((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -59,10 +60,11 @@ function OrdersDesktop() {
             <b>{o.code}</b>
           </span>) },
         { key: "t", label: "Thời gian", sort: (o) => o.createdAt, render: (o) => (range.from === range.to ? fmtTime(o.createdAt) : `${fmtDayShort(o.createdAt)} ${fmtTime(o.createdAt)}`) },
-        { key: "ch", label: "Kênh", sort: (o) => CHANNELS[o.channel] ?? o.channel, render: (o) => <span className="nw">{CHANNELS[o.channel] ?? o.channel}</span> },
+        { key: "src", label: "Nguồn đơn", sort: (o) => o.sourceName ?? "", render: (o) => <span className="nw">{o.sourceName ?? CHANNELS[o.channel] ?? o.channel}</span> },
+        { key: "ch", label: "Kênh", hideBelow: 1600, sort: (o) => CHANNELS[o.channel] ?? o.channel, render: (o) => <span className="nw">{CHANNELS[o.channel] ?? o.channel}</span> },
         { key: "cu", label: "Khách", sort: (o) => o.customerName ?? "", render: (o) => o.customerName ? <span>{o.customerName}{o.customerPhone && <div className="small muted">{o.customerPhone}</div>}</span> : <span className="muted">Khách lẻ</span> },
         { key: "sl", label: "Người bán", hideBelow: 1024, sort: (o) => o.sellerName ?? "", render: (o) => <span className="nw">{o.sellerName ?? "—"}</span> },
-        { key: "ca", label: "Thu ngân", hideBelow: 1280, sort: (o) => o.cashierName ?? "", render: (o) => <span className="nw">{o.cashierName ?? "—"}</span> },
+        { key: "ca", label: "Thu ngân", hideBelow: 1600, sort: (o) => o.cashierName ?? "", render: (o) => <span className="nw">{o.cashierName ?? "—"}</span> },
         { key: "pm", label: "Thanh toán", hideBelow: 1600, render: (o) => (o.methods?.length ? o.methods.map((m: string) => METHODS[m] ?? m).join(" + ") : "—") },
         { key: "st", label: "Trạng thái", sort: (o) => o.status, render: (o) => <Badge tone={tone(o.status)}>{o.kind === "return" ? "Trả hàng" : ORDER_STATUS[o.status] ?? o.status}</Badge> },
         { key: "tt", label: "Tổng", num: true, sort: signed, render: (o) => <span className="money">{o.kind === "return" ? "-" : ""}{money(o.total)}{o.debtOutstanding > 0 ? <span className="small" style={{ display: "block", color: "var(--warn)" }} data-testid="order-debt">nợ {money(o.debtOutstanding)}</span> : null}</span> },
@@ -87,13 +89,14 @@ function OrdersDesktop() {
     <div className="stack orders-screen">
       <PageHeader subtitle={<>{rangeLabel}{sum ? <> · {sum.rowsTotal} phiếu</> : null}</>}
         actions={<>{canEdit && <Button variant={picking ? "soft" : "ghost"} onClick={() => (picking ? stopPicking() : setPicking(true))}>{picking ? "Thoát chọn nhiều" : "Chọn nhiều"}</Button>}{cp.menu}<Button variant="ghost" size="sm" disabled={exporting} onClick={exportLines} title="Mỗi dòng hàng một dòng Excel, theo đúng bộ lọc hiện tại">{exporting ? "Đang xuất…" : "Xuất chi tiết hàng (Excel)"}</Button><ExportButton filename={`don-hang-${range.from}_${range.to}`} rows={list.rows} columns={[
-          { label: "Mã đơn", value: (o) => o.code }, { label: "Thời gian", value: (o) => fmtDateTime(o.createdAt) }, { label: "Kênh", value: (o) => CHANNELS[o.channel] ?? o.channel },
+          { label: "Mã đơn", value: (o) => o.code }, { label: "Thời gian", value: (o) => fmtDateTime(o.createdAt) }, { label: "Kênh", value: (o) => CHANNELS[o.channel] ?? o.channel }, { label: "Nguồn đơn", value: (o) => o.sourceName ?? "" },
           { label: "Loại", value: (o) => (o.kind === "return" ? "Trả hàng" : "Bán") }, { label: "Trạng thái", value: (o) => ORDER_STATUS[o.status] ?? o.status },
           { label: "Khách hàng", value: (o) => o.customerName }, { label: "SĐT", value: (o) => o.customerPhone }, { label: "Thu ngân", value: (o) => o.cashierName }, { label: "Người bán", value: (o) => o.sellerName },
           { label: "Thanh toán", value: (o) => (o.methods ?? []).map((m: string) => METHODS[m] ?? m).join(" + ") }, { label: "Giảm giá", value: (o) => o.discount }, { label: "Tổng", value: signed },
         ]} /></>} />
       <div className="page-side">
-      <FilterBar side dirty={dirty} onReset={reset} activeCount={[channel, status, cashier, seller, method, debt, sort, ...Object.values(adv)].filter(Boolean).length} advanced={<>
+      <FilterBar side dirty={dirty} onReset={reset} activeCount={[channel, source, status, cashier, seller, method, debt, sort, ...Object.values(adv)].filter(Boolean).length} advanced={<>
+        <FilterSelect label="Nguồn đơn" value={source} onChange={setSource} options={(sources ?? []).map((x) => ({ v: x.code, label: x.name }))} />
         <FilterSelect label="Kênh" value={channel} onChange={setChannel} options={Object.entries(CHANNELS).map(([v, label]) => ({ v, label }))} />
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUS_OPTS} />
         <FilterSelect label="Thu ngân" value={cashier} onChange={setCashier} options={(cashiers.data ?? []).map((u) => ({ v: String(u.id), label: u.name }))} />
@@ -143,6 +146,18 @@ function OrdersDesktop() {
     </div>
   );
 }
+/** Nguồn đơn đang dùng (Cài đặt → Nguồn đơn) cho bộ lọc. */
+export function useOrderSources() {
+  const r = useAsync(() => get("/order-sources", undefined, { silent: true }).then((x) => items<{ code: string; name: string }>(x)).catch(() => []), []);
+  return r.data;
+}
+/** Đơn không bán tại quầy được xử lý (xác nhận, đóng gói, giao) ở màn chuyên trách: đơn online/mạng xã hội/Fresco → Đơn online, đơn sỉ → Đơn sỉ. */
+export const opsLink = (d: { id: number; channel: string; kind: string }) =>
+  d.kind !== "sale" ? null
+    : d.channel === "b2b" ? { href: `/b2b-orders/${d.id}`, label: "Mở xử lý đơn sỉ", perm: "b2b.view" }
+    : d.channel === "online" || d.channel === "social" || d.channel === "fresco" ? { href: `/online-orders/${d.id}`, label: "Mở xử lý đơn online", perm: "orders.online.manage" }
+    : null;
+
 /** Danh sách người bán để lọc: dùng /pos/sellers nếu có quyền bán, không thì danh sách người đã lập đơn. */
 export function useSellers() {
   const can = useCan();
@@ -184,6 +199,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
       <>
         <MobileOrderView d={d} tab={tab} onTab={setTab} onBack={onClose} onOpen={onOpen} actions={{
           onReceipt: () => { o.reload(); setMode("receipt"); },
+          ops: (() => { const l = opsLink(d); return l && can(l.perm) ? { label: l.label, onClick: () => navigate(l.href) } : undefined; })(),
           onCopy: can("pos.sell") && d.kind === "sale" && d.channel === "pos" ? () => copyToPos(d) : undefined,
           onMeta: can("orders.edit") && d.kind === "sale" ? () => setMode("meta") : undefined,
           onReturn: returnable ? () => setMode("return") : undefined,
@@ -199,7 +215,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
     <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
       {o.loading || !d || !pmap ? <Spinner /> : form ?? (
         <div className="stack">
-          <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
+          <div className="row wrap"><Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge><span className="muted small">{d.sourceName ? `${d.sourceName} · ` : ""}{CHANNELS[d.channel] ?? d.channel} · {fmtTime(d.createdAt)}</span></div>
           <OrderTabsBar d={d} tab={tab} onChange={setTab} />
           {d.voidReason && <Banner tone="danger">Đã huỷ: {d.voidReason}</Banner>}
           {d.correction && <Banner tone="info">{d.correction.role === "replacement" ? "Đơn này thay thế đơn đã sửa" : "Đơn đã được sửa — đơn thay thế"}: <Button size="sm" variant="soft" onClick={() => onOpen(d.correction.linkedId)}>{d.correction.linkedCode}</Button></Banner>}
@@ -223,6 +239,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
             {(d.payments ?? []).map((p: any, i: number) => <div key={i}><span className="muted">{METHODS[p.method] ?? p.method}</span><span className="money">{money(p.amount)}</span></div>)}
           </div>}
           {tab !== "info" && <OrderExtras d={d} tab={tab} />}
+          {(() => { const l = opsLink(d); return l && can(l.perm) ? <Banner tone="info">Đơn {CHANNELS[d.channel] ?? d.channel} — xác nhận, đóng gói, giao hàng ở màn xử lý riêng. <Button size="sm" variant="soft" data-testid="order-ops-link" onClick={() => navigate(l.href)}>{l.label}</Button></Banner> : null; })()}
           <div className="row wrap">
             <Button variant="soft" onClick={() => { o.reload(); setMode("receipt"); }}>In lại</Button>{/* tải lại để QR/số còn nợ trên phiếu là số hiện tại */}
             <Button variant="ghost" onClick={() => shareReceipt(d)}>Chia sẻ</Button>

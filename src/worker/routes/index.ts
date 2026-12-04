@@ -25,6 +25,7 @@ import { debtRoutes } from "./debts";
 import { integrationRoutes } from "./integrations";
 import { exportRoutes } from "./exports";
 import { exportOrderLinesRoutes } from "./export-order-lines";
+import { orderSourceRoutes } from "./order-sources";
 // Đợt 3
 import { onlineOrderRoutes } from "./online-orders";
 import { cmsRoutes } from "./cms";
@@ -88,6 +89,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", debtRoutes);
   v1.route("/", integrationRoutes);
   v1.route("/", onlineOrderRoutes);
+  v1.route("/", orderSourceRoutes);
   v1.route("/", cmsRoutes);
   v1.route("/", hrRoutes);
   v1.route("/", payrollRoutes);

@@ -23,6 +23,7 @@ describe("checkout COD", () => {
       estimatedTotal: 170000, weightAdjustStatus: "none", canCancel: true, estimated: false,
     });
     expect(v.shipAddress).toBe("12 Lê Lợi, Bến Nghé, Quận 1, TP.HCM");
+    expect((await orderRow(v.code)).source_code).toBe("website"); // nguồn đơn: website (PR5)
     expect(v.trackingToken.length).toBeGreaterThanOrEqual(30);
     expect(v.lines[0]).toMatchObject({ productId: 901, name: "Cam sành", unit: "kg", orderedQty: 3, qty: 3, unitPrice: 50000, lineTotal: 150000, preorderMilli: 0 });
     expect(v.events).toHaveLength(1);

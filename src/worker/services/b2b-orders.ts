@@ -243,8 +243,8 @@ export function orderInsertStmts(db: D1Database, o: OrderInsertInput): D1Prepare
       .prepare(
         `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by,
                             quote_id, address_id, delivery_date, recurring_template_id, credit_override_approval_id, import_batch_id, vat_by_line,
-                            delivery_window, receiver_name, receiver_phone, discount_reason)
-         VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+                            delivery_window, receiver_name, receiver_phone, discount_reason, source_code)
+         VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,'si')`,
       )
       .bind(o.code, o.clientUuid, o.storeId, o.customerId, o.status ?? "new", o.subtotal ?? o.total, o.items.reduce((s, i) => s + (i.discount ?? 0), 0), o.total, o.note ?? null, o.userId, o.quoteId ?? null, o.addressId, o.deliveryDate, o.recurringTemplateId ?? null, null, o.importBatchId ?? null,
         o.deliveryWindow ?? null, o.receiverName ?? null, o.receiverPhone ?? null, o.discountReason ?? null),

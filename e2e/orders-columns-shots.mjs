@@ -1,5 +1,5 @@
 // Ảnh màn Đơn hàng có menu "Cột" (1440 và 390). Chạy: BASE=http://localhost:9031 node e2e/orders-columns-shots.mjs
-// Cũng kiểm: tắt cột "Kênh" → cột biến mất, tải lại vẫn nhớ; "Mặc định" khôi phục; tải file Excel chi tiết hàng.
+// Cũng kiểm: tắt cột "Nguồn đơn" → cột biến mất, tải lại vẫn nhớ; "Mặc định" khôi phục; tải file Excel chi tiết hàng.
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,20 +23,20 @@ for (const [tag, opt] of Object.entries(sizes)) {
   await page.goto(BASE + "/orders?q=%20"); await page.locator("#main").waitFor();
   await page.waitForTimeout(1200);
   const th = (n) => page.locator(`.dt-table th:visible:has-text("${n}")`).count();
-  const before = tag === "1440" ? await th("Kênh") : 1;
+  const before = tag === "1440" ? await th("Nguồn đơn") : 1;
   await page.getByRole("button", { name: /^Cột/ }).click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, `orders-columns-${tag}.png`) });
   if (tag === "1440") {
-    await page.getByRole("group", { name: "Chọn cột hiển thị" }).getByLabel("Kênh").uncheck();
+    await page.getByRole("group", { name: "Chọn cột hiển thị" }).getByLabel("Nguồn đơn").uncheck();
     await page.waitForTimeout(200);
-    check(before === 1 && (await th("Kênh")) === 0, "tắt cột Kênh làm cột biến mất");
+    check(before === 1 && (await th("Nguồn đơn")) === 0, "tắt cột Nguồn đơn làm cột biến mất");
     await page.reload(); await page.locator("#main").waitFor(); await page.waitForTimeout(1000);
-    check((await th("Kênh")) === 0, "tải lại vẫn nhớ cột đã tắt");
+    check((await th("Nguồn đơn")) === 0, "tải lại vẫn nhớ cột đã tắt");
     await page.getByRole("button", { name: /^Cột/ }).click();
     await page.getByRole("button", { name: "Mặc định" }).click();
     await page.waitForTimeout(200);
-    check((await th("Kênh")) === 1, "Mặc định khôi phục cột");
+    check((await th("Nguồn đơn")) === 1, "Mặc định khôi phục cột");
     await page.keyboard.press("Escape");
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.getByRole("button", { name: /Xuất chi tiết hàng/ }).click()]);
     check(/\.xlsx$/.test(dl.suggestedFilename()), "tải được " + dl.suggestedFilename());

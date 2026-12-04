@@ -3,6 +3,7 @@ import { get, put } from "../../api";
 import { Badge, Button, Card, EmptyState, Input, Sheet, Spinner, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { money } from "../../format";
+import { navigate } from "../../router";
 import { DirtyBar, Handle, MoveButtons, Section, Switch, move, useDragSort } from "./cms-kit";
 import { Img } from "./kit";
 
@@ -143,7 +144,7 @@ export function HomeTab({ go }: { go: (tab: "banners" | "posts" | "products") =>
 
           <div ref={menuRef} className="cms-anchor">
             <Section title="Menu danh mục" hint="Chọn nhóm hàng hiện ở menu và khối Danh mục. Đổi tên hiển thị không đổi tên nhóm hàng trong kho.">
-              {!menu.length ? <EmptyState title="Chưa có nhóm hàng" hint="Tạo nhóm hàng ở màn Hàng hoá." /> : (
+              {!menu.length ? <EmptyState title="Chưa có nhóm hàng" hint="Tạo nhóm hàng (danh mục) trước, rồi chọn nhóm hiện ở menu website." action={<Button onClick={() => navigate("/products?nhom=1")} data-testid="menu-create-groups">Tạo nhóm hàng</Button>} /> : (
                 <ol className="cms-rows" data-testid="menu-list">
                   {menu.map((m, i) => {
                     const g = home.groups.find((x) => x.id === m.groupId);

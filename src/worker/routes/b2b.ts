@@ -577,7 +577,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
     const when = order.delivery_date && order.delivery_date >= vnDate() ? order.delivery_date : vnDate();
     stmts.push(
       db
-        .prepare(`INSERT INTO orders(code, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by, quote_id, address_id, delivery_date, backorder_of_order_id, vat_by_line) VALUES (?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?)`)
+        .prepare(`INSERT INTO orders(code, channel, kind, store_id, customer_id, status, subtotal, total, note, created_by, quote_id, address_id, delivery_date, backorder_of_order_id, vat_by_line, source_code) VALUES (?,'b2b','sale',?,?,'new',?,?,?,?,?,?,?,?,?,'si')`)
         .bind(backorderCode, order.store_id, order.customer_id, bt.subtotal, bt.total, `Giao bổ sung phần còn thiếu của ${order.code}`, user.id, order.quote_id ?? null, order.address_id, when, order.id, order.vat_by_line ?? 0),
       ...bl.map((l) => orderLineInsert(db, backorderCode!, l)),
     );

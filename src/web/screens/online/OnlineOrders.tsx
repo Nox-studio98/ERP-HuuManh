@@ -398,6 +398,9 @@ type Item = { productId: number; name: string; baseUnit: string; units: string[]
 function NewSocialOrder() {
   const zones = useAsync(() => get("/delivery-zones").then((r) => items<any>(r).filter((z) => z.active)), []);
   const slots = useAsync(() => get("/delivery-slots").then((r) => items<any>(r).filter((s) => s.active)), []);
+  // Nguồn đơn (Cài đặt → Nguồn đơn): Zalo, Facebook, Điện thoại… — đơn nhân viên tạo hộ khách
+  const sources = useAsync(() => get("/order-sources", undefined, { silent: true }).then((r) => items<{ code: string; name: string; channel: string | null }>(r).filter((x) => x.channel === "social")).catch(() => []), []);
+  const [sourceCode, setSourceCode] = useState("");
   const [f, setF] = useState({ receiverName: "", receiverPhone: "", addressLine: "", district: "", ward: "", note: "", paymentMethod: "cod", slotDate: "", slotId: "" as number | "", shippingFee: "" as number | ""});
   const [lines, setLines] = useState<Item[]>([]);
   const [q, setQ] = useState(""); const dq = useDebounced(q);
@@ -416,6 +419,7 @@ function NewSocialOrder() {
         paymentMethod: f.paymentMethod, ...(f.slotDate && f.slotId ? { slotDate: f.slotDate, slotId: Number(f.slotId) } : {}),
         ...(f.shippingFee !== "" ? { shippingFee: Number(f.shippingFee) } : {}),
         items: lines.map((l) => ({ productId: l.productId, unit: l.unit, qty: Number(l.qty) })),
+        ...(sourceCode ? { sourceCode } : {}),
       });
       toast(`Đã tạo đơn ${o.code}`, "ok"); navigate(`/online-orders/${o.id}`);
     } catch (e) { if (!(e instanceof ApiError)) throw e; } finally { setBusy(false); }
@@ -425,6 +429,10 @@ function NewSocialOrder() {
       <Back to="/online-orders" label="Đơn online" />
       <Card title="Khách nhận hàng">
         <div className="stack">
+          <Select label="Nguồn đơn" value={sourceCode} onChange={(e) => setSourceCode(e.target.value)} data-testid="social-source">
+            <option value="">Mạng xã hội (khác)</option>
+            {(sources.data ?? []).filter((x) => x.code !== "mang_xa_hoi").map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
+          </Select>
           <div className="grid2"><Input label="Tên người nhận" value={f.receiverName} onChange={(e) => set("receiverName", e.target.value)} /><Input label="Số điện thoại" inputMode="tel" value={f.receiverPhone} onChange={(e) => set("receiverPhone", e.target.value)} /></div>
           <Input label="Địa chỉ (số nhà, đường)" value={f.addressLine} onChange={(e) => set("addressLine", e.target.value)} />
           <div className="grid2"><Input label="Phường/xã" value={f.ward} onChange={(e) => set("ward", e.target.value)} /><Input label="Quận/huyện" list="dl-districts" value={f.district} onChange={(e) => set("district", e.target.value)} /></div>

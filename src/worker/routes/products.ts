@@ -508,7 +508,12 @@ productRoutes.get("/product-groups", requirePerm("inventory.view"), async (c) =>
   // totalCount của nhóm gốc = hàng của nhóm + hàng của mọi nhóm con (khớp bộ lọc nhóm gồm nhóm con)
   const byParent = new Map<number, number>();
   for (const g of results) if (g.parentId) byParent.set(g.parentId, (byParent.get(g.parentId) ?? 0) + g.productCount);
-  return c.json({ items: results.map((g) => ({ ...g, isPackaging: !!g.isPackaging, totalCount: g.productCount + (byParent.get(g.id) ?? 0) })), nextCursor: null });
+  // Biên lãi mục tiêu suy ra được giá vốn từ giá bán → chỉ trả cho vai trò được xem giá vốn
+  const seeMargin = can(c.get("user").role, "prices.view_cost");
+  return c.json({
+    items: results.map(({ targetMarginBp, ...g }) => ({ ...g, ...(seeMargin ? { targetMarginBp } : {}), isPackaging: !!g.isPackaging, totalCount: g.productCount + (byParent.get(g.id) ?? 0) })),
+    nextCursor: null,
+  });
 });
 
 const groupFields = {
@@ -516,6 +521,16 @@ const groupFields = {
   targetMarginBp: z.number().int().min(0).max(100000),
   parentId: z.number().int().positive().nullish(),
   sortOrder: z.number().int().min(0).max(100000),
+};
+
+/** Đặt/sửa biên lãi mục tiêu cần quyền xem giá vốn (biên lãi + giá bán ⇒ giá vốn). */
+function assertMarginPerm(c: { get: (k: "user") => { role: any } }, targetMarginBp: number | undefined) {
+  if (targetMarginBp !== undefined && !can(c.get("user").role, "prices.view_cost")) throw forbidden("forbidden", "Không có quyền đặt biên lãi mục tiêu của nhóm");
+}
+const groupOut = (c: { get: (k: "user") => { role: any } }, row: any) => {
+  if (!row || can(c.get("user").role, "prices.view_cost")) return row;
+  const { targetMarginBp: _m, ...r } = row;
+  return r;
 };
 
 /** Nhóm cha phải là nhóm gốc (2 cấp) và khác chính nó; nhóm đang có nhóm con không được làm con của nhóm khác. */
@@ -532,19 +547,21 @@ async function checkGroupParent(db: D1Database, id: number | null, parentId: num
 }
 
 productRoutes.post("/product-groups", requirePerm("products.write"), async (c) => {
-  const b = await parseBody(c, z.object({ ...groupFields, targetMarginBp: groupFields.targetMarginBp.default(3000), sortOrder: groupFields.sortOrder.default(0) }));
+  const b = await parseBody(c, z.object({ ...groupFields, targetMarginBp: groupFields.targetMarginBp.optional(), sortOrder: groupFields.sortOrder.default(0) }));
+  assertMarginPerm(c, b.targetMarginBp);
+  const targetMarginBp = b.targetMarginBp ?? 3000;
   const db = c.env.DB;
   await checkGroupParent(db, null, b.parentId);
   await guarded(
     () =>
       db.batch([
-        db.prepare(`INSERT INTO product_groups(name, target_margin_bp, parent_id, sort_order) VALUES (?,?,?,?)`).bind(b.name, b.targetMarginBp, b.parentId ?? null, b.sortOrder),
-        auditStmt(c, { action: "product_group.create", entity: "product_group", entityId: b.name, after: b }),
+        db.prepare(`INSERT INTO product_groups(name, target_margin_bp, parent_id, sort_order) VALUES (?,?,?,?)`).bind(b.name, targetMarginBp, b.parentId ?? null, b.sortOrder),
+        auditStmt(c, { action: "product_group.create", entity: "product_group", entityId: b.name, after: { ...b, targetMarginBp } }),
       ]),
     "Tên nhóm hàng đã tồn tại",
   );
   const row = await db.prepare(`${groupSel} WHERE g.name = ?`).bind(b.name).first();
-  return c.json(row, 201);
+  return c.json(groupOut(c, row), 201);
 });
 
 // kéo thả: đặt lại nhóm cha + thứ tự cho nhiều nhóm trong một lần. Phải đăng ký trước /product-groups/:id.
@@ -568,12 +585,13 @@ productRoutes.put("/product-groups/reorder", requirePerm("products.write"), asyn
   return c.json({ ok: true });
 });
 
-productRoutes.put("/product-groups/:id", requirePerm("products.write"), async (c) => {
+const updateGroup = async (c: import("hono").Context<AppBindings>) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
   const cur = await db.prepare(`SELECT * FROM product_groups WHERE id = ?`).bind(id).first<any>();
   if (!cur) throw notFound("not_found", "Không tìm thấy nhóm hàng");
   const b = await parseBody(c, z.object(groupFields).partial().extend({ isPackaging: z.boolean().optional() }));
+  assertMarginPerm(c, b.targetMarginBp);
   const parentId = b.parentId === undefined ? cur.parent_id : b.parentId;
   await checkGroupParent(db, id, parentId);
   const row = {
@@ -588,8 +606,10 @@ productRoutes.put("/product-groups/:id", requirePerm("products.write"), async (c
       ]),
     "Tên nhóm hàng đã tồn tại",
   );
-  return c.json(await db.prepare(`${groupSel} WHERE g.id = ?`).bind(id).first());
-});
+  return c.json(groupOut(c, await db.prepare(`${groupSel} WHERE g.id = ?`).bind(id).first()));
+};
+productRoutes.put("/product-groups/:id", requirePerm("products.write"), updateGroup);
+productRoutes.patch("/product-groups/:id", requirePerm("products.write"), updateGroup);
 
 // N4: xoá nhóm chỉ khi rỗng (không hàng, không nhóm con)
 productRoutes.delete("/product-groups/:id", requirePerm("products.write"), async (c) => {
