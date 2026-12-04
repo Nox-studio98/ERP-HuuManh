@@ -7,7 +7,8 @@ import { AppError, conflict, forbidden, notFound } from "../lib/errors";
 import { getSettingInt } from "../services/settings";
 import { assertStmt, onceStmt } from "../services/guard";
 import { nextCode } from "../lib/codes";
-import { currentAvgCost, resolvePrice } from "../services/pricing";
+import { currentAvgCost, resolvePrice, resolvePricesFor } from "../services/pricing";
+import { costMaps } from "../services/price-data";
 import { deviceIdOf, guarded, pageParams, parseBody } from "../services/http";
 import { imageUrl } from "../services/online-media";
 import { normName } from "../services/name-match";
@@ -189,8 +190,10 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   const cover = await coverFor(db, rows.map((r) => r.id), f.window, f.nowIso);
   const seePrice = can(u.role, "prices.view_sell");
   const seeCost = can(u.role, "prices.view_cost");
-  const items = await Promise.all(
-    rows.map(async (p) => {
+  // giá lẻ + giá vốn cả trang một lượt (trước đây mỗi hàng 2 lệnh D1)
+  const posPrice = seePrice ? await resolvePricesFor(db, { productIds: rows.map((r) => r.id), channel: "pos" }) : null;
+  const avgCost = seeCost ? (await costMaps(db, rows.filter((r) => (r.kind ?? "goods") === "goods").map((r) => r.id))).avg : null;
+  const items = rows.map((p) => {
       let firstImage: string | null = null;
       try { firstImage = (JSON.parse(p.images_json ?? "[]") as string[])[0] ?? null; } catch { /* ảnh hỏng → coi như chưa có */ }
       const cv = cover.get(p.id)!;
@@ -199,11 +202,10 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
         ...shape(p, unitMap.get(p.id) ?? []), availableMilli: cv.availableMilli, imageUrl: imageUrl(firstImage),
         ...(goods ? { daysCover: cv.daysCover, nearestExpiryDays: cv.nearestExpiryDays, sellableDays: cv.sellableDays, expiryRisk: cv.expiryRisk } : {}),
       };
-      if (seePrice) item.price = await resolvePrice(db, p.id, { channel: "pos" }).then((r) => r.unitPrice, () => null);
-      if (seeCost && goods) item.avgCost = await currentAvgCost(db, p.id);
+      if (posPrice) item.price = posPrice.get(p.id)?.unitPrice ?? null;
+      if (avgCost && goods) item.avgCost = avgCost.get(p.id) ?? null;
       return item;
-    }),
-  );
+    });
   // defaultVatBp: thuế suất áp cho hàng chưa đặt thuế suất riêng (form sản phẩm + màn tạo đơn sỉ hiển thị)
   return c.json({ items, nextCursor: !relevance && results.length > limit ? rows[rows.length - 1].id : null, coverWindowDays: f.window, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
 });

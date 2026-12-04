@@ -189,3 +189,38 @@
 .ds-mfoot .row2 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--spacing-2); }
 .ds-mfoot .row2 .ds-total { font-size: 1.5rem; }
 [data-ds-qty] { display: contents; }
+
+/* ================= Nhập theo bảng (bảng hàng của khách, chỉ gõ số lượng) ================= */
+.ds-modebar { display: flex; align-items: center; gap: var(--spacing-2) var(--spacing-3); flex-wrap: wrap; padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--ds-line); }
+.ds-modehint { flex: 1; min-width: 12.5rem; color: var(--ds-sub); font-size: 0.8rem; }
+.ds-sheet { display: flex; flex-direction: column; min-height: 0; }
+.ds-sheet-tools { display: flex; align-items: center; gap: var(--spacing-2) var(--spacing-4); flex-wrap: wrap; padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--ds-line); }
+.ds-sheet-filter { flex: 1 1 15rem; max-width: 22.5rem; min-width: 0; }
+.ds-sheet-count { color: var(--ds-sub); font-size: 0.85rem; white-space: nowrap; margin-left: auto; font-variant-numeric: tabular-nums; }
+.ds-sheet-count b { color: var(--ds-ok-ink); }
+.ds-sheet .ds-lines { display: flex; flex-direction: column; min-height: 0; }
+/* PC (cột phải): bảng chiếm hết chiều cao còn lại của khung trái, chỉ phần dòng cuộn */
+@container (min-width: 1060px) {
+  .ds-sheet, .ds-sheet .ds-lines, .ds-sheet .ds-rows { flex: 1 1 0; }
+  .ds-left:has(.ds-sheet) > .ds-spacer { display: none; }
+}
+.ds-sgrid { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 10rem 7.5rem 7.5rem; align-items: center; column-gap: var(--spacing-2); }
+.ds-sgrid .r { text-align: right; justify-self: end; } .ds-sgrid .c { justify-self: center; text-align: center; }
+.ds-row.ds-sgrid { padding: var(--spacing-1-5) var(--spacing-2-5, 0.625rem); }
+.ds-row.has { background: var(--ds-ok-soft); }
+.ds-row.has .ds-amt { color: var(--ds-ok-ink); }
+.ds-sheet-noprice { color: var(--ds-warn); font-size: 0.8rem; }
+
+/* điện thoại: dòng gọn 2 tầng — tên + thông tin | ô số lượng; giá × đơn vị | thành tiền */
+.ds-scards { list-style: none; margin: 0; padding: 0; }
+.ds-srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name qty" "calc amt"; column-gap: var(--spacing-2); row-gap: var(--spacing-1); align-items: center; padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--ds-line); }
+.ds-srow.has { background: var(--ds-ok-soft); }
+.ds-srow-name { grid-area: name; display: flex; flex-direction: column; gap: var(--spacing-0-5); min-width: 0; overflow-wrap: anywhere; }
+.ds-srow-qty { grid-area: qty; display: flex; align-items: center; gap: var(--spacing-1-5); justify-self: end; }
+.ds-srow-qty input { text-align: center; font-weight: 600; }
+.ds-srow-calc { grid-area: calc; color: var(--ds-sub); font-size: 0.85rem; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: var(--spacing-1); flex-wrap: wrap; }
+.ds-srow .ds-amt { grid-area: amt; justify-self: end; }
+.ds-srow.has .ds-amt { color: var(--ds-ok-ink); }
+@media (max-width: 900px) { .ds-modehint { display: none; } .ds-sheet-filter { max-width: none; flex-basis: 100%; } .ds-sheet-count { margin-left: auto; } }
+.ds-sgrid .ds-qty { justify-content: flex-start; }
+.ds-sgrid .ds-qty > :last-child { min-width: 4.75rem; }

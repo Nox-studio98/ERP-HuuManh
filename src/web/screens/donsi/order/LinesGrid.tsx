@@ -47,7 +47,7 @@ const unitCtl = (l: FLine, onSet: Props["onSet"], i: number) =>
  * Enter ở ô số lượng → xuống ô số lượng dòng dưới; dòng cuối thì quay về ô tìm hàng để thêm tiếp.
  * Ô số lượng nằm trong phần tử có `data-ds-qty` (bảng máy tính và thẻ điện thoại đều dùng).
  */
-function enterXuong(e: KeyboardEvent<HTMLInputElement>) {
+export function enterXuong(e: KeyboardEvent<HTMLInputElement>) {
   if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
   e.preventDefault();
   const o = [...document.querySelectorAll<HTMLInputElement>("[data-ds-qty] input")];
@@ -77,7 +77,7 @@ export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) 
                   {m.text ? <span className={"ds-meta" + (m.warn ? " warn" : "")}>{m.text}</span> : null}
                 </span>
                 <span className="ds-qty">
-                  <span data-ds-qty><NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={72} /></span>
+                  <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={72} /></span>
                   {unitCtl(l, onSet, i)}
                 </span>
                 <span className="ds-price r">{n3(gridPrice(l))}{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</span>
@@ -115,7 +115,7 @@ function LineCards({ lines, last, onSet, onRemove }: Omit<Props, "nho">) {
           <li key={l.key} className={l.review ? "is-review" : undefined}>
             <header><b>{l.product.name}</b><b className="ds-amt">{n3(lineNet(l))}</b></header>
             <div className="ds-card-qty">
-              <span data-ds-qty><NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
+              <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
               {multiUnit ? unitCtl(l, onSet, i) : null}
               <span className="calc">{multiUnit ? "" : unitLabel(l.unit) + " "}× {n3(gridPrice(l))}{vat ? ` · VAT ${vat}` : ""}{l.source === "suggested" ? " · giá gợi ý" : ""}</span>
               <IconButton label={open ? `Đóng sửa dòng ${l.product.name}` : `Sửa dòng ${l.product.name}`} variant="ghost" icon={<MoreHorizontal size={18} />} onClick={() => setMo((x) => ({ ...x, [l.key]: !open }))} />

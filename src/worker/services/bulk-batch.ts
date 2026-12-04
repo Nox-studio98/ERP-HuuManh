@@ -7,7 +7,7 @@ import { vnDate } from "../lib/time";
 import { checkCredit, customerDebtStatus, OPEN_B2B_STATUSES } from "./debt";
 import { assertStmt } from "./guard";
 import { normName } from "./sheet-parse";
-import { resolvePrice } from "./pricing";
+import { resolvePricesFor } from "./pricing";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 import { IN_J, jarr } from "../lib/sql-in";
@@ -80,19 +80,14 @@ function mergeLines(lines: BatchOrderIn["lines"]): LineIn[] {
  * cho mọi nhân viên, giá khác cần quyền b2b.approve.
  */
 async function keepPriceOnlyIfNoList(db: D1Database, customer: { id: number; customer_group_id: number | null }, lines: LineIn[]): Promise<LineIn[]> {
-  const out: LineIn[] = [];
-  for (const l of lines) {
-    if (l.unitPrice == null) { out.push(l); continue; }
-    try {
-      await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
-      const { unitPrice: _bo, ...rest } = l;
-      out.push(rest);
-    } catch (e) {
-      if (e instanceof AppError && e.code === "no_price") out.push(l);
-      else throw e;
-    }
-  }
-  return out;
+  const withPrice = lines.filter((l) => l.unitPrice != null).map((l) => l.productId);
+  if (!withPrice.length) return lines;
+  const has = await resolvePricesFor(db, { productIds: withPrice, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
+  return lines.map((l) => {
+    if (l.unitPrice == null || !has.has(l.productId)) return l;
+    const { unitPrice: _bo, ...rest } = l;
+    return rest;
+  });
 }
 
 const OPEN_STATUS_SQL = OPEN_B2B_STATUSES.map((s) => `'${s}'`).join(",");

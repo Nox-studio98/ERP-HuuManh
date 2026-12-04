@@ -11,8 +11,8 @@ import { INVOICE_OUTSTANDING_SQL, checkCredit, customerDebtStatus, openB2bExposu
 import { assertStmt } from "./guard";
 import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
-import { currentAvgCost, resolvePrice, suggestFromCost } from "./pricing";
-import { unitFactor } from "./http";
+import { costMaps } from "./price-data";
+import { noPriceError, resolvePricesFor, suggestFromCostMany, type CostSuggestion, type ResolvedPrice } from "./pricing";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 import { IN_J, jarr } from "../lib/sql-in";
@@ -90,10 +90,28 @@ export async function priceLines(
   if (forceListId && !can(role, "prices.setup")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
   const out: PricedLine[] = [];
   const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  // Một lượt cho cả đơn (không truy vấn theo từng dòng): mặt hàng, đơn vị quy đổi, giá bảng (resolvePricesFor) — cùng kết quả với cách cũ.
+  const ids = [...new Set(lines.map((l) => l.productId))];
+  const { results: prods } = await db
+    .prepare(`SELECT id, active, vat_rate_bp, base_unit FROM products WHERE id ${IN_J}`)
+    .bind(jarr(ids))
+    .all<{ id: number; active: number; vat_rate_bp: number | null; base_unit: string }>();
+  const pmap = new Map(prods.map((p) => [p.id, p]));
+  const { results: units } = await db
+    .prepare(`SELECT product_id, unit, factor_milli FROM product_units WHERE product_id ${IN_J}`)
+    .bind(jarr(ids))
+    .all<{ product_id: number; unit: string; factor_milli: number }>();
+  const umap = new Map(units.map((u) => [`${u.product_id}|${u.unit}`, u.factor_milli]));
+  const prices = quoteLines ? new Map<number, ResolvedPrice>() : await resolvePricesFor(db, { productIds: ids, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
+  // giá gợi ý chỉ cần cho dòng chưa có giá, có gửi giá, người không có quyền duyệt
+  const needSug = quoteLines || can(role, "b2b.approve") ? [] : lines.filter((l) => l.unitPrice != null && !prices.has(l.productId)).map((l) => l.productId);
+  const sugs = needSug.length ? await suggestFromCostMany(db, needSug) : new Map<number, CostSuggestion>();
   for (const l of lines) {
-    const p = await db.prepare(`SELECT id, active, vat_rate_bp FROM products WHERE id = ?`).bind(l.productId).first<{ id: number; active: number; vat_rate_bp: number | null }>();
+    const p = pmap.get(l.productId);
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
-    const factor = await unitFactor(db, l.productId, l.unit);
+    // như unitFactor(): đơn vị quy đổi trước, rồi đơn vị chính = 1000
+    const factor = umap.get(`${l.productId}|${l.unit}`) ?? (p.base_unit === l.unit ? 1000 : null);
+    if (factor == null) throw new AppError(422, "unknown_unit", `Đơn vị "${l.unit}" không có trong danh mục của mặt hàng`);
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng phải lớn hơn 0");
     let unitPrice: number;
@@ -103,13 +121,11 @@ export async function priceLines(
       if (!ql) throw new AppError(422, "line_not_in_quote", "Mặt hàng không nằm trong báo giá", { productId: l.productId });
       unitPrice = ql.unit_price;
     } else {
-      let r: Awaited<ReturnType<typeof resolvePrice>> | null = null;
-      try {
-        r = await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
-      } catch (e) {
+      const r = prices.get(l.productId) ?? null;
+      if (!r) {
         // Chưa có giá bán sỉ: nhận giá nhập tay của người có quyền duyệt, hoặc đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên
-        if (!(e instanceof AppError) || e.code !== "no_price" || l.unitPrice == null) throw e;
-        if (!can(role, "b2b.approve") && (await suggestFromCost(db, l.productId))?.suggested !== l.unitPrice) throw e;
+        if (l.unitPrice == null) throw noPriceError(l.productId);
+        if (!can(role, "b2b.approve") && sugs.get(l.productId)?.suggested !== l.unitPrice) throw noPriceError(l.productId);
       }
       priceListId = r?.priceListId ?? null;
       unitPrice = l.unitPrice ?? r!.unitPrice;
@@ -279,11 +295,13 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   const { subtotal, total } = orderTotals(items);
 
   const warnings: { productId: number; marginBp: number }[] = [];
-  if (input.quoteId)
+  if (input.quoteId) {
+    const { avg } = await costMaps(db, items.map((i) => i.productId));
     for (const it of items) {
-      const cost = await currentAvgCost(db, it.productId);
+      const cost = avg.get(it.productId) ?? null;
       if (cost != null && it.unitPrice < cost) warnings.push({ productId: it.productId, marginBp: Math.round(((it.unitPrice - cost) * 10000) / Math.max(it.unitPrice, 1)) });
     }
+  }
 
   const code = await nextCode(db, "DS");
   const storeId = await storeIdOf(c);

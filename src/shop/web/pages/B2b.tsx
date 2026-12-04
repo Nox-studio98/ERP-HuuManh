@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -11,6 +11,7 @@ import { Link } from "@astryxdesign/core/Link";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Switch } from "@astryxdesign/core/Switch";
 import { Table } from "@astryxdesign/core/Table";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Store, Search } from "lucide-react";
@@ -57,9 +58,21 @@ function LinkRequest() {
   );
 }
 
+/** Giá trị trễ `ms` sau lần đổi cuối (gõ ô tìm không gọi máy chủ mỗi phím). */
+function useDebounced<T>(v: T, ms: number) {
+  const [d, setD] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return d;
+}
+
 function QuickOrder() {
   const [q, setQ] = useState("");
-  const cat = useAsync(() => api<{ items: ProductData[]; nextCursor: string | null; creditStatus: Credit }>(`/b2b/catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`), [q]);
+  const dq = useDebounced(q.trim(), 300);
+  const cat = useAsync(() => api<{ items: ProductData[]; nextCursor: string | null; creditStatus: Credit }>(`/b2b/catalog${dq ? `?q=${encodeURIComponent(dq)}` : ""}`), [dq]);
+  // Nhớ mọi mặt hàng đã thấy: số lượng đã gõ giữ nguyên khi đổi từ khoá tìm (đơn = mọi hàng có số lượng, không chỉ hàng đang hiện)
+  const seen = useRef(new Map<number, ProductData>());
+  for (const c of cat.data?.items ?? []) seen.current.set(c.id, c);
+  const [onlyEntered, setOnlyEntered] = useState(false);
   const addrs = useAsync(() => api<{ items: B2bAddr[] }>("/b2b/addresses"), []);
   const [qty, setQty] = useState<Record<number, string>>({});
   const [addr, setAddr] = useState<number | "">("");
@@ -73,9 +86,10 @@ function QuickOrder() {
 
   const lines = useMemo(() => {
     const out: { c: ProductData; qty: number }[] = [];
-    for (const c of cat.data?.items ?? []) { const v = parseDec(qty[c.id] ?? ""); if (v > 0) out.push({ c, qty: v }); }
+    for (const [id, raw] of Object.entries(qty)) { const c = seen.current.get(Number(id)); const v = parseDec(raw ?? ""); if (c && v > 0) out.push({ c, qty: v }); }
     return out;
   }, [cat.data, qty]);
+  const rows = onlyEntered ? lines.map((l) => l.c) : cat.data?.items ?? [];
   // Thuế GTGT theo dòng (cùng công thức máy chủ: làm tròn từng dòng); -1 = không chịu thuế
   const taxed = lines.map((l) => { const amt = Math.round(l.c.price * l.qty); const bp = l.c.vatRateBp ?? 0; return { amt, bp, vat: bp > 0 ? Math.round((amt * bp) / 10000) : 0 }; });
   const subtotal = taxed.reduce((s, l) => s + l.amt, 0);
@@ -122,11 +136,14 @@ function QuickOrder() {
       {done && <Notice kind="ok" title={`Đã tạo đơn ${done.code}`}>{`Tổng thanh toán ${money(done.total)}${done.vatByLine ? ` = tiền hàng ${money(done.subtotal)} + thuế GTGT ${money(done.vatAmount ?? 0)}` : ""}. Xem đơn trong mục Tài khoản › Đơn hàng.`}</Notice>}
       <form onSubmit={submit} noValidate>
         <VStack gap={5}>
-          <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 360} />
-          {cat.loading && !cat.data ? <Loading /> : cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : cat.data!.items.length === 0 ? <Empty title="Không có mặt hàng phù hợp" /> : (
+          <HStack gap={4} vAlign="center" wrap="wrap">
+            <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 360} />
+            <Switch label={`Chỉ hiện dòng đã nhập (${lines.length})`} value={onlyEntered} onChange={setOnlyEntered} />
+          </HStack>
+          {!onlyEntered && cat.loading && !cat.data ? <Loading /> : !onlyEntered && cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : rows.length === 0 ? <Empty title={onlyEntered ? "Chưa nhập số lượng mặt hàng nào" : "Không có mặt hàng phù hợp"} /> : (
             <Card padding={0}>
               <Table
-                data={cat.data!.items as any} idKey="id" density="balanced"
+                data={rows as any} idKey="id" density="balanced"
                 columns={[
                   { key: "n", header: "Mặt hàng", renderCell: (c: ProductData) => <VStack gap={0}><Text weight="semibold">{c.name}</Text>{c.origin && <Text type="supporting" size="sm" color="secondary">{c.origin}</Text>}</VStack> },
                   { key: "p", header: "Giá sỉ", align: "end", renderCell: (c: ProductData) => <VStack gap={0} hAlign="end" align="end"><Text hasTabularNumbers>{money(c.price)} / {unitName(c.baseUnit)}</Text>{(c.vatRateBp ?? 0) > 0 && <Text type="supporting" size="sm" color="secondary">+ GTGT {c.vatRateBp! / 100}%</Text>}</VStack> },

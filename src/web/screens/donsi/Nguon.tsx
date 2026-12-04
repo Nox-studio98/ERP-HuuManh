@@ -12,7 +12,7 @@ import { get, items } from "../../api";
 import { fmtDay } from "../../format";
 import { navigate } from "../../router";
 import { useAsync } from "../../components/ui";
-import { lineFor, type GridLine } from "../b2b/OrderLines";
+import { linesFor, productsByIds, type GridLine } from "../b2b/OrderLines";
 import { qtyU } from "../b2b/kit";
 import { BangDT, FormDialog, HStack, Tien, VStack, vnd } from "./kit";
 import { QuoteBadge } from "./Quotes";
@@ -31,10 +31,12 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
   const recur = useAsync(() => get("/b2b/recurring", undefined, { silent: true }).then((r) => items<any>(r).filter((x) => String(x.customerId) === customerId)).catch(() => [] as any[]), [customerId]);
   const qd = useAsync(() => (bg ? get(`/quotes/${bg}`, undefined, { silent: true }) : Promise.resolve(null)), [bg]);
   const q: any = qd.data;
+  // giá hiện tại của cả báo giá: một lệnh báo giá nhiều hàng
   const cur = useAsync(async () => {
     const m: Record<number, number | null> = {};
     if (!q) return m;
-    for (const l of q.lines) { try { m[l.productId] = (await lineFor({ id: l.productId, name: l.productName, baseUnit: l.unit }, { groupId: (cd.data as any)?.customerGroupId, customerId: Number(customerId) })).listPrice; } catch { m[l.productId] = null; } }
+    const gs = await linesFor(q.lines.map((l: any) => ({ id: l.productId, name: l.productName, baseUnit: l.unit })), { groupId: (cd.data as any)?.customerGroupId, customerId: Number(customerId) });
+    for (const g of gs) m[g.product.id] = g.listPrice;
     return m;
   }, [q?.id, cd.data]);
   const het = q?.status === "expired";
@@ -44,22 +46,18 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
     setBusy(true);
     try {
       const cg = { groupId: (cd.data as any)?.customerGroupId, customerId: Number(customerId) };
+      // 2 lệnh cho cả nguồn (thông tin hàng + báo giá nhiều hàng), không lặp theo từng dòng
+      const lay = async (ls: any[], init: (l: any) => { qty?: number; unit?: string; vat?: number }) => {
+        const pm = await productsByIds(ls.map((l) => l.productId));
+        return linesFor(ls.map((l) => pm.get(l.productId) ?? { id: l.productId, name: l.productName, baseUnit: l.unit }), cg, ls.map(init));
+      };
       if (n === "bg" && q) {
-        const out: GridLine[] = [];
-        for (const l of q.lines) {
-          const p: any = await get(`/products/${l.productId}`, undefined, { silent: true }).catch(() => ({ id: l.productId, name: l.productName, baseUnit: l.unit }));
-          const g = await lineFor(p, cg, { qty: l.qty ?? qtys[l.productId] ?? 0, unit: l.unit, vat: l.vatRateBp });
-          out.push({ ...g, unitPrice: l.unitPrice });
-        }
-        onApply(out, { quoteId: q.id });
+        const gs = await lay(q.lines, (l) => ({ qty: l.qty ?? qtys[l.productId] ?? 0, unit: l.unit, vat: l.vatRateBp }));
+        onApply(gs.map((g, i): GridLine => ({ ...g, unitPrice: q.lines[i].unitPrice })), { quoteId: q.id });
       } else if (n === "lap") {
         const t = (recur.data ?? []).find((x: any) => x.id === lap);
-        const out: GridLine[] = [];
-        for (const l of t?.lines ?? []) {
-          const p: any = await get(`/products/${l.productId}`, undefined, { silent: true }).catch(() => ({ id: l.productId, name: l.productName, baseUnit: l.unit }));
-          out.push(await lineFor(p, cg, { qty: l.qty, unit: l.unit, ...(l.vatRateBp != null ? { vat: l.vatRateBp } : {}) }));
-        }
-        onApply(out, { note: "Từ mẫu đơn lặp" });
+        const ls: any[] = t?.lines ?? [];
+        onApply(await lay(ls, (l) => ({ qty: l.qty, unit: l.unit, ...(l.vatRateBp != null ? { vat: l.vatRateBp } : {}) })), { note: "Từ mẫu đơn lặp" });
       }
       onClose();
     } finally { setBusy(false); }
