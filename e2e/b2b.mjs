@@ -107,29 +107,25 @@ try {
   await o.page.keyboard.press("Escape");
 
   // ============ 2. Khách sỉ ============
-  step("Tạo khách sỉ (hạn mức 2.000.000, 7 ngày) — kiểm tra bắt buộc ≥1 địa chỉ + người nhận");
+  step("Tạo khách có chi nhánh (hạn mức 2.000.000, 7 ngày) qua form chung");
   const custName = `Nhà hàng E2E ${RUN}`;
   await go(o.page, "/khach-hang?type=b2b");
   await shot(o.page, "khach-si.png");
   await o.page.getByRole("button", { name: "Thêm khách" }).first().click();
   {
     const d = dlg(o.page);
-    await d.getByText("Khách sỉ", { exact: true }).first().click();
-    await d.getByLabel("Tên công ty").fill(custName);
+    await d.getByLabel("Tên khách hàng").fill(custName);
+    const save = d.getByRole("button", { name: "Lưu", exact: true });
+    assert(await save.isEnabled(), "form chung: chỉ cần tên là lưu được");
+    await d.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
+    await d.getByRole("button", { name: "Thêm chi nhánh" }).click();
+    await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
     await d.getByLabel("Người nhận hàng").fill("Chị Lan");
     await d.getByLabel("SĐT người nhận").fill("0909123456");
-    const save = d.getByRole("button", { name: "Lưu", exact: true });
-    assert(await save.isDisabled(), "thiếu nhóm giá và địa chỉ giao → không lưu được");
-    await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
+    await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
     await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
-    await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
-    await d.getByLabel("Hạn mức nợ chung").fill("2000000");
+    await d.getByLabel("Hạn mức nợ").fill("2000000");
     await d.getByLabel("Kỳ hạn thanh toán").fill("7");
-    // bỏ trống người nhận hàng → phải chặn
-    await d.getByLabel("Người nhận hàng").fill("");
-    assert(await save.isDisabled(), "không có người nhận hàng → không lưu được");
-    await d.getByLabel("Người nhận hàng").fill("Chị Lan");
-    assert(await save.isEnabled(), "đủ địa chỉ + người nhận → lưu được");
     await save.click();
   }
   await o.page.waitForURL(/\/khach-hang\/\d+$/);
@@ -380,16 +376,17 @@ try {
     await pg.getByRole("button", { name: "Thêm khách" }).first().click();
     {
       const d = dlg(pg);
-      await d.getByText("Khách sỉ", { exact: true }).first().click();
+      await d.getByLabel("Tên khách hàng").fill(`Khách thuế ${RUN}`);
+      await d.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
       await d.getByLabel("Mã khách").fill(code.toLowerCase());
-      await d.getByLabel("Tên công ty").fill(`Khách thuế ${RUN}`);
+      await d.getByRole("button", { name: "Thêm chi nhánh" }).click();
       await d.getByLabel("Người nhận hàng").fill("Chị Mai");
       await d.getByLabel("Mã chi nhánh").first().fill(`${code}-CN01`);
       await d.getByLabel("Tên chi nhánh").first().fill("Chi nhánh Tây Hồ");
       await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
-      await d.getByRole("combobox", { name: /^Nhóm giá/ }).click();
+      await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
       await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
-      await d.getByLabel("Hạn mức nợ chung").fill("50000000");
+      await d.getByLabel("Hạn mức nợ").fill("50000000");
       await d.getByLabel("Kỳ hạn thanh toán").fill("7");
       await dsShot(pg, "khach-si-them-1440.png");
       await d.getByRole("button", { name: "Lưu", exact: true }).click();

@@ -127,13 +127,14 @@ describe("Danh sách gộp — công nợ một truy vấn nhóm, lọc ở serv
     expect(sorted.items.find((x: any) => x.id === 9501)?.spend ?? (await api("manager", "GET", `${V}/customers?q=Hương`)).body.items[0].spend).toBe(3500000);
   });
 
-  it("chi tiết theo loại: khách lẻ có khối retail, khách sỉ có chi nhánh/liên hệ", async () => {
+  it("chi tiết một hồ sơ chung (PR 4a): mọi khách có cả khối điểm/đơn lẫn chi nhánh/liên hệ", async () => {
     const r = await api("manager", "GET", `${V}/customers/9501`);
     expect(r.body.retail.loyalty.ledger).toBeDefined();
-    expect(r.body.contacts).toBeUndefined();
+    expect(r.body.contacts).toEqual([]);
+    expect(r.body.addresses).toEqual([]);
     const b = await api("manager", "GET", `${V}/customers/9503`);
     expect(b.body.contacts).toBeDefined();
-    expect(b.body.retail).toBeUndefined();
+    expect(b.body.retail.orders.length).toBeGreaterThan(0);
   });
 });
 

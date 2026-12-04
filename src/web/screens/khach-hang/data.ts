@@ -10,15 +10,18 @@ export type Cust = {
   creditLimit?: number; paymentTermsDays?: number; debt?: DebtInfo; area: string | null; points: number; anonymized: boolean; merged: boolean; groupLocked: boolean;
   spend: number; ordersCount: number; lastPurchaseAt: string | null; branchCount: number; birthday: string | null; linkedRetailId: number | null;
 };
-export type ListSummary = { count: number; totalSpend: number; byType: { retail: number; b2b: number; all: number }; totalDebt?: number; totalOverdue?: number; overdueCustomers?: number };
-export type Filters = { q: string; type: "" | Dir; groupId: string; debt: string; spend: string; last: string; area: string; birthdayMonth: string; owner: string; status: string };
-export const EMPTY_FILTERS: Filters = { q: "", type: "", groupId: "", debt: "", spend: "", last: "", area: "", birthdayMonth: "", owner: "", status: "active" };
+export type ListSummary = { count: number; totalSpend: number; byType: { retail: number; b2b: number; all: number }; withTaxCode?: number; withBranch?: number; totalDebt?: number; totalOverdue?: number; overdueCustomers?: number };
+/** `type` chỉ còn để mở địa chỉ cũ (?type=retail|b2b); giao diện lọc bằng Có MST / Có chi nhánh / Nhóm khách (PR 4a). */
+export type Filters = { q: string; type: "" | Dir; hasTax: "" | "1" | "0"; hasBranch: "" | "1" | "0"; groupId: string; debt: string; spend: string; last: string; area: string; birthdayMonth: string; owner: string; status: string };
+export const EMPTY_FILTERS: Filters = { q: "", type: "", hasTax: "", hasBranch: "", groupId: "", debt: "", spend: "", last: "", area: "", birthdayMonth: "", owner: "", status: "active" };
 
 /** Bộ lọc → query của GET /customers (cũng dùng cho xuất file). */
 export function filterQuery(f: Filters): Record<string, string | undefined> {
   const q: Record<string, string | undefined> = { status: f.status || "all" };
   if (f.q.trim()) q.q = f.q.trim();
   if (f.type) q.type = f.type;
+  if (f.hasTax) q.hasTaxCode = f.hasTax;
+  if (f.hasBranch) q.hasBranch = f.hasBranch;
   if (f.groupId) q.groupId = f.groupId;
   if (f.debt) q.debt = f.debt;
   if (f.spend) q.spendMin = String(Number(f.spend) * 1_000_000);

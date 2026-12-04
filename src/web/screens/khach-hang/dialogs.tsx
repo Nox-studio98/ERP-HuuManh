@@ -20,6 +20,8 @@ import { Table } from "@astryxdesign/core/Table";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Card } from "@astryxdesign/core/Card";
 import { Plus, Trash2, CheckCircle2, Download } from "lucide-react";
 import { api, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
@@ -34,20 +36,20 @@ import { getGroups, getUsers, filterQuery, type Filters } from "./data";
 type OpenDlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 const digits = (s: string) => s.replace(/\D/g, "");
 
-/** Kiểm trùng SĐT / MST khi gõ (GET /customers/check-duplicate), trả về cảnh báo đầu tiên. */
-function useDuplicate(phone: string, taxCode: string, type: "retail" | "b2b", excludeId?: number) {
-  const [hit, setHit] = useState<{ id: number; code: string; name: string; type: string; reason: string } | null>(null);
+/** Kiểm trùng SĐT / MST khi gõ trên MỌI khách (GET /customers/check-duplicate) — chỉ cảnh báo; ưu tiên trùng MST rồi trùng SĐT. */
+function useDuplicate(phone: string, taxCode: string, excludeId?: number) {
+  const [hit, setHit] = useState<{ id: number; code: string; name: string; type: string; active: boolean; reason: string } | null>(null);
   useEffect(() => {
     const p = digits(phone), t = taxCode.replace(/\s/g, "");
     if (p.length < 8 && t.length < 8) { setHit(null); return; }
     let live = true;
     const h = setTimeout(() => {
       get<any>("/customers/check-duplicate", { phone: p.length >= 8 ? p : undefined, taxCode: t.length >= 8 ? t : undefined, excludeId }, { silent: true })
-        .then((r) => { if (live) setHit(r.matches?.find((m: any) => (type === "retail" ? m.type === "retail" : m.reason === "tax_code" || m.type === "b2b")) ?? r.matches?.[0] ?? null); })
+        .then((r) => { if (live) setHit(r.matches?.find((m: any) => m.reason === "tax_code") ?? r.matches?.find((m: any) => m.active) ?? r.matches?.[0] ?? null); })
         .catch(() => {});
     }, 350);
     return () => { live = false; clearTimeout(h); };
-  }, [phone, taxCode, type, excludeId]);
+  }, [phone, taxCode, excludeId]);
   return hit;
 }
 
@@ -61,9 +63,9 @@ function TrungMst({ dup, onOpen }: { dup: { id: number; code: string; name: stri
   );
 }
 
-// ---------------------------------------------------------------- Thêm khách
+// ---------------------------------------------------------------- Thêm khách (một biểu mẫu cho mọi khách)
 type BranchRow = { code: string; label: string; address: string; recvName: string; recvPhone: string };
-const newBranch = (): BranchRow => ({ code: "", label: "Cơ sở chính", address: "", recvName: "", recvPhone: "" });
+const newBranch = (n: number): BranchRow => ({ code: "", label: n === 0 ? "Cơ sở chính" : `Chi nhánh ${n + 1}`, address: "", recvName: "", recvPhone: "" });
 
 const useOwners = () => {
   const me = useAuth().user?.id;
@@ -71,152 +73,183 @@ const useOwners = () => {
 };
 
 const HONORIFICS = [{ value: "", label: "Quý khách (mặc định)" }, { value: "anh", label: "Anh" }, { value: "chị", label: "Chị" }, { value: "cô", label: "Cô" }, { value: "chú", label: "Chú" }, { value: "bác", label: "Bác" }, { value: "anh/chị", label: "Anh/chị" }];
+const GENDERS = [{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }];
 
-export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", onCreated }: OpenDlg & { initialType?: "retail" | "b2b"; onCreated: (c: any) => void }) {
+/**
+ * Loại lưu cho khách mới — PHẢI khớp `inferType` ở routes/customers.ts (tạm tới PR 4b): có MST, hạn mức, chi nhánh
+ * hoặc nhóm chỉ dành cho khách sỉ → 'b2b'; còn lại 'retail'. Giao diện không hiện loại; chỉ dùng để lọc nhóm hợp lệ và báo trùng SĐT.
+ */
+const storedType = (taxCode: string, limit: number, branches: number, groupAppliesTo?: string) => (taxCode.trim() || limit > 0 || branches > 0 || groupAppliesTo === "b2b" ? "b2b" : "retail");
+
+const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" };
+
+export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & { onCreated: (c: any) => void }) {
   const can = useCan();
+  const compact = useCompact();
   const groups = useLoad(async () => (await getGroups()).items, []);
   const owners = useOwners();
-  const [type, setType] = useState<"retail" | "b2b">(initialType);
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" });
-  const [branches, setBranches] = useState<BranchRow[]>([newBranch()]);
+  const [more, setMore] = useState(false);
+  const [f, setF] = useState(EMPTY_FORM);
+  const [branches, setBranches] = useState<BranchRow[]>([]);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  useEffect(() => { if (isOpen) { setType(initialType); } }, [isOpen, initialType]);
-  const dup = useDuplicate(f.phone, type === "b2b" ? f.taxCode : "", type);
-  const blocked = !!dup && (type === "retail" ? dup.type === "retail" : dup.reason === "tax_code" && false);
-  const opts = (groups.data ?? []).filter((g) => g.appliesTo === "all" || g.appliesTo === type).map((g) => ({ value: String(g.id), label: g.name }));
-  const canSave = f.name.trim() && (type === "retail" ? true : f.groupId && branches.every((b) => b.address.trim().length >= 3 && b.recvName.trim()) && f.billing.trim().length >= 0);
-  const reset = () => { setF({ name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" }); setBranches([newBranch()]); };
+  const setBr = (i: number, p: Partial<BranchRow>) => setBranches(branches.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const grp = (groups.data ?? []).find((g) => String(g.id) === f.groupId);
+  const type = storedType(f.taxCode, f.limit, branches.length, grp?.appliesTo);
+  const dup = useDuplicate(f.phone, f.taxCode);
+  // Quy tắc còn giữ tới PR 4b: hai hồ sơ "khách lẻ" đang hoạt động không dùng chung SĐT → máy chủ từ chối, nên khoá Lưu sớm
+  const blocked = !!dup && dup.reason === "phone" && dup.type === "retail" && dup.active && type === "retail";
+  const hasB2bSignal = !!f.taxCode.trim() || f.limit > 0 || branches.length > 0;
+  const opts = (groups.data ?? []).filter((g) => !hasB2bSignal || g.appliesTo !== "retail").map((g) => ({ value: String(g.id), label: g.name }));
+  const canSave = !!f.name.trim() && branches.every((b) => b.address.trim().length >= 3) && !blocked;
+  const reset = () => { setF(EMPTY_FORM); setBranches([]); setMore(false); };
   const save = async (again: boolean) => {
     setBusy(true);
     try {
-      const body: any = type === "retail"
-        ? { type: "retail", name: f.name.trim(), phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, birthday: f.birthday || undefined, gender: f.gender || undefined, area: f.area || undefined, address: f.address.trim() || undefined, note: f.note.trim() || undefined, customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined }
-        : {
-            type: "b2b", ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}), name: f.name.trim(), taxCode: f.taxCode.trim() || undefined, phone: f.phone.trim() || undefined, email: f.email.trim() || undefined, billingAddress: f.billing.trim() || undefined, honorific: f.honorific || undefined, note: f.note.trim() || undefined,
-            customerGroupId: Number(f.groupId), ownerUserId: f.owner ? Number(f.owner) : undefined, creditLimit: f.limit, paymentTermsDays: f.terms, creditReason: f.reason.trim() || undefined,
-            contacts: branches.map((b) => ({ name: b.recvName.trim(), phone: b.recvPhone.trim() || undefined, role: "Nhận hàng", isReceiver: true })),
-            addresses: branches.map((b, i) => ({ ...(b.code.trim() ? { code: b.code.trim().toUpperCase() } : {}), label: b.label.trim() || `Chi nhánh ${i + 1}`, address: b.address.trim(), receiverContactIndex: i, isDefault: i === 0 })),
-          };
+      const contacts: any[] = [];
+      const addresses = branches.map((b, i) => {
+        let idx: number | undefined;
+        if (b.recvName.trim()) { idx = contacts.length; contacts.push({ name: b.recvName.trim(), phone: b.recvPhone.trim() || undefined, role: "Nhận hàng", isReceiver: true }); }
+        return { ...(b.code.trim() ? { code: b.code.trim().toUpperCase() } : {}), label: b.label.trim() || `Chi nhánh ${i + 1}`, address: b.address.trim(), ...(idx !== undefined ? { receiverContactIndex: idx } : {}), isDefault: i === 0 };
+      });
+      const opt = (v: string) => v.trim() || undefined;
+      const body: any = {
+        name: f.name.trim(), phone: opt(f.phone), email: opt(f.email), taxCode: opt(f.taxCode), billingAddress: opt(f.billing), honorific: f.honorific || undefined, note: opt(f.note),
+        birthday: opt(f.birthday), gender: f.gender || undefined, area: opt(f.area), address: opt(f.address), ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}),
+        customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined,
+        ...(f.limit > 0 ? { creditLimit: f.limit, paymentTermsDays: f.terms, creditReason: opt(f.reason) } : {}),
+        contacts, addresses,
+      };
       const r = await post<any>("/customers", body);
       toast(r.creditApprovalPending ? `Đã tạo ${r.code}; hạn mức vượt ngưỡng đang chờ chủ duyệt` : `Đã tạo khách ${r.code}`, "ok");
       onCreated(r);
-      if (again) reset(); else onOpenChange(false);
+      if (again) reset(); else { reset(); onOpenChange(false); }
     } catch { /* toast do api hiển thị */ } finally { setBusy(false); }
   };
+  const sub = (t: string) => <Heading level={4}>{t}</Heading>;
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={760} title="Thêm khách hàng" subtitle="Lẻ: cá nhân. Sỉ: công ty mẹ + chi nhánh giao. Biểu mẫu đổi theo loại."
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu và thêm tiếp" isDisabled={!canSave || blocked || busy} onClick={() => save(true)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!canSave || blocked} onClick={() => save(false)} /></>}>
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={760} title="Thêm khách hàng" subtitle="Chỉ cần tên và số điện thoại. Thông tin khác bổ sung khi cần."
+      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu và thêm tiếp" isDisabled={!canSave || busy} onClick={() => save(true)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!canSave} onClick={() => save(false)} /></>}>
       {can("b2b.write") ? null : <Banner status="error" title="Bạn không có quyền thêm khách" collapsible={false} />}
-      <SegmentedControl label="Loại khách" value={type} onChange={(v) => setType(v as "retail" | "b2b")} layout="fill">
-        <SegmentedControlItem value="retail" label="Khách lẻ" />
-        <SegmentedControlItem value="b2b" label="Khách sỉ" />
-      </SegmentedControl>
-      {type === "retail" ? (
-        <VStack gap={4}>
-          <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-            <TextInput label="Họ tên" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Phạm Quỳnh Anh" />
-            <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
-              status={dup ? { type: blocked ? "error" : "warning", message: `Trùng ${dup.type === "b2b" ? "khách sỉ" : "khách"} ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Có thể là cùng một người, dùng Liên kết sau khi tạo."}` } : undefined} />
-            <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
-            <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={[{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }]} />
-            <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} />
-            <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-            <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder="Mặc định: Khách lẻ" options={opts} />
-            {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
-          </Grid>
-          <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
-          <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} description="Chỉ bật khi khách đã đồng ý (NĐ 13). Hệ thống ghi thời điểm và nguồn đồng ý." />
-        </VStack>
-      ) : (
-        <VStack gap={4}>
-          <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-            <TextInput label="Tên công ty" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Nhà hàng Sen Hồ Tây" />
-            <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
-            <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
-              status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
-            <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
-            <TextInput label="Email nhận hoá đơn" type="email" value={f.email} onChange={(v) => set({ email: v })} />
-            <Selector label="Nhóm giá" isRequired value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder="Chọn nhóm" options={opts} />
-            <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} description="Dùng cho biến {xung_ho} trong mẫu tin Zalo." />
-            {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
-            <NumberInput label="Hạn mức nợ chung" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} units="₫" min={0} step={1000000} formatValue={(v) => v.toLocaleString("vi-VN")} description="Áp dụng cho toàn bộ chi nhánh." />
-            <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
-          </Grid>
-          <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
-          <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
-          <VStack gap={2}>
-            <HStack justify="between" vAlign="center"><Heading level={4}>Chi nhánh giao (tối thiểu 1)</Heading><Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setBranches([...branches, { ...newBranch(), label: `Chi nhánh ${branches.length + 1}` }])} /></HStack>
-            {branches.map((b, i) => (
-              <VStack key={i} gap={2} padding={3}>
-                <Grid columns={{ minWidth: 200, max: 4 }} gap={2}>
-                  <TextInput label="Mã chi nhánh" size="sm" isOptional value={b.code} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, code: v } : x)))} />
-                  <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, label: v } : x)))} />
-                  <TextInput label="Người nhận hàng" size="sm" isRequired value={b.recvName} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, recvName: v } : x)))} />
-                  <TextInput label="SĐT người nhận" size="sm" type="tel" value={b.recvPhone} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, recvPhone: v } : x)))} />
-                  <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBranches(branches.map((x, j) => (j === i ? { ...x, address: v } : x)))} />
-                </Grid>
-                {branches.length > 1 ? <HStack><IconButton label={`Bỏ chi nhánh ${i + 1}`} tooltip="Bỏ chi nhánh" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => setBranches(branches.filter((_, j) => j !== i))} /></HStack> : null}
-              </VStack>
-            ))}
-            <Text type="supporting">Mã chi nhánh tự sinh dạng KH-xxxx-CNxx; hạn mức và công nợ dùng chung ở công ty mẹ.</Text>
+      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+        <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Chị Quỳnh Anh, Nhà hàng Sen Hồ Tây" />
+        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
+          status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
+      </Grid>
+      <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
+      <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin thêm: MST, chi nhánh, hạn mức, nhóm, ngày sinh</Text>}>
+        <VStack gap={5} paddingBlockStart={3}>
+          <VStack gap={3}>
+            {sub("Hoá đơn")}
+            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
+                status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+              <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} description="Nhận hoá đơn điện tử." />
+            </Grid>
+            <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
           </VStack>
-          {f.limit > 0 ? <TextArea label="Lý do đề nghị hạn mức" isOptional rows={2} value={f.reason} onChange={(v) => set({ reason: v })} description="Bắt buộc khi hạn mức hoặc kỳ hạn vượt ngưỡng của quản lý (hồ sơ gửi chủ duyệt)." /> : null}
+          <VStack gap={3}>
+            <HStack justify="between" vAlign="center" gap={2} wrap="wrap">{sub("Chi nhánh / địa chỉ giao")}<Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setBranches([...branches, newBranch(branches.length)])} /></HStack>
+            {branches.length === 0 ? <Text type="supporting">Chưa có. Thêm khi khách có nhiều nơi nhận hàng; mã tự sinh dạng KH-xxxx-CN01.</Text> : null}
+            {branches.map((b, i) => (
+              <Card key={i} variant="muted" padding={3}>
+                <VStack gap={2}>
+                  <HStack justify="between" vAlign="center"><Text weight="semibold">{b.label.trim() || `Chi nhánh ${i + 1}`}</Text><IconButton label={`Bỏ chi nhánh ${i + 1}`} tooltip="Bỏ chi nhánh" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => setBranches(branches.filter((_, j) => j !== i))} /></HStack>
+                  <Grid columns={{ minWidth: 200, max: compact ? 1 : 3 }} gap={2}>
+                    <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBr(i, { label: v })} />
+                    <TextInput label="Mã chi nhánh" size="sm" isOptional value={b.code} onChange={(v) => setBr(i, { code: v })} />
+                    <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBr(i, { address: v })} />
+                    <TextInput label="Người nhận hàng" size="sm" isOptional value={b.recvName} onChange={(v) => setBr(i, { recvName: v })} />
+                    <TextInput label="SĐT người nhận" size="sm" isOptional type="tel" value={b.recvPhone} onChange={(v) => setBr(i, { recvPhone: v })} />
+                  </Grid>
+                </VStack>
+              </Card>
+            ))}
+          </VStack>
+          <VStack gap={3}>
+            {sub("Công nợ")}
+            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <NumberInput label="Hạn mức nợ" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} units="₫" min={0} step={1000000} formatValue={(v) => v.toLocaleString("vi-VN")} description="0 = theo mặc định cửa hàng. Dùng chung cho mọi chi nhánh." />
+              <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} isDisabled={f.limit <= 0} />
+            </Grid>
+            {f.limit > 0 ? <TextArea label="Lý do đề nghị hạn mức" isOptional rows={2} value={f.reason} onChange={(v) => set({ reason: v })} description="Bắt buộc khi hạn mức hoặc kỳ hạn vượt ngưỡng của quản lý (gửi chủ duyệt)." /> : null}
+          </VStack>
+          <VStack gap={3}>
+            {sub("Nhóm và phụ trách")}
+            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder="Mặc định: Khách lẻ" options={opts} description="Nhóm quyết định bảng giá." />
+              {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
+              <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
+              <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
+            </Grid>
+          </VStack>
+          <VStack gap={3}>
+            {sub("Cá nhân")}
+            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
+              <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
+              <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} placeholder="Ví dụ: Hoàn Kiếm" />
+              <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
+            </Grid>
+            <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} description="Chỉ bật khi khách đã đồng ý (NĐ 13). Hệ thống ghi thời điểm và nguồn đồng ý." />
+          </VStack>
+          <TextArea label="Ghi chú" isOptional rows={2} value={f.note} onChange={(v) => set({ note: v })} />
         </VStack>
-      )}
+      </Collapsible>
     </Modal>
   );
 }
 
-// ---------------------------------------------------------------- Sửa khách (thông tin chung)
+// ---------------------------------------------------------------- Sửa khách (một biểu mẫu, PUT /customers/:id)
 export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c: any; onDone: () => void }) {
   const owners = useOwners();
   const groups = useLoad(async () => (await getGroups()).items, []);
-  const retail = c.type === "retail";
-  const r = c.retail ?? {};
   const can = useCan();
-  const [f, setF] = useState({ code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: r.birthday ?? c.birthday ?? "", gender: r.gender ?? c.gender ?? "", address: r.address ?? c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" });
+  const init = { code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: c.birthday ?? "", gender: c.gender ?? "", address: c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" };
+  const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  const dup = useDuplicate(f.phone, retail ? "" : f.taxCode, c.type, c.id);
+  const dup = useDuplicate(f.phone, f.taxCode, c.id);
+  // Nhóm phải hợp với loại đã lưu của khách (quy tắc máy chủ giữ tới PR 4b)
   const opts = (groups.data ?? []).filter((g) => g.appliesTo === "all" || g.appliesTo === c.type).map((g) => ({ value: String(g.id), label: g.name }));
+  const masked = (s: string) => s.includes("*");
   const save = async () => {
     setBusy(true);
     try {
-      if (retail) {
-        const body: any = { version: c.version, name: f.name.trim(), phone: f.phone.trim() || null, email: f.email.trim() || null, area: f.area.trim() || null, birthday: f.birthday.trim() || null, gender: f.gender || null, address: f.address.trim() || null, note: f.note.trim() || null };
-        if (f.groupId && Number(f.groupId) !== c.customerGroupId) body.customerGroupId = Number(f.groupId);
-        if ((f.owner || "") !== (c.ownerUserId ? String(c.ownerUserId) : "")) body.ownerUserId = f.owner ? Number(f.owner) : null;
-        if (f.consent !== !!c.marketingConsentAt) body.marketingConsent = f.consent ? { source: "store" } : null;
-        await api(`/retail-customers/${c.id}`, { method: "PATCH", body });
-      } else {
-        const body: any = { version: c.version, name: f.name.trim(), phone: f.phone.trim() || null, email: f.email.trim() || null, taxCode: f.taxCode.trim() || null, billingAddress: f.billing.trim() || null, honorific: f.honorific || null, note: f.note.trim() || null };
-        if (f.groupId && Number(f.groupId) !== c.customerGroupId) body.customerGroupId = Number(f.groupId);
-        if ((f.owner || "") !== (c.ownerUserId ? String(c.ownerUserId) : "")) body.ownerUserId = f.owner ? Number(f.owner) : null;
-        if (f.code.trim().toUpperCase() !== c.code) Object.assign(body, { code: f.code.trim().toUpperCase(), renameBranches: f.renameBranches });
-        await put(`/customers/${c.id}`, body);
-      }
+      const body: any = { version: c.version };
+      const str = (k: keyof typeof f, key: string) => { const v = String(f[k]).trim(); if (v !== String(init[k]).trim() && !masked(String(init[k]))) body[key] = v || null; };
+      str("name", "name"); str("phone", "phone"); str("email", "email"); str("taxCode", "taxCode"); str("billing", "billingAddress"); str("note", "note"); str("area", "area"); str("birthday", "birthday"); str("address", "address");
+      if (body.name === null) delete body.name;
+      if (f.gender !== init.gender) body.gender = f.gender || null;
+      if (f.honorific !== init.honorific) body.honorific = f.honorific || null;
+      if (f.groupId && f.groupId !== init.groupId) body.customerGroupId = Number(f.groupId);
+      if (f.owner !== init.owner) body.ownerUserId = f.owner ? Number(f.owner) : null;
+      if (f.consent !== init.consent) body.marketingConsent = f.consent ? { source: "store" } : null;
+      if (f.code.trim().toUpperCase() !== c.code) Object.assign(body, { code: f.code.trim().toUpperCase(), renameBranches: f.renameBranches });
+      await put(`/customers/${c.id}`, body);
       toast("Đã lưu thông tin khách", "ok");
       onDone(); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={700} title="Sửa thông tin khách" subtitle={`${c.name} · ${c.code}`}
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={720} title="Sửa thông tin khách" subtitle={`${c.name} · ${c.code}`}
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={save} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <TextInput label={retail ? "Họ tên" : "Tên công ty"} isRequired value={f.name} onChange={(v) => set({ name: v })} />
-        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.id !== c.id && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
-        <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} />
-        {retail ? <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} /> : <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />}
-        {retail ? <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" /> : null}
-        {retail ? <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={[{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }]} /> : null}
+        <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
+        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
+        <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+        <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} />
         <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
-        {retail ? null : <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />}
         {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
+        <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
+        <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
+        <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} />
+        <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
       </Grid>
-      {retail ? null : <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />}
-      {retail ? <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} /> : <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />}
-      {!retail && can("b2b.approve") ? (
+      <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
+      <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
+      <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
+      {can("b2b.approve") ? (
         <VStack gap={2}>
           <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Đổi mã cần quyền duyệt." />
           {f.code.trim().toUpperCase() !== c.code ? (
@@ -228,7 +261,68 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         </VStack>
       ) : null}
       <TextArea label="Ghi chú" isOptional rows={2} value={f.note} onChange={(v) => set({ note: v })} />
-      {retail ? <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} /> : null}
+      <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} />
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- Xoá khách (chỉ khi chưa có lịch sử; có lịch sử → Ngừng hoạt động / Ẩn danh)
+export function XoaKhachDialog({ isOpen, onOpenChange, c, onDeleted, onChanged }: OpenDlg & { c: any; onDeleted: () => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{ message: string; suggestions: string[] } | null>(null);
+  const [why, setWhy] = useState("");
+  useEffect(() => { if (isOpen) { setBlocked(null); setWhy(""); } }, [isOpen]);
+  const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); try { await fn(); } finally { setBusy(null); } };
+  const del = () => run("del", async () => {
+    try {
+      await api(`/customers/${c.id}`, { method: "DELETE", body: { version: c.version, reason: why.trim() || undefined }, silent: true });
+      toast(`Đã xoá khách ${c.code}`, "ok");
+      onOpenChange(false); onDeleted();
+    } catch (e) {
+      if (errCode(e) === "customer_has_history") setBlocked({ message: errText(e), suggestions: (e as any).details?.suggestions ?? [] });
+      else toast(errText(e), "error");
+    }
+  });
+  const off = () => run("off", async () => {
+    try {
+      try { await put(`/customers/${c.id}`, { version: c.version, active: false }, { silent: true }); }
+      catch (e) { if (errCode(e) === "has_open_b2b_documents") await put(`/customers/${c.id}`, { version: c.version, active: false, confirmOpenDocs: true }); else throw e; }
+      toast("Đã ngừng hoạt động khách", "ok"); onOpenChange(false); onChanged();
+    } catch (e) { toast(errText(e), "error"); }
+  });
+  const anon = () => run("anon", async () => {
+    try { await post(`/customers/${c.id}/anonymize`, { version: c.version, reason: why.trim() }); toast("Đã ẩn danh hồ sơ", "ok"); onOpenChange(false); onChanged(); } catch { /* toast */ }
+  });
+  const can = (k: string) => blocked?.suggestions.includes(k);
+  return (
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={520} title={blocked ? "Không xoá được khách này" : "Xoá khách hàng"} subtitle={`${c.name} · ${c.code}`}
+      footer={blocked ? (
+        <>
+          <Button label="Đóng" variant="ghost" onClick={() => onOpenChange(false)} />
+          {can("anonymize") ? <Button label="Ẩn danh NĐ 13" variant="destructive" isLoading={busy === "anon"} isDisabled={why.trim().length < 3 || !!busy} onClick={anon} /> : null}
+          {can("deactivate") ? <Button label="Ngừng hoạt động" variant="primary" isLoading={busy === "off"} isDisabled={!!busy} onClick={off} /> : null}
+        </>
+      ) : (
+        <><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Xoá khách hàng" variant="destructive" isLoading={busy === "del"} onClick={del} /></>
+      )}>
+      {blocked ? (
+        <VStack gap={3}>
+          <Banner status="warning" title="Khách đã có lịch sử giao dịch" description={blocked.message} collapsible={false} />
+          {can("deactivate") ? <Text><Text weight="semibold">Ngừng hoạt động:</Text> ẩn khách khỏi bán hàng và danh sách mặc định, giữ nguyên đơn, hoá đơn, công nợ. Kích hoạt lại được.</Text> : null}
+          {can("anonymize") ? (
+            <VStack gap={2}>
+              <Text><Text weight="semibold">Ẩn danh NĐ 13:</Text> xoá tên, SĐT, email, địa chỉ theo yêu cầu của khách; huỷ điểm còn lại; lịch sử đơn giữ để đối soát. Không hoàn tác.</Text>
+              <TextArea label="Lý do ẩn danh" rows={2} value={why} onChange={setWhy} description="Cần nhập khi chọn Ẩn danh (tối thiểu 3 ký tự)." placeholder="Ví dụ: khách yêu cầu xoá dữ liệu qua điện thoại" />
+            </VStack>
+          ) : null}
+          {!blocked.suggestions.length ? <Text type="supporting">Hồ sơ đã ngừng hoạt động; không còn thao tác nào khác.</Text> : null}
+        </VStack>
+      ) : (
+        <VStack gap={3}>
+          <Banner status="error" title="Xoá hẳn, không hoàn tác" description="Chỉ xoá được khách chưa có đơn, hoá đơn, báo giá, điểm, phiếu thu hay công nợ. Liên hệ, chi nhánh và giá riêng của khách bị xoá cùng." collapsible={false} />
+          <TextArea label="Lý do" isOptional rows={2} value={why} onChange={setWhy} placeholder="Ví dụ: tạo nhầm, trùng hồ sơ" />
+        </VStack>
+      )}
     </Modal>
   );
 }
@@ -242,9 +336,7 @@ export function HanMucDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c:
   const save = async () => {
     setBusy(true);
     try {
-      const r: any = c.type === "retail"
-        ? await put(`/retail-customers/${c.id}/credit`, { version: c.version, creditLimit: limit ?? 0, paymentTermsDays: terms ?? 0, reason: why.trim() })
-        : await put(`/customers/${c.id}`, { version: c.version, creditLimit: limit ?? 0, paymentTermsDays: terms ?? 0, creditReason: why.trim() });
+      const r: any = await put(`/customers/${c.id}`, { version: c.version, creditLimit: limit ?? 0, paymentTermsDays: terms ?? 0, creditReason: why.trim() });
       toast(r.creditApprovalPending ? "Phần vượt ngưỡng đã gửi chủ duyệt" : "Đã lưu hạn mức", "ok");
       onDone(); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }

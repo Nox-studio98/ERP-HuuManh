@@ -125,7 +125,7 @@ for (const [tag, w, h, mobile] of [["1440", 1440, 900, false], ["390", 390, 844,
   await page.goto(BASE + "/khach-hang"); await page.locator("#main").waitFor(); await page.waitForTimeout(1000);
   await page.getByRole("button", { name: "Thêm khách" }).first().click(); await page.waitForTimeout(900);
   await page.screenshot({ path: join(DIR, `khach-hang-them-khach-le-${tag}.png`) });
-  await page.getByRole("radio", { name: "Khách sỉ" }).click().catch(() => page.getByText("Khách sỉ").first().click()); await page.waitForTimeout(700);
+  await page.getByText(/^Thông tin thêm/).click(); await page.waitForTimeout(700); // PR 4a: form chung, không còn nút chọn lẻ/sỉ
   await page.screenshot({ path: join(DIR, `khach-hang-them-khach-si-${tag}.png`) });
   await page.keyboard.press("Escape");
   await page.close();

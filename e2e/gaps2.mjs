@@ -56,7 +56,7 @@ try {
   await go("/khach-hang?type=b2b");
   await page.getByRole("button", { name: "Thêm khách" }).first().click();
   const d1 = dlg();
-  await d1.getByText("Khách sỉ", { exact: true }).first().click();
+  await d1.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
   const ownerSel = d1.getByRole("combobox", { name: /^Nhân viên phụ trách/ });
   await ownerSel.waitFor();
   await ownerSel.click();
@@ -64,7 +64,7 @@ try {
   assert(opts.some((t) => t.includes(`Quản lý ${RUN}`)) && opts.some((t) => t.includes("(tôi)")), "danh sách phụ trách gồm chủ (tôi) và quản lý mới");
   await shot("gaps2-customer-owner.png");
   await page.getByRole("option", { name: new RegExp(`Quản lý ${RUN}`) }).click();
-  await d1.getByLabel("Tên công ty").fill(`Khách phụ trách ${RUN}`);
+  await d1.getByLabel("Tên khách hàng").fill(`Khách phụ trách ${RUN}`);
   await page.keyboard.press("Escape");
   ok("form có bộ chọn người phụ trách");
 

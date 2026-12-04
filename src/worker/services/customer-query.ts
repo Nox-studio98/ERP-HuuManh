@@ -95,6 +95,9 @@ export const listQuery = z.object({
   area: z.string().trim().max(60).optional(),
   birthdayMonth: z.coerce.number().int().min(1).max(12).optional(),
   hasPoints: z.enum(["0", "1"]).optional(),
+  /** PR 4a thay bộ lọc "Loại khách": có / không có mã số thuế, có / không có chi nhánh đang dùng. */
+  hasTaxCode: z.enum(["0", "1"]).optional(),
+  hasBranch: z.enum(["0", "1"]).optional(),
   sort: z.enum(["id_desc", "name", "spend_desc", "debt_desc", "last_desc", "code"]).default("id_desc"),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -132,6 +135,11 @@ export function customerFilter(q: z.infer<typeof listQuery>, dv: boolean, pii: b
   if (q.birthdayMonth) (where.push(`${BIRTH_MONTH} = ?`), binds.push(String(q.birthdayMonth).padStart(2, "0")));
   if (q.hasPoints === "1") where.push("cu.points > 0");
   if (q.hasPoints === "0") where.push("cu.points = 0");
+  if (q.hasTaxCode === "1") where.push("COALESCE(TRIM(cu.tax_code), '') <> ''");
+  if (q.hasTaxCode === "0") where.push("COALESCE(TRIM(cu.tax_code), '') = ''");
+  const BR = "EXISTS (SELECT 1 FROM customer_addresses a WHERE a.customer_id = cu.id AND a.active = 1)";
+  if (q.hasBranch === "1") where.push(BR);
+  if (q.hasBranch === "0") where.push(`NOT ${BR}`);
   return { where, binds };
 }
 
