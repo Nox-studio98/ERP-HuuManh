@@ -20,8 +20,11 @@ import { money, unitLabel } from "../../format";
 import { MoneyField } from "./kit";
 import { numVi } from "./mobile-kit";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
+import { PriceHintLine, hintItems, vnd0, type PriceHint } from "./price-edit";
 
-export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
+export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; priceOverride?: number };
+/** Sửa giá tay (sales.price_edit) + dòng gợi ý giá. onSet nhận giá theo đơn vị đang chọn (null = về giá bảng giá). */
+type PriceCtl = { canEdit: boolean; hints: Record<string, PriceHint>; onSet: (key: string, perUnit: number | null) => void; factor: (l: MCartLine) => number };
 type Tare = { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] };
 
 export type MobileCartProps = {
@@ -41,6 +44,7 @@ export type MobileCartProps = {
   promo?: { eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   subtotal: number; promoRows: { description: string; amount: number }[]; total: number;
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
+  price?: PriceCtl;
   onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
 };
 
@@ -117,7 +121,7 @@ export function MobileCart(p: MobileCartProps) {
                   <div className="pm-line-ctl">
                     <QtyStepper label={`Số lượng ${l.product.name}`} qtyKey={l.key} value={l.qty} min={byWeight ? 0.001 : 1} step={byWeight ? 0.1 : 1} decimal={byWeight}
                       onChange={(n) => p.patchLine(l.key, { qty: byWeight ? Math.round(n * 1000) / 1000 : Math.max(1, Math.round(n)) })} />
-                    <span className="pm-up">{unitLabel(l.unit)} × {vnd(up)}</span>
+                    <span className="pm-up">{unitLabel(l.unit)} × {vnd(up)}{l.priceOverride != null ? <em className="pm-edited"> · sửa tay</em> : null}</span>
                   </div>
                   {sub ? <div className="pm-line-sub">{sub}</div> : null}
                 </div>
@@ -166,7 +170,7 @@ export function MobileCart(p: MobileCartProps) {
       </div>
 
       <BottomSheet isOpen={!!cur} onOpenChange={(v) => { if (!v) setEditKey(null); }} label="Sửa dòng hàng" height="hug">
-        {cur ? <LineEditor key={cur.key} l={cur} up={p.unitPrice(cur)} gross={Math.round(p.gross(cur))} tare={p.tare} patch={(x) => p.patchLine(cur.key, x)}
+        {cur ? <LineEditor key={cur.key} l={cur} up={p.unitPrice(cur)} gross={Math.round(p.gross(cur))} tare={p.tare} patch={(x) => p.patchLine(cur.key, x)} price={p.price}
           onRemove={() => { p.removeLine(cur.key); setEditKey(null); }} onWeigh={() => { const k = cur.key; setEditKey(null); p.onWeigh(k); }} onClose={() => setEditKey(null)} /> : null}
       </BottomSheet>
     </div>
@@ -174,7 +178,7 @@ export function MobileCart(p: MobileCartProps) {
 }
 
 /** Nội dung BottomSheet sửa một dòng: số lượng, đơn vị, giảm giá (₫ hoặc %) + lý do, ghi chú, bì. Mọi thay đổi áp vào giỏ ngay. */
-function LineEditor({ l, up, gross, tare, patch, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
+function LineEditor({ l, up, gross, tare, patch, price, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
   const byWeight = !!l.product.sellByWeight;
   const opts: string[] = [l.product.baseUnit, ...(l.product.units ?? []).map((u: any) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
   const [mode, setMode] = useState<"vnd" | "pct">(l.discount > 0 ? "vnd" : "pct");
@@ -190,11 +194,12 @@ function LineEditor({ l, up, gross, tare, patch, onRemove, onWeigh, onClose }: {
         <Heading level={3}>{l.product.name}</Heading>
         <Text type="supporting" color="secondary">{money(up)}/{unitLabel(l.unit)}</Text>
       </VStack>
+      {price ? <PriceRow l={l} up={up} price={price} /> : null}
       <Grid columns={2} gap={3}>
         <NumberInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} min={byWeight ? 0.001 : 1} step={byWeight ? 0.1 : 1} isIntegerOnly={!byWeight} formatValue={numVi} onChange={(n) => patch({ qty: byWeight ? Math.round(n * 1000) / 1000 : Math.round(n) })} />
         {opts.length > 1
           ? <Selector label="Đơn vị" value={l.unit} onChange={(v) => v && patch({ unit: v })} options={opts.map((u) => ({ value: u, label: unitLabel(u) }))} />
-          : <TextInput label="Đơn giá" value={`${money(up)}/${unitLabel(l.unit)}`} onChange={() => {}} isReadOnly />}
+          : price?.canEdit ? null : <TextInput label="Đơn giá" value={`${money(up)}/${unitLabel(l.unit)}`} onChange={() => {}} isReadOnly />}
       </Grid>
       <HStack gap={2} vAlign="end">
         <NumberInput label={mode === "pct" ? "Giảm giá (%)" : "Giảm giá (₫)"} min={0} max={mode === "pct" ? 100 : gross} isIntegerOnly value={val} units={mode === "pct" ? "%" : "₫"} formatValue={mode === "vnd" ? (n) => n.toLocaleString("vi-VN") : undefined}
@@ -220,6 +225,22 @@ function LineEditor({ l, up, gross, tare, patch, onRemove, onWeigh, onClose }: {
         <Button label="Xoá dòng" variant="destructive" width="100%" onClick={onRemove} />
         <Button label="Xong" variant="primary" width="100%" onClick={onClose} />
       </HStack>
+    </VStack>
+  );
+}
+
+/** Đơn giá trong thẻ sửa dòng: ô sửa giá (người có sales.price_edit) + dòng gợi ý "Bảng giá · Lần trước · Gợi ý từ giá nhập". */
+function PriceRow({ l, up, price }: { l: MCartLine; up: number; price: PriceCtl }) {
+  const items = hintItems((l.product.listPrice as number | undefined) ?? up, price.hints[String(l.product.id)], price.factor(l));
+  const edited = l.priceOverride != null;
+  return (
+    <VStack gap={1} data-testid="m-price-row">
+      {price.canEdit
+        ? <NumberInput label={`Đơn giá (₫/${unitLabel(l.unit)})`} value={up} min={0} max={10_000_000_000} isIntegerOnly units="₫" formatValue={(n) => vnd0(n)}
+            description={edited ? "Đã sửa tay — chọn “Bảng giá” để về giá cũ" : undefined}
+            status={edited ? { type: "warning" } : undefined} onChange={(n) => price.onSet(l.key, Number.isFinite(n) && n > 0 ? Math.round(n) : null)} />
+        : null}
+      <PriceHintLine items={items} current={up} canEdit={price.canEdit} onUse={(n) => price.onSet(l.key, n)} className="pm-hint" testId="pos-price-hint" />
     </VStack>
   );
 }

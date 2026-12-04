@@ -17,6 +17,7 @@ import { MobileBar } from "./ban-le/MobileBar";
 import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
 import { PosDesk, type DeskApi } from "./ban-le/PosDesk";
+import type { PriceHint } from "./ban-le/price-edit";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
 import { QuickWeightSheet } from "./ban-le/MobileCart";
@@ -36,7 +37,9 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-export type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string };
+export type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; /** Giá sửa tay (VND / đơn vị chính, quyền sales.price_edit) — gửi unitPriceOverride */ priceOverride?: number };
+/** Đơn giá theo đơn vị của dòng, tính cả giá sửa tay (dùng cho tab không đang mở — tab đang mở dùng `shown`). */
+const lineUnitPrice = (l: Line) => Math.round(((l.priceOverride ?? priceOf(l.product)) * factor(l.product, l.unit)) / 1000);
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
 export type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
@@ -260,7 +263,33 @@ function Sell({ shift }: { shift: any }) {
     return () => { live = false; };
   }, [customer?.id]);
   useEffect(() => { if (priceListId && pls && !pls.items.some((x) => x.id === priceListId)) setPriceListId(null); }, [pls]); // eslint-disable-line
-  const shown = useMemo(() => lines.map((l) => (custPrices[l.product.id] != null ? { ...l, product: { ...l.product, price: custPrices[l.product.id] } } : l)), [lines, custPrices]);
+  // Dòng hiển thị: giá riêng của khách / bảng giá chọn tay, rồi giá sửa tay (nếu có). `listPrice` = giá bảng giá trước khi sửa tay.
+  const shown = useMemo(() => lines.map((l) => {
+    const list = custPrices[l.product.id] ?? priceOf(l.product);
+    return custPrices[l.product.id] != null || l.priceOverride != null ? { ...l, product: { ...l.product, price: l.priceOverride ?? list, listPrice: list } } : l;
+  }), [lines, custPrices]);
+  // Sửa giá tay: chủ + quản lý (sales.price_edit). Dòng gợi ý giá: lần trước của khách, gợi ý từ giá nhập (máy chủ chỉ trả khi xem được giá vốn).
+  const canEditPrice = can("sales.price_edit");
+  const [priceHints, setPriceHints] = useState<Record<string, PriceHint>>({});
+  useEffect(() => {
+    const ids = [...new Set(lines.map((l) => l.product.id))];
+    if (!ids.length || !can("prices.view_sell")) { setPriceHints({}); return; }
+    let live = true;
+    const t = setTimeout(() => {
+      post("/prices/quote-batch", { productIds: ids, channel: "pos", hints: true, ...(customer ? { customerId: customer.id } : {}) }, { silent: true })
+        .then((r: any) => { if (live) setPriceHints(r?.hints ?? {}); }).catch(() => { if (live) setPriceHints({}); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer?.id, prodKey]);
+  /** Áp giá sửa tay theo đơn vị đang chọn của dòng; null hoặc bằng giá bảng giá = bỏ sửa tay. */
+  const setLinePrice = (key: string, perUnit: number | null) => setLines((ls) => ls.map((l) => {
+    if (l.key !== key) return l;
+    const list = custPrices[l.product.id] ?? priceOf(l.product);
+    const base = perUnit == null ? null : Math.round((perUnit * 1000) / factor(l.product, l.unit));
+    const { priceOverride: _old, ...rest } = l;
+    return base == null || base === list ? rest : { ...rest, priceOverride: base };
+  }));
   const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
   const total = Math.max(0, subtotal - discount) + chargesTotal;
@@ -391,7 +420,7 @@ function Sell({ shift }: { shift: any }) {
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
-    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
+    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}), ...(l.priceOverride != null ? { unitPriceOverride: l.priceOverride } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(priceListId ? { priceListId } : {}),
     ...(discount ? { discount } : {}),
@@ -402,11 +431,11 @@ function Sell({ shift }: { shift: any }) {
     ...(sellers.data && sellerId != null && sellerId !== auth.user?.id && sellers.data.some((x) => x.id === sellerId) ? { sellerId } : {}),
     // A-09: ca đang bán và giá khách đã thấy — để đơn lập offline đồng bộ lại đúng ca / đúng giá
     shiftId: shift.id,
-    priceSnapshot: [...new Map(shown.map((l) => [l.product.id, { productId: l.product.id, unitPrice: priceOf(l.product) }])).values()].filter((x) => x.unitPrice > 0),
+    priceSnapshot: [...new Map(shown.map((l) => [l.product.id, { productId: l.product.id, unitPrice: (l.product.listPrice as number | undefined) ?? priceOf(l.product) }])).values()].filter((x) => x.unitPrice > 0),
   });
 
   // M4: khuyến mãi tự động hiện ngay trong giỏ (xem trước ở máy chủ, đơn thật tính lại khi thanh toán). Lỗi/mất mạng → không hiện, không chặn bán.
-  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount]), customer?.id ?? 0, promoPick ?? 0]);
+  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount, l.priceOverride ?? 0]), customer?.id ?? 0, promoPick ?? 0]);
   useEffect(() => {
     if (!lines.length) { setCartPromo(null); return; }
     let live = true;
@@ -438,7 +467,7 @@ function Sell({ shift }: { shift: any }) {
             return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;
           })()}
           {(() => {
-            const wl = lines.find((x) => x.key === weighKey);
+            const wl = shown.find((x) => x.key === weighKey);
             return wl ? <WeighDialog name={wl.product.name} unitPrice={unitPrice(wl.product, wl.unit)} initial={wl.qty} tareId={wl.tareId} tares={tare.data?.enabled ? tare.data.items : null} isOpen onApply={(g, t) => setLines((ls) => ls.map((x) => (x.key === wl.key ? { ...x, qty: g, tareId: t } : x)))} setOpen={(v) => { if (!v) setWeighKey(null); }} /> : null;
           })()}
       <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã sản phẩm"><Scanner onCode={onScan} continuous /><div className="hint" style={{ marginTop: 8 }}>Đã có {count} dòng trong giỏ.</div></Sheet>
@@ -473,7 +502,7 @@ function Sell({ shift }: { shift: any }) {
 
   if (!mobile) {
     const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
-    const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
+    const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
     const api: DeskApi = {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
       tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? shownTotal : cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
@@ -485,6 +514,7 @@ function Sell({ shift }: { shift: any }) {
       queueCount: queue.length, onSync: () => syncQueue(true),
       groups: groups.data ?? [], groupId, setGroupId,
       lines: shown, setLines, unitPrice, factor, priceOf, tare: tare.data ?? null, tareOf,
+      price: { canEdit: canEditPrice, hints: priceHints, onSet: setLinePrice },
       onEnterWeight: backToSearch, onDiscountPct: setDiscKey, onWeigh: setWeighKey, onClear: reset,
       note, onNote: setNote,
       customer, onPickCustomer: () => setPickCustomer(true), onNewCustomer: () => setQuickCust(true), onClearCustomer: () => setCustomer(null),
@@ -564,6 +594,7 @@ function Sell({ shift }: { shift: any }) {
             priceLists={pls && pls.items.length > 1 ? { items: pls.items, current: pls.current, value: priceListId } : null} onPriceList={setPriceListId}
             discount={discount} onDiscount={setDiscount} charges={charges} onAddCharge={() => setChargeSheet(true)} onRemoveCharge={(k) => setCharges((cs) => cs.filter((x) => x.key !== k))}
             subtotal={subtotal} promoRows={promoRows} total={shownTotal} promo={{ eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick }}
+            price={{ canEdit: canEditPrice, hints: priceHints, onSet: setLinePrice, factor: (l) => factor(l.product, l.unit) }}
             patchLine={(k, x) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...x } : l)))} removeLine={(k) => setLines((ls) => ls.filter((l) => l.key !== k))} onWeigh={setWeighKey}
             onBack={() => setView("products")} onClear={reset} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
         ) : (

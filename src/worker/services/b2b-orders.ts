@@ -47,6 +47,14 @@ export interface PricedLine {
   /** Chiết khấu (VND) đã trừ khỏi lineTotal; lineTotal = tiền hàng − discount. */
   discount: number;
   note: string | null;
+  /** Giá sửa tay (khác bảng giá / giá gợi ý): giá cũ (null = chưa có), có dưới vốn / biên lãi tối thiểu không — để ghi nhật ký. */
+  override?: { oldPrice: number | null; belowMargin: boolean };
+}
+
+/** Một dòng nhật ký cho mọi giá sửa tay của đơn (giá cũ → giá mới, mặt hàng; người sửa ghi ở audit_log.user_id). */
+export function priceOverrideAudit(c: Ctx, orderCode: string, items: PricedLine[]): D1PreparedStatement[] {
+  const ls = items.filter((i) => i.override).map((i) => ({ productId: i.productId, unit: i.unit, oldPrice: i.override!.oldPrice, newPrice: i.unitPrice, belowMargin: i.override!.belowMargin }));
+  return ls.length ? [auditStmt(c, { action: "b2b_order.price_override", entity: "b2b_order", entityId: orderCode, after: { lines: ls } })] : [];
 }
 
 /** Thuế suất hợp lệ của dòng đơn sỉ (bp). -1 = Không chịu thuế (KCT). */
@@ -83,9 +91,13 @@ export async function priceLines(
   lines: LineIn[],
   quoteLines?: { product_id: number; unit_price: number }[],
   forceListId?: number | null,
+  /** Sửa đơn: giá đang lưu của dòng cũ (mặt hàng → giá/đơn vị chính). Gửi lại đúng giá đó không tính là sửa giá mới. */
+  keepPrices?: Map<number, number>,
 ): Promise<PricedLine[]> {
   const db = c.env.DB;
   const role = c.get("user").role;
+  const canEdit = can(role, "sales.price_edit");
+  const canApprove = can(role, "b2b.approve");
   // Đổi tay bảng giá cho đơn: chỉ chủ (prices.setup)
   if (forceListId && !can(role, "prices.setup")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
   const out: PricedLine[] = [];
@@ -103,9 +115,19 @@ export async function priceLines(
     .all<{ product_id: number; unit: string; factor_milli: number }>();
   const umap = new Map(units.map((u) => [`${u.product_id}|${u.unit}`, u.factor_milli]));
   const prices = quoteLines ? new Map<number, ResolvedPrice>() : await resolvePricesFor(db, { productIds: ids, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
-  // giá gợi ý chỉ cần cho dòng chưa có giá, có gửi giá, người không có quyền duyệt
-  const needSug = quoteLines || can(role, "b2b.approve") ? [] : lines.filter((l) => l.unitPrice != null && !prices.has(l.productId)).map((l) => l.productId);
+  // giá gợi ý từ giá nhập: cho dòng chưa có giá bảng mà có gửi giá (đúng giá gợi ý = không phải sửa giá tay)
+  const needSug = quoteLines ? [] : lines.filter((l) => l.unitPrice != null && !prices.has(l.productId)).map((l) => l.productId);
   const sugs = needSug.length ? await suggestFromCostMany(db, needSug) : new Map<number, CostSuggestion>();
+  // Sửa giá tay (khác bảng giá / khác giá gợi ý): cần sales.price_edit; thấp hơn giá vốn hoặc dưới biên lãi tối thiểu cần thêm b2b.approve
+  const isManual = (l: LineIn) => {
+    if (quoteLines || l.unitPrice == null) return false;
+    if (keepPrices?.get(l.productId) === l.unitPrice) return false;
+    const r = prices.get(l.productId);
+    return r ? l.unitPrice !== r.unitPrice : sugs.get(l.productId)?.suggested !== l.unitPrice;
+  };
+  const manualIds = [...new Set(lines.filter(isManual).map((l) => l.productId))];
+  const costs = manualIds.length ? await costMaps(db, manualIds) : null;
+  const minMarginBp = manualIds.length ? await getSettingInt(db, "prices.min_margin_bp", 800) : 0;
   for (const l of lines) {
     const p = pmap.get(l.productId);
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
@@ -116,21 +138,39 @@ export async function priceLines(
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng phải lớn hơn 0");
     let unitPrice: number;
     let priceListId: number | null = null;
+    let override: PricedLine["override"];
     if (quoteLines) {
       const ql = quoteLines.find((x) => x.product_id === l.productId);
       if (!ql) throw new AppError(422, "line_not_in_quote", "Mặt hàng không nằm trong báo giá", { productId: l.productId });
       unitPrice = ql.unit_price;
     } else {
       const r = prices.get(l.productId) ?? null;
-      if (!r) {
-        // Chưa có giá bán sỉ: nhận giá nhập tay của người có quyền duyệt, hoặc đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên
-        if (l.unitPrice == null) throw noPriceError(l.productId);
-        if (!can(role, "b2b.approve") && sugs.get(l.productId)?.suggested !== l.unitPrice) throw noPriceError(l.productId);
-      }
+      // Chưa có giá bán sỉ: nhận đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên, hoặc giá nhập tay (sales.price_edit)
+      if (!r && l.unitPrice == null) throw noPriceError(l.productId);
       priceListId = r?.priceListId ?? null;
       unitPrice = l.unitPrice ?? r!.unitPrice;
-      if (r && l.unitPrice != null && l.unitPrice !== r.unitPrice && !can(role, "b2b.approve"))
-        throw forbidden("price_override_forbidden", "Đổi giá khác bảng giá cần quyền duyệt");
+      if (isManual(l)) {
+        if (!canEdit) {
+          if (!r) throw noPriceError(l.productId);
+          throw new AppError(403, "price_override_forbidden", "Sửa giá bán cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)", { productId: l.productId });
+        }
+        const cost = costs!.avg.get(l.productId) ?? costs!.last.get(l.productId) ?? null;
+        // dưới vốn luôn chặn; dưới vốn + biên lãi tối thiểu chặn khi tham số > 0 (như Cài đặt → Biên lãi tối thiểu khi đổi giá)
+        const floor = cost == null ? null : Math.ceil((cost * (10000 + minMarginBp)) / 10000);
+        const below = cost != null && (unitPrice < cost || (minMarginBp > 0 && unitPrice < floor!));
+        if (below && !canApprove) {
+          const showCost = can(role, "prices.view_cost");
+          throw new AppError(
+            403,
+            "price_below_margin",
+            showCost
+              ? `Giá ${unitPrice.toLocaleString("vi-VN")} thấp hơn ${unitPrice < cost! ? "giá vốn" : "giá vốn + biên lãi tối thiểu"} (tối thiểu ${floor!.toLocaleString("vi-VN")}) — cần người có quyền duyệt đơn sỉ`
+              : "Giá nhập tay thấp hơn mức tối thiểu cho phép — cần người có quyền duyệt đơn sỉ",
+            { productId: l.productId, ...(showCost ? { cost, minPrice: floor } : {}) },
+          );
+        }
+        override = { oldPrice: r?.unitPrice ?? sugs.get(l.productId)?.suggested ?? null, belowMargin: below };
+      }
     }
     const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
     if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10% hoặc KCT)", { productId: l.productId });
@@ -138,7 +178,7 @@ export async function priceLines(
     if (l.discountBp != null && (!Number.isInteger(l.discountBp) || l.discountBp < 0 || l.discountBp > 10000)) throw new AppError(422, "invalid_discount", "Chiết khấu không hợp lệ (0–100%)");
     const discount = l.discountBp ? Math.round((gross * l.discountBp) / 10000) : 0;
     const lineTotal = gross - discount;
-    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal, priceListId, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp), discount, note: l.note?.trim() || null });
+    out.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice, lineTotal, priceListId, vatRateBp, vatAmount: vatAmountOf(lineTotal, vatRateBp), discount, note: l.note?.trim() || null, ...(override ? { override } : {}) });
   }
   return out;
 }
@@ -311,6 +351,7 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
     status: input.draft ? "draft" : "new", deliveryWindow: input.deliveryWindow, receiverName: input.receiverName, receiverPhone: input.receiverPhone, discountReason: input.discountReason,
   });
   if (input.quoteId) stmts.push(db.prepare(`UPDATE quotes SET status='accepted' WHERE id = ? AND status IN ('draft','sent')`).bind(input.quoteId));
+  stmts.push(...priceOverrideAudit(c, code, items));
   stmts.push(auditStmt(c, { action: "b2b_order.create", entity: "b2b_order", entityId: code, after: { customerId: input.customerId, subtotal, total, lines: items.length, priceListId: input.priceListId ?? null, quoteId: input.quoteId ?? null, draft: !!input.draft, discount: items.reduce((s, i) => s + i.discount, 0) } }));
   // Nhập hàng loạt: nhớ tên riêng theo khách + gom tên chưa nhận ra, cùng batch (cùng commit / cùng rollback) và có audit
   const remember = (input.aliasesToRemember ?? []).filter((a) => items.some((i) => i.productId === a.productId));

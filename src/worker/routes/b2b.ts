@@ -20,7 +20,7 @@ import { assertStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
   assertDeliveryWindow, assertDiscountAllowed, spreadOrderDiscount,
-  cancelOrderStmts, confirmOrderFlow, createB2bOrder, serviceIdSet, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
+  cancelOrderStmts, confirmOrderFlow, createB2bOrder, serviceIdSet, loadCustomerForOrder, loadOrderDetail, orderLineInsert, orderTotals, priceLines, priceOverrideAudit, vatAmountOf, storeIdOf, isCheckFail, DATE_RE, type LineIn,
 } from "../services/b2b-orders";
 import { mergeOrders } from "../services/b2b-merge";
 import { orderSearchSql } from "./b2b-extra";
@@ -199,8 +199,12 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   if (b.orderDiscount != null && !b.lines) throw new AppError(422, "lines_required", "Đổi chiết khấu đơn phải gửi kèm dòng hàng");
   if (b.lines) {
     const ql = o.quote_id ? (await db.prepare(`SELECT product_id, unit_price FROM quote_lines WHERE quote_id = ?`).bind(o.quote_id).all<any>()).results : undefined;
-    const items = spreadOrderDiscount(await priceLines(c, cust, b.lines as LineIn[], ql, b.priceListId), b.orderDiscount ?? 0);
+    // giá đang lưu của đơn: gửi lại đúng giá đó (sửa số lượng, ghi chú…) không tính là sửa giá mới
+    const { results: oldLines } = await db.prepare(`SELECT product_id, unit_price FROM order_lines WHERE order_id = ?`).bind(oid).all<{ product_id: number; unit_price: number }>();
+    const keep = new Map(oldLines.map((x) => [x.product_id, x.unit_price]));
+    const items = spreadOrderDiscount(await priceLines(c, cust, b.lines as LineIn[], ql, b.priceListId, keep), b.orderDiscount ?? 0);
     await assertDiscountAllowed(c, items, b.discountReason ?? o.discount_reason);
+    stmts.push(...priceOverrideAudit(c, o.code, items));
     ({ total, subtotal } = orderTotals(items));
     newDiscount = items.reduce((s, i) => s + i.discount, 0);
     // nhả giữ cũ, bỏ dòng cũ (lịch sử nằm ở audit), thêm dòng mới; đơn quay về `new` để kiểm hạn mức + giữ lại

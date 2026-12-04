@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
+import { ROLE_PERMS } from "../src/worker/lib/rbac";
 import { addDays } from "../src/worker/services/debt";
 import { vnDate } from "../src/worker/lib/time";
 
@@ -48,9 +49,8 @@ describe("POST /b2b/orders/batch", () => {
   it("một lô 3 chi nhánh → 3 đơn sỉ cùng import_batch_id, giá tính ở server, giữ hàng FEFO", async () => {
     const c = await chain("Chuỗi A", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"]);
     const before = await lotRes(910);
-    // client cố gửi giá riêng: bị bỏ qua (schema không nhận unitPrice)
+    // giá do server tính từ bảng giá (giá sửa tay: xem test "sales.price_edit" bên dưới)
     const b = body(c);
-    (b.orders[0].lines[0] as any).unitPrice = 1;
     const r = await post(b);
     expect(r.status).toBe(201);
     expect(r.body.batchId).toMatch(/^LO-\d{8}-\d{4}$/);
@@ -243,11 +243,25 @@ describe("lô từ màn tạo đơn sỉ (nhiều tab chi nhánh): thuế, chi�
     expect(await count()).toBe(0);
   });
 
-  it("client vẫn không đưa được giá vào lô (unitPrice bị bỏ)", async () => {
-    const c = await chain("Chuỗi M3", ["Xã Đàn", "Láng Hạ"]);
-    const r = await post(body(c, { orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 1, unitPrice: 1 }] }] }), "owner");
+  it("người không có quyền sửa giá: giá client bị bỏ (đúng giá bảng giá)", async () => {
+    const perms = ROLE_PERMS.accountant as Set<string>;
+    perms.add("b2b.write"); // vai trò có b2b.write nhưng không có sales.price_edit
+    try {
+      const c = await chain("Chuỗi M3", ["Xã Đàn", "Láng Hạ"]);
+      const r = await post(body(c, { orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 1, unitPrice: 1 }] }] }), "accountant");
+      expect(r.status).toBe(201);
+      expect(r.body.total).toBe(50_000); // đúng giá bảng giá, không phải 1
+    } finally { perms.delete("b2b.write"); }
+  });
+
+  it("chủ (sales.price_edit): giá sửa tay được giữ trong lô và ghi nhật ký", async () => {
+    const c = await chain("Chuỗi M3b", ["Xã Đàn", "Láng Hạ"]);
+    const r = await post(body(c, { orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 1, unitPrice: 45_000 }] }] }), "owner");
     expect(r.status).toBe(201);
-    expect(r.body.total).toBe(50_000); // đúng giá bảng giá, không phải 1
+    expect(r.body.total).toBe(45_000);
+    const code = r.body.orders[0].code ?? (await db().prepare(`SELECT code FROM orders WHERE id = ?`).bind(r.body.orders[0].id).first<{ code: string }>())!.code;
+    const a = await db().prepare(`SELECT after_json FROM audit_log WHERE action = 'b2b_order.price_override' AND entity_id = ?`).bind(code).first<{ after_json: string }>();
+    expect(JSON.parse(a!.after_json).lines).toEqual([{ productId: 910, unit: "kg", oldPrice: 50_000, newPrice: 45_000, belowMargin: false }]);
   });
 });
 
@@ -298,7 +312,7 @@ describe("danh sách / chi tiết / huỷ lô", () => {
 });
 
 describe("lô: hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)", () => {
-  it("không gửi giá → 422 no_price nói rõ chi nhánh, không tạo đơn nào; gửi đúng giá gợi ý → lưu giá đó; hàng có bảng giá vẫn bỏ giá client", async () => {
+  it("không gửi giá → 422 no_price nói rõ chi nhánh, không tạo đơn nào; gửi đúng giá gợi ý → lưu giá đó", async () => {
     const now = new Date().toISOString();
     const soon = new Date(Date.now() + 10 * 86400_000).toISOString();
     await db().batch([
@@ -318,7 +332,6 @@ describe("lô: hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)",
     expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ?`).bind(c.id).first<{ n: number }>())!.n).toBe(0);
     const du = body(c);
     du.orders[1].lines.push({ productId: 913, unit: "kg", qty: 2, unitPrice: price } as any);
-    (du.orders[0].lines[0] as any).unitPrice = 1; // hàng đã có bảng giá: giá client bị bỏ
     const r2 = await post(du);
     expect(r2.status).toBe(201);
     const lh = r2.body.orders.find((o: any) => o.addressId === c.addr["Láng Hạ"]);

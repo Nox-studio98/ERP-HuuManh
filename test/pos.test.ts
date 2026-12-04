@@ -94,7 +94,8 @@ describe("POS checkout", () => {
   });
 
   it("requires approval for below-cost sale by cashier, then succeeds with approvalId", async () => {
-    const payload = { clientUuid: "uuid-B-0001", lines: [line(2, 1, { unitPriceOverride: 100000 })], payments: [{ method: "cash", amount: 100000 }] };
+    // thu ngân không sửa được giá (sales.price_edit) → bán dưới vốn bằng giảm giá dòng
+    const payload = { clientUuid: "uuid-B-0001", lines: [line(2, 1, { discount: 100000 })], payments: [{ method: "cash", amount: 100000 }] };
     const r = await api("cashier", "POST", "/api/v1/pos/orders", payload);
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("approval_required");

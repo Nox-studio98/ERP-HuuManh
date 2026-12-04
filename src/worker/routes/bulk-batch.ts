@@ -98,8 +98,8 @@ const batchSchema = z.object({
   clientUuid: z.string().min(8).max(40),
   orders: z.array(z.object({
     addressId: z.number().int().positive(),
-    // Màn tạo đơn sỉ (Lưu tất cả các tab chi nhánh) gửi thêm thuế / chiết khấu / ghi chú. Giá luôn do server tính từ bảng giá;
-    // unitPrice chỉ được dùng cho hàng CHƯA có giá bán sỉ (giá gợi ý từ giá nhập), cùng luật quyền như đơn lẻ.
+    // Màn tạo đơn sỉ (Lưu tất cả các tab chi nhánh) gửi thêm thuế / chiết khấu / ghi chú. Giá do server tính từ bảng giá;
+    // unitPrice: giá gợi ý từ giá nhập (hàng CHƯA có giá bán sỉ) hoặc giá sửa tay của người có sales.price_edit, cùng luật như đơn lẻ.
     lines: z.array(z.object({
       productId: z.number().int().positive(), unit: z.string().min(1).max(20), qty: z.number().positive().max(1_000_000),
       vatRateBp: z.number().int().nullable().optional(), discountBp: z.number().int().min(0).max(10000).optional(), note: z.string().trim().max(200).nullish(),

@@ -263,3 +263,11 @@ Body: `{clientUuid, reason (3–300, bắt buộc), lines:[{productId, unit, qty
 - **Chặn (409):** `not_correctable` (không phải đơn POS bán đã hoàn tất, đơn giao hàng, đã có phiếu trả/đã được sửa, dữ liệu tiền không khớp), `credit_order_no_correct` (đơn ghi nợ → dùng Trả hàng), `promo_order_no_correct` (đơn có khuyến mãi/voucher/điểm đổi), `preorder_no_correct` (đơn đặt trước có cọc). 423 `period_locked` nếu kỳ của đơn cũ hoặc kỳ hiện tại đã khoá. Đơn mới có thể được sửa tiếp (chuỗi sửa); một đơn chỉ được sửa một lần (chỉ mục duy nhất + `onceStmt('order.correct')`).
 - **Duyệt:** ngưỡng như Trả hàng (`approval.pos_return_vnd`, đơn ca khác đã chốt) cho vai trò không có `approvals.decide` — phiếu `order.correct` gắn băm nội dung, dùng một lần. Quản lý/chủ (có `approvals.decide`) tự làm, vẫn bắt buộc lý do.
 - `GET /orders/:id` thêm `corrected_from_order_id` và `correction: {role:'replacement'|'replaced', linkedId, linkedCode} | null` (đơn mới ↔ đơn cũ); `GET /orders` mỗi dòng có `corrected_from_order_id`.
+
+
+## Sửa giá bán tay (quyền `sales.price_edit`, 12/2026)
+
+- Quyền mới `sales.price_edit` ("Sửa giá bán"): mặc định chủ + quản lý (khai báo trong code, `src/worker/lib/rbac.ts`; không có migration).
+- `POST /pos/orders`: `lines[].unitPriceOverride` khác giá bảng giá mà thiếu quyền → 403 `price_edit_forbidden`. Giá thấp hơn bảng giá vẫn tính là giảm giá (ngưỡng `approval.discount_pct_bp`, dưới vốn cần duyệt / tự duyệt ghi lý do). Mỗi đơn có sửa giá ghi audit `order.price_override` (giá cũ → giá mới, mặt hàng).
+- Đơn sỉ (`POST/PUT /b2b/orders`, `POST /b2b/orders/batch`): `lines[].unitPrice` khác bảng giá sỉ / giá gợi ý cần `sales.price_edit` (403 `price_override_forbidden`); dưới giá vốn hoặc dưới vốn × (1 + `prices.min_margin_bp`) cần thêm `b2b.approve` (403 `price_below_margin`, chi tiết giá vốn chỉ trả cho người có `prices.view_cost`). Sửa đơn: gửi lại đúng giá đang lưu không tính là sửa giá. Audit `b2b_order.price_override`. Lô nhiều chi nhánh giữ giá sửa tay của người có quyền (người không có quyền: giá client bị bỏ như cũ).
+- `POST /prices/quote-batch` thêm `hints: true` → `hints[productId] = { lastPrice?, lastDate?, costSuggested? }` (giá lần trước của khách mọi kênh; `costSuggested` chỉ khi có `prices.view_cost`).
