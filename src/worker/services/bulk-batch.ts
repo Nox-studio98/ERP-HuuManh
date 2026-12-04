@@ -1,6 +1,7 @@
 import type { Ctx } from "./b2b-orders";
-import { assertDeliveryWindow, assertDiscountAllowed, cancelOrderStmts, confirmOrderFlow, DATE_RE, spreadOrderDiscount, loadCustomerForOrder, orderInsertStmts, orderTotals, priceLines, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
+import { assertDeliveryWindow, assertDiscountAllowed, cancelOrderStmts, confirmOrderFlow, DATE_RE, spreadOrderDiscount, loadCustomerForOrder, orderInsertStmts, orderTotals, priceLines, priceOverrideAudit, storeIdOf, type LineIn, type PricedLine } from "./b2b-orders";
 import { AppError, conflict, notFound } from "../lib/errors";
+import { can } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
 import { vnDate } from "../lib/time";
@@ -75,13 +76,14 @@ function mergeLines(lines: BatchOrderIn["lines"]): LineIn[] {
 }
 
 /**
- * Lô luôn lấy giá từ bảng giá: giá client gửi bị BỎ khi hàng đã có giá bán sỉ cho khách này.
- * Chỉ giữ khi hàng chưa có giá (no_price) — khi đó priceLines áp cùng luật như đơn lẻ: đúng giá gợi ý từ giá nhập
- * cho mọi nhân viên, giá khác cần quyền b2b.approve.
+ * Người không có quyền sửa giá bán: giá client gửi bị BỎ khi hàng đã có giá bán sỉ cho khách này, chỉ giữ khi hàng chưa có giá
+ * (no_price) — khi đó priceLines áp cùng luật như đơn lẻ: đúng giá gợi ý từ giá nhập. Người có sales.price_edit: giữ giá sửa tay
+ * (priceLines kiểm giá vốn / biên lãi tối thiểu, dưới mức cần b2b.approve).
  */
-async function keepPriceOnlyIfNoList(db: D1Database, customer: { id: number; customer_group_id: number | null }, lines: LineIn[]): Promise<LineIn[]> {
+async function keepPriceOnlyIfNoList(db: D1Database, customer: { id: number; customer_group_id: number | null }, lines: LineIn[], canEditPrice: boolean): Promise<LineIn[]> {
   const withPrice = lines.filter((l) => l.unitPrice != null).map((l) => l.productId);
-  if (!withPrice.length) return lines;
+  // người có quyền sửa giá bán (sales.price_edit): giữ giá sửa tay, priceLines kiểm quyền + giá vốn / biên lãi như đơn lẻ
+  if (!withPrice.length || canEditPrice) return lines;
   const has = await resolvePricesFor(db, { productIds: withPrice, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
   return lines.map((l) => {
     if (l.unitPrice == null || !has.has(l.productId)) return l;
@@ -151,13 +153,13 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
       });
   }
 
-  // giá + quy đổi tính ở server như đơn sỉ thường (priceLines); không nhận giá từ client
+  // giá + quy đổi tính ở server như đơn sỉ thường (priceLines); giá client chỉ nhận theo luật sửa giá (keepPriceOnlyIfNoList)
   // Một đơn lỗi (giá, chiết khấu, khung giờ…) làm hỏng cả lô, nhưng lỗi nói rõ chi nhánh nào để màn tạo đơn nhảy đúng tab.
   const priced: { addressId: number; items: PricedLine[]; total: number; subtotal: number; note?: string; deliveryWindow?: string; discountReason?: string }[] = [];
   for (const o of orders) {
     try {
       await assertDeliveryWindow(db, o.deliveryWindow);
-      const items = spreadOrderDiscount(await priceLines(c, customer, await keepPriceOnlyIfNoList(db, customer, mergeLines(o.lines))), o.orderDiscount ?? 0);
+      const items = spreadOrderDiscount(await priceLines(c, customer, await keepPriceOnlyIfNoList(db, customer, mergeLines(o.lines), can(user.role, "sales.price_edit"))), o.orderDiscount ?? 0);
       await assertDiscountAllowed(c, items, o.discountReason);
       const t = orderTotals(items);
       priced.push({ addressId: o.addressId, items, total: t.total, subtotal: t.subtotal, note: o.note, deliveryWindow: o.deliveryWindow, discountReason: o.discountReason });
@@ -203,6 +205,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
         addressId: o.addressId, deliveryDate: input.deliveryDate, importBatchId: batchId, items: o.items,
         note: o.note, deliveryWindow: o.deliveryWindow, discountReason: o.discountReason,
       }),
+      ...priceOverrideAudit(c, o.code, o.items),
     );
   const remember = input.columnsToRemember ?? [];
   for (const r of remember) {

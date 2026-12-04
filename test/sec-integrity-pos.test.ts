@@ -120,13 +120,13 @@ describe("cost leak and approval binding", () => {
 
   it("an approval is bound to the exact cart, not just the clientUuid", async () => {
     const clientUuid = uuid("appr");
-    const cart = { clientUuid, lines: [line(2, 1, { unitPriceOverride: 100000 })], payments: [{ method: "cash", amount: 100000 }] };
+    const cart = { clientUuid, lines: [line(2, 1, { discount: 100000 })], payments: [{ method: "cash", amount: 100000 }] };
     const r = await api("cashier", "POST", `${V}/pos/orders`, cart);
     expect(r.status).toBe(409);
     const approvalId = r.body.error.details.approvalId;
     expect((await api("manager", "POST", `${V}/approvals/${approvalId}/decide`, { decision: "approved" })).status).toBe(200);
     // đổi giỏ (tăng SL lên 3 ở cùng giá dưới vốn) với cùng clientUuid + approvalId → bị từ chối
-    const swapped = await api("cashier", "POST", `${V}/pos/orders`, { ...cart, lines: [line(2, 3, { unitPriceOverride: 100000 })], payments: [{ method: "cash", amount: 300000 }], approvalId });
+    const swapped = await api("cashier", "POST", `${V}/pos/orders`, { ...cart, lines: [line(2, 3, { discount: 300000 })], payments: [{ method: "cash", amount: 300000 }], approvalId });
     expect(swapped.status).toBe(409);
     expect(swapped.body.error.code).toBe("approval_invalid");
     // đúng giỏ đã duyệt thì qua

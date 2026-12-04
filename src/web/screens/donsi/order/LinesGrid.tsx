@@ -1,6 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
 import { Text } from "@astryxdesign/core/Text";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -12,11 +11,16 @@ import { gridPrice, VAT_OPTIONS } from "../../b2b/OrderLines";
 import { q3 } from "../../b2b/kit";
 import { focusNextField } from "../../../components/ui";
 import { lineNet, shortMilli, type FLine } from "./model";
+import PriceCell from "./PriceCell";
 
 export const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
 
 type Last = { unitPrice: number; date: string } | undefined;
-type Props = { lines: FLine[]; last: Record<string, Last>; nho: boolean; onSet: (i: number, p: Partial<FLine>) => void; onRemove: (i: number) => void };
+type Props = {
+  lines: FLine[]; last: Record<string, Last>; nho: boolean; onSet: (i: number, p: Partial<FLine>) => void; onRemove: (i: number) => void;
+  /** sales.price_edit: sửa giá tay ở ô đơn giá; prices.view_cost: hiện giá nhập trong khung gợi ý. */
+  canEditPrice?: boolean; canCost?: boolean;
+};
 
 /** Dòng thông tin dưới tên hàng: tồn, giá lần trước, cảnh báo thiếu tồn / cần xem. Trả về chuỗi + có cảnh báo không. */
 function meta(l: FLine, last: Last) {
@@ -54,10 +58,10 @@ export function enterXuong(e: KeyboardEvent<HTMLInputElement>) {
   focusNextField(e.currentTarget, o, () => document.querySelector<HTMLInputElement>("input[aria-label='Tìm hàng']")?.focus());
 }
 
-export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) {
+export default function LinesGrid({ lines, last, nho, onSet, onRemove, canEditPrice = false, canCost = false }: Props) {
   if (!lines.length) return <p className="ds-empty">Chưa có hàng. Gõ mã hoặc tên hàng ở ô tìm phía trên (F2), hoặc bấm “Khách hay đặt”.</p>;
 
-  if (nho) return <LineCards lines={lines} last={last} onSet={onSet} onRemove={onRemove} />;
+  if (nho) return <LineCards lines={lines} last={last} onSet={onSet} onRemove={onRemove} canEditPrice={canEditPrice} canCost={canCost} />;
 
   return (
     <div className="ds-lines" role="table" aria-label="Các dòng hàng">
@@ -80,7 +84,7 @@ export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) 
                   <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={72} /></span>
                   {unitCtl(l, onSet, i)}
                 </span>
-                <span className="ds-price r">{n3(gridPrice(l))}{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</span>
+                <span className="ds-price r"><PriceCell line={l} lastPrice={last[String(l.product.id)]?.unitPrice} canEdit={canEditPrice} canCost={canCost} onPrice={(n) => onSet(i, { unitPrice: n })} /></span>
                 <span className="r"><NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => onSet(i, { disc: Math.round((v || 0) * 100) })} placeholder="—" width={64} /></span>
                 <span className="c"><Selector label="Thuế" isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => onSet(i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={80} /></span>
                 <b className="ds-amt r">{n3(lineNet(l))}</b>
@@ -101,7 +105,7 @@ export default function LinesGrid({ lines, last, nho, onSet, onRemove }: Props) 
  * Điện thoại (DonSiMobile.dc.html): mỗi dòng một thẻ — tên + thành tiền; ô số lượng + "kg × giá · VAT";
  * dòng phụ ghi chú / CK / tồn, cảnh báo thiếu tồn màu cam. Nút ⋯ mở phần sửa CK, thuế, ghi chú, xoá dòng.
  */
-function LineCards({ lines, last, onSet, onRemove }: Omit<Props, "nho">) {
+function LineCards({ lines, last, onSet, onRemove, canEditPrice = false, canCost = false }: Omit<Props, "nho">) {
   const [mo, setMo] = useState<Record<string, boolean>>({});
   return (
     <ul className="ds-cards" aria-label="Các dòng hàng">
@@ -117,7 +121,9 @@ function LineCards({ lines, last, onSet, onRemove }: Omit<Props, "nho">) {
             <div className="ds-card-qty">
               <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
               {multiUnit ? unitCtl(l, onSet, i) : null}
-              <span className="calc">{multiUnit ? "" : unitLabel(l.unit) + " "}× {n3(gridPrice(l))}{vat ? ` · VAT ${vat}` : ""}{l.source === "suggested" ? " · giá gợi ý" : ""}</span>
+              <span className="calc x">{multiUnit ? "" : unitLabel(l.unit) + " "}×</span>
+              <PriceCell nho line={l} lastPrice={last[String(l.product.id)]?.unitPrice} canEdit={canEditPrice} canCost={canCost} onPrice={(n) => onSet(i, { unitPrice: n })} />
+              <span className="calc">{vat ? `VAT ${vat}` : ""}</span>
               <IconButton label={open ? `Đóng sửa dòng ${l.product.name}` : `Sửa dòng ${l.product.name}`} variant="ghost" icon={<MoreHorizontal size={18} />} onClick={() => setMo((x) => ({ ...x, [l.key]: !open }))} />
             </div>
             {phu ? <span className="ds-card-sub">{phu}</span> : null}

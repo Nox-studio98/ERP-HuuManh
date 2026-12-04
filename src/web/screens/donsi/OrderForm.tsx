@@ -223,6 +223,9 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const setLineByKey = useCallback((key: string, p: Partial<FLine>) => setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: x.lines.map((l) => (l.key === key ? { ...l, ...p } : l)) } : x))), [cur]);
   const onQty = useCallback((key: string, qty: number) => setLineByKey(key, { qty }), [setLineByKey]);
   const onUnit = useCallback((key: string, unit: string) => setLineByKey(key, { unit }), [setLineByKey]);
+  const onPrice = useCallback((key: string, unitPrice: number) => setLineByKey(key, { unitPrice }), [setLineByKey]);
+  // Sửa giá tay ở ô đơn giá: chủ + quản lý (sales.price_edit); giá nhập trong khung gợi ý chỉ cho người xem giá vốn
+  const canEditPrice = can("sales.price_edit"), canCost = can("prices.view_cost");
   /** Đổi cách nhập. Sang "tìm từng món": bỏ các dòng bảng chưa nhập số lượng. Sang "bảng": trộn lại bảng hàng của khách. */
   const doiCach = (m: Mode) => {
     if (m === modeOf(t)) return;
@@ -280,7 +283,8 @@ export default function OrderForm({ editId }: { editId?: number }) {
         orders: tabs.map((x) => ({
           addressId: Number(x.addressId),
           // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
-          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+          // giá gợi ý từ giá nhập, hoặc giá sửa tay (máy chủ chỉ giữ giá sửa tay của người có sales.price_edit)
+          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
           ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
           ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
         })),
@@ -448,8 +452,8 @@ export default function OrderForm({ editId }: { editId?: number }) {
         </div>
       ) : null}
       {bang
-        ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} onQty={onQty} onUnit={onUnit} />
-        : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} />}
+        ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />
+        : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} canEditPrice={canEditPrice} canCost={canCost} />}
       <span className="ds-spacer" />
       <div className="ds-foot">
         <NumberInput label="Chiết khấu cả đơn (₫)" value={t.discount || undefined} min={0} step={1000} onChange={(v: number) => set({ discount: Math.round(v || 0) })} width={170} />

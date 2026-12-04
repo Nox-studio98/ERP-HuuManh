@@ -1,15 +1,14 @@
 import { memo, useMemo } from "react";
 import { Text } from "@astryxdesign/core/Text";
-import { Badge } from "@astryxdesign/core/Badge";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { fmtDay, unitLabel } from "../../../format";
-import { gridPrice } from "../../b2b/OrderLines";
 import { q3 } from "../../b2b/kit";
 import { enterXuong, n3 } from "./LinesGrid";
 import { lineNet, shortMilli, type FLine } from "./model";
+import PriceCell from "./PriceCell";
 
 /** Thông tin phụ của dòng bảng (từ GET /b2b/customers/:id/order-sheet). */
 export type SheetMeta = { rank: number | null; orders: number; lastPrice: number | null; lastDate: string | null; lastUnit: string | null };
@@ -21,12 +20,13 @@ type RowProps = {
   line: FLine; no: number; nho: boolean;
   rank: number | null; lastPrice: number | null; lastDate: string | null;
   onQty: (key: string, qty: number) => void; onUnit: (key: string, unit: string) => void;
+  canEditPrice: boolean; canCost: boolean; onPrice: (key: string, unitPrice: number) => void;
 };
 
 /**
  * Một dòng của bảng nhập. memo + handler ổn định (nhận `key` dòng) → gõ số lượng chỉ vẽ lại đúng dòng đó, không vẽ lại cả bảng.
  */
-const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, lastDate, onQty, onUnit }: RowProps) {
+const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, lastDate, onQty, onUnit, canEditPrice, canCost, onPrice }: RowProps) {
   const has = l.qty > 0;
   const multiUnit = (l.product.units?.length ?? 0) > 0;
   const sh = shortMilli(l);
@@ -35,7 +35,6 @@ const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, las
   if (lastPrice != null) bits.push(`lần trước ${n3(lastPrice)}${lastDate ? ` (${fmtDay(lastDate).slice(0, 5)})` : ""}`);
   if (l.product.kind !== "service" && l.product.availableMilli != null) bits.push(`tồn ${q3(l.product.availableMilli / 1000)} ${unitLabel(l.product.baseUnit)}`);
   if (sh > 0) bits.push(`thiếu ${q3(sh / 1000)} — chờ hàng về`);
-  const price = gridPrice(l);
   const qty = (
     <span data-ds-qty data-ds-key={l.key}>
       <NumberInput label="Số lượng" isLabelHidden size={nho ? "md" : "sm"} value={l.qty || undefined} min={0} step={0.5} placeholder="0"
@@ -45,7 +44,7 @@ const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, las
   const unit = multiUnit
     ? <Selector label={`Đơn vị ${l.product.name}`} isLabelHidden size="sm" value={l.unit} onChange={(v) => onUnit(l.key, v)} options={[l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)].filter((u, i, a) => a.indexOf(u) === i).map((u) => ({ value: u, label: unitLabel(u) }))} width={76} />
     : <Text type="supporting" size="sm">{unitLabel(l.unit)}</Text>;
-  const priceEl = price ? <>{n3(price)}{l.source === "suggested" ? <Badge variant="warning" label="Gợi ý" /> : null}</> : <span className="ds-sheet-noprice">Chưa có giá</span>;
+  const priceEl = <PriceCell line={l} lastPrice={lastPrice} canEdit={canEditPrice} canCost={canCost} nho={nho} onPrice={(n) => onPrice(l.key, n)} />;
   if (nho)
     return (
       <li className={"ds-srow" + (has ? " has" : "")}>
@@ -73,13 +72,15 @@ type Props = {
   lines: FLine[]; meta: Map<number, SheetMeta>; nho: boolean; loading: boolean;
   filter: string; onFilter: (v: string) => void; onlyEntered: boolean; onOnlyEntered: (v: boolean) => void;
   onQty: (key: string, qty: number) => void; onUnit: (key: string, unit: string) => void;
+  /** sales.price_edit / prices.view_cost; onPrice: handler ổn định theo khoá dòng (0 = theo bảng giá sỉ). */
+  canEditPrice?: boolean; canCost?: boolean; onPrice: (key: string, unitPrice: number) => void;
 };
 
 /**
  * "Nhập theo bảng": mọi mặt hàng khách hay đặt + hàng trong bảng giá của khách, giá điền sẵn — chỉ gõ số lượng, Enter xuống dòng.
  * Dòng số lượng 0 tự bỏ khi lưu. Lọc tên tại chỗ (không gọi máy chủ), "Chỉ hiện dòng đã nhập" để rà lại trước khi lưu.
  */
-export default function SheetGrid({ lines, meta, nho, loading, filter, onFilter, onlyEntered, onOnlyEntered, onQty, onUnit }: Props) {
+export default function SheetGrid({ lines, meta, nho, loading, filter, onFilter, onlyEntered, onOnlyEntered, onQty, onUnit, canEditPrice = false, canCost = false, onPrice }: Props) {
   const entered = useMemo(() => lines.filter((l) => l.qty > 0).length, [lines]);
   const shown = useMemo(() => {
     const f = fold(filter.trim());
@@ -104,13 +105,13 @@ export default function SheetGrid({ lines, meta, nho, loading, filter, onFilter,
       {tools}
       {empty ?? (nho ? (
         <ul className="ds-scards" aria-label="Bảng hàng của khách">
-          {shown.map((l, i) => { const m = meta.get(l.product.id); return <SheetRow key={l.key} line={l} no={i + 1} nho rank={m?.rank ?? null} lastPrice={m?.lastPrice ?? null} lastDate={m?.lastDate ?? null} onQty={onQty} onUnit={onUnit} />; })}
+          {shown.map((l, i) => { const m = meta.get(l.product.id); return <SheetRow key={l.key} line={l} no={i + 1} nho rank={m?.rank ?? null} lastPrice={m?.lastPrice ?? null} lastDate={m?.lastDate ?? null} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />; })}
         </ul>
       ) : (
         <div className="ds-lines" role="table" aria-label="Bảng hàng của khách">
           <div className="ds-th ds-sgrid" role="row"><span>#</span><span>Hàng hoá</span><span className="c">Số lượng · ĐVT</span><span className="r">Đơn giá</span><span className="r">Thành tiền</span></div>
           <div className="ds-rows">
-            {shown.map((l, i) => { const m = meta.get(l.product.id); return <SheetRow key={l.key} line={l} no={i + 1} nho={false} rank={m?.rank ?? null} lastPrice={m?.lastPrice ?? null} lastDate={m?.lastDate ?? null} onQty={onQty} onUnit={onUnit} />; })}
+            {shown.map((l, i) => { const m = meta.get(l.product.id); return <SheetRow key={l.key} line={l} no={i + 1} nho={false} rank={m?.rank ?? null} lastPrice={m?.lastPrice ?? null} lastDate={m?.lastDate ?? null} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />; })}
           </div>
         </div>
       ))}

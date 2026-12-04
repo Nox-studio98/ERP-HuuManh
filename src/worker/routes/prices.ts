@@ -233,10 +233,13 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
     customerGroupId: z.number().int().positive().optional(),
     customerId: z.number().int().positive().optional(),
     priceListId: z.number().int().positive().optional(),
+    // dòng gợi ý dưới ô giá (sửa giá tay): giá bán lần trước cho khách; giá gợi ý từ giá nhập chỉ trả cho người có prices.view_cost
+    hints: z.boolean().optional(),
   }));
   const db = c.env.DB;
   const canCost = can(c.get("user").role, "prices.view_cost");
   const ids = [...new Set(b.productIds)];
+  const hints = b.hints ? await priceHints(db, ids, b.customerId ?? null, canCost) : undefined;
   // nhóm khách: lấy theo hồ sơ khách khi không gửi (giống lúc lưu đơn)
   let group = b.customerGroupId ?? null;
   if (group == null && b.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(b.customerId).first<{ g: number | null }>())?.g ?? null;
@@ -256,8 +259,33 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
             ...(canCost ? { marginBp: s.marginBp, lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}) }
         : null;
   }
-  return c.json({ items, defaultVatBp: defaultVat });
+  return c.json({ items, defaultVatBp: defaultVat, ...(hints ? { hints } : {}) });
 });
+
+/**
+ * Gợi ý cho người sửa giá tay: giá bán lần trước cho khách (mọi kênh, đơn đã bán) và giá gợi ý từ giá nhập
+ * (giá nhập gần nhất × (1 + b2b.suggest_margin_bp), làm tròn lên nghìn). Giá gợi ý suy ra được giá vốn → chỉ khi canCost.
+ * Giá theo đơn vị chính. Hai lệnh D1 cho cả danh sách.
+ */
+async function priceHints(db: D1Database, ids: number[], customerId: number | null, canCost: boolean) {
+  const out: Record<string, { lastPrice?: number; lastDate?: string; costSuggested?: number }> = {};
+  if (customerId) {
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM (
+           SELECT ol.product_id, ol.unit_price, substr(o.created_at, 1, 10) AS day,
+                  ROW_NUMBER() OVER (PARTITION BY ol.product_id ORDER BY o.id DESC, ol.id) AS rn
+             FROM order_lines ol JOIN orders o ON o.id = ol.order_id
+            WHERE o.customer_id = ? AND o.kind = 'sale' AND o.status NOT IN ('draft','cancelled') AND ol.product_id ${IN_J}
+         ) WHERE rn = 1`,
+      )
+      .bind(customerId, jarr(ids))
+      .all<{ product_id: number; unit_price: number; day: string }>();
+    for (const r of results) out[r.product_id] = { lastPrice: r.unit_price, lastDate: r.day };
+  }
+  if (canCost) for (const [pid, s] of await suggestFromCostMany(db, ids)) out[pid] = { ...out[pid], costSuggested: s.suggested };
+  return out;
+}
 
 priceRoutes.get("/prices/suggested", requirePerm("prices.view_cost"), async (c) => {
   const db = c.env.DB;

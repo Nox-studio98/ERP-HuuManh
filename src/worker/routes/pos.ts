@@ -439,12 +439,18 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   }[];
   const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
   if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
+  const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number }[] = [];
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ");
     // A-22: truyền customerId để áp bảng giá riêng của khách; A-09: giá tại thời điểm bán gốc
     const resolved = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id, at: soldAt ?? undefined, priceListId: soldAt ? undefined : body.priceListId });
+    // Sửa giá bán tay: chỉ người có sales.price_edit (chủ, quản lý). Giá thấp hơn bảng giá vẫn tính là giảm giá → luồng duyệt bên dưới.
+    if (l.unitPriceOverride != null && l.unitPriceOverride !== resolved.unitPrice) {
+      if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
+      priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: resolved.unitPrice, newPrice: l.unitPriceOverride, priceListId: resolved.priceListId });
+    }
     let unitPrice = l.unitPriceOverride ?? resolved.unitPrice;
     let listUnit = resolved.unitPrice;
     const snap = priceSnap.get(l.productId);
@@ -688,6 +694,9 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
         .bind(subtotal, totalDiscount, total, costTotal, total - creditAmount, chargesTotal, soldAt, orderId),
     );
     if (approvalUsed) stmts.push(db.prepare(`UPDATE approvals SET ref_type='order', ref_id=? WHERE id=?`).bind(String(orderId), approvalUsed));
+    // Mỗi lần sửa giá tay: giá bảng giá cũ → giá mới, mặt hàng (người sửa = người ghi nhật ký)
+    if (priceOverrides.length)
+      stmts.push(auditStmt(c, { action: "order.price_override", entity: "order", entityId: orderId, after: { code, lines: priceOverrides, approvalId: approvalUsed } }));
     if (overrideReasons.length)
       stmts.push(auditStmt(c, { action: "order.self_approve", entity: "order", entityId: orderId, after: { reasons: overrideReasons, total }, reason: body.overrideReason }));
     stmts.push(

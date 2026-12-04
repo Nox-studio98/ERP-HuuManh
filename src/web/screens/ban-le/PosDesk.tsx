@@ -18,6 +18,7 @@ import { PinApprovalPanel } from "./PinApproval";
 import { reasonText } from "../d4/voucher-text";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
 import type { Product, Line, Unit } from "../Pos";
+import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-edit";
 import "../../styles/pos-desk.css";
 
 type Tab = { id: string; n: number; total: number };
@@ -36,6 +37,8 @@ export type DeskApi = {
   // giỏ
   lines: Line[]; setLines: (u: Line[] | ((l: Line[]) => Line[])) => void; unitPrice: (p: Product, unit: string) => number; factor: (p: Product, unit: string) => number; priceOf: (p: Product) => number;
   tare: { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] } | null; tareOf: (l: Line) => number;
+  /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá; onSet nhận giá theo đơn vị đang chọn của dòng (null = về giá bảng giá). */
+  price: { canEdit: boolean; hints: Record<string, PriceHint>; onSet: (key: string, perUnit: number | null) => void };
   onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void;
   note: string; onNote: (v: string) => void;
   // khách, người bán, bảng giá
@@ -241,6 +244,8 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           const over = l.product.availableMilli != null && l.qty * a.factor(l.product, l.unit) > l.product.availableMilli;
           const w = !!l.product.sellByWeight;
           const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
+          const edited = l.priceOverride != null;
+          const hints = hintItems((l.product.listPrice as number | undefined) ?? a.priceOf(l.product), a.price.hints[String(l.product.id)], a.factor(l.product, l.unit));
           return (
             <div className="pk-row" key={l.key}>
               <span className="pk-no">{i + 1}</span>
@@ -262,7 +267,12 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   ? <select className="pk-unit" aria-label="Đơn vị" value={l.unit} onChange={(e) => patch({ unit: e.target.value })}>{opts.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>
                   : <span className="pk-unit-t">{unitLabel(l.unit)}</span>}
               </div>
-              <span className="pk-price num">{money(up).replace(/\s?₫$/, "")}</span>
+              <span className="pk-price num">
+                {a.price.canEdit
+                  ? <PriceInput value={up} edited={edited} label={`Đơn giá ${l.product.name}`} onCommit={(n) => a.price.onSet(l.key, n)} />
+                  : money(up).replace(/\s?₫$/, "")}
+                {edited ? <small className="pk-edited">sửa tay</small> : null}
+              </span>
               <span className="pk-disc">
                 <input className={"pk-discin" + (l.discount ? " has" : "")} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
                   value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""}
@@ -271,6 +281,10 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
               </span>
               <b className="pk-total money">{money(net - l.discount).replace(/\s?₫$/, "")}</b>
               <LineMenu a={a} l={l} />
+              {/* dòng gợi ý giá: hàng riêng dưới dòng, từ cột tên hàng tới cột thành tiền */}
+              {edited || hints.length > 1 || (hints.length === 1 && a.price.canEdit && hints[0].price !== up)
+                ? <PriceHintLine items={hints} current={up} canEdit={a.price.canEdit} onUse={(n) => a.price.onSet(l.key, n)} testId="pos-price-hint" />
+                : null}
             </div>
           );
         })}

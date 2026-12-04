@@ -178,6 +178,7 @@
 .ds-card-qty { display: flex; align-items: center; gap: var(--spacing-2); min-width: 0; }
 .ds-card-qty .calc { flex: 1; min-width: 0; color: var(--ds-sub); font-size: 0.92rem; font-variant-numeric: tabular-nums; }
 .ds-card-qty input { text-align: center; font-weight: 600; }
+.ds-card-qty .calc.x { flex: none; }
 .ds-card-sub { font-size: 0.82rem; color: var(--ds-sub); overflow-wrap: anywhere; }
 .ds-card-sub.warn { color: var(--ds-warn); }
 .ds-card-tools { display: flex; align-items: flex-end; gap: var(--spacing-2); flex-wrap: wrap; padding-top: var(--spacing-1); }
