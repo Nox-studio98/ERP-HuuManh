@@ -33,13 +33,12 @@ describe("khách lẻ — danh sách & phân quyền", () => {
     expect((await api("manager", "GET", U)).status).toBe(200);
   });
 
-  it("không lẫn khách sỉ; summary đúng; chi tiêu = bán hoàn tất trừ trả hàng", async () => {
+  it("PR 4b: route cũ liệt kê mọi khách (không còn lọc loại); summary đúng; chi tiêu = bán hoàn tất trừ trả hàng", async () => {
     const r = await api("owner", "GET", `${U}?limit=100`);
     expect(r.status).toBe(200);
     const ids = r.body.items.map((x: any) => x.id);
     expect(ids).toContain(9701);
-    expect(ids).not.toContain(9704);
-    expect(r.body.items.every((x: any) => x.code !== "KH-SI1")).toBe(true);
+    expect(ids).toContain(9704);
     const hoa2 = r.body.items.find((x: any) => x.id === 9702);
     expect(hoa2.spend).toBe(250000); // 300000 - 50000, đơn huỷ không tính
     expect(hoa2.ordersCount).toBe(1);
@@ -75,7 +74,8 @@ describe("khách lẻ — danh sách & phân quyền", () => {
     expect(r.body.loyalty.ledger).toHaveLength(1);
     expect(r.body.orders.map((o: any) => o.channel).sort()).toEqual(["online", "pos", "pos"]);
     expect(r.body.shopAccounts).toHaveLength(1);
-    expect((await api("owner", "GET", `${U}/9704`)).status).toBe(404);
+    expect((await api("owner", "GET", `${U}/9704`)).status).toBe(200); // PR 4b: khách sỉ cũ mở được qua route cũ
+    expect((await api("owner", "GET", `${U}/999999`)).status).toBe(404);
     expect((await api("warehouse", "GET", `${U}/9702`)).body.shopAccounts[0].email).toBe("***");
   });
 });
@@ -114,7 +114,7 @@ describe("khách lẻ — sửa, ngừng hoạt động", () => {
     const r = await api("manager", "POST", `${U}/assign-group`, { ids: [9701, 9702], customerGroupId: 2 });
     expect(r.status).toBe(200);
     expect(r.body.updated).toBe(2);
-    expect((await api("manager", "POST", `${U}/assign-group`, { ids: [9704], customerGroupId: 1 })).status).toBe(422);
+    expect((await api("manager", "POST", `${U}/assign-group`, { ids: [999999], customerGroupId: 1 })).status).toBe(422);
     expect((await api("manager", "POST", `${U}/assign-group`, { ids: [9701], customerGroupId: 999 })).status).toBe(422);
   });
 });
@@ -123,7 +123,7 @@ describe("khách lẻ — gộp khách trùng", () => {
   it("phân quyền, khách sỉ, tự gộp chính nó", async () => {
     expect((await api("warehouse", "POST", `${U}/9702/merge`, { targetId: 9701, version: 1, targetVersion: 1, reason: "trùng" })).status).toBe(403);
     expect((await api("owner", "POST", `${U}/9702/merge`, { targetId: 9702, version: 1, targetVersion: 1, reason: "trùng" })).status).toBe(422);
-    expect((await api("owner", "POST", `${U}/9702/merge`, { targetId: 9704, version: 1, targetVersion: 1, reason: "trùng" })).status).toBe(404);
+    expect((await api("owner", "POST", `${U}/9702/merge`, { targetId: 999999, version: 1, targetVersion: 1, reason: "trùng" })).status).toBe(404);
     expect((await api("owner", "POST", `${U}/9702/merge`, { targetId: 9701, version: 1, targetVersion: 1 })).status).toBe(422);
   });
 
@@ -181,8 +181,8 @@ describe("khách sỉ không đổi", () => {
     // /customers không lọc type theo mặc định nhưng khách lẻ phải truy cập được ở route cũ như trước (hành vi không đổi)
     expect(r.body.items.find((x: any) => x.id === 9704).type).toBe("b2b");
     expect(retail.results.length).toBeGreaterThan(0);
-    // Một điểm vào: POST /customers nhận cả type "retail" (không cần địa chỉ giao / liên hệ); thiếu SĐT hợp lệ vẫn bị chặn
-    expect((await api("owner", "POST", "/api/v1/customers", { name: "X", type: "retail", phone: "abc" })).status).toBe(422);
+    // Một điểm vào: POST /customers bỏ qua `type` cũ (PR 4b), không cần địa chỉ giao / liên hệ; dữ liệu sai vẫn bị chặn
+    expect((await api("owner", "POST", "/api/v1/customers", { name: "", type: "retail" })).status).toBe(422);
   });
 });
 

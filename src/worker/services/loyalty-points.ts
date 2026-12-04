@@ -12,12 +12,28 @@ export async function loyaltyConfig(db: D1Database) {
   };
 }
 
-/** Điểm tích được cho phần khách thực trả (đã trừ khuyến mãi và điểm đổi). */
+/**
+ * Điểm tích được cho phần khách thực trả (đã trừ khuyến mãi và điểm đổi).
+ * PR 4b — luật tích điểm theo KHẢ NĂNG, không theo loại lẻ/sỉ (`customers.type`):
+ *  - kênh: chỉ bán tại quầy và đơn online gọi hàm này (đơn sỉ không tích điểm — như cũ);
+ *  - nhóm khách: nhóm có `loyalty_earn = 0` thì không tích (khách vẫn đổi được điểm đã có). Mọi nhóm cũ mặc định 1 (migration 0088)
+ *    nên khách cũ giữ nguyên hành vi và số dư điểm; khách mới tích điểm trừ khi chủ tắt tích điểm ở nhóm của họ.
+ */
 export async function earnFor(db: D1Database, payableTotal: number, customerId: number | null | undefined) {
   if (!customerId) return 0;
   const cfg = await loyaltyConfig(db);
   if (!cfg.enabled) return 0;
+  if (!(await canEarnPoints(db, customerId))) return 0;
   return Math.max(0, Math.floor(payableTotal / cfg.earnPerVnd));
+}
+
+/** Khách có được tích điểm không: nhóm khách không tắt tích điểm (khách chưa có nhóm → được tích). */
+export async function canEarnPoints(db: D1Database, customerId: number): Promise<boolean> {
+  const r = await db
+    .prepare(`SELECT COALESCE((SELECT g.loyalty_earn FROM customer_groups g WHERE g.id = cu.customer_group_id), 1) AS ok FROM customers cu WHERE cu.id = ?`)
+    .bind(customerId)
+    .first<{ ok: number }>();
+  return (r?.ok ?? 1) === 1;
 }
 
 export interface RedeemPlan {

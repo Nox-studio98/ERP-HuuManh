@@ -27,7 +27,7 @@ const wdText = (w: number[]) => (w.length === 7 ? "Hằng ngày" : WD.filter(([n
 export default function Recurring() {
   const nho = useNarrow();
   const list = useAsync(() => get("/b2b/recurring").then((r) => items<any>(r)), []);
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [q, setQ] = useState(""), [cust, setCust] = useState(""), [act, setAct] = useState("");
   const all = list.data ?? [];
   const rows = all.filter((r) => (!cust || String(r.customerId) === cust) && (!act || (act === "1") === !!r.active) && (!q.trim() || `${r.customerName} ${r.lines.map((l: any) => l.productName ?? "").join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));

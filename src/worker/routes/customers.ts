@@ -9,8 +9,8 @@ import { customerDebtStatus } from "../services/debt";
 import { guarded, pageParams } from "../services/http";
 import { WITH, FROM, SORTS, listQuery, customerFilter } from "../services/customer-query";
 import { vnDate } from "../lib/time";
-import { nextRetailCode } from "../lib/codes";
-import { assertGroupFits } from "../services/customer-groups";
+import { nextCustomerCode } from "../lib/codes";
+import { assertGroupExists, defaultGroupFor, groupChangeAffectsPrice } from "../services/customer-groups";
 import { retailExtras } from "./retail-customers";
 import { pointsStmts } from "../services/loyalty-points";
 import { assertStmt } from "../services/guard";
@@ -50,27 +50,6 @@ const addressSchema = z.object({
   isDefault: z.boolean().default(false),
 });
 
-const createSchema = z.object({
-  /** Mã khách nhập tay (trống = tự sinh KH-0007). Không trùng khách khác. */
-  code: codeField(30).nullish(),
-  name: z.string().trim().min(1).max(150),
-  type: z.literal("b2b").default("b2b"),
-  taxCode: z.string().trim().max(20).nullish(),
-  phone: z.string().trim().max(30).nullish(),
-  email: z.string().trim().max(120).nullish(),
-  billingAddress: z.string().trim().max(300).nullish(),
-  /** Ngôn xưng trong tin nhắn ("anh", "chị", "cô"…). Trống = "quý khách". */
-  honorific: z.string().trim().max(30).nullish(),
-  note: z.string().trim().max(500).nullish(),
-  customerGroupId: z.number().int().positive(),
-  creditLimit: z.number().int().min(0),
-  paymentTermsDays: z.number().int().min(0).max(365),
-  ownerUserId: z.number().int().positive().nullish(),
-  contacts: z.array(contactSchema).max(20),
-  addresses: z.array(addressSchema).max(20),
-  creditReason: z.string().trim().min(3).max(300).optional(), // A-10: lý do khi đặt hạn mức / hạn thanh toán vượt ngưỡng
-});
-
 // ---------------------------------------------------------------- A-10: hạn mức nợ / hạn thanh toán
 /**
  * Chỉ người có `b2b.credit_override` (chủ) được tự đặt hạn mức nợ / hạn thanh toán tuỳ ý. Người khác (quản lý) chỉ tự đặt trong ngưỡng
@@ -101,14 +80,6 @@ registerApprovalHandler("customer.credit_change", {
     ];
   },
 });
-
-/** KH-0001: số tăng liên tục, nguyên tử qua doc_sequences (day cố định). */
-async function nextCustomerCode(db: D1Database) {
-  const r = await db
-    .prepare(`INSERT INTO doc_sequences(prefix, day, seq) VALUES ('KH','-',1) ON CONFLICT(prefix, day) DO UPDATE SET seq = seq + 1 RETURNING seq`)
-    .first<{ seq: number }>();
-  return `KH-${String(r!.seq).padStart(4, "0")}`;
-}
 
 const SEL = `SELECT cu.*, g.name AS group_name, u.full_name AS owner_name
                FROM customers cu LEFT JOIN customer_groups g ON g.id = cu.customer_group_id LEFT JOIN users u ON u.id = cu.owner_user_id`;
@@ -273,59 +244,10 @@ customerRoutes.get("/customers", requirePerm("b2b.view"), async (c) => {
 customerRoutes.get("/customers/:id", requirePerm("b2b.view"), async (c) => c.json(await customerDetail(c, Number(c.req.param("id")))));
 
 // ---------------------------------------------------------------- tạo / sửa
-const retailCreateSchema = z.object({
-  type: z.literal("retail"),
-  name: z.string().trim().min(1).max(150),
-  phone: z.string().trim().regex(/^[0-9+ ]{8,15}$/, "Số điện thoại không hợp lệ").nullish(),
-  email: z.string().trim().email().max(120).nullish(),
-  birthday: z.string().trim().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "Ngày sinh dạng YYYY-MM-DD hoặc MM-DD").nullish(),
-  gender: z.enum(["male", "female", "other"]).nullish(),
-  address: z.string().trim().max(300).nullish(),
-  area: z.string().trim().max(60).nullish(),
-  note: z.string().trim().max(500).nullish(),
-  customerGroupId: z.number().int().positive().nullish(),
-  ownerUserId: z.number().int().positive().nullish(),
-  /** NĐ13: ghi nhận khách đồng ý nhận ưu đãi (kèm nguồn). Không gửi = chưa đồng ý. */
-  marketingConsent: z.object({ source: z.enum(["store", "web", "phone", "import"]) }).nullish(),
-});
-
-async function createRetail(c: Ctx, b: z.infer<typeof retailCreateSchema>) {
-  const db = c.env.DB;
-  const phone = b.phone ? b.phone.replace(/\s/g, "") : null;
-  const warnings: Record<string, unknown> = {};
-  if (phone) {
-    const dup = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL ORDER BY id LIMIT 1`).bind(phone).first<any>();
-    if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} (${dup.name})`, { customerId: dup.id, code: dup.code });
-    const b2b = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND type = 'b2b' ORDER BY id LIMIT 1`).bind(phone).first<any>();
-    if (b2b) warnings.sameB2b = { id: b2b.id, code: b2b.code, name: b2b.name }; // cùng người? → liên kết, không gộp (N5)
-  }
-  let groupId = b.customerGroupId ?? null;
-  if (groupId) await assertGroupFits(db, groupId, "retail");
-  else groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
-  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
-  const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
-  const code = await nextRetailCode(db);
-  await guarded(() =>
-    db.batch([
-      db
-        .prepare(
-          `INSERT INTO customers(code, type, name, phone, email, birthday, gender, address, area, note, customer_group_id, owner_user_id, credit_limit, payment_terms_days,
-                                 marketing_consent_at, marketing_consent_source, created_at)
-           VALUES (?, 'retail', ?,?,?,?,?,?,?,?,?,?,?,?, ?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
-        )
-        .bind(code, b.name, phone, b.email ?? null, b.birthday ?? null, b.gender ?? null, b.address ?? null, b.area ?? null, b.note ?? null, groupId, b.ownerUserId ?? null, defLimit, defTerms,
-          b.marketingConsent ? new Date().toISOString() : null, b.marketingConsent?.source ?? null),
-      auditStmt(c, { action: "customer.create_retail", entity: "customer", entityId: code, after: { name: b.name, phone, groupId, consent: b.marketingConsent?.source ?? null } }),
-    ]),
-  );
-  const row = await db.prepare(`SELECT id FROM customers WHERE code = ?`).bind(code).first<{ id: number }>();
-  return c.json({ ...(await customerDetail(c, row!.id)), ...(Object.keys(warnings).length ? { warnings } : {}) }, 201);
-}
-
 /**
  * Biểu mẫu thống nhất (PR 4a "Bỏ phân biệt lẻ/sỉ"): chỉ cần tên (+ SĐT); mọi trường khác tuỳ chọn, không bắt buộc địa chỉ / người nhận.
- * Mã mới luôn theo dãy KH-xxxx. Cột `type` vẫn được lưu để các quy tắc nghiệp vụ hiện có (POS bán nợ, đơn sỉ, báo giá, ẩn danh…)
- * chạy như cũ cho tới PR 4b: xem `inferType`.
+ * Mã mới luôn theo dãy KH-xxxx. PR 4b: cột `type` chỉ còn để điền dữ liệu cũ / báo cáo phân đoạn dữ liệu cũ (xem `inferType`),
+ * KHÔNG quyết định khách được làm gì: mọi khách đang hoạt động đều có đơn sỉ, báo giá, bán nợ tại quầy, chi nhánh, MST, tích điểm (theo nhóm).
  */
 const unifiedCreateSchema = z.object({
   code: codeField(30).nullish(),
@@ -352,36 +274,47 @@ const unifiedCreateSchema = z.object({
 type UnifiedCreate = z.infer<typeof unifiedCreateSchema>;
 
 /**
- * `type` lưu cho khách mới (tạm thời, tới PR 4b): 'b2b' khi có MST, hạn mức nợ > 0, chi nhánh/địa chỉ giao,
- * hoặc nhóm khách chỉ áp dụng cho khách sỉ (nhóm quyết định bảng giá); còn lại 'retail'.
+ * Giá trị cột cũ `customers.type` cho khách mới — CHỈ để điền cột (báo cáo/xuất dữ liệu cũ), không quyết định quyền nào (PR 4b):
+ * 'b2b' khi có MST, hạn mức nợ > 0, chi nhánh/địa chỉ giao, hoặc nhóm khách cũ đánh dấu sỉ; còn lại 'retail'.
  */
 export function inferType(b: { taxCode?: string | null; creditLimit?: number; addresses?: unknown[] }, groupAppliesTo: string | null): "retail" | "b2b" {
   if (b.taxCode?.trim() || (b.creditLimit ?? 0) > 0 || (b.addresses?.length ?? 0) > 0 || groupAppliesTo === "b2b") return "b2b";
   return "retail";
 }
 
-async function createUnified(c: Ctx, b: UnifiedCreate, forcedType?: "b2b") {
+/**
+ * PR 4b — luật trùng SĐT theo KHẢ NĂNG (không theo loại lẻ/sỉ cũ): SĐT là khoá tra cứu ở quầy của khách CÁ NHÂN (không có MST),
+ * nên hai khách không MST đang hoạt động, chưa gộp không được trùng SĐT → 409 `phone_duplicate` (hướng dẫn Gộp khách).
+ * Khách có MST (công ty / hộ kinh doanh) được trùng SĐT với khách khác (một chủ nhiều cửa hàng) — chỉ cảnh báo `samePhone`.
+ * Cặp trùng có sẵn từ trước không bị đụng tới (chỉ kiểm khi tạo, đổi số, bỏ MST, kích hoạt lại).
+ */
+export async function assertPhoneFree(db: D1Database, phone: string | null | undefined, exceptId = 0, taxCode: string | null | undefined = null) {
+  if (!phone || taxCode?.trim()) return;
+  const dup = await db
+    .prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND active = 1 AND merged_into IS NULL AND COALESCE(TRIM(tax_code), '') = '' AND id <> ? ORDER BY id LIMIT 1`)
+    .bind(phone, exceptId)
+    .first<any>();
+  if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} (${dup.name}) — hãy dùng chức năng Gộp khách`, { customerId: dup.id, code: dup.code });
+}
+
+async function createUnified(c: Ctx, b: UnifiedCreate) {
   const db = c.env.DB;
   const phone = b.phone ? b.phone.replace(/\s/g, "") : null;
   const group = b.customerGroupId ? await db.prepare(`SELECT id, applies_to FROM customer_groups WHERE id = ?`).bind(b.customerGroupId).first<{ id: number; applies_to: string }>() : null;
   if (b.customerGroupId && !group) throw new AppError(422, "invalid_group", "Nhóm khách hàng không tồn tại");
-  const type = forcedType ?? inferType(b, group?.applies_to ?? null);
+  const type = inferType(b, group?.applies_to ?? null); // chỉ để điền cột cũ
   const warnings: Record<string, unknown> = {};
-  if (type === "retail" && phone) {
-    // Quy tắc khách lẻ giữ nguyên tới PR 4b: SĐT là khoá tra cứu ở quầy, không trùng giữa các khách lẻ đang hoạt động
-    const dup = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL ORDER BY id LIMIT 1`).bind(phone).first<any>();
-    if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} (${dup.name})`, { customerId: dup.id, code: dup.code });
-  }
+  await assertPhoneFree(db, phone, 0, b.taxCode);
   if (phone) {
+    // khách đã ngừng cùng SĐT: chỉ cảnh báo (có thể là cùng người — cân nhắc kích hoạt lại / gộp)
     const other = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND merged_into IS NULL ORDER BY id LIMIT 1`).bind(phone).first<any>();
     if (other) warnings.samePhone = { id: other.id, code: other.code, name: other.name };
   }
-  let groupId = b.customerGroupId ?? null;
-  if (groupId) await assertGroupFits(db, groupId, type);
-  else groupId = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le' AND applies_to IN ('all', ?)`).bind(type).first<{ id: number }>())?.id ?? null;
+  // Không chọn nhóm: có MST / chi nhánh / hạn mức nhập tay → nhóm giá sỉ mặc định 'si_1' (nếu có), còn lại 'le' (xem defaultGroupFor)
+  const groupId = b.customerGroupId ?? (await defaultGroupFor(db, b));
   for (const a of b.addresses)
     if (a.receiverContactIndex != null && a.receiverContactIndex >= b.contacts.length) throw new AppError(422, "validation_error", "receiverContactIndex vượt quá số liên hệ");
-  // Hạn mức: không gửi = mặc định cho nợ lẻ (pos.retail_credit_default_*); A-10 áp cho mọi khách
+  // Hạn mức: không gửi = mặc định bán nợ tại quầy (pos.retail_credit_default_*); A-10 áp cho mọi khách
   const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
   const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
   const reqLimit = b.creditLimit ?? defLimit;
@@ -398,7 +331,6 @@ async function createUnified(c: Ctx, b: UnifiedCreate, forcedType?: "b2b") {
     code = b.code;
   } else {
     code = await nextCustomerCode(db);
-    for (let i = 0; i < 50 && (await db.prepare(`SELECT 1 FROM customers WHERE code = ?`).bind(code).first()); i++) code = await nextCustomerCode(db);
   }
   // Mã chi nhánh: nhập tay (kiểm trùng trong phiếu) hoặc tự sinh theo mã khách
   const manual = b.addresses.map((a) => a.code).filter((x): x is string => !!x);
@@ -462,19 +394,13 @@ async function createUnified(c: Ctx, b: UnifiedCreate, forcedType?: "b2b") {
 }
 
 /**
- * Tạo khách. Không gửi `type` = biểu mẫu thống nhất (PR 4a). Gửi `type` = luồng cũ, giữ tương thích:
- * 'retail' → khách lẻ mã KL-; 'b2b' → khách sỉ bắt buộc ≥1 địa chỉ + người nhận, nhóm khách.
+ * Tạo khách: một biểu mẫu thống nhất cho mọi khách (PR 4a/4b). Trường `type` cũ ('retail' | 'b2b') nếu client cũ còn gửi thì bị bỏ qua:
+ * không còn luồng KL- riêng, không còn bắt buộc địa chỉ / người nhận theo loại.
  */
 customerRoutes.post("/customers", requirePerm("b2b.write"), async (c) => {
-  const db = c.env.DB;
   const raw = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  if (raw.type === "retail") return createRetail(c, retailCreateSchema.parse(raw));
-  if (raw.type === undefined || raw.type === null) return createUnified(c, unifiedCreateSchema.parse(raw));
-  const b = createSchema.parse(raw);
-  await assertGroupFits(db, b.customerGroupId, "b2b");
-  if (b.addresses.length < 1) throw new AppError(422, "address_required", "Khách sỉ phải có ít nhất 1 địa chỉ giao hàng");
-  if (!b.contacts.some((x) => x.isReceiver)) throw new AppError(422, "receiver_required", "Khách sỉ phải có ít nhất 1 người nhận hàng");
-  return createUnified(c, { ...b, creditReason: b.creditReason }, "b2b");
+  const { type: _legacyType, ...rest } = raw;
+  return createUnified(c, unifiedCreateSchema.parse(rest));
 });
 
 const updateSchema = z.object({
@@ -514,24 +440,23 @@ async function updateCustomer(c: Ctx) {
   if (cur.version !== b.version) throw conflict("version_conflict", "Khách hàng đã được người khác cập nhật", { currentVersion: cur.version });
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   const phone = b.phone === undefined ? undefined : b.phone ? b.phone.replace(/\s/g, "") : null;
-  if (cur.type === "retail") {
-    // Quy tắc khách lẻ giữ nguyên tới PR 4b: SĐT không trùng giữa các khách lẻ đang hoạt động (đổi số hoặc kích hoạt lại)
+  {
+    // PR 4b: SĐT không trùng giữa các khách cá nhân (không MST) đang hoạt động — kiểm khi đổi số, bỏ MST hoặc kích hoạt lại
     const ph = phone !== undefined ? phone : cur.phone;
+    const tax = b.taxCode !== undefined ? b.taxCode : cur.tax_code;
     const willBeActive = b.active !== undefined ? b.active : !!cur.active;
-    if (ph && willBeActive && (ph !== cur.phone || (b.active === true && !cur.active))) {
-      const dup = await db.prepare(`SELECT id, code FROM customers WHERE phone = ? AND type = 'retail' AND active = 1 AND merged_into IS NULL AND id <> ?`).bind(ph, id).first<any>();
-      if (dup) throw conflict("phone_duplicate", `Số điện thoại đã thuộc khách ${dup.code} — hãy dùng chức năng Gộp khách`, { customerId: dup.id });
-    }
+    const taxRemoved = !!cur.tax_code?.trim() && !tax?.trim();
+    if (ph && willBeActive && (ph !== cur.phone || taxRemoved || (b.active === true && !cur.active))) await assertPhoneFree(db, ph, id, tax);
   }
   const limitChanged = b.creditLimit !== undefined && b.creditLimit !== cur.credit_limit;
   const termsChanged = b.paymentTermsDays !== undefined && b.paymentTermsDays !== cur.payment_terms_days;
   const groupChanged = b.customerGroupId !== undefined && b.customerGroupId !== cur.customer_group_id;
   const user = c.get("user");
   if (cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh theo yêu cầu của khách (NĐ13), không sửa được");
-  if (groupChanged) await assertGroupFits(db, b.customerGroupId!, cur.type);
+  if (groupChanged) await assertGroupExists(db, b.customerGroupId!);
   if (b.active === true && !cur.active && cur.anonymized_at) throw new AppError(422, "customer_anonymized", "Hồ sơ đã ẩn danh, không kích hoạt lại được");
-  if (b.active === false && cur.active && cur.type === "b2b" && !b.confirmOpenDocs) {
-    // edge 14: ngừng khách sỉ còn báo giá mở / đơn lặp đang chạy → phải xác nhận
+  if (b.active === false && cur.active && !b.confirmOpenDocs) {
+    // edge 14: ngừng khách (mọi khách, PR 4b) còn báo giá mở / đơn lặp đang chạy → phải xác nhận
     const open = await db
       .prepare(`SELECT (SELECT COUNT(*) FROM quotes WHERE customer_id = ?1 AND status IN ('draft','pending_approval','sent')) AS quotes, (SELECT COUNT(*) FROM recurring_orders WHERE customer_id = ?1 AND active = 1) AS recurring`)
       .bind(id)
@@ -539,8 +464,9 @@ async function updateCustomer(c: Ctx) {
       .catch(() => null);
     if (open && (open.quotes || open.recurring)) throw new AppError(422, "has_open_b2b_documents", `Khách còn ${open.quotes} báo giá mở và ${open.recurring} đơn lặp đang chạy. Gửi confirmOpenDocs = true để vẫn ngừng`, open);
   }
-  // Khách lẻ cũ: đổi nhóm chỉ cần b2b.write (như PATCH /retail-customers) — giữ tới PR 4b
-  if ((limitChanged || termsChanged || (groupChanged && cur.type !== "retail")) && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi hạn mức, hạn thanh toán hoặc nhóm khách cần quyền duyệt");
+  // PR 4b — một luật cho mọi khách: đổi nhóm cần quyền duyệt khi làm đổi giá bán (nhóm cũ/mới có bảng giá nhóm hoặc giảm giá mặc định)
+  const groupPriceChange = groupChanged && (await groupChangeAffectsPrice(db, cur.customer_group_id, b.customerGroupId));
+  if ((limitChanged || termsChanged || groupPriceChange) && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi hạn mức, hạn thanh toán hoặc nhóm khách có bảng giá riêng cần quyền duyệt");
   // A-10: đổi hạn mức / hạn thanh toán phải có lý do; quản lý nâng vượt ngưỡng → yêu cầu duyệt của chủ (các thay đổi khác vẫn lưu ngay)
   if ((limitChanged || termsChanged) && !b.creditReason) throw new AppError(422, "credit_reason_required", "Đổi hạn mức hoặc hạn thanh toán cần nhập lý do");
   const codeChanged = b.code !== undefined && b.code !== cur.code;
@@ -627,13 +553,15 @@ customerRoutes.delete("/customers/:id", requirePerm("b2b.approve"), async (c) =>
   if (h.hasHistory) {
     const suggestions: string[] = [];
     if (cur.active && !cur.merged_into) suggestions.push("deactivate");
-    if (cur.type === "retail" && !cur.anonymized_at && !cur.merged_into) {
+    if (!cur.anonymized_at && !cur.merged_into) {
+      // cùng điều kiện với POST /customers/:id/anonymize (PR 4b: mọi khách, trừ khách đã có hoá đơn GTGT điện tử đã phát hành)
       const blk = await db
         .prepare(`SELECT (SELECT COUNT(*) FROM shop_accounts WHERE customer_id = ?1 AND deleted_at IS NULL) AS acc,
-                         EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ?1 AND i.status = 'open' AND i.kind IN ('sale','replacement') AND ${INVOICE_OUTSTANDING_SQL} > 0) AS unpaid`)
+                         EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ?1 AND i.status = 'open' AND i.kind IN ('sale','replacement') AND ${INVOICE_OUTSTANDING_SQL} > 0) AS unpaid,
+                         EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ?1 AND i.einvoice_status = 'issued') AS vat`)
         .bind(id)
-        .first<{ acc: number; unpaid: number }>();
-      if (!blk?.acc && !blk?.unpaid) suggestions.push("anonymize");
+        .first<{ acc: number; unpaid: number; vat: number }>();
+      if (!blk?.acc && !blk?.unpaid && !blk?.vat) suggestions.push("anonymize");
     }
     throw new AppError(409, "customer_has_history", `Khách đã có ${h.reasons.join(", ")} nên không xoá được. Hãy ngừng hoạt động${suggestions.includes("anonymize") ? " hoặc ẩn danh theo NĐ 13" : ""}.`, { suggestions, history: h.counts });
   }
@@ -688,7 +616,7 @@ customerRoutes.put("/customers/:id/contacts/:cid", requirePerm("b2b.write"), asy
   };
   if (cur.is_receiver && cur.active && (!n.is_receiver || !n.active)) {
     const other = await db.prepare(`SELECT COUNT(*) n FROM customer_contacts WHERE customer_id = ? AND is_receiver = 1 AND active = 1 AND id <> ?`).bind(id, cid).first<{ n: number }>();
-    if (!other!.n) throw new AppError(422, "receiver_required", "Khách sỉ phải còn ít nhất 1 người nhận hàng");
+    if (!other!.n) throw new AppError(422, "receiver_required", "Khách phải còn ít nhất 1 người nhận hàng");
   }
   await db.batch([
     db.prepare(`UPDATE customer_contacts SET name=?, phone=?, email=?, role=?, is_receiver=?, active=? WHERE id=?`).bind(n.name, n.phone, n.email, n.role, n.is_receiver, n.active, cid),

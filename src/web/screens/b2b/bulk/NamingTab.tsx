@@ -177,7 +177,7 @@ function Dictionary({ canEdit, onChanged, version }: { canEdit: boolean; onChang
 
 function CustomerAliases({ canEdit, onChanged }: { canEdit: boolean; onChanged: () => void }) {
   const nho = useNarrow();
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [cust, setCust] = useState("");
   const list = useAsync(() => get("/bulk-import/customer-aliases", cust ? { customerId: cust } : undefined, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), [cust]);
   const act = async (fn: () => Promise<unknown>, okMsg: string) => {

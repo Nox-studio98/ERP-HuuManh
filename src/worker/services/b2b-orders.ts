@@ -269,10 +269,11 @@ export async function cancelOrderStmts(c: Ctx, o: { id: number; code: string; st
 
 export async function loadCustomerForOrder(db: D1Database, customerId: number, addressId: number) {
   const cu = await db
-    .prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ?`)
+    .prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ? AND merged_into IS NULL`)
     .bind(customerId)
     .first<{ id: number; type: string; active: number; customer_group_id: number | null }>();
-  if (!cu || cu.type !== "b2b" || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  // PR 4b: mọi khách đang hoạt động (chưa gộp) đều lập được đơn sỉ — không còn xét loại lẻ/sỉ
+  if (!cu || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng đang hoạt động");
   const ad = await db.prepare(`SELECT id FROM customer_addresses WHERE id = ? AND customer_id = ? AND active = 1`).bind(addressId, customerId).first();
   if (!ad) throw new AppError(422, "address_not_found", "Địa chỉ giao không thuộc khách hàng");
   return cu;

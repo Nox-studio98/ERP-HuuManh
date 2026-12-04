@@ -149,11 +149,12 @@ salesReportRoutes.get("/reports/sales/customers", requirePerm("reports.view"), a
       .bind(...(s.groupId != null ? [s.groupId] : []), ...s.params)
       .all<any>()
   ).results;
-  const info = new Map((await db.prepare(`SELECT id, code, name, phone, type FROM customers`).all<any>()).results.map((x) => [x.id as number, x]));
+  // PR 4b: báo cáo theo "Nhóm khách" thay cho loại lẻ/sỉ (`type` giữ trong JSON cho client cũ)
+  const info = new Map((await db.prepare(`SELECT cu.id, cu.code, cu.name, cu.phone, cu.type, g.name AS group_name FROM customers cu LEFT JOIN customer_groups g ON g.id = cu.customer_group_id`).all<any>()).results.map((x) => [x.id as number, x]));
   const all = rows.map((r) => {
     const cu = r.customerId == null ? null : info.get(r.customerId);
     return { customerId: r.customerId as number | null, code: cu?.code ?? null, name: r.customerId == null ? "Khách lẻ (không lưu thông tin)" : cu?.name ?? `#${r.customerId}`,
-      type: cu?.type ?? null, phone: cu ? maskPhone(cu.phone, role) : null, orders: r.orders, sales: r.sales, returns: r.returns, revenue: r.sales - r.returns, avgOrder: r.orders ? Math.round(r.sales / r.orders) : 0, lastAt: r.lastAt };
+      type: cu?.type ?? null, groupName: cu?.group_name ?? null, phone: cu ? maskPhone(cu.phone, role) : null, orders: r.orders, sales: r.sales, returns: r.returns, revenue: r.sales - r.returns, avgOrder: r.orders ? Math.round(r.sales / r.orders) : 0, lastAt: r.lastAt };
   });
   const walkIn = all.find((x) => x.customerId == null) ?? null;
   const items = all.filter((x) => x.customerId != null).sort((a, b) => b.revenue - a.revenue).slice(0, LIMIT);

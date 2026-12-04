@@ -177,8 +177,8 @@ quoteRoutes.get("/quotes/:id", requirePerm("b2b.view"), async (c) => c.json(awai
 
 // ---------------------------------------------------------------- tạo / sửa
 async function loadB2bCustomer(db: D1Database, id: number) {
-  const cu = await db.prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ?`).bind(id).first<any>();
-  if (!cu || cu.type !== "b2b" || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ? AND merged_into IS NULL`).bind(id).first<any>();
+  if (!cu || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng đang hoạt động");
   return cu;
 }
 

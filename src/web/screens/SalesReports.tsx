@@ -147,10 +147,11 @@ function Customers({ q }: { q: Q }) {
       ]} />
       {!rows.length ? <Card>{EMPTY}</Card> : (
         <>
-        <div className="row" style={{ justifyContent: "flex-end" }}><ExportButton filename={`ban-hang-theo-khach_${q.from}_${q.to}`} rows={rows} columns={[{ label: "Mã", value: (x) => x.code }, { label: "Khách hàng", value: (x) => x.name }, { label: "SĐT", value: (x) => x.phone }, { label: "Số đơn", value: (x) => x.orders }, { label: "Doanh thu bán", value: (x) => x.sales }, { label: "Trả hàng", value: (x) => x.returns }, { label: "Doanh thu thuần", value: (x) => x.revenue }]} /></div>
+        <div className="row" style={{ justifyContent: "flex-end" }}><ExportButton filename={`ban-hang-theo-khach_${q.from}_${q.to}`} rows={rows} columns={[{ label: "Mã", value: (x) => x.code }, { label: "Khách hàng", value: (x) => x.name }, { label: "Nhóm khách", value: (x) => x.groupName ?? "" }, { label: "SĐT", value: (x) => x.phone }, { label: "Số đơn", value: (x) => x.orders }, { label: "Doanh thu bán", value: (x) => x.sales }, { label: "Trả hàng", value: (x) => x.returns }, { label: "Doanh thu thuần", value: (x) => x.revenue }]} /></div>
         <DataTable rows={rows} rowKey={(x) => x.customerId} pageSize={50} defaultSort={{ key: "rev", dir: "desc" }}
                     cols={[
             { key: "n", label: "Khách hàng", title: true, sort: (x) => x.name, render: (x) => <><b>{x.name}</b> <span className="muted small">{x.code}</span></> },
+            { key: "g", label: "Nhóm khách", hideBelow: 1024, sort: (x) => x.groupName ?? "", render: (x) => x.groupName ?? "—" },
             { key: "p", label: "SĐT", hideBelow: 1024, render: (x) => x.phone ?? "—" },
             { key: "o", label: "Số đơn", num: true, sort: (x) => x.orders, render: (x) => x.orders },
             { key: "r", label: "Trả hàng", num: true, hideBelow: 1280, sort: (x) => x.returns, render: (x) => (x.returns ? money(-x.returns) : "—") },

@@ -8,7 +8,7 @@ import { vnDate } from "../lib/time";
 import { assertStmt } from "../services/guard";
 import { guarded, parseBody } from "../services/http";
 import { WITH, FROM, SORTS, listQuery, customerFilter } from "../services/customer-query";
-import { assertGroupFits } from "../services/customer-groups";
+import { assertGroupExists } from "../services/customer-groups";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { pointsStmts } from "../services/loyalty-points";
 import { buildXlsx, XLSX_MIME, type XlsxColumn } from "../services/xlsx";
@@ -32,7 +32,8 @@ const phoneNorm = (p: string) => p.replace(/[^\d+]/g, "");
 // ---------------------------------------------------------------- xuất file theo bộ lọc (toàn bộ kết quả, không chỉ trang đã tải)
 const EXPORT_COLS: Record<string, { header: string; type?: XlsxColumn["type"]; width: number; debt?: boolean; get: (r: any, pii: boolean) => unknown }> = {
   code: { header: "Mã khách", width: 16, get: (r) => r.code },
-  type: { header: "Loại", width: 8, get: (r) => (r.type === "retail" ? "Lẻ" : "Sỉ") },
+  // PR 4b: bỏ cột "Loại" lẻ/sỉ — phân loại khách bằng "Nhóm khách". `cols=type` (client cũ) vẫn nhận, ra cột Nhóm khách.
+  type: { header: "Nhóm khách", width: 18, get: (r) => r.group_name },
   name: { header: "Tên khách", width: 30, get: (r) => r.name },
   phone: { header: "SĐT", width: 14, get: (r, pii) => (pii ? r.phone : maskPhone(r.phone, "warehouse")) },
   email: { header: "Email", width: 24, get: (r, pii) => (r.email && !pii ? "***" : r.email) },
@@ -64,8 +65,8 @@ customerToolRoutes.get("/customers/export", requirePerm("b2b.view"), async (c) =
   const where = [...f.where];
   const binds = [...f.binds];
   if (ids.length) (where.push(`cu.id ${IN_J}`), binds.push(jarr(ids))); // chỉ các dòng đã chọn
-  const wanted = (c.req.query("cols") ?? "").split(",").filter((k) => EXPORT_COLS[k]);
-  const keys = (wanted.length ? wanted : ["code", "type", "name", "phone", "group", "spend", "orders", "lastPurchase", "debt", "overdue", "active"]).filter((k) => dv || !EXPORT_COLS[k].debt);
+  const wanted = [...new Set((c.req.query("cols") ?? "").split(",").filter((k) => EXPORT_COLS[k]).map((k) => (k === "type" ? "group" : k)))];
+  const keys = (wanted.length ? wanted : ["code", "name", "phone", "group", "spend", "orders", "lastPurchase", "debt", "overdue", "active"]).filter((k) => dv || !EXPORT_COLS[k].debt);
   const rows = (
     await db
       .prepare(
@@ -95,19 +96,20 @@ customerToolRoutes.get("/customers/check-duplicate", requirePerm("b2b.view"), as
   const taxCode = (c.req.query("taxCode") ?? "").trim();
   const excludeId = Number(c.req.query("excludeId") ?? 0) || 0;
   const matches: any[] = [];
-  const view = (r: any, why: string) => ({ id: r.id, code: r.code, name: r.name, type: r.type, active: !!r.active, reason: why, phone: pii ? r.phone : maskPhone(r.phone, "warehouse") });
+  // hasTaxCode: PR 4b chặn trùng SĐT chỉ giữa hai khách cùng KHÔNG có MST (xem assertPhoneFree) — giao diện khoá Lưu sớm theo đúng quy tắc đó
+  const view = (r: any, why: string) => ({ id: r.id, code: r.code, name: r.name, type: r.type, active: !!r.active, hasTaxCode: !!String(r.tax_code ?? "").trim(), reason: why, phone: pii ? r.phone : maskPhone(r.phone, "warehouse") });
   if (phone.length >= 8) {
-    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active FROM customers WHERE phone = ? AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(phone, excludeId).all<any>()).results;
+    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active, tax_code FROM customers WHERE phone = ? AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(phone, excludeId).all<any>()).results;
     matches.push(...rows.map((r) => view(r, "phone")));
   }
   if (taxCode.length >= 8) {
-    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active FROM customers WHERE tax_code = ? AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(taxCode, excludeId).all<any>()).results;
+    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active, tax_code FROM customers WHERE tax_code = ? AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(taxCode, excludeId).all<any>()).results;
     matches.push(...rows.map((r) => view(r, "tax_code")));
   }
   return c.json({ duplicate: matches.length > 0, matches });
 });
 
-// ---------------------------------------------------------------- phát hiện khách trùng (lẻ–lẻ cùng SĐT / cùng tên; lẻ–sỉ cùng SĐT để liên kết)
+// ---------------------------------------------------------------- phát hiện khách trùng trên MỌI khách (PR 4b): cùng SĐT, cùng MST, cùng tên
 customerToolRoutes.get("/customers/duplicates", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
   const pii = can(c.get("user").role, "customers.view_pii");
@@ -116,7 +118,7 @@ customerToolRoutes.get("/customers/duplicates", requirePerm("b2b.write"), async 
       .prepare(
         `WITH sp AS (SELECT customer_id AS cid, SUM(CASE WHEN kind = 'sale' THEN total ELSE -total END) AS spend, SUM(CASE WHEN kind = 'sale' THEN 1 ELSE 0 END) AS n
                        FROM orders WHERE status = 'completed' AND customer_id IS NOT NULL GROUP BY customer_id)
-         SELECT cu.id, cu.code, cu.type, cu.name, cu.phone, cu.points, cu.version, COALESCE(sp.spend, 0) AS spend, COALESCE(sp.n, 0) AS orders_count, cu.linked_retail_id
+         SELECT cu.id, cu.code, cu.type, cu.name, cu.phone, cu.tax_code, cu.points, cu.version, COALESCE(sp.spend, 0) AS spend, COALESCE(sp.n, 0) AS orders_count, cu.linked_retail_id
            FROM customers cu LEFT JOIN sp ON sp.cid = cu.id
           WHERE cu.merged_into IS NULL AND cu.active = 1 AND cu.anonymized_at IS NULL`,
       )
@@ -128,18 +130,18 @@ customerToolRoutes.get("/customers/duplicates", requirePerm("b2b.write"), async 
   for (const r of rows) if (r.phone) (byPhone.get(phoneNorm(r.phone)) ?? byPhone.set(phoneNorm(r.phone), []).get(phoneNorm(r.phone))!).push(r);
   const inPhoneCluster = new Set<number>();
   for (const [k, list] of byPhone) {
-    if (list.length < 2) continue;
-    const retail = list.filter((x) => x.type === "retail");
-    const b2b = list.filter((x) => x.type === "b2b");
-    if (retail.length >= 2) {
-      clusters.push({ reason: "phone", key: pii ? k : maskPhone(k, "warehouse") ?? "", customers: retail.map(mk) });
-      retail.forEach((x) => inPhoneCluster.add(x.id));
-    }
-    // lẻ + sỉ cùng SĐT: KHÔNG gộp, chỉ gợi ý liên kết (bỏ qua nếu đã liên kết)
-    for (const s of b2b) for (const r of retail) if (s.linked_retail_id !== r.id) clusters.push({ reason: "phone_cross", key: pii ? k : maskPhone(k, "warehouse") ?? "", customers: [mk(s), mk(r)] });
+    // bỏ cặp đã liên kết với nhau (hồ sơ "cũng là" nhau, không cần gộp)
+    const linked = (x: any) => list.some((y) => y.id !== x.id && (y.linked_retail_id === x.id || x.linked_retail_id === y.id));
+    const cand = list.length === 2 && linked(list[0]) ? [] : list;
+    if (cand.length < 2) continue;
+    clusters.push({ reason: "phone", key: pii ? k : maskPhone(k, "warehouse") ?? "", customers: cand.map(mk) });
+    cand.forEach((x) => inPhoneCluster.add(x.id));
   }
+  const byTax = new Map<string, any[]>();
+  for (const r of rows) if (r.tax_code && String(r.tax_code).trim()) (byTax.get(String(r.tax_code).trim()) ?? byTax.set(String(r.tax_code).trim(), []).get(String(r.tax_code).trim())!).push(r);
+  for (const [k, list] of byTax) if (list.length >= 2 && !list.every((x) => inPhoneCluster.has(x.id))) clusters.push({ reason: "tax_code", key: k, customers: list.map(mk) });
   const byName = new Map<string, any[]>();
-  for (const r of rows) if (r.type === "retail") {
+  for (const r of rows) {
     const k = String(r.name).normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
     if (!byName.has(k)) byName.set(k, []);
     byName.get(k)!.push(r);
@@ -173,14 +175,12 @@ customerToolRoutes.get("/customers/merge-preview", requirePerm("b2b.write"), asy
   const source = await load(sid);
   const target = await load(tid);
   const blockers: { code: string; message: string }[] = [];
-  if (source.type !== "retail" || target.type !== "retail") blockers.push({ code: "not_retail", message: "Chỉ gộp được khách lẻ với khách lẻ. Khách sỉ cùng người: dùng Liên kết." });
   if (source.mergedInto || target.mergedInto) blockers.push({ code: "customer_merged", message: "Một trong hai hồ sơ đã được gộp" });
   if (!target.active) blockers.push({ code: "target_inactive", message: "Khách đích đang ngừng hoạt động" });
   if (source.hasUnpaidInvoices) blockers.push({ code: "has_unpaid_invoices", message: "Khách nguồn còn hoá đơn chưa trả hết — thu nợ rồi mới gộp" });
-  if (source.b2bDocs) blockers.push({ code: "has_b2b_documents", message: "Khách nguồn có báo giá/đơn lặp" });
   return c.json({
     source, target, blockers, canMerge: blockers.length === 0,
-    result: { orders: source.orders + target.orders, points: source.points + target.points, shopAccounts: source.shopAccounts + target.shopAccounts, vouchers: source.vouchers + target.vouchers },
+    result: { orders: source.orders + target.orders, points: source.points + target.points, shopAccounts: source.shopAccounts + target.shopAccounts, vouchers: source.vouchers + target.vouchers, b2bDocs: source.b2bDocs + target.b2bDocs },
   });
 });
 
@@ -195,12 +195,12 @@ async function loadBulk(db: D1Database, ids: number[]) {
   return rows;
 }
 
-/** Gán nhóm hàng loạt cho khách lẻ và/hoặc sỉ (nhóm phải áp dụng đúng loại). Ghim tay để cron không chuyển đi. */
+/** Gán nhóm hàng loạt cho mọi khách (PR 4b: nhóm không giới hạn loại). Ghim tay để cron không chuyển đi. */
 customerToolRoutes.post("/customers/bulk/group", requirePerm("b2b.approve"), async (c) => {
   const db = c.env.DB;
   const b = await parseBody(c, z.object({ ids: bulkIds, customerGroupId: z.number().int().positive(), lock: z.boolean().default(true) }));
   const rows = await loadBulk(db, b.ids);
-  for (const t of new Set(rows.map((r) => r.type))) await assertGroupFits(db, b.customerGroupId, t);
+  await assertGroupExists(db, b.customerGroupId);
   await db.batch([
     db.prepare(`UPDATE customers SET customer_group_id = ?, group_locked = ?, version = version + 1 WHERE id ${IN_J}`).bind(b.customerGroupId, b.lock ? 1 : 0, jarr(rows.map((r) => r.id))),
     ...rows.map((r) => auditStmt(c, { action: "customer.group_change", entity: "customer", entityId: r.id, before: { customerGroupId: r.gid }, after: { customerGroupId: b.customerGroupId, locked: b.lock }, reason: "Gán nhóm hàng loạt" })),
@@ -220,7 +220,7 @@ customerToolRoutes.post("/customers/bulk/owner", requirePerm("b2b.write"), async
   return c.json({ updated: rows.length });
 });
 
-/** Ngừng / kích hoạt hàng loạt. Khách sỉ còn báo giá mở / đơn lặp đang chạy (khi ngừng) và khách còn nợ không bị ngừng — trả về trong `skipped` kèm lý do. */
+/** Ngừng / kích hoạt hàng loạt (mọi khách, PR 4b). Khách còn báo giá mở / đơn lặp đang chạy (khi ngừng) hoặc trùng SĐT với khách đang hoạt động (khi kích hoạt) bị bỏ qua — trả về trong `skipped` kèm lý do. */
 customerToolRoutes.post("/customers/bulk/active", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
   const b = await parseBody(c, z.object({ ids: bulkIds, active: z.boolean(), reason: z.string().trim().max(300).optional() }));
@@ -229,15 +229,22 @@ customerToolRoutes.post("/customers/bulk/active", requirePerm("b2b.write"), asyn
   const skipped: { id: number; code: string; reason: string }[] = [];
   for (const r of rows) {
     if (!!r.active === b.active) { skipped.push({ id: r.id, code: r.code, reason: "Đã ở trạng thái này" }); continue; }
-    if (!b.active && r.type === "b2b") {
+    if (!b.active) {
       const open = await db
         .prepare(`SELECT (SELECT COUNT(*) FROM quotes WHERE customer_id = ?1 AND status IN ('draft','pending_approval','sent')) + (SELECT COUNT(*) FROM recurring_orders WHERE customer_id = ?1 AND active = 1) AS n`)
         .bind(r.id)
         .first<{ n: number }>();
       if (open?.n) { skipped.push({ id: r.id, code: r.code, reason: "Còn báo giá mở hoặc đơn lặp đang chạy" }); continue; }
     }
-    if (b.active && r.type === "retail") {
-      const dup = await db.prepare(`SELECT 1 FROM customers WHERE type = 'retail' AND active = 1 AND id <> ? AND phone = (SELECT phone FROM customers WHERE id = ?) AND phone IS NOT NULL`).bind(r.id, r.id).first();
+    if (b.active) {
+      // cùng luật assertPhoneFree (routes/customers.ts): chỉ hai khách cá nhân (không MST) không được trùng SĐT
+      const dup = await db
+        .prepare(
+          `SELECT 1 FROM customers o JOIN customers me ON me.id = ? WHERE o.active = 1 AND o.merged_into IS NULL AND o.id <> me.id AND o.phone = me.phone AND me.phone IS NOT NULL
+              AND COALESCE(TRIM(me.tax_code), '') = '' AND COALESCE(TRIM(o.tax_code), '') = ''`,
+        )
+        .bind(r.id)
+        .first();
       if (dup) { skipped.push({ id: r.id, code: r.code, reason: "Trùng số điện thoại với khách đang hoạt động" }); continue; }
     }
     ok.push(r);
@@ -250,22 +257,22 @@ customerToolRoutes.post("/customers/bulk/active", requirePerm("b2b.write"), asyn
   return c.json({ updated: ok.length, skipped });
 });
 
-// ---------------------------------------------------------------- liên kết khách sỉ ↔ khách lẻ cùng người (N5) — không gộp hồ sơ
+// ---------------------------------------------------------------- liên kết hai hồ sơ cùng người (N5) — không gộp hồ sơ. PR 4b: mọi khách (không còn chỉ sỉ → lẻ)
 customerToolRoutes.post("/customers/:id/link-retail", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
   const id = idOf(c.req.param("id"));
   const b = await parseBody(c, z.object({ retailId: z.number().int().positive().nullable(), version: z.number().int().positive() }));
   const cur = await db.prepare(`SELECT id, type, version, linked_retail_id FROM customers WHERE id = ?`).bind(id).first<any>();
   if (!cur) throw notFound("customer_not_found", "Không tìm thấy khách");
-  if (cur.type !== "b2b") throw new AppError(422, "not_b2b", "Chỉ khách sỉ mới liên kết sang khách lẻ");
+  if (b.retailId === id) throw new AppError(422, "invalid_retail", "Không liên kết khách với chính nó");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
   if (b.retailId) {
     const r = await db.prepare(`SELECT id, type, merged_into, anonymized_at FROM customers WHERE id = ?`).bind(b.retailId).first<any>();
-    if (!r || r.type !== "retail" || r.merged_into || r.anonymized_at) throw new AppError(422, "invalid_retail", "Khách lẻ không hợp lệ để liên kết");
+    if (!r || r.merged_into || r.anonymized_at) throw new AppError(422, "invalid_retail", "Khách không hợp lệ để liên kết");
   }
   await guarded(() =>
     db.batch([
-      assertStmt(db, "customer.link_retail", `SELECT version = ? AND type = 'b2b' FROM customers WHERE id = ?`, [b.version, id]),
+      assertStmt(db, "customer.link_retail", `SELECT version = ? AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
       db.prepare(`UPDATE customers SET linked_retail_id = ?, version = version + 1 WHERE id = ?`).bind(b.retailId, id),
       auditStmt(c, { action: b.retailId ? "customer.link_retail" : "customer.unlink_retail", entity: "customer", entityId: id, before: { linkedRetailId: cur.linked_retail_id }, after: { linkedRetailId: b.retailId } }),
     ]),
@@ -273,7 +280,9 @@ customerToolRoutes.post("/customers/:id/link-retail", requirePerm("b2b.write"), 
   return c.json({ id, linkedRetailId: b.retailId });
 });
 
-// ---------------------------------------------------------------- ẩn danh theo yêu cầu NĐ13 (khách lẻ không có tài khoản web, hết nợ)
+// ---------------------------------------------------------------- ẩn danh theo yêu cầu NĐ13 (PR 4b: mọi khách không có tài khoản web, hết nợ, chưa có hoá đơn GTGT điện tử đã phát hành)
+/** Khách đã có hoá đơn GTGT điện tử ĐÃ PHÁT HÀNH: giữ hồ sơ người mua (hoá đơn đã phát hành bất biến, phải đối chiếu được). */
+const ISSUED_VAT_SQL = `EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ? AND i.einvoice_status = 'issued')`;
 customerToolRoutes.post("/customers/:id/anonymize", requirePerm("b2b.approve"), async (c) => {
   const db = c.env.DB;
   const user = c.get("user");
@@ -281,7 +290,6 @@ customerToolRoutes.post("/customers/:id/anonymize", requirePerm("b2b.approve"), 
   const b = await parseBody(c, z.object({ version: z.number().int().positive(), reason: z.string().trim().min(3).max(300) }));
   const cur = await db.prepare(`SELECT * FROM customers WHERE id = ?`).bind(id).first<any>();
   if (!cur) throw notFound("customer_not_found", "Không tìm thấy khách");
-  if (cur.type !== "retail") throw new AppError(422, "not_retail", "Chỉ ẩn danh khách lẻ (khách sỉ giữ hồ sơ cho hoá đơn GTGT)");
   if (cur.anonymized_at) throw conflict("already_anonymized", "Hồ sơ đã ẩn danh");
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
@@ -289,15 +297,18 @@ customerToolRoutes.post("/customers/:id/anonymize", requirePerm("b2b.approve"), 
   if (acc!.n) throw new AppError(422, "has_shop_account", "Khách còn tài khoản website — để khách tự xoá tài khoản hoặc xử lý tài khoản trước");
   const unpaid = await db.prepare(`SELECT EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement') AND ${INVOICE_OUTSTANDING_SQL} > 0) AS bad`).bind(id).first<{ bad: number }>();
   if (unpaid!.bad) throw new AppError(422, "has_unpaid_invoices", "Khách còn hoá đơn chưa trả hết — thu nợ rồi mới ẩn danh");
+  const vat = await db.prepare(`SELECT ${ISSUED_VAT_SQL} AS bad`).bind(id).first<{ bad: number }>();
+  if (vat!.bad) throw new AppError(422, "has_issued_vat_invoice", "Khách đã có hoá đơn GTGT điện tử đã phát hành — phải giữ hồ sơ người mua, chỉ ngừng hoạt động được");
   const name = `Khách đã xoá #${id}`;
   await guarded(() =>
     db.batch([
-      assertStmt(db, "customer.anonymize", `SELECT version = ? AND type = 'retail' AND anonymized_at IS NULL AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
+      assertStmt(db, "customer.anonymize", `SELECT version = ? AND anonymized_at IS NULL AND merged_into IS NULL AND NOT ${ISSUED_VAT_SQL} FROM customers WHERE id = ?`, [b.version, id, id]),
       // sổ điểm bất biến: đưa điểm về 0 bằng bút toán điều chỉnh
       ...pointsStmts(db, null, id, "adjust", -cur.points, "Ẩn danh theo yêu cầu NĐ13: huỷ điểm", user.id),
       db
         .prepare(
           `UPDATE customers SET name = ?, phone = NULL, email = NULL, birthday = NULL, gender = NULL, address = NULL, area = NULL, note = NULL, active = 0,
+                  tax_code = NULL, billing_address = NULL,
                   marketing_consent_at = NULL, marketing_consent_source = NULL, owner_user_id = NULL, anonymized_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), version = version + 1 WHERE id = ?`,
         )
         .bind(name, id),
@@ -350,7 +361,9 @@ customerToolRoutes.get("/customers/:id/analytics", requirePerm("b2b.view"), asyn
       .all<any>()
   ).results;
   let byBranch: unknown = undefined;
-  if (cu.type === "b2b")
+  // PR 4b: tách theo chi nhánh cho mọi khách có chi nhánh (không còn theo loại)
+  const hasBranch = await db.prepare(`SELECT 1 FROM customer_addresses WHERE customer_id = ? LIMIT 1`).bind(id).first();
+  if (hasBranch)
     byBranch = (
       await db
         .prepare(
@@ -389,7 +402,7 @@ customerToolRoutes.get("/customers/birthdays", requirePerm("b2b.view"), async (c
   const today = vnDate();
   const out: any[] = [];
   const rows = (
-    await db.prepare(`SELECT id, code, name, phone, birthday, marketing_consent_at FROM customers cu WHERE type = 'retail' AND active = 1 AND merged_into IS NULL AND anonymized_at IS NULL AND birthday IS NOT NULL`).all<any>()
+    await db.prepare(`SELECT id, code, name, phone, birthday, marketing_consent_at FROM customers cu WHERE active = 1 AND merged_into IS NULL AND anonymized_at IS NULL AND birthday IS NOT NULL`).all<any>()
   ).results;
   const t0 = Date.parse(today + "T00:00:00Z");
   const year = Number(today.slice(0, 4));

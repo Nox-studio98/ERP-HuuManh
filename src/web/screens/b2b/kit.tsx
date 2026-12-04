@@ -58,7 +58,7 @@ export function CustomerSelect({ value, onChange, label = "Khách hàng" }: { va
   useEffect(() => {
     if (value) return;
     let live = true;
-    get("/customers", { type: "b2b", q: dq, limit: 8 }, { silent: true }).then((r) => live && setRows(items(r))).catch(() => {});
+    get("/customers", { status: "active", q: dq, limit: 8 }, { silent: true }).then((r) => live && setRows(items(r))).catch(() => {});
     return () => { live = false; };
   }, [dq, value]);
   if (value) return (

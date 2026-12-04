@@ -23,7 +23,7 @@ import { holdOutStmts } from "../services/sepay-ledger";
 import { isPointsInsufficient, isVoucherExhausted, reversalStatements } from "../services/loyalty-points";
 import { cashFormula } from "../services/shift-report";
 import { chargeInputSchema, chargeStmts, MAX_CHARGES, resolveCharges } from "../services/order-charges";
-import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditLimitGuard, creditReceiptInfo, creditSettings, creditTermsDays, openDebtOf } from "../services/pos-credit";
+import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditLimitGuard, creditReceiptInfo, creditSettings, creditTermsDays, creditExposureOf } from "../services/pos-credit";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { CLEARING_FUND_TYPES } from "../services/finance-reports";
 import { shiftDepositStmts } from "../services/shift-cash";
@@ -289,7 +289,7 @@ const checkoutSchema = z.object({
   overrideReason: z.string().trim().min(3).max(300).optional(),
   // POS-KV B2: thu khác (phí đóng gói, giỏ quà...) cộng vào tổng đơn
   charges: z.array(chargeInputSchema).max(MAX_CHARGES).optional(),
-  // POS-KV B1: phần ghi nợ khách lẻ — phải bằng đúng tổng đơn − Σ payments
+  // POS-KV B1: phần ghi nợ — phải bằng đúng tổng đơn − Σ payments
   credit: z.object({ amount: z.number().int().positive().max(MAX_VND) }).optional(),
 });
 
@@ -510,17 +510,18 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
 
   // Thanh toán
   const paid = body.payments.reduce((s, p) => s + p.amount, 0);
-  // B1: bán nợ khách lẻ
+  // B1: bán nợ tại quầy (mọi khách, PR 4b)
   const creditAmount = body.credit?.amount ?? 0;
   const creditCfg = await creditSettings(db);
   let overLimit = false;
   let outstandingNow = 0; // dư nợ lúc xin duyệt — ghi vào phiếu duyệt để phiếu không còn hiệu lực khi dư nợ tăng thêm (PA-2)
   if (body.credit) {
     if (soldAt) throw new AppError(422, "credit_offline_not_allowed", "Đơn lập khi offline không được ghi nợ (không kiểm được hạn mức)");
-    if (!creditCfg.enabled) throw conflict("credit_disabled", "Chưa bật bán nợ khách lẻ (Cài đặt → Công nợ)");
-    if (!customer || customer.type !== "retail" || !customer.phone) throw new AppError(422, "credit_needs_customer", "Ghi nợ cần gắn khách lẻ có số điện thoại");
+    if (!creditCfg.enabled) throw conflict("credit_disabled", "Chưa bật bán nợ tại quầy (Cài đặt → Công nợ)");
+    // PR 4b: mọi khách đang hoạt động (đã gắn vào đơn) đều ghi nợ được nếu có hạn mức; hạn mức chung với đơn sỉ (creditExposureOf)
+    if (!customer) throw new AppError(422, "credit_needs_customer", "Ghi nợ cần chọn khách hàng");
     if (creditAmount + paid !== total) throw new AppError(422, "credit_mismatch", "Số ghi nợ phải bằng đúng tổng đơn trừ các khoản đã thu", { total, paid, credit: creditAmount });
-    const outstanding = await openDebtOf(db, customer.id);
+    const outstanding = await creditExposureOf(db, customer.id);
     outstandingNow = outstanding;
     // Hạn mức 0 = khách chưa được bán nợ (chặn cứng). Vượt hạn mức > 0 → cần approval order.credit đã duyệt (kiểm ở plan(), guard trong batch cho vượt khi có duyệt)
     if (!(customer.credit_limit > 0))
@@ -726,7 +727,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     if (/state_changed/.test(String((e as Error)?.message)) && !(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first()))
       throw conflict("shift_closed", "Ca bán hàng vừa được chốt — mở ca mới để bán");
     if (body.credit && customer && /state_changed/.test(String((e as Error)?.message))) {
-      const outstanding = await openDebtOf(db, customer.id);
+      const outstanding = await creditExposureOf(db, customer.id);
       if (outstanding + creditAmount > customer.credit_limit) throw conflict("credit_limit_exceeded", "Vượt hạn mức nợ của khách (vừa có đơn nợ khác)", { creditLimit: customer.credit_limit, outstanding, available: Math.max(0, customer.credit_limit - outstanding) });
     }
     if (isVoucherExhausted(e)) throw conflict("voucher_exhausted", "Voucher đã hết lượt sử dụng");

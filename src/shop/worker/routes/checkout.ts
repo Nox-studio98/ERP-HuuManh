@@ -172,13 +172,13 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
   const storeId = await onlineStoreId(db);
 
   const code = await nextOnlineCode(db);
-  // A-24: khách vãng lai — dùng lại hồ sơ khách bán lẻ cùng SĐT (lịch sử/điểm không bị tách), chỉ tạo mới khi chưa có
+  // A-24: khách vãng lai — dùng lại hồ sơ khách cùng SĐT (lịch sử/điểm không bị tách), chỉ tạo mới khi chưa có. PR 4b: mọi khách đang hoạt động (không còn chỉ khách lẻ)
   const phoneForms = [phone, "+84" + phone.slice(1), "84" + phone.slice(1)];
   const knownGuestId = account
     ? null
     : (
         await db
-          .prepare(`SELECT id FROM customers WHERE type = 'retail' AND active = 1 AND phone IN (?, ?, ?) ORDER BY id LIMIT 1`)
+          .prepare(`SELECT id FROM customers WHERE active = 1 AND merged_into IS NULL AND anonymized_at IS NULL AND phone IN (?, ?, ?) ORDER BY id LIMIT 1`)
           .bind(...phoneForms)
           .first<{ id: number }>()
       )?.id ?? null;

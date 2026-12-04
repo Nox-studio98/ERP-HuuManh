@@ -18,8 +18,8 @@ import { toCsv } from "../services/debt-ledger";
 export const bulkBatchRoutes = new Hono<AppBindings>();
 
 async function activeAddresses(db: D1Database, customerId: number) {
-  const cu = await db.prepare(`SELECT id, name, type FROM customers WHERE id = ? AND active = 1`).bind(customerId).first<{ id: number; name: string; type: string }>();
-  if (!cu || cu.type !== "b2b") throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id, name, type FROM customers WHERE id = ? AND active = 1 AND merged_into IS NULL`).bind(customerId).first<{ id: number; name: string; type: string }>();
+  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng đang hoạt động");
   const rows = (await db.prepare(`SELECT id, label, address, code FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id`).bind(customerId).all<{ id: number; label: string; address: string }>()).results;
   return { customer: cu, addresses: rows };
 }
@@ -57,8 +57,8 @@ bulkBatchRoutes.post("/bulk-import/parse-sheet", requirePerm("b2b.write"), async
 bulkBatchRoutes.post("/bulk-import/prices", requirePerm("b2b.write"), async (c) => {
   const b = await parseBody(c, z.object({ customerId: z.number().int().positive(), items: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1).max(20) })).min(1).max(300) }));
   const db = c.env.DB;
-  const cu = await db.prepare(`SELECT id, customer_group_id FROM customers WHERE id = ? AND type = 'b2b'`).bind(b.customerId).first<{ id: number; customer_group_id: number | null }>();
-  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id, customer_group_id FROM customers WHERE id = ? AND merged_into IS NULL`).bind(b.customerId).first<{ id: number; customer_group_id: number | null }>();
+  if (!cu) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
   const out = [] as { productId: number; unit: string; unitPrice: number | null; factorMilli: number }[];
   for (const it of b.items) {
     const factor = await unitFactor(db, it.productId, it.unit);

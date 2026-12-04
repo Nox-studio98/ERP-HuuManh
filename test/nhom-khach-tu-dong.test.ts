@@ -94,7 +94,7 @@ describe("xếp nhóm ngay sau đơn", () => {
     expect(await grp(excl)).toBe(1);
   });
 
-  it("hai nhóm cùng khớp → priority lớn thắng; nhóm manual không đổi; nhóm b2b/khác loại bị bỏ qua", async () => {
+  it("hai nhóm cùng khớp → priority lớn thắng; nhóm manual không đổi; PR 4b: không xét loại khách, nhóm giá sỉ thủ công giữ khách", async () => {
     const thap = await group("Thấp", { all: [{ field: "spend", op: "gte", value: 1_000_000 }] }, { priority: 1 });
     const cao = await group("Cao", { all: [{ field: "spend", op: "gte", value: 1_000_000 }] }, { priority: 9 });
     const man = await group("Thủ công", { all: [{ field: "spend", op: "gte", value: 1 }] }, { mode: "manual", priority: 99 });
@@ -102,13 +102,16 @@ describe("xếp nhóm ngay sau đơn", () => {
     const c = await customer();
     await order(c, 1_500_000);
     await drain();
+    // nhóm tự động applies_to cũ = b2b vẫn không xếp tự động (dữ liệu cũ)
     expect(await grp(c)).toBe(cao);
     expect([thap, man, sỉ]).not.toContain(await grp(c));
-    // khách sỉ không bị nhóm retail kéo
-    const b = await customer("b2b", 2);
+    // khách đang ở nhóm thủ công có bảng giá sỉ (nhóm 3 = si_1) không bị nhóm tự động kéo đi
+    const si = await group("Sỉ thủ công", { all: [] }, { mode: "manual" });
+    await db().prepare(`INSERT INTO price_lists(id, name, channel, customer_group_id, kind, priority) VALUES (9890,'Giá sỉ T','b2b',?,'group',50)`).bind(si).run();
+    const b = await customer("retail", si);
     await order(b, 5_000_000);
     await drain();
-    expect(await grp(b)).toBe(2);
+    expect(await grp(b)).toBe(si);
   });
 
   it("đổi điểm / thanh toán công nợ kích hoạt xếp nhóm (điều kiện points, debt)", async () => {

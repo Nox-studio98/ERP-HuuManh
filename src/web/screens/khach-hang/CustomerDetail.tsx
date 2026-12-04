@@ -65,7 +65,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
-    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") && c.type === "b2b" ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${c.id}`)} /> : undefined} />;
+    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${c.id}`)} /> : undefined} />;
   const brRows = branch ? [
     ...branch.branches.map((b: any) => ({ key: String(b.addressId), code: b.code, label: b.label, invoices: b.invoices, outstanding: b.outstanding, overdue: b.overdue, total: false })),
     ...(branch.unassigned && (branch.unassigned.outstanding || branch.unassigned.invoices) ? [{ key: "un", code: "Chưa gán chi nhánh", label: "Đơn cũ chưa có địa chỉ giao", invoices: branch.unassigned.invoices, outstanding: branch.unassigned.outstanding, overdue: branch.unassigned.overdue, total: false }] : []),
@@ -165,7 +165,6 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const owes = canDebt && used > 0;
   const limit = c.creditLimit ?? 0;
   const anon = !!c.anonymized;
-  const si = c.type === "b2b"; // loại đã lưu — chỉ dùng để ẩn thao tác máy chủ còn chặn (PR 4b gỡ)
   const branches: any[] = c.addresses ?? [];
   const activeBranches = branches.filter((b) => b.active).length;
   const orders: any[] = x.orders ?? [];
@@ -173,11 +172,11 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const reload = () => { r.reload(); br.reload(); onChanged?.(); };
   const open = (k: string, ids?: number[]) => { setPreset(ids); setDlg(k); };
   const brInfo = (br.data?.branches ?? []) as { addressId: number; code: string; label: string }[];
-  // Thao tác phụ: PC hiện thành nút, điện thoại gom vào menu "Thao tác khác". Gộp / ẩn danh còn giới hạn theo loại đã lưu (máy chủ), PR 4b gỡ.
+  // Thao tác phụ: PC hiện thành nút, điện thoại gom vào menu "Thao tác khác". PR 4b: gộp / ẩn danh cho mọi khách (máy chủ kiểm hoá đơn).
   const more = [
-    ...(!si && can("b2b.write") ? [{ label: "Gộp", icon: Merge, disabled: anon || !c.active, run: () => navigate(`/khach-hang/gop-trung?nguon=${id}`) }] : []),
+    ...(can("b2b.write") ? [{ label: "Gộp", icon: Merge, disabled: anon || !c.active, run: () => navigate(`/khach-hang/gop-trung?nguon=${id}`) }] : []),
     ...(can("b2b.write") ? [{ label: c.active ? "Ngừng hoạt động" : "Kích hoạt", icon: c.active ? Ban : RotateCcw, ghost: true, disabled: anon || !!c.mergedInto, run: () => open("active") }] : []),
-    ...(!si && can("b2b.approve") && !anon && !c.active ? [{ label: "Ẩn danh (NĐ 13)", icon: ShieldOff, ghost: true, run: () => open("anon") }] : []),
+    ...(can("b2b.approve") && !anon && !c.active ? [{ label: "Ẩn danh (NĐ 13)", icon: ShieldOff, ghost: true, run: () => open("anon") }] : []),
     ...(can("b2b.approve") && !anon ? [{ label: "Xoá khách hàng", icon: Trash2, ghost: true, danger: true, run: () => open("xoa") }] : []),
   ] as { label: string; icon: any; disabled?: boolean; ghost?: boolean; danger?: boolean; run: () => void }[];
   const tabs = [
@@ -230,8 +229,8 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       {c.mergedInto ? <Banner status="info" title="Hồ sơ này đã được gộp vào khách khác" collapsible={false} endContent={<Button label="Mở hồ sơ đích" size="sm" onClick={() => navigate(`/khach-hang/${c.mergedInto}`)} />} /> : null}
       <HStack gap={2} wrap="wrap">
         {canDebt && can("debt.write") ? <Button label="Thu tiền" icon={<Icon icon={HandCoins} />} variant="primary" size="sm" isDisabled={anon || !owes} onClick={() => open("thu")} /> : null}
-        {si && can("b2b.write") ? <Button label="Tạo đơn" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
-        {si && can("b2b.write") && !dense ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} isDisabled={!c.active} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
+        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
+        {can("b2b.write") && !dense ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} isDisabled={!c.active} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
         <Button label="Gọi" icon={<Icon icon={Phone} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `tel:${c.phone}`} />
         <Button label="Zalo" icon={<Icon icon={MessageCircle} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `https://zalo.me/${String(c.phone).replace(/\D/g, "")}`} />
         {can("b2b.write") ? <Button label="Sửa" icon={<Icon icon={Pencil} />} size="sm" isDisabled={anon} onClick={() => open("sua")} /> : null}
@@ -314,7 +313,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
             <MetadataListItem label="Giá riêng">{c.priceListId ? "Có bảng giá riêng" : "Chưa có"}</MetadataListItem>
           </MetadataList>
           <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-            <Text type="supporting">{si ? "Giá riêng ưu tiên hơn bảng giá nhóm; mặt hàng không có giá riêng dùng bảng giá nhóm." : "Giá riêng hiện áp cho đơn sỉ. Bán tại quầy dùng bảng giá nhóm."}</Text>
+            <Text type="supporting">Giá riêng ưu tiên hơn bảng giá nhóm khi lên đơn sỉ; mặt hàng không có giá riêng dùng bảng giá nhóm. Bán tại quầy dùng bảng giá nhóm.</Text>
             {can("b2b.approve") && !anon ? <Button label="Đặt giá riêng" size="sm" icon={<Icon icon={Plus} />} onClick={() => open("price")} /> : null}
           </HStack>
           {prices.loading ? <LoadingRows rows={3} /> : (prices.data ?? []).length === 0 ? <EmptyState isCompact title="Chưa có giá riêng" description="Khách dùng bảng giá theo nhóm." /> : (
@@ -359,7 +358,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       {tab === "orders" ? (
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" justify="between" vAlign="center">
-            <Text type="supporting">{si ? "100 đơn gần nhất, mọi kênh." : "100 đơn gần nhất, mọi kênh. Tạo đơn sỉ và báo giá chưa dùng được cho hồ sơ này (mở ở bản cập nhật sau)."}</Text>
+            <Text type="supporting">100 đơn gần nhất, mọi kênh.</Text>
             {dense ? null : <Button label="Xuất file" size="sm" icon={<Icon icon={FileText} />} onClick={() => downloadFile("/customers/export", { q: c.code, cols: "code,name,spend,orders,lastPurchase" }, "khach-hang.xlsx")} />}
           </HStack>
           {orders.length === 0 ? <EmptyState isCompact title="Chưa có đơn nào" description="Đơn đầu tiên của khách sẽ hiện ở đây." /> : <Table<any> data={orders} columns={orderCols} idKey="id" density="compact" hasHover />}
@@ -394,7 +393,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           catch (e: any) { if (e?.code === "has_open_b2b_documents") await put(`/customers/${id}`, { version: c.version, active: !c.active, confirmOpenDocs: true }); else { toast(e?.message ?? "Có lỗi xảy ra", "error"); throw e; } }
           toast(c.active ? "Đã ngừng khách" : "Đã kích hoạt khách", "ok"); reload();
         }}>
-        {c.active && si ? <Banner status="warning" title="Khách còn báo giá mở hoặc đơn lặp đang chạy sẽ được hỏi lại" description="Ngừng khách không xoá lịch sử; đơn lặp và báo giá nên xử lý trước." collapsible={false} /> : null}
+        {c.active ? <Banner status="warning" title="Khách còn báo giá mở hoặc đơn lặp đang chạy sẽ được hỏi lại" description="Ngừng khách không xoá lịch sử; đơn lặp và báo giá nên xử lý trước." collapsible={false} /> : null}
       </LyDoDialog>
       <LyDoDialog isOpen={dlg === "anon"} onOpenChange={(o) => setDlg(o ? "anon" : null)} title="Ẩn danh theo yêu cầu NĐ 13" subtitle={`${c.name} · ${c.code}`} confirm="Ẩn danh" danger
         onSubmit={async (why) => { await post(`/customers/${id}/anonymize`, { version: c.version, reason: why }); toast("Đã ẩn danh hồ sơ", "ok"); reload(); }}>

@@ -51,9 +51,10 @@ export function Redirect({ kind }: { kind: "retail" | "b2b" | "detail" }) {
     const q = new URLSearchParams(search);
     const id = path.split("/")[2];
     if (id && /^\d+$/.test(id)) { navigate(`/khach-hang/${id}`, true); return; } // /customers/:id, /retail-customers/:id
-    if (kind === "detail") { navigate("/khach-hang?type=b2b", true); return; }
+    // PR 4b: không còn tách lẻ/sỉ — đường dẫn cũ về danh sách chung (không lọc theo loại đã lưu)
+    if (kind === "detail") { navigate("/khach-hang", true); return; }
     const open = q.get("open");
-    navigate(`/khach-hang?type=${kind}${open ? `&open=${open}` : ""}`, true);
+    navigate(`/khach-hang${open ? `?open=${open}` : ""}`, true);
   }, [path, search, kind]);
   return <LoadingRows rows={3} />;
 }

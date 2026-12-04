@@ -19,7 +19,7 @@ export default function Quotes() {
   const [sel, setSel] = useState<number | null>(null);
   const pre = qparam("new");
   const [creating, setCreating] = useState<boolean>(!!pre);
-  const custs = useAsync(() => get("/customers", { type: "b2b", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
+  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, range.from, range.to]);
   const sum = list.extra?.summary;
   const by = (k: string) => sum?.byStatus?.[k] ?? { count: 0, total: 0 };

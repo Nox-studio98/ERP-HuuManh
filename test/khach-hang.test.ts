@@ -139,19 +139,20 @@ describe("Danh sách gộp — công nợ một truy vấn nhóm, lọc ở serv
 });
 
 describe("Thêm khách lẻ ở một điểm vào (N11, N5, N9)", () => {
-  it("tạo khách lẻ mã ngắn KL-nnnn, ghi đồng ý ưu đãi, chặn trùng SĐT, cảnh báo trùng SĐT khách sỉ", async () => {
+  it("tạo khách (PR 4b: mã KH-, `type` cũ bị bỏ qua), ghi đồng ý ưu đãi, chặn trùng SĐT giữa khách không MST bất kể loại cũ", async () => {
     const a = await api("manager", "POST", `${V}/customers`, { type: "retail", name: "Khách mới", phone: "0911000111", area: "Cầu Giấy", marketingConsent: { source: "store" } });
     expect(a.status, JSON.stringify(a.body)).toBe(201);
-    expect(a.body.code).toMatch(/^KL-\d{4}$/);
+    expect(a.body.code).toMatch(/^KH-\d{4}$/);
     expect(a.body.type).toBe("retail");
     expect(a.body.marketingConsentSource).toBe("store");
     expect(a.body.area).toBe("Cầu Giấy");
     const b = await api("manager", "POST", `${V}/customers`, { type: "retail", name: "Khách mới 2", phone: "0911000111" });
     expect(b.status).toBe(409);
     expect(b.body.error.code).toBe("phone_duplicate");
+    // 9503 (sỉ cũ, không MST) cùng SĐT → trước đây cho tạo khách lẻ riêng; nay chặn, hướng dẫn gộp
     const c = await api("manager", "POST", `${V}/customers`, { type: "retail", name: "Cùng SĐT chủ quán", phone: "0903333333" });
-    expect(c.status).toBe(201);
-    expect(c.body.warnings.sameB2b.code).toBe("KH-0503");
+    expect(c.status).toBe(409);
+    expect(c.body.error.details.code).toBe("KH-0503");
     // mã tiếp theo tăng
     const d = await api("manager", "POST", `${V}/customers`, { type: "retail", name: "Khách thứ ba" });
     expect(Number(d.body.code.slice(3))).toBeGreaterThan(Number(a.body.code.slice(3)));
@@ -171,6 +172,10 @@ describe("N3 — nhóm khách hàng tự động", () => {
   let gid = 0;
   it("tạo nhóm, đếm trước, chạy: thêm khách đủ điều kiện, ghim tay không bị chuyển, bỏ khi hết điều kiện", async () => {
     const rule = { all: [{ field: "spend", op: "gte", value: 2_000_000 }] };
+    // PR 4b: không lọc theo loại nữa — 9503 (sỉ cũ, chi 6tr) cũng đủ điều kiện, trừ khi đang ở nhóm thủ công có bảng giá sỉ (nhóm quyết định giá)
+    const pv0 = await api("manager", "POST", `${V}/customer-groups/preview`, { appliesTo: "retail", rule });
+    expect(pv0.body.sample.map((x: any) => x.id).sort()).toEqual([9501, 9503]);
+    await db().prepare(`INSERT INTO price_lists(id, name, channel, customer_group_id, kind, priority) VALUES (9590,'Sỉ nhóm 2','b2b',2,'group',20)`).run();
     const pv = await api("manager", "POST", `${V}/customer-groups/preview`, { appliesTo: "retail", rule });
     expect(pv.status, JSON.stringify(pv.body)).toBe(200);
     expect(pv.body.count).toBe(1);
@@ -197,6 +202,9 @@ describe("N3 — nhóm khách hàng tự động", () => {
     expect((await db().prepare(`SELECT customer_group_id g FROM customers WHERE id = 9501`).first<any>()).g).toBe(1);
     expect((await db().prepare(`SELECT customer_group_id g FROM customers WHERE id = 9504`).first<any>()).g).toBe(gid);
     await db().prepare(`UPDATE customer_groups SET auto_rule_json = ? WHERE id = ?`).bind(JSON.stringify(rule), gid).run();
+    // giữ 9503 ở nhóm giá sỉ cho các test sau: nhóm 2 vẫn có bảng giá sỉ nhưng khách được ghim
+    await db().prepare(`UPDATE price_lists SET active = 0 WHERE id = 9590`).run();
+    await db().prepare(`UPDATE customers SET group_locked = 1 WHERE id = 9503`).run();
   });
 
   it("loại khỏi điều kiện: không bao giờ tự thêm lại; khôi phục thì thêm lại", async () => {
@@ -216,17 +224,21 @@ describe("N3 — nhóm khách hàng tự động", () => {
     expect((await db().prepare(`SELECT customer_group_id g FROM customers WHERE id = 9501`).first<any>()).g).toBe(gid);
   });
 
-  it("quy tắc: nhóm sỉ không tự động, % giảm chỉ nhóm lẻ, điều kiện sai bị chặn, nhóm sai loại không gán được", async () => {
+  it("quy tắc: nhóm sỉ cũ không tự động, điều kiện sai bị chặn; PR 4b: nhóm không còn giới hạn loại khách", async () => {
     const rule = { all: [{ field: "spend", op: "gte", value: 1 }] };
     expect((await api("manager", "POST", `${V}/customer-groups`, { name: "Sỉ tự động", appliesTo: "b2b", rule, updateMode: "add_only" })).body.error.code).toBe("b2b_group_manual");
-    expect((await api("manager", "POST", `${V}/customer-groups`, { name: "Sỉ giảm", appliesTo: "b2b", discountBp: 500 })).body.error.code).toBe("discount_retail_only");
+    // PR 4b: giảm giá mặc định đặt được cho mọi nhóm (trước đây chỉ nhóm lẻ)
+    expect((await api("manager", "POST", `${V}/customer-groups`, { name: "Sỉ giảm", appliesTo: "b2b", discountBp: 500 })).status).toBe(201);
     expect((await api("manager", "POST", `${V}/customer-groups`, { name: "Thiếu điều kiện", appliesTo: "retail", updateMode: "add_only" })).body.error.code).toBe("rule_required");
     expect((await api("manager", "POST", `${V}/customer-groups`, { name: "Sai tháng", appliesTo: "retail", rule: { all: [{ field: "birth_month", op: "eq", value: 13 }] }, updateMode: "add_only" })).body.error.code).toBe("invalid_rule");
     const si = await api("manager", "POST", `${V}/customer-groups`, { name: "Sỉ riêng", appliesTo: "b2b" });
     expect(si.status).toBe(201);
-    // gán nhóm sỉ cho khách lẻ → 422
-    expect((await api("manager", "POST", `${V}/customers/bulk/group`, { ids: [9502], customerGroupId: si.body.id })).body.error.code).toBe("group_type_mismatch");
-    expect((await api("manager", "PATCH", `${V}/retail-customers/9502`, { version: 1, customerGroupId: si.body.id })).body.error.code).toBe("group_type_mismatch");
+    // PR 4b: nhóm "sỉ" cũ gán được cho khách lẻ cũ (nhóm quyết định giá, không còn theo loại)
+    const v0 = (await db().prepare(`SELECT version v, customer_group_id g FROM customers WHERE id = 9502`).first<any>());
+    const bg = await api("manager", "POST", `${V}/customers/bulk/group`, { ids: [9502], customerGroupId: si.body.id });
+    expect(bg.status, JSON.stringify(bg.body)).toBe(200);
+    // trả lại nhóm cũ cho các test sau
+    await db().prepare(`UPDATE customers SET customer_group_id = ?, group_locked = 0, version = ? WHERE id = 9502`).bind(v0.g, v0.v).run();
     // cashier không xem được nhóm; chỉ owner/manager tạo
     expect((await api("cashier", "GET", `${V}/customer-groups`)).status).toBe(403);
     expect((await api("accountant", "POST", `${V}/customer-groups`, { name: "Kế toán tạo" })).status).toBe(403);
@@ -290,7 +302,8 @@ describe("N6 — ẩn danh NĐ13 và chặn kích hoạt lại", () => {
     await db().prepare(`INSERT INTO customers(id, code, type, name, phone) VALUES (9590,'KL-0590','retail','Có tài khoản web','0907777777')`).run();
     await db().prepare(`INSERT INTO shop_accounts(id, customer_id, email, full_name, pass_hash, kind) VALUES (9590,9590,'w@example.com','W','x','retail')`).run();
     expect((await api("manager", "POST", `${V}/customers/9590/anonymize`, { version: 1, reason: "thử" })).body.error.code).toBe("has_shop_account");
-    expect((await api("manager", "POST", `${V}/customers/9503/anonymize`, { version: 1, reason: "thử" })).body.error.code).toBe("not_retail");
+    // PR 4b: khách sỉ cũ không còn bị chặn vì loại — 9503 bị chặn vì còn nợ (test ẩn danh khách sỉ cũ đầy đủ ở khach-theo-kha-nang.test.ts)
+    expect((await api("manager", "POST", `${V}/customers/9503/anonymize`, { version: 1, reason: "thử" })).body.error.code).toBe("has_unpaid_invoices");
   });
 });
 
@@ -300,13 +313,14 @@ describe("N5 — phát hiện trùng, so sánh trước khi gộp, liên kết l
     expect(d.status).toBe(200);
     const phone = d.body.items.find((x: any) => x.reason === "phone" && x.customers.some((c: any) => c.id === 9501));
     expect(phone.customers.map((c: any) => c.id).sort()).toEqual([9501, 9506]);
-    const cross = d.body.items.find((x: any) => x.reason === "phone_cross");
-    expect(cross).toBeDefined();
+    // PR 4b: không còn cụm "phone_cross" (lẻ–sỉ) — mọi khách trùng SĐT vào cùng cụm "phone"
+    expect(d.body.items.find((x: any) => x.reason === "phone_cross")).toBeUndefined();
     const pv = await api("manager", "GET", `${V}/customers/merge-preview?sourceId=9502&targetId=9501`);
     expect(pv.body.canMerge).toBe(false);
     expect(pv.body.blockers.map((b: any) => b.code)).toContain("has_unpaid_invoices");
     const cr = await api("manager", "GET", `${V}/customers/merge-preview?sourceId=9503&targetId=9501`);
-    expect(cr.body.blockers.map((b: any) => b.code)).toContain("not_retail");
+    expect(cr.body.blockers.map((b: any) => b.code)).not.toContain("not_retail");
+    expect(cr.body.blockers.map((b: any) => b.code)).toContain("has_unpaid_invoices");
     const ok = await api("manager", "GET", `${V}/customers/merge-preview?sourceId=9506&targetId=9501`);
     expect(ok.body.canMerge).toBe(true);
     expect(ok.body.result.points).toBe(842);
@@ -324,7 +338,9 @@ describe("N5 — phát hiện trùng, so sánh trước khi gộp, liên kết l
     expect(d.body.linkedRetail).toMatchObject({ id: 9501, code: "KL-0501" });
     expect((await api("manager", "GET", `${V}/customers/9501`)).body.retail.linkedB2b[0].code).toBe("KH-0503");
     expect((await api("manager", "POST", `${V}/customers/9503/link-retail`, { retailId: 9501, version: v })).status).toBe(409); // version cũ
-    expect((await api("manager", "POST", `${V}/customers/9501/link-retail`, { retailId: 9502, version: 1 })).body.error.code).toBe("not_b2b");
+    // PR 4b: không còn "chỉ khách sỉ mới liên kết" — chỉ chặn tự liên kết chính nó
+    const v1 = (await db().prepare(`SELECT version v FROM customers WHERE id = 9501`).first<any>()).v;
+    expect((await api("manager", "POST", `${V}/customers/9501/link-retail`, { retailId: 9501, version: v1 })).body.error.code).toBe("invalid_retail");
     const v2 = (await db().prepare(`SELECT version v FROM customers WHERE id = 9503`).first<any>()).v;
     expect((await api("manager", "POST", `${V}/customers/9503/link-retail`, { retailId: null, version: v2 })).status).toBe(200);
   });
@@ -371,8 +387,11 @@ describe("N9/N10 — phân tích, sinh nhật, khu vực, cảnh báo công nợ
     expect(a.body.usualDay).not.toBeNull();
     expect(a.body.byChannel[0].channel).toBe("pos");
     expect(a.body.enoughData).toBe(true);
+    // PR 4b: tách theo chi nhánh khi khách CÓ chi nhánh (không theo loại): 9503 chưa có chi nhánh, khách lẻ cũ 9501 thêm chi nhánh thì có
     const b = await api("manager", "GET", `${V}/customers/9503/analytics`);
-    expect(b.body.byBranch).toBeDefined();
+    expect(b.body.byBranch).toBeUndefined();
+    await db().prepare(`INSERT INTO customer_addresses(customer_id, code, label, address) VALUES (9501, 'KL-0501-CN01', 'Nhà riêng', '12 Hàng Bông')`).run();
+    expect((await api("manager", "GET", `${V}/customers/9501/analytics?range=12m`)).body.byBranch).toBeDefined();
     expect((await api("manager", "GET", `${V}/customers/9501/analytics?range=5y`)).status).toBe(422);
     expect((await api("manager", "GET", `${V}/customers/999999/analytics`)).status).toBe(404);
     expect((await api("cashier", "GET", `${V}/customers/9501/analytics`)).status).toBe(403);
@@ -438,16 +457,18 @@ describe("Xuất / nhập khách (N8)", () => {
     ].join("\n");
     const pv = await upload("manager", "preview", csv);
     expect(pv.status, JSON.stringify(pv.body)).toBe(200);
-    expect(pv.body.summary).toMatchObject({ lines: 5, create: 2, exists: 1, error: 2 });
+    // PR 4b: trùng SĐT khách sỉ cũ = khách đã có (khớp trên mọi khách), không tạo hồ sơ lẻ riêng
+    expect(pv.body.summary).toMatchObject({ lines: 5, create: 1, exists: 2, error: 2 });
     const sibling = pv.body.rows.find((r: any) => r.label === "Cùng SĐT khách sỉ");
-    expect(sibling.warnings.join(" ")).toContain("KH-0591");
+    expect(sibling.status).toBe("exists");
+    expect(sibling.key).toBe("KH-0591");
     // điểm đầu kỳ cần quyền điều chỉnh điểm: cashier không có b2b.write
     expect((await upload("cashier", "preview", csv)).status).toBe(403);
     const ok = await upload("manager", "commit", csv);
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
-    expect(ok.body.created).toBe(2);
+    expect(ok.body.created).toBe(1);
     const row = await db().prepare(`SELECT id, code, points, marketing_consent_source s, area FROM customers WHERE phone = '0933000001'`).first<any>();
-    expect(row.code).toMatch(/^KL-\d{4}$/);
+    expect(row.code).toMatch(/^KH-\d{4}$/);
     expect(row.points).toBe(150);
     expect(row.s).toBe("import");
     expect(row.area).toBe("Hoàn Kiếm");

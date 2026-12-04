@@ -12,8 +12,8 @@ import { IN_J, jarr } from "../lib/sql-in";
 export interface BulkCustomer { id: number; customer_group_id: number | null }
 
 export async function loadBulkCustomer(db: D1Database, customerId: number): Promise<BulkCustomer> {
-  const cu = await db.prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ?`).bind(customerId).first<any>();
-  if (!cu || cu.type !== "b2b" || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng sỉ");
+  const cu = await db.prepare(`SELECT id, type, active, customer_group_id FROM customers WHERE id = ? AND merged_into IS NULL`).bind(customerId).first<any>();
+  if (!cu || !cu.active) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng đang hoạt động");
   return { id: cu.id, customer_group_id: cu.customer_group_id };
 }
 

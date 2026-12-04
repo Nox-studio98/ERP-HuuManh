@@ -32,13 +32,13 @@ beforeAll(async () => {
 });
 
 describe("customers", () => {
-  it("requires at least one address and one receiver", async () => {
-    const noAddr = await api("manager", "POST", "/api/v1/customers", customerBody({ addresses: [] }));
-    expect(noAddr.status).toBe(422);
-    expect(noAddr.body.error.code).toBe("address_required");
-    const noRecv = await api("manager", "POST", "/api/v1/customers", customerBody({ contacts: [{ name: "Chị Lan", isReceiver: false }] }));
-    expect(noRecv.status).toBe(422);
-    expect(noRecv.body.error.code).toBe("receiver_required");
+  it("PR 4b: `type` cũ bị bỏ qua — không còn bắt buộc địa chỉ / người nhận theo loại", async () => {
+    const noAddr = await api("manager", "POST", "/api/v1/customers", customerBody({ name: "Không địa chỉ", taxCode: "0312345001", addresses: [] }));
+    expect(noAddr.status).toBe(201);
+    expect(noAddr.body.addresses).toHaveLength(0);
+    const noRecv = await api("manager", "POST", "/api/v1/customers", customerBody({ name: "Không người nhận", taxCode: "0312345002", contacts: [{ name: "Chị Lan", isReceiver: false }] }));
+    expect(noRecv.status).toBe(201);
+    expect(noRecv.body.addresses[0].receiverContactId).toBeNull();
   });
 
   it("creates a customer with generated code, contacts and address linked to the receiver", async () => {

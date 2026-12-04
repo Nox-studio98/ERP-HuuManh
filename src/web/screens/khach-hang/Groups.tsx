@@ -14,6 +14,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Switch } from "@astryxdesign/core/Switch";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Banner } from "@astryxdesign/core/Banner";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -29,7 +30,7 @@ import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { fmtDateTime } from "../../format";
-import { Modal, PageTitle, TypeBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
+import { Modal, PageTitle, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { getGroups, type Group, type Rule } from "./data";
 
 const FIELD: Record<string, { label: string; kind: "money" | "int" | "month" | "enum" | "text" }> = {
@@ -40,7 +41,8 @@ const FIELD: Record<string, { label: string; kind: "money" | "int" | "month" | "
 const OPS: Record<string, string> = { gte: "≥", lte: "≤", gt: ">", lt: "<", eq: "=", neq: "≠" };
 const GENDER: Record<string, string> = { male: "Nam", female: "Nữ", other: "Khác" };
 const MODE: Record<string, string> = { manual: "Thủ công", add_only: "Tự thêm", add_remove: "Tự thêm và bỏ" };
-const SCOPE: Record<string, string> = { all: "Cả hai", retail: "Khách lẻ", b2b: "Khách sỉ" };
+/** PR 4b: nhóm không còn giới hạn loại khách; điểm khác nhau giữa các nhóm là có tích điểm hay không. */
+const EARN = (g: { loyaltyEarn?: boolean }) => (g.loyaltyEarn === false ? "Không tích điểm" : "Tích điểm");
 
 export function ruleText(r: Rule | null): string {
   if (!r) return "Gán tay, không điều kiện";
@@ -53,9 +55,9 @@ export function ruleText(r: Rule | null): string {
 }
 
 // ---------------------------------------------------------------- Tạo / sửa nhóm
-type Draft = { name: string; appliesTo: "all" | "retail" | "b2b"; updateMode: "manual" | "add_only" | "add_remove"; discountPct: number; priority: number; note: string; conds: { field: string; op: string; value: string }[]; windowDays: string; applyNow: boolean };
-const blank = (): Draft => ({ name: "", appliesTo: "retail", updateMode: "manual", discountPct: 0, priority: 0, note: "", conds: [], windowDays: "", applyNow: true });
-const fromGroup = (g: Group): Draft => ({ name: g.name, appliesTo: g.appliesTo, updateMode: g.updateMode, discountPct: g.discountBp / 100, priority: g.priority, note: g.note ?? "", conds: (g.rule?.all ?? []).map((c) => ({ field: c.field, op: c.op, value: String(c.value) })), windowDays: g.rule?.windowDays ? String(g.rule.windowDays) : "", applyNow: false });
+type Draft = { name: string; appliesTo: "all" | "retail" | "b2b"; loyaltyEarn: boolean; updateMode: "manual" | "add_only" | "add_remove"; discountPct: number; priority: number; note: string; conds: { field: string; op: string; value: string }[]; windowDays: string; applyNow: boolean };
+const blank = (): Draft => ({ name: "", appliesTo: "all", loyaltyEarn: true, updateMode: "manual", discountPct: 0, priority: 0, note: "", conds: [], windowDays: "", applyNow: true });
+const fromGroup = (g: Group): Draft => ({ name: g.name, appliesTo: g.appliesTo, loyaltyEarn: g.loyaltyEarn !== false, updateMode: g.updateMode, discountPct: g.discountBp / 100, priority: g.priority, note: g.note ?? "", conds: (g.rule?.all ?? []).map((c) => ({ field: c.field, op: c.op, value: String(c.value) })), windowDays: g.rule?.windowDays ? String(g.rule.windowDays) : "", applyNow: false });
 function ruleOf(d: Draft): Rule | null {
   if (!d.conds.length) return null;
   return { all: d.conds.map((c) => ({ field: c.field, op: c.op, value: FIELD[c.field]?.kind === "enum" || FIELD[c.field]?.kind === "text" ? c.value : Number(c.value) })), ...(d.windowDays ? { windowDays: Number(d.windowDays) } : {}) };
@@ -77,27 +79,27 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
     }, 400);
     return () => { live = false; clearTimeout(h); };
   }, [JSON.stringify(rule), d.appliesTo, isOpen]); // eslint-disable-line
-  const retailOnly = d.appliesTo === "retail";
   const save = async () => {
     setBusy(true);
     try {
-      const body: any = { name: d.name.trim(), appliesTo: d.appliesTo, updateMode: d.updateMode, discountBp: retailOnly ? Math.round(d.discountPct * 100) : 0, priority: d.priority, note: d.note.trim() || null, rule };
+      const body: any = { name: d.name.trim(), appliesTo: d.appliesTo, loyaltyEarn: d.loyaltyEarn, updateMode: d.updateMode, discountBp: Math.round(d.discountPct * 100), priority: d.priority, note: d.note.trim() || null, rule };
       const r = group ? await put<any>(`/customer-groups/${group.id}${d.applyNow ? "?applyNow=1" : ""}`, body) : await post<any>(`/customer-groups${d.applyNow ? "?applyNow=1" : ""}`, body);
       toast(r.applied ? `Đã lưu nhóm; thêm ${r.applied.added}, bỏ ${r.applied.removed} khách` : "Đã lưu nhóm", "ok");
       onDone(r); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }
   };
   const auto = d.updateMode !== "manual";
-  const conflict = (auto && !rule) ? "Nhóm tự động cần ít nhất một điều kiện" : d.appliesTo === "b2b" && auto ? "Nhóm khách sỉ chỉ cập nhật thủ công, dùng bảng giá" : "";
+  const conflict = (auto && !rule) ? "Nhóm tự động cần ít nhất một điều kiện" : d.appliesTo === "b2b" && auto ? "Nhóm sỉ cũ chỉ cập nhật thủ công, dùng bảng giá" : "";
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={760} title={group ? "Sửa nhóm khách hàng" : "Nhóm khách hàng"} subtitle="Mỗi khách thuộc đúng một nhóm; nhóm quyết định bảng giá và giảm giá mặc định"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu nhóm" variant="primary" isLoading={busy} isDisabled={!d.name.trim() || !!conflict || (!!d.conds.length && !complete)} onClick={save} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <TextInput label="Tên nhóm" isRequired value={d.name} onChange={(v) => set({ name: v })} status={d.name.trim() ? undefined : { type: "error", message: "Bắt buộc nhập tên nhóm" }} />
-        <Selector label="Áp dụng cho" value={d.appliesTo} onChange={(v) => set({ appliesTo: v as Draft["appliesTo"], ...(v !== "retail" ? { discountPct: 0 } : {}), ...(v === "b2b" ? { updateMode: "manual" as const } : {}) })} options={[{ value: "retail", label: "Khách lẻ" }, { value: "b2b", label: "Khách sỉ" }, { value: "all", label: "Cả hai" }]} />
-        <NumberInput label="Giảm giá mặc định" value={d.discountPct} onChange={(v) => set({ discountPct: v ?? 0 })} units="%" min={0} max={100} step={0.5} isDisabled={!retailOnly} description={retailOnly ? "Ưu tiên sau giá riêng, khuyến mãi và bảng giá nhóm." : "Nhóm sỉ chỉ dùng bảng giá."} />
+        <NumberInput label="Giảm giá mặc định" value={d.discountPct} onChange={(v) => set({ discountPct: v ?? 0 })} units="%" min={0} max={100} step={0.5} description="Ưu tiên sau giá riêng, khuyến mãi và bảng giá nhóm." />
         <NumberInput label="Ưu tiên" value={d.priority} onChange={(v) => set({ priority: v ?? 0 })} min={0} description="Khách đủ điều kiện nhiều nhóm tự động: nhóm số lớn thắng." />
       </Grid>
+      <Switch label="Khách trong nhóm được tích điểm" value={d.loyaltyEarn} onChange={(v) => set({ loyaltyEarn: v })}
+        description="Điểm tích khi mua tại quầy và trên website; đơn sỉ không tích điểm. Tắt cho nhóm đại lý, quán ăn lấy giá sỉ." />
       <VStack gap={2}>
         <Heading level={4}>Cách cập nhật thành viên</Heading>
         <SegmentedControl label="Cách cập nhật" value={d.updateMode} onChange={(v) => set({ updateMode: v as Draft["updateMode"] })} size="sm">
@@ -145,7 +147,7 @@ export function NhomList() {
   const remove = async (g: Group) => { try { await del(`/customer-groups/${g.id}`); toast("Đã xoá nhóm", "ok"); list.reload(); } catch { /* toast */ } };
   const cols: TableColumn<Group>[] = [
     { key: "name", header: "Tên nhóm", width: proportional(2, { minWidth: 220 }), renderCell: (g: Group) => <HStack gap={2} vAlign="center"><Link href={`/customer-groups/${g.id}`} onClick={(e) => { e.preventDefault(); navigate(`/customer-groups/${g.id}`); }}><Text weight="medium">{g.name}</Text></Link>{g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : null}</HStack> },
-    { key: "scope", header: "Áp dụng cho", width: pixel(120), renderCell: (g: Group) => <Badge label={SCOPE[g.appliesTo]} variant={g.appliesTo === "b2b" ? "purple" : g.appliesTo === "retail" ? "teal" : "neutral"} /> },
+    { key: "earn", header: "Điểm", width: pixel(140), renderCell: (g: Group) => <Badge label={EARN(g)} variant={g.loyaltyEarn === false ? "neutral" : "teal"} /> },
     { key: "rule", header: "Điều kiện", width: proportional(3, { minWidth: 260 }), renderCell: (g: Group) => <Text>{ruleText(g.rule)}</Text> },
     { key: "updated", header: "Chạy gần nhất", width: pixel(150), renderCell: (g: Group) => <Text type="supporting">{g.lastAutoRunAt ? fmtDateTime(g.lastAutoRunAt) : "—"}</Text> },
     { key: "members", header: "Số khách", align: "end", width: pixel(90), renderCell: (g: Group) => <Text hasTabularNumbers>{(g.memberCount ?? 0).toLocaleString("vi-VN")}</Text> },
@@ -170,7 +172,7 @@ export function NhomList() {
       {list.err ? <ErrorBanner err={list.err} onRetry={list.reload} /> : list.loading && !list.data ? <LoadingRows rows={4} /> : (list.data ?? []).every((g) => g.updateMode === "manual") ? <Banner status="info" title="Chưa có nhóm tự động" description="Bắt đầu từ một gợi ý ở trên: hệ thống đếm số khách trước khi tạo." collapsible={false} /> : null}
       {!list.loading && rows.length === 0 ? <EmptyState icon={<Icon icon={Users} size="lg" />} title="Không tìm thấy nhóm" actions={<Button label="Xoá tìm kiếm" onClick={() => setQ("")} />} /> : compact ? (
         <List hasDividers edge="bleed">
-          {rows.map((g) => <Item key={g.id} label={g.name} description={`${SCOPE[g.appliesTo]} · ${(g.memberCount ?? 0).toLocaleString("vi-VN")} khách${g.discountBp ? ` · giảm ${g.discountBp / 100}%` : ""}`} endContent={g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : undefined} onClick={() => navigate(`/customer-groups/${g.id}`)} />)}
+          {rows.map((g) => <Item key={g.id} label={g.name} description={`${EARN(g)} · ${(g.memberCount ?? 0).toLocaleString("vi-VN")} khách${g.discountBp ? ` · giảm ${g.discountBp / 100}%` : ""}`} endContent={g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : undefined} onClick={() => navigate(`/customer-groups/${g.id}`)} />)}
         </List>
       ) : rows.length ? <Table<Group> data={rows} columns={cols} idKey="id" density="compact" hasHover /> : null}
       {compact ? <Text type="supporting">Tạo và sửa nhóm làm trên máy tính.</Text> : null}
@@ -203,7 +205,7 @@ export function NhomDetail({ id }: { id: number }) {
   };
   const run = async () => { setBusy(true); try { const r = await post<any>(`/customer-groups/${id}/apply`, {}); toast(`Đã chạy nhóm: thêm ${r.added}, bỏ ${r.removed} khách`, "ok"); g.reload(); members.reload(); } catch { /* toast */ } finally { setBusy(false); } };
   const memberCols: TableColumn<any>[] = [
-    { key: "name", header: "Khách", renderCell: (m: any) => <HStack gap={2} vAlign="center"><Link href={`/khach-hang/${m.id}`} onClick={(e) => { e.preventDefault(); navigate(`/khach-hang/${m.id}`); }}><Text weight="medium">{m.name}</Text></Link><TypeBadge type={m.type} /></HStack> },
+    { key: "name", header: "Khách", renderCell: (m: any) => <HStack gap={2} vAlign="center"><Link href={`/khach-hang/${m.id}`} onClick={(e) => { e.preventDefault(); navigate(`/khach-hang/${m.id}`); }}><Text weight="medium">{m.name}</Text></Link></HStack> },
     { key: "code", header: "Mã", renderCell: (m: any) => <Text type="supporting">{m.code}</Text> },
     { key: "phone", header: "Điện thoại", renderCell: (m: any) => <Text>{m.phone ?? "—"}</Text> },
     { key: "spend", header: "Tổng bán", align: "end", renderCell: (m: any) => <Text hasTabularNumbers>{vnd(m.spend)}</Text> },
@@ -212,14 +214,14 @@ export function NhomDetail({ id }: { id: number }) {
   // Điện thoại: 1 cột tên (kèm mã · SĐT, trạng thái) + tổng bán, tránh bảng 5 cột bị bóp chữ.
   const stateBadges = (m: any) => <HStack gap={1} wrap="wrap">{m.pinned ? <Badge label="Ghim tay" variant="info" /> : m.member ? <Badge label="Trong nhóm" variant="success" /> : <Badge label="Chưa trong nhóm" variant="neutral" />}{m.excluded ? <Badge label="Đã loại" variant="warning" /> : null}</HStack>;
   const compactCols: TableColumn<any>[] = [
-    { key: "name", header: "Khách", renderCell: (m: any) => <VStack gap={1}><HStack gap={2} vAlign="center" wrap="wrap"><Link href={`/khach-hang/${m.id}`} onClick={(e) => { e.preventDefault(); navigate(`/khach-hang/${m.id}`); }}><Text weight="medium">{m.name}</Text></Link><TypeBadge type={m.type} /></HStack><Text type="supporting">{m.code}{m.phone ? ` · ${m.phone}` : ""}</Text>{stateBadges(m)}</VStack> },
+    { key: "name", header: "Khách", renderCell: (m: any) => <VStack gap={1}><HStack gap={2} vAlign="center" wrap="wrap"><Link href={`/khach-hang/${m.id}`} onClick={(e) => { e.preventDefault(); navigate(`/khach-hang/${m.id}`); }}><Text weight="medium">{m.name}</Text></Link></HStack><Text type="supporting">{m.code}{m.phone ? ` · ${m.phone}` : ""}</Text>{stateBadges(m)}</VStack> },
     { key: "spend", header: "Tổng bán", align: "end", width: pixel(128), renderCell: (m: any) => <Text hasTabularNumbers>{vnd(m.spend)}</Text> },
   ];
   return (
     <VStack gap={4}>
       <PageTitle
         back={<Link href="/customer-groups" onClick={(e) => { e.preventDefault(); navigate("/customer-groups"); }}><HStack gap={1} vAlign="center"><Icon icon={ArrowLeft} size="sm" /><Text type="supporting">Nhóm khách hàng</Text></HStack></Link>}
-        title={grp.name} sub={`${SCOPE[grp.appliesTo]} · ${MODE[grp.updateMode]}`}
+        title={grp.name} sub={`${EARN(grp)} · ${MODE[grp.updateMode]}`}
         actions={<>
           {can("b2b.approve") && grp.updateMode !== "manual" ? <Button label="Chạy ngay" size="sm" icon={<Icon icon={Play} />} isLoading={busy} onClick={run} /> : null}
           {can("b2b.approve") ? <Button label="Sửa nhóm" size="sm" icon={<Icon icon={Pencil} />} onClick={() => setDlg(true)} /> : null}
@@ -229,6 +231,7 @@ export function NhomDetail({ id }: { id: number }) {
           <MetadataListItem label="Điều kiện">{ruleText(grp.rule)}</MetadataListItem>
           <MetadataListItem label="Giảm giá mặc định">{grp.discountBp ? `${grp.discountBp / 100}%` : "Không"}</MetadataListItem>
           <MetadataListItem label="Ưu tiên">{grp.priority}</MetadataListItem>
+          <MetadataListItem label="Tích điểm">{grp.loyaltyEarn === false ? "Không (khách trong nhóm không tích điểm)" : "Có"}</MetadataListItem>
           <MetadataListItem label="Chạy gần nhất">{grp.lastAutoRunAt ? `${fmtDateTime(grp.lastAutoRunAt)}${grp.lastAutoReason ? ` · ${grp.lastAutoReason}` : ""}` : "Chưa chạy"}</MetadataListItem>
           {grp.note ? <MetadataListItem label="Ghi chú">{grp.note}</MetadataListItem> : null}
         </MetadataList>

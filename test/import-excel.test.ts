@@ -254,16 +254,19 @@ describe("Khách sỉ", () => {
     const file = xlsx(CH, [
       crow({ "Tên khách": "Nhà hàng Biển Xanh", "Nhóm khách": "Sỉ cấp 1", "SĐT": "0901111222", "Địa chỉ giao hàng": "12 Nguyễn Huệ", "Người nhận": "Chị Lan", "Hạn mức nợ": "20000000", "Hạn thanh toán (ngày)": "15" }),
       crow({ "Tên khách": "Quán Ban Mai", "Nhóm khách": "si_1", "SĐT": "0902222333", "Địa chỉ giao hàng": "45 Lê Lợi" }),
-      crow({ "Tên khách": "Thiếu địa chỉ", "Nhóm khách": "Sỉ cấp 1" }),
+      crow({ "Tên khách": "Thiếu địa chỉ", "Nhóm khách": "Sỉ cấp 1" }), // PR 4b: địa chỉ không bắt buộc
       crow({ "Tên khách": "Nhóm sai", "Nhóm khách": "Không có", "Địa chỉ giao hàng": "x y z" }),
       crow({ "Tên khách": "Vượt ngưỡng", "Nhóm khách": "Sỉ cấp 1", "Địa chỉ giao hàng": "x y z", "Hạn mức nợ": "999999999" }),
     ]);
     const pv = await upload("manager", "customers", "preview", file, "c.xlsx");
-    expect(pv.body.summary).toMatchObject({ create: 2, error: 3 });
+    expect(pv.body.summary).toMatchObject({ create: 3, error: 2 });
     expect(pv.body.rows[4].errors.join()).toContain("ngưỡng");
     const r = await upload("manager", "customers", "commit", file, "c.xlsx");
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ created: 2, errors: 3 });
+    expect(r.body).toMatchObject({ created: 3, errors: 2 });
+    // khách không địa chỉ: không tạo chi nhánh / người nhận
+    const noAddr = (await db().prepare(`SELECT id FROM customers WHERE name = 'Thiếu địa chỉ'`).first<any>())!;
+    expect((await db().prepare(`SELECT COUNT(*) n FROM customer_addresses WHERE customer_id = ?`).bind(noAddr.id).first<any>()).n).toBe(0);
     const c1 = (await db().prepare(`SELECT * FROM customers WHERE name = 'Nhà hàng Biển Xanh'`).first<any>())!;
     expect(c1).toMatchObject({ type: "b2b", credit_limit: 20000000, payment_terms_days: 15, phone: "0901111222" });
     expect(c1.code).toMatch(/^KH-\d{4}$/);
