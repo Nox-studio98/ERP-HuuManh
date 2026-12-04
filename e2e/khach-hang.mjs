@@ -49,10 +49,10 @@ try {
     `UPDATE customers SET credit_limit = 1000000, payment_terms_days = 7 WHERE id = ${nợ.id}`]);
   ok("tạo xong khách nền");
 
-  step("Một điểm vào: loại khách, tổng số khách và chuyển hướng địa chỉ cũ");
+  step("Một điểm vào: bộ lọc đặc điểm, tổng số khách và chuyển hướng địa chỉ cũ");
   await go(page, "/khach-hang");
   const sum = (await call("get", "/customers?limit=1")).summary;
-  await page.getByRole("radio", { name: "Khách lẻ" }).first().waitFor(); // loại khách: radio trong cột lọc trái (gom menu)
+  await page.locator("#main").getByText("Có mã số thuế", { exact: true }).last().waitFor(); // PR 4a: bỏ lọc Loại khách → ô Có MST / Có chi nhánh
   await page.waitForFunction((n) => new RegExp("/ " + n + " khách").test(document.querySelector("#main")?.innerText.replace(/\n/g, " ") ?? ""), sum.byType.all.toLocaleString("vi-VN"));
   assert(true, `chân bảng hiện tổng ${sum.byType.all} khách`);
   await go(page, "/retail-customers");
@@ -62,22 +62,22 @@ try {
   await page.waitForURL(new RegExp(`/khach-hang/${si.id}$`));
   assert(true, "/customers/:id chuyển về /khach-hang/:id");
 
-  step("Thêm khách lẻ: báo trùng SĐT khi gõ, chặn lưu; khách mới có mã KL-nnnn");
+  step("Thêm khách (form chung): báo trùng SĐT khi gõ, chặn lưu; khách mới có mã KH-nnnn");
   await go(page, "/khach-hang?type=retail");
   await page.getByRole("button", { name: "Thêm khách" }).first().click();
   const phoneNew = "0955" + String(Math.floor(100000 + Math.random() * 899999));
   {
     const x = dlg(page);
-    await x.getByLabel("Họ tên").fill(`Khách UI ${RUN}`);
+    await x.getByLabel("Tên khách hàng").fill(`Khách UI ${RUN}`);
     await x.getByLabel("Số điện thoại").fill((await call("get", `/customers/${sạch.id}`)).phone);
     await x.getByText(/Trùng khách/).first().waitFor();
     assert(await x.getByRole("button", { name: "Lưu", exact: true }).isDisabled(), "trùng SĐT khách lẻ → khoá Lưu");
     await x.getByLabel("Số điện thoại").fill(phoneNew);
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
-  await toastOk(page, /Đã tạo khách KL-\d{4}/);
+  await toastOk(page, /Đã tạo khách KH-\d{4}/);
   const created = (await call("get", `/customers?q=${encodeURIComponent("Khách UI " + RUN)}`)).items[0];
-  assert(/^KL-\d{4}$/.test(created.code) && created.type === "retail", `API: khách mới ${created.code}`);
+  assert(/^KH-\d{4}$/.test(created.code) && created.type === "retail", `API: khách mới ${created.code}`);
 
   step("Lọc nợ quá hạn ở máy chủ");
   await go(page, "/khach-hang?type=retail");

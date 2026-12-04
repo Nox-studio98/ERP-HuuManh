@@ -87,7 +87,7 @@ customerToolRoutes.get("/customers/export", requirePerm("b2b.view"), async (c) =
   return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": XLSX_MIME, "content-disposition": `attachment; filename="khach-hang_${day}.xlsx"`, "cache-control": "no-store" } });
 });
 
-// ---------------------------------------------------------------- kiểm trùng khi gõ (SĐT / MST / tên)
+// ---------------------------------------------------------------- kiểm trùng khi gõ (SĐT / MST) trên MỌI khách — chỉ cảnh báo (PR 4a)
 customerToolRoutes.get("/customers/check-duplicate", requirePerm("b2b.view"), async (c) => {
   const db = c.env.DB;
   const pii = can(c.get("user").role, "customers.view_pii");
@@ -101,7 +101,7 @@ customerToolRoutes.get("/customers/check-duplicate", requirePerm("b2b.view"), as
     matches.push(...rows.map((r) => view(r, "phone")));
   }
   if (taxCode.length >= 8) {
-    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active FROM customers WHERE tax_code = ? AND type = 'b2b' AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(taxCode, excludeId).all<any>()).results;
+    const rows = (await db.prepare(`SELECT id, code, name, type, phone, active FROM customers WHERE tax_code = ? AND merged_into IS NULL AND id <> ? ORDER BY id LIMIT 10`).bind(taxCode, excludeId).all<any>()).results;
     matches.push(...rows.map((r) => view(r, "tax_code")));
   }
   return c.json({ duplicate: matches.length > 0, matches });

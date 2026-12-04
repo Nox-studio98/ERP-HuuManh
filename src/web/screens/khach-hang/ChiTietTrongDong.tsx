@@ -1,5 +1,5 @@
 // Chi tiết khách mở rộng ngay trong dòng của bảng /khach-hang (PC), theo concept KhachHang.dc.html:
-// tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá. Chỉ xem; thao tác đầy đủ ở trang /khach-hang/:id.
+// tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá — như nhau cho mọi khách (PR 4a). Chỉ xem; thao tác đầy đủ ở trang /khach-hang/:id.
 // Quyền giữ như hồ sơ đầy đủ: Công nợ chỉ khi API trả dữ liệu nợ (debt.view); Bảng giá chỉ hiện giá bán riêng như tab "Giá riêng".
 import { useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
@@ -16,7 +16,7 @@ import { Maximize2, HandCoins, ShoppingCart } from "lucide-react";
 import { get, items } from "../../api";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { ORDER_STATUS } from "../../format";
+import { ORDER_STATUS, CHANNELS } from "../../format";
 import { ErrorBanner, LoadingRows, useLoad, vnd, ymd } from "./kit";
 import { getCustomer } from "./data";
 
@@ -25,21 +25,21 @@ export function ChiTietTrongDong({ id }: { id: number }) {
   const r = useLoad(() => getCustomer(id), [id]);
   const c = r.data;
   const [tab, setTab] = useState("info");
-  const si = c?.type === "b2b";
-  const hist = useLoad(async () => (tab === "orders" && si ? await get<any>(`/customers/${id}/history`) : null), [id, tab, si]);
-  const prices = useLoad(async () => (tab === "prices" && si && c?.priceListId ? items<any>(await get("/prices", { priceListId: c.priceListId }, { silent: true })) : []), [id, tab, si, c?.priceListId]);
+  const si = c?.type === "b2b"; // loại đã lưu: chỉ để ẩn nút Tạo đơn sỉ mà máy chủ còn chặn (PR 4b)
+  const hasBr = (c?.addresses ?? []).length > 0;
+  const prices = useLoad(async () => (tab === "prices" && c?.priceListId ? items<any>(await get("/prices", { priceListId: c.priceListId }, { silent: true })) : []), [id, tab, c?.priceListId]);
   const br = useLoad(async () => {
-    if (!(tab === "debt" && si && c?.debt)) return null;
+    if (!(tab === "debt" && hasBr && c?.debt)) return null;
     try { return await get<any>(`/debts/customers/${id}/by-branch`, undefined, { silent: true }); } catch (e: any) { if (e?.status === 404) return null; throw e; }
-  }, [id, tab, si, !!c?.debt]);
+  }, [id, tab, hasBr, !!c?.debt]);
   if (r.err) return <VStack padding={4}><ErrorBanner err={r.err} onRetry={r.reload} title="Không tải được hồ sơ khách" /></VStack>;
   if (!c) return <VStack padding={4}><LoadingRows rows={3} label="Đang tải hồ sơ" /></VStack>;
   const x = c.retail ?? {};
-  const debt = si ? c.debt : x.debt; // null khi thiếu debt.view
+  const debt = c.debt ? { ...c.debt, invoices: x.debt?.invoices ?? [] } : null; // null khi thiếu debt.view
   const canDebt = debt !== null && debt !== undefined;
   const anon = !!c.anonymized;
   const branches: any[] = c.addresses ?? [];
-  const orders: any[] = si ? (hist.data?.orders ?? []).filter(Boolean) : x.orders ?? [];
+  const orders: any[] = x.orders ?? [];
   const owes = canDebt && (debt.balance ?? 0) > 0;
   const full = (t?: string) => navigate(`/khach-hang/${id}${t ? `?tab=${t}` : ""}`);
 
@@ -48,10 +48,10 @@ export function ChiTietTrongDong({ id }: { id: number }) {
       <HStack justify="between" vAlign="center" gap={2} wrap="wrap">
         <TabList value={tab} onChange={setTab} size="sm" aria-label={`Chi tiết ${c.name}`}>
           <Tab value="info" label="Thông tin" />
-          {si ? <Tab value="branches" label="Chi nhánh" endContent={<Badge label={String(branches.filter((b) => b.active).length)} />} /> : null}
+          <Tab value="branches" label="Chi nhánh" endContent={branches.length ? <Badge label={String(branches.filter((b) => b.active).length)} /> : undefined} />
           <Tab value="orders" label="Lịch sử đơn" />
           {canDebt ? <Tab value="debt" label="Công nợ" /> : null}
-          {si ? <Tab value="prices" label="Bảng giá" /> : null}
+          <Tab value="prices" label="Bảng giá" />
         </TabList>
         <HStack gap={2}>
           {canDebt && can("debt.write") && owes && !anon ? <Button label="Thu tiền" size="sm" icon={<Icon icon={HandCoins} />} onClick={() => full("debt")} /> : null}
@@ -61,33 +61,20 @@ export function ChiTietTrongDong({ id }: { id: number }) {
       </HStack>
 
       {tab === "info" ? (
-        si ? (
-          <MetadataList columns={4} label={{ position: "top" }}>
-            <MetadataListItem label="Mã số thuế">{c.taxCode ?? "—"}</MetadataListItem>
-            {canDebt ? <MetadataListItem label="Hạn mức chung">{`${vnd(c.creditLimit ?? 0)} · ${c.paymentTermsDays ?? 0} ngày`}</MetadataListItem> : null}
-            <MetadataListItem label="Bảng giá">{c.groupName ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Phụ trách">{c.ownerName ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Số điện thoại">{c.phone ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Email">{c.email ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Địa chỉ xuất hoá đơn">{c.billingAddress ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Tổng bán">{`${vnd(c.spend ?? 0)} · ${c.ordersCount ?? 0} đơn`}</MetadataListItem>
-          </MetadataList>
-        ) : (
-          <MetadataList columns={4} label={{ position: "top" }}>
-            <MetadataListItem label="Số điện thoại">{anon ? "Đã ẩn" : c.phone ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Nhóm khách">{c.groupName ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Phụ trách">{c.ownerName ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Khu vực">{c.area ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Địa chỉ">{anon ? "Đã ẩn" : x.address ?? "—"}</MetadataListItem>
-            <MetadataListItem label="Tổng bán">{`${vnd(c.spend ?? x.spend ?? 0)} · ${c.ordersCount ?? 0} đơn`}</MetadataListItem>
-            <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString("vi-VN")}</MetadataListItem>
-          </MetadataList>
-        )
+        <MetadataList columns={4} label={{ position: "top" }}>
+          <MetadataListItem label="Số điện thoại">{anon ? "Đã ẩn" : c.phone ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Mã số thuế">{c.taxCode ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Nhóm khách">{c.groupName ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Phụ trách">{c.ownerName ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>
+          <MetadataListItem label={c.billingAddress ? "Địa chỉ xuất hoá đơn" : "Địa chỉ"}>{anon ? "Đã ẩn" : c.billingAddress ?? c.address ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Tổng bán">{`${vnd(c.spend ?? 0)} · ${c.ordersCount ?? 0} đơn`}</MetadataListItem>
+          {canDebt ? <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? `${vnd(c.creditLimit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt"}</MetadataListItem> : <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString("vi-VN")}</MetadataListItem>}
+        </MetadataList>
       ) : null}
 
-      {tab === "branches" && si ? (
-        branches.length === 0 ? <EmptyState isCompact title="Chưa có chi nhánh giao" description={`Khách sỉ cần ít nhất 1 chi nhánh (mã ${c.code}-CN01) để tạo đơn.`} /> : (
+      {tab === "branches" ? (
+        branches.length === 0 ? <EmptyState isCompact title="Chưa có chi nhánh / địa chỉ giao" description={`Thêm ở hồ sơ đầy đủ khi khách có nhiều nơi nhận hàng (mã ${c.code}-CN01).`} /> : (
           <Table<any> data={branches} idKey="id" density="compact" columns={[
             { key: "code", header: "Mã chi nhánh", renderCell: (b: any) => <HStack gap={2}><Text weight="medium">{b.code ?? "—"}</Text>{b.isDefault ? <Badge label="Mặc định" variant="info" /> : null}{!b.active ? <Badge label="Ngừng" variant="warning" /> : null}</HStack> },
             { key: "label", header: "Tên / người nhận", renderCell: (b: any) => { const ct = c.contacts?.find((k: any) => k.id === b.receiverContactId); return <VStack gap={0}><Text>{b.label}</Text><Text type="supporting">{ct ? `${ct.name}${ct.phone ? ` · ${ct.phone}` : ""}` : "Chưa có người nhận"}</Text></VStack>; } },
@@ -97,12 +84,12 @@ export function ChiTietTrongDong({ id }: { id: number }) {
       ) : null}
 
       {tab === "orders" ? (
-        si && hist.loading ? <LoadingRows rows={3} /> : orders.length === 0 ? <EmptyState isCompact title="Chưa có đơn" description="Đơn đầu tiên của khách sẽ hiện ở đây." /> : (
+        orders.length === 0 ? <EmptyState isCompact title="Chưa có đơn" description="Đơn đầu tiên của khách sẽ hiện ở đây." /> : (
           <Table<any> data={orders.slice(0, 10)} idKey="id" density="compact" columns={[
             { key: "code", header: "Mã đơn", renderCell: (o: any) => <Text weight="medium">{o.code}</Text> },
             { key: "createdAt", header: "Ngày", renderCell: (o: any) => <Text>{ymd(o.createdAt)}</Text> },
-            ...(si ? [{ key: "deliveryDate", header: "Giao", renderCell: (o: any) => <Text>{ymd(o.deliveryDate)}</Text> }] : []),
-            { key: "total", header: si ? "Tổng (gồm GTGT)" : "Tổng tiền", align: "end" as const, renderCell: (o: any) => <Text hasTabularNumbers>{o.kind === "return" ? "-" : ""}{vnd(o.total)}</Text> },
+            { key: "channel", header: "Kênh", renderCell: (o: any) => <Text>{CHANNELS[o.channel] ?? o.channel}</Text> },
+            { key: "total", header: "Tổng tiền", align: "end" as const, renderCell: (o: any) => <Text hasTabularNumbers>{o.kind === "return" ? "-" : ""}{vnd(o.total)}</Text> },
             { key: "status", header: "Trạng thái", renderCell: (o: any) => <Badge label={o.kind === "return" ? "Trả hàng" : o.status === "completed" ? "Hoàn tất" : ORDER_STATUS[o.status] ?? o.status} variant={o.status === "completed" ? "success" : "warning"} /> },
           ]} />
         )
@@ -113,16 +100,16 @@ export function ChiTietTrongDong({ id }: { id: number }) {
           <MetadataList columns={4} label={{ position: "top" }}>
             <MetadataListItem label="Nợ hiện tại">{vnd(debt.balance ?? 0)}</MetadataListItem>
             <MetadataListItem label="Quá hạn">{debt.overdueAmount ? `${vnd(debt.overdueAmount)}${debt.oldestOverdueDays ? ` · cũ nhất ${debt.oldestOverdueDays} ngày` : ""}` : "Không có"}</MetadataListItem>
-            <MetadataListItem label={si ? "Hạn mức chung" : "Hạn mức nợ"}>{c.creditLimit ? vnd(c.creditLimit) : "Chưa đặt"}</MetadataListItem>
-            {si ? <MetadataListItem label="Còn được nợ">{vnd(Math.max(0, debt.available ?? 0))}</MetadataListItem> : null}
+            <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? vnd(c.creditLimit) : "Chưa đặt"}</MetadataListItem>
+            <MetadataListItem label="Còn được nợ">{vnd(Math.max(0, debt.available ?? 0))}</MetadataListItem>
           </MetadataList>
-          {si ? (
-            br.loading ? <LoadingRows rows={2} /> : br.data?.branches?.length ? (
+          {hasBr && (br.loading || br.data?.branches?.length) ? (
+            br.loading ? <LoadingRows rows={2} /> : (
               <Table<any> density="compact" idKey="addressId" data={br.data.branches} columns={[
                 { key: "code", header: "Chi nhánh", renderCell: (b: any) => <Text>{b.code} {b.label}</Text> },
                 { key: "outstanding", header: "Dư nợ", align: "end", renderCell: (b: any) => <Text hasTabularNumbers>{vnd(b.outstanding)}</Text> },
               ]} />
-            ) : null
+            )
           ) : (debt.invoices ?? []).length ? (
             <Table<any> data={debt.invoices} idKey="id" density="compact" columns={[
               { key: "code", header: "Hoá đơn", renderCell: (i: any) => <Text weight="medium">{i.code}</Text> },
@@ -133,7 +120,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
         </VStack>
       ) : null}
 
-      {tab === "prices" && si ? (
+      {tab === "prices" ? (
         <VStack gap={3}>
           <Banner status="info" title={`Giá riêng ưu tiên hơn bảng giá ${c.groupName ?? "nhóm"}`} description="Mặt hàng không có giá riêng dùng bảng giá nhóm." collapsible={false} />
           {prices.loading ? <LoadingRows rows={3} /> : (prices.data ?? []).length === 0 ? <EmptyState isCompact title="Chưa có giá riêng" description="Khách dùng bảng giá theo nhóm." /> : (

@@ -1,4 +1,4 @@
-// /khach-hang: một điểm vào cho khách lẻ và khách sỉ — bộ lọc trái (mỗi nhóm một thẻ), bảng chọn nhiều dòng,
+// /khach-hang: MỘT danh sách cho mọi khách (PR 4a: bỏ phân biệt lẻ/sỉ) — bộ lọc trái (mỗi nhóm một thẻ), bảng chọn nhiều dòng,
 // chi tiết mở rộng ngay trong dòng (PC) hoặc ngăn kéo (điện thoại).
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
@@ -28,10 +28,9 @@ import { toast } from "../../components/toast";
 import { navigate, setQuery } from "../../router";
 import { useCan } from "../../store";
 import { fmtDay } from "../../format";
-import { Modal, TypeBadge, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
+import { Modal, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { EMPTY_FILTERS, getAreas, getGroups, getUsers, listCustomers, type Cust, type Filters } from "./data";
-import { RetailDetail } from "./RetailDetail";
-import { SiTomTat } from "./WholesaleDetail";
+import { CustomerDetail } from "./CustomerDetail";
 import { ChiTietTrongDong } from "./ChiTietTrongDong";
 import { ThemKhachDialog, CotDialog, XuatDialog, NhapDialog, LyDoDialog, ALL_COLS, loadCols } from "./dialogs";
 
@@ -41,7 +40,11 @@ const SORT_KEY: Record<string, string> = { name: "name", code: "code", sales: "s
 const SORT_COL: Record<string, string> = { name: "name", code: "code", spend_desc: "sales", debt_desc: "debt", last_desc: "last" };
 
 /** Công nợ dạng ô đánh dấu như concept; API chỉ nhận một điều kiện nên chọn ô này thì bỏ ô kia. */
+/** Đặc điểm hồ sơ thay cho "Loại khách": mỗi ô một điều kiện (bỏ chọn = không lọc). */
+const TRAIT_OPTS: [keyof Pick<Filters, "hasTax" | "hasBranch">, string][] = [["hasTax", "Có mã số thuế"], ["hasBranch", "Có chi nhánh"]];
 const DEBT_OPTS: [string, string][] = [["any", "Đang có nợ"], ["overdue", "Có hoá đơn quá hạn"], ["over_limit", "Vượt hạn mức"], ["none", "Không nợ"]];
+/** "MST · 2 chi nhánh" dưới tên khách (thay nhãn Lẻ/Sỉ). */
+const traits = (k: Cust) => [k.taxCode ? "MST" : "", k.branchCount ? `${k.branchCount} chi nhánh` : ""].filter(Boolean).join(" · ");
 export const DEBT_LABEL: Record<string, string> = Object.fromEntries(DEBT_OPTS);
 
 function Filters_({ f, setF, canDebt, groups, areas, owners, onHide, boxed }: { f: Filters; setF: (x: Filters) => void; canDebt: boolean; groups: { value: string; label: string }[]; areas: string[]; owners: { value: string; label: string }[]; onHide?: () => void; boxed?: boolean }) {
@@ -50,13 +53,11 @@ function Filters_({ f, setF, canDebt, groups, areas, owners, onHide, boxed }: { 
   const box = (k: string, child: ReactNode) => (boxed ? <Card key={k} variant="default" padding={3}>{child}</Card> : <Fragment key={k}>{child}</Fragment>);
   return (
     <VStack gap={boxed ? 3 : 4}>
-      <HStack justify="between" vAlign="center">{onHide ? <Button label="Ẩn bộ lọc ‹" size="sm" variant="ghost" onClick={onHide} /> : <Heading level={3}>Bộ lọc</Heading>}<Button label="Xoá lọc" size="sm" variant="ghost" onClick={() => setF({ ...EMPTY_FILTERS, type: f.type })} /></HStack>
-      {box("type", (
-        <RadioList label="Loại khách" value={f.type || "all"} onChange={(v) => set({ type: v === "all" ? "" : (v as Filters["type"]) })}>
-          <RadioListItem value="all" label="Tất cả" />
-          <RadioListItem value="retail" label="Khách lẻ" />
-          <RadioListItem value="b2b" label="Khách sỉ (công ty mẹ)" />
-        </RadioList>
+      <HStack justify="between" vAlign="center">{onHide ? <Button label="Ẩn bộ lọc ‹" size="sm" variant="ghost" onClick={onHide} /> : <Heading level={3}>Bộ lọc</Heading>}<Button label="Xoá lọc" size="sm" variant="ghost" onClick={() => setF({ ...EMPTY_FILTERS, q: f.q })} /></HStack>
+      {box("traits", (
+        <CheckboxList label="Đặc điểm" value={TRAIT_OPTS.filter(([k]) => f[k] === "1").map(([k]) => k)} onChange={(vs) => set({ hasTax: vs.includes("hasTax") ? "1" : "", hasBranch: vs.includes("hasBranch") ? "1" : "" })}>
+          {TRAIT_OPTS.map(([k, l]) => <CheckboxListItem key={k} value={k} label={l} />)}
+        </CheckboxList>
       ))}
       {box("group", <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={[{ value: "", label: "Tất cả nhóm" }, ...groups]} />)}
       {canDebt ? box("debt", (
@@ -91,7 +92,9 @@ export default function KhachHang() {
   const can = useCan();
   const canDebt = can("debt.view");
   const qs = new URLSearchParams(location.search);
-  const [f, setF] = useState<Filters>({ ...EMPTY_FILTERS, type: (qs.get("type") === "retail" || qs.get("type") === "b2b" ? qs.get("type") : "") as Filters["type"], q: qs.get("q") ?? "" });
+  // ?type=retail|b2b (địa chỉ cũ) vẫn lọc được, hiện thành nhãn có thể bỏ; ?mst=1, ?cn=1 cho bộ lọc mới
+  const bit = (k: string) => (qs.get(k) === "1" || qs.get(k) === "0" ? qs.get(k) : "") as "" | "1" | "0";
+  const [f, setF] = useState<Filters>({ ...EMPTY_FILTERS, type: (qs.get("type") === "retail" || qs.get("type") === "b2b" ? qs.get("type") : "") as Filters["type"], hasTax: bit("mst"), hasBranch: bit("cn"), q: qs.get("q") ?? "" });
   const [sort, setSort] = useState("spend_desc");
   const [page, setPage] = useState(1);
   const [qText, setQText] = useState(f.q);
@@ -106,7 +109,7 @@ export default function KhachHang() {
   const users = useLoad(async () => { try { const r: any = await getUsers(); return (r.items ?? r ?? []).filter((u: any) => u.active !== false); } catch { return []; } }, []);
   useEffect(() => { const h = setTimeout(() => { if (qText !== f.q) { setF((x) => ({ ...x, q: qText })); setPage(1); } }, 300); return () => clearTimeout(h); }, [qText]); // eslint-disable-line
   const list = useLoad(() => listCustomers(f, sort, (page - 1) * PAGE, PAGE), [JSON.stringify(f), sort, page]);
-  useEffect(() => { setQuery({ type: f.type || undefined, open: open ? String(open) : undefined }); }, [f.type, open]);
+  useEffect(() => { setQuery({ type: f.type || undefined, mst: f.hasTax || undefined, cn: f.hasBranch || undefined, open: open ? String(open) : undefined }); }, [f.type, f.hasTax, f.hasBranch, open]);
   const rows: Cust[] = list.data?.items ?? [];
   const sum = list.data?.summary;
   const owners = (users.data ?? []).map((u: any) => ({ value: String(u.id), label: u.fullName ?? u.username }));
@@ -129,10 +132,10 @@ export default function KhachHang() {
   const colDefs: Record<string, TableColumn<Cust>> = {
     code: { key: "code", header: "Mã KH", width: pixel(92), sortable: true, renderCell: (k: Cust) => <Text weight="semibold" color="accent">{k.code}</Text> },
     name: { key: "name", header: "Tên khách", width: proportional(2, { minWidth: 200 }), sortable: true, renderCell: (k: Cust) => (
-      // Nhãn "Sỉ · N chi nhánh" nằm dưới tên, tên dài xuống dòng thay vì bị cắt ở 1440
+      // Nhãn "MST · N chi nhánh" nằm dưới tên, tên dài xuống dòng thay vì bị cắt ở 1440
       <VStack gap={0} hAlign="start" xstyle={kh.name}>
         <Button label={k.name} variant="ghost" size="sm" aria-expanded={open === k.id} onClick={() => setOpen(open === k.id ? null : k.id)} xstyle={[kh.name, kh.nameBtn]} />
-        {k.type === "b2b" ? <Token size="sm" color="blue" label={`Sỉ · ${k.branchCount ?? 0} chi nhánh`} aria-label={`Khách sỉ, ${k.branchCount ?? 0} chi nhánh`} xstyle={kh.tag} /> : null}
+        {traits(k) ? <Token size="sm" color="blue" label={traits(k)} xstyle={kh.tag} /> : null}
       </VStack>) },
     group: { key: "group", header: "Nhóm", width: pixel(112), renderCell: (k: Cust) => <Text>{k.groupName ?? "—"}</Text> },
     phone: { key: "phone", header: "Điện thoại", width: pixel(116), renderCell: (k: Cust) => <Text>{k.phone ?? "—"}</Text> },
@@ -148,13 +151,16 @@ export default function KhachHang() {
   const columns = ALL_COLS.map(([k]) => k).filter((k) => visible.includes(k)).map((k) => colDefs[k]);
 
   const chips = [
+    ...(f.type ? [{ k: "t", label: f.type === "b2b" ? "Hồ sơ sỉ cũ" : "Hồ sơ lẻ cũ", rm: () => setFilters({ ...f, type: "" }) }] : []),
+    ...(f.hasTax ? [{ k: "m", label: f.hasTax === "1" ? "Có MST" : "Chưa có MST", rm: () => setFilters({ ...f, hasTax: "" }) }] : []),
+    ...(f.hasBranch ? [{ k: "c", label: f.hasBranch === "1" ? "Có chi nhánh" : "Không có chi nhánh", rm: () => setFilters({ ...f, hasBranch: "" }) }] : []),
     ...(f.groupId ? [{ k: "g", label: `Nhóm: ${groupOpts.find((g) => g.value === f.groupId)?.label ?? f.groupId}`, rm: () => setFilters({ ...f, groupId: "" }) }] : []),
     ...(f.debt ? [{ k: "d", label: `Công nợ: ${DEBT_LABEL[f.debt] ?? f.debt}`, rm: () => setFilters({ ...f, debt: "" }) }] : []),
     ...(f.area ? [{ k: "a", label: `Khu vực: ${f.area}`, rm: () => setFilters({ ...f, area: "" }) }] : []),
     ...(f.spend ? [{ k: "s", label: `Tổng bán từ ${f.spend} triệu`, rm: () => setFilters({ ...f, spend: "" }) }] : []),
     ...(f.birthdayMonth ? [{ k: "b", label: `Sinh nhật tháng ${f.birthdayMonth}`, rm: () => setFilters({ ...f, birthdayMonth: "" }) }] : []),
   ];
-  const count = (t: string) => (t === "all" ? sum?.byType.all : t === "retail" ? sum?.byType.retail : sum?.byType.b2b)?.toLocaleString("vi-VN") ?? "…";
+  const count = (t: string) => (t === "all" ? sum?.byType.all : t === "tax" ? sum?.withTaxCode : sum?.withBranch)?.toLocaleString("vi-VN") ?? "…";
   const addBtn = can("b2b.write") ? <Button label="Khách hàng" aria-label="Thêm khách hàng" variant="primary" size="sm" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} /> : null;
   const actions = (
     <>
@@ -173,15 +179,15 @@ export default function KhachHang() {
     if (list.err) return <ErrorBanner err={list.err} onRetry={list.reload} title="Không tải được danh sách khách" />;
     if (list.loading && !list.data) return <LoadingRows rows={8} label="Đang tải danh sách khách" />;
     if (rows.length === 0)
-      return (sum?.byType.all ?? 0) === 0 && !f.q && !chips.length && f.status === "active" && !f.type
-        ? <EmptyState icon={<Icon icon={Users} size="lg" />} title="Chưa có khách hàng" description="Thêm khách đầu tiên hoặc nhập danh sách từ file Excel (khách lẻ kèm điểm đầu kỳ, khách sỉ kèm địa chỉ giao)." actions={can("b2b.write") ? <><Button label="Thêm khách" variant="primary" onClick={() => setDlg("add")} /><Button label="Nhập từ Excel" onClick={() => setDlg("nhap")} /></> : undefined} />
+      return (sum?.byType.all ?? 0) === 0 && !f.q && !chips.length && f.status === "active"
+        ? <EmptyState icon={<Icon icon={Users} size="lg" />} title="Chưa có khách hàng" description="Thêm khách đầu tiên (chỉ cần tên và số điện thoại) hoặc nhập danh sách từ file Excel." actions={can("b2b.write") ? <><Button label="Thêm khách" variant="primary" onClick={() => setDlg("add")} /><Button label="Nhập từ Excel" onClick={() => setDlg("nhap")} /></> : undefined} />
         : <EmptyState icon={<Icon icon={Search} size="lg" />} title="Không có khách khớp bộ lọc" description="Thử bỏ bớt điều kiện hoặc tìm theo số điện thoại." actions={<Button label="Xoá lọc" onClick={clearFilter} />} />;
     if (compact)
       return (
         <List hasDividers edge="bleed">
           {rows.map((k) => (
-            <Item key={k.id} label={k.name} description={`${k.code}${k.phone ? ` · ${k.phone}` : ""}${k.groupName ? ` · ${k.groupName}` : ""}`}
-              startContent={<TypeBadge type={k.type} />} endContent={canDebt && k.debt ? (k.debt.balance > 0 ? <b className="num kh-debt">Nợ {vnd(k.debt.balance)}</b> : <Text type="supporting" color="secondary">Nợ 0</Text>) : <Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
+            <Item key={k.id} label={k.name} description={`${k.code}${k.phone ? ` · ${k.phone}` : ""}${k.groupName ? ` · ${k.groupName}` : ""}${traits(k) ? ` · ${traits(k)}` : ""}`}
+              endContent={canDebt && k.debt ? (k.debt.balance > 0 ? <b className="num kh-debt">Nợ {vnd(k.debt.balance)}</b> : <Text type="supporting" color="secondary">Nợ 0</Text>) : <Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
           ))}
         </List>
       );
@@ -209,12 +215,11 @@ export default function KhachHang() {
   })();
 
   // Điện thoại: chi tiết mở trong ngăn kéo như trước.
-  const openRow = rows.find((x) => x.id === open);
-  const detail = open === null || !compact ? null : openRow?.type === "b2b" ? <SiTomTat id={open} onClose={() => setOpen(null)} /> : <RetailDetail id={open} inPanel onClose={() => setOpen(null)} onChanged={list.reload} />;
+  const detail = open === null || !compact ? null : <CustomerDetail key={open} id={open} inPanel onClose={() => setOpen(null)} onChanged={list.reload} />;
   const filterPanel = <Filters_ f={f} setF={setFilters} canDebt={canDebt} groups={groupOpts} areas={(areas.data ?? []).map((a) => a.area)} owners={owners} onHide={compact ? undefined : () => setShowFilter(false)} boxed={!compact} />;
-  const quick = [{ v: "all", label: "Tất cả" }, { v: "retail", label: "Khách lẻ" }, { v: "b2b", label: "Khách sỉ" }, ...(canDebt ? [{ v: "debt", label: "Có nợ" }] : [])];
-  const quickOn = (v: string) => (v === "debt" ? f.debt === "any" : v === "all" ? !f.type && f.debt !== "any" : f.type === v && f.debt !== "any");
-  const quickSet = (v: string) => setFilters(v === "debt" ? { ...f, type: "", debt: "any" } : { ...f, type: v === "all" ? "" : (v as Filters["type"]), debt: f.debt === "any" ? "" : f.debt });
+  const quick = [{ v: "all", label: "Tất cả" }, { v: "tax", label: "Có MST" }, { v: "branch", label: "Có chi nhánh" }, ...(canDebt ? [{ v: "debt", label: "Có nợ" }] : [])];
+  const quickOn = (v: string) => (v === "debt" ? f.debt === "any" : v === "tax" ? f.hasTax === "1" : v === "branch" ? f.hasBranch === "1" : !f.hasTax && !f.hasBranch && !f.type && f.debt !== "any");
+  const quickSet = (v: string) => setFilters({ ...f, type: "", hasTax: v === "tax" ? "1" : "", hasBranch: v === "branch" ? "1" : "", debt: v === "debt" ? "any" : f.debt === "any" ? "" : f.debt });
 
   return (
     <VStack gap={3}>
@@ -247,7 +252,7 @@ export default function KhachHang() {
           {detail}
         </BottomSheet>
       ) : null}
-      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} initialType={f.type === "b2b" ? "b2b" : "retail"} onCreated={(c) => { list.reload(); if (c?.type === "b2b") navigate(`/khach-hang/${c.id}`); else if (c?.id) setOpen(c.id); }} />
+      <ThemKhachDialog isOpen={dlg === "add"} onOpenChange={(o) => setDlg(o ? "add" : null)} onCreated={(c) => { list.reload(); if (c?.type === "b2b") navigate(`/khach-hang/${c.id}`); else if (c?.id) setOpen(c.id); }} />
       <NhapDialog isOpen={dlg === "nhap"} onOpenChange={(o) => setDlg(o ? "nhap" : null)} onDone={list.reload} />
       <XuatDialog isOpen={dlg === "xuat"} onOpenChange={(o) => setDlg(o ? "xuat" : null)} filters={f} sort={sort} total={sum?.count ?? 0} selected={selIds} canDebt={canDebt} />
       <CotDialog isOpen={dlg === "cot"} onOpenChange={(o) => setDlg(o ? "cot" : null)} cols={cols} setCols={setCols} canDebt={canDebt} />
@@ -272,7 +277,7 @@ function GanNhomDialog({ isOpen, onOpenChange, rows, groups, onDone }: { isOpen:
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={460} title={`Gán nhóm cho ${rows.length} khách`} subtitle="Gán tay là ghim: cron nhóm tự động không chuyển khách đi"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Gán nhóm" variant="primary" isLoading={busy} isDisabled={!g} onClick={async () => { setBusy(true); try { await post("/customers/bulk/group", { ids: rows.map((r) => r.id), customerGroupId: Number(g) }); toast("Đã gán nhóm", "ok"); onDone(); onOpenChange(false); } catch { /* toast */ } finally { setBusy(false); } }} /></>}>
       <Selector label="Nhóm khách" value={g} onChange={setG} placeholder="Chọn nhóm" options={opts} />
-      {types.size > 1 ? <Banner status="info" title="Đang chọn cả khách lẻ và khách sỉ" description="Chỉ hiện nhóm áp dụng cho cả hai loại." collapsible={false} /> : null}
+      {types.size > 1 ? <Banner status="info" title="Chỉ hiện nhóm áp dụng được cho mọi khách đã chọn" description="Một số nhóm cũ chỉ dành cho hồ sơ lẻ hoặc hồ sơ sỉ." collapsible={false} /> : null}
     </Modal>
   );
 }

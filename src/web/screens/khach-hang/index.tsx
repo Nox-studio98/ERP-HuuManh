@@ -8,27 +8,22 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { ArrowLeft } from "lucide-react";
 import { navigate, usePath, useSearch } from "../../router";
-import { LoadingRows, useLoad } from "./kit";
-import { getCustomer } from "./data";
-import { RetailDetail } from "./RetailDetail";
-import { SiDetail } from "./WholesaleDetail";
+import { LoadingRows } from "./kit";
+import { CustomerDetail } from "./CustomerDetail";
 
 const KhachHang = lazy(() => import("./KhachHang"));
 const GopTrung = lazy(() => import("./Merge"));
 const GroupsPage = lazy(() => import("./Groups").then((m) => ({ default: m.NhomList })));
 const GroupPage = lazy(() => import("./Groups").then((m) => ({ default: m.NhomDetail })));
 
+/** Một hồ sơ cho mọi khách (PR 4a). ?tab= giữ tương thích địa chỉ cũ (history → orders). */
 function DetailPage({ id }: { id: number }) {
   const search = new URLSearchParams(useSearch());
-  const r = useLoad(() => getCustomer(id), [id]);
-  if (r.err) return <EmptyState title="Không tìm thấy khách hàng" description="Hồ sơ không tồn tại hoặc bạn không có quyền xem." />;
-  if (!r.data) return <LoadingRows rows={5} label="Đang tải hồ sơ" />;
   const tab = search.get("tab") ?? undefined;
-  if (r.data.type === "b2b") return <SiDetail id={id} initialTab={tab} />;
   return (
     <VStack gap={4}>
-      <Link href="/khach-hang" onClick={(e) => { e.preventDefault(); navigate("/khach-hang?type=retail"); }}><HStack gap={1} vAlign="center"><Icon icon={ArrowLeft} size="sm" /><Text type="supporting">Tất cả khách</Text></HStack></Link>
-      <RetailDetail id={id} initialTab={tab} />
+      <Link href="/khach-hang" onClick={(e) => { e.preventDefault(); navigate("/khach-hang"); }}><HStack gap={1} vAlign="center"><Icon icon={ArrowLeft} size="sm" /><Text type="supporting">Tất cả khách</Text></HStack></Link>
+      <CustomerDetail id={id} initialTab={tab} />
     </VStack>
   );
 }
