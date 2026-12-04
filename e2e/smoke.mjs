@@ -308,7 +308,8 @@ try {
   // ============ 8. Thu chi ============
   step("Chủ lập phiếu chi tiền mặt, phiếu thứ hai rồi đảo phiếu; xem quỹ và đối soát ca");
   await go(o.page, "/finance");
-  await o.page.getByRole("tab", { name: "Phiếu thu chi" }).click();
+  // Điện thoại: các view của Thu chi là nút chọn (không còn role tab) — mặc định đang ở "Phiếu thu chi"
+  await o.page.getByRole("button", { name: /^(Phiếu thu chi)+$/ }).first().click();
   const mkVoucher = async (cat, amount, who, note) => {
     await o.page.getByRole("button", { name: "Phiếu chi", exact: true }).first().click();
     const d = o.page.getByRole("dialog");
@@ -327,13 +328,13 @@ try {
   await o.page.getByRole("dialog").getByRole("button", { name: /Tạo phiếu đảo/ }).click();
   await toastOk(o.page, /Đã tạo phiếu đảo/);
   await o.page.keyboard.press("Escape").catch(() => {});
-  await o.page.waitForFunction(() => [...document.querySelectorAll("li,tr")].filter((e) => e.textContent?.includes("Xe tải Ba Tèo")).length >= 2);
+  await o.page.waitForFunction(() => [...document.querySelectorAll("li,tr,.astryx-item")].filter((e) => e.textContent?.includes("Xe tải Ba Tèo")).length >= 2);
   ok("phiếu đảo được tạo ở kỳ hiện tại");
   await shot(o.page, "thu-chi-m.png");
   await go(o.page, "/finance?view=tong-quy");
   await o.page.getByText("Tiền mặt tại cửa hàng 1").first().waitFor();
   await go(o.page, "/finance");
-  await o.page.getByRole("tab", { name: "Đối soát ca" }).click();
+  await o.page.getByRole("button", { name: /^(Đối soát ca)+$/ }).first().click();
   await o.page.getByText(/Thu ngân E2E/).first().waitFor();
   assert(await o.page.getByText(/Thiếu tiền lẻ/).first().isVisible(), "đối soát ca hiển thị ca vừa chốt kèm lý do chênh lệch");
 
@@ -413,7 +414,7 @@ try {
   // chốt ca desktop (tiền mặt khớp)
   await go(d.page, "/shift-close");
   await d.page.getByRole("button", { name: "Nhập tổng tiền thay vì đếm" }).click(); // máy bàn mặc định đếm theo mệnh giá (concept Ca bán hàng)
-  await d.page.getByLabel(/Tiền mặt kiểm đếm/).fill(String(total2));
+  await d.page.getByRole("textbox", { name: /Tiền mặt kiểm đếm/ }).fill(String(total2));
   await d.page.getByRole("button", { name: "Chốt ca", exact: true }).click();
   await d.page.getByRole("button", { name: "Xong" }).waitFor(); // màn tổng kết sau khi chốt
   ok("chốt ca không chênh lệch (không cần lý do) thành công");

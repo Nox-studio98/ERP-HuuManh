@@ -140,9 +140,10 @@ try {
   await o.page.getByRole("button", { name: NAME_A }).first().click(); // mở chi tiết ngay trong dòng
   await o.page.getByRole("button", { name: "Mở hồ sơ đầy đủ" }).first().click(); // thao tác công nợ ở trang hồ sơ
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
-  await o.page.getByText("Cho nợ lẻ cần đặt hạn mức", { exact: false }).first().waitFor();
+  // hồ sơ khách thống nhất (PR #96): tab Công nợ trống gợi ý "Muốn cho nợ, hãy đặt hạn mức nợ"; nút "Đổi hạn mức"
+  await o.page.getByText("Muốn cho nợ, hãy đặt hạn mức nợ", { exact: false }).first().waitFor();
   assert(true, "khách mới: chưa có nợ, gợi ý đặt hạn mức (mặc định 0)");
-  await o.page.getByRole("button", { name: "Hạn mức nợ" }).click();
+  await o.page.getByRole("button", { name: "Đổi hạn mức" }).click();
   const cs = o.page.getByRole("dialog").last();
   await typeNum(o.page, cs.getByLabel("Hạn mức nợ", { exact: true }), 2000000);
   await typeNum(o.page, cs.getByLabel("Kỳ hạn thanh toán"), 10);

@@ -66,6 +66,8 @@ const toastOk = (page, re) => page.locator(".toast").filter({ hasText: re }).fir
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
+// <Select> bọc trong <label class="field">: tên truy cập gồm cả chữ của tuỳ chọn đang chọn → tìm theo đúng nhãn .lbl
+const fieldSel = (scope, lbl) => scope.locator(`xpath=//label[span[@class="lbl" and normalize-space()="${lbl}"]]//select`);
 const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
 const dlg = (page) => page.getByRole("dialog").last();
 const btn = (scope, name) => scope.getByRole("button", { name, exact: true });
@@ -349,14 +351,14 @@ try {
   await login(k.page, ACC.u, ACC.tmp, ACC.np);
   await go(k.page, "/payroll");
   await k.page.getByTestId("calc-new").waitFor();
-  await k.page.getByLabel("Kỳ lương", { exact: true }).selectOption(TODAY.slice(0, 7));
+  await fieldSel(k.page, "Kỳ lương").selectOption(TODAY.slice(0, 7));
   await k.page.getByTestId("calc-new").click();
   await k.page.getByText(/chưa chốt nên chưa tính lương/).waitFor();
   await k.page.getByRole("link", { name: "Mở bảng công để chốt" }).waitFor();
   ok("hiện liên kết tới bảng công khi timesheet_open");
   // khoản thưởng cho A
   await k.page.getByRole("tab", { name: "Thưởng / phạt" }).click();
-  await k.page.getByLabel("Kỳ", { exact: true }).selectOption(PAST);
+  await fieldSel(k.page, "Kỳ").selectOption(PAST);
   await btn(k.page, "+ Thêm khoản").click();
   const ed = dlg(k.page);
   await ed.getByLabel("Nhân viên").selectOption({ label: NAME_A });
@@ -365,7 +367,7 @@ try {
   await btn(ed, "Lưu").click();
   await toastOk(k.page, /Đã thêm khoản/);
   await k.page.getByRole("tab", { name: "Kỳ lương" }).click();
-  await k.page.getByLabel("Kỳ lương", { exact: true }).selectOption(PAST);
+  await fieldSel(k.page, "Kỳ lương").selectOption(PAST);
   await k.page.getByTestId("calc-new").click();
   await k.page.getByTestId("total-net").waitFor();
   assert((await btn(k.page, "Duyệt bảng lương").count()) === 0, "kế toán không thấy nút Duyệt bảng lương");

@@ -52,12 +52,12 @@ try {
   step("Một điểm vào: bộ lọc đặc điểm, tổng số khách và chuyển hướng địa chỉ cũ");
   await go(page, "/khach-hang");
   const sum = (await call("get", "/customers?limit=1")).summary;
-  await page.locator("#main").getByText("Có mã số thuế", { exact: true }).last().waitFor(); // PR 4a: bỏ lọc Loại khách → ô Có MST / Có chi nhánh
+  await page.locator("#main").getByText("Có mã số thuế", { exact: true }).locator("visible=true").first().waitFor(); // PR 4a: bỏ lọc Loại khách → ô Có MST / Có chi nhánh
   await page.waitForFunction((n) => new RegExp("/ " + n + " khách").test(document.querySelector("#main")?.innerText.replace(/\n/g, " ") ?? ""), sum.byType.all.toLocaleString("vi-VN"));
   assert(true, `chân bảng hiện tổng ${sum.byType.all} khách`);
   await go(page, "/retail-customers");
-  await page.waitForURL(/\/khach-hang\?type=retail/);
-  assert(true, "/retail-customers chuyển về /khach-hang?type=retail");
+  await page.waitForURL(/\/khach-hang$/); // PR #96: bỏ phân loại lẻ/sỉ → về danh sách chung
+  assert(true, "/retail-customers chuyển về /khach-hang");
   await go(page, `/customers/${si.id}`);
   await page.waitForURL(new RegExp(`/khach-hang/${si.id}$`));
   assert(true, "/customers/:id chuyển về /khach-hang/:id");
@@ -81,14 +81,14 @@ try {
 
   step("Lọc nợ quá hạn ở máy chủ");
   await go(page, "/khach-hang?type=retail");
-  await page.getByText("Có hoá đơn quá hạn", { exact: true }).first().click(); // ô đánh dấu Công nợ trong bộ lọc
-  await page.getByRole("button", { name: nợ.name }).waitFor();
-  assert((await page.getByRole("button", { name: sạch.name }).count()) === 0, "lọc Nợ quá hạn chỉ còn khách có nợ quá hạn");
+  await page.locator("#main").getByRole("checkbox", { name: "Có hoá đơn quá hạn" }).locator("visible=true").first().check(); // ô đánh dấu Công nợ trong bộ lọc
+  await page.getByRole("button", { name: nợ.name, exact: true }).waitFor();
+  assert((await page.getByRole("button", { name: sạch.name, exact: true }).count()) === 0, "lọc Nợ quá hạn chỉ còn khách có nợ quá hạn");
 
   step("Hàng loạt: gán nhóm cho 2 khách đã chọn (ghim)");
   await go(page, "/khach-hang?type=retail");
   await page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(RUN);
-  await page.getByRole("button", { name: sạch.name }).waitFor();
+  await page.getByRole("button", { name: sạch.name, exact: true }).waitFor();
   const boxes = page.locator("#main table").first().getByRole("checkbox"); // bộ lọc Công nợ cũng có ô đánh dấu: chỉ lấy ô trong bảng
   await boxes.nth(2).check(); await boxes.nth(3).check();
   await page.getByRole("button", { name: "Gán nhóm" }).click();

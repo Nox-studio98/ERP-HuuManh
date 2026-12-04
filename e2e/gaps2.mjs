@@ -140,7 +140,11 @@ try {
   await toastOk(/Đã lưu bảng giá/);
   const pl = (await apiGet("/price-lists")).items.find((x) => x.name === `Sỉ E2E ${RUN}`);
   assert(pl && pl.priority === 55 && pl.active === false && pl.channel === "b2b" && pl.kind === "group" && pl.customerGroupId, "bảng giá đã sửa: ưu tiên 55, chưa áp dụng, nhóm khách gắn");
-  await page.getByText("Chưa áp dụng").first().waitFor();
+  // Điện thoại: danh sách bảng giá chỉ là các nút sửa (không hiện chấm trạng thái) → mở lại để kiểm UI hiện "Chưa áp dụng"
+  await page.getByRole("button", { name: `Sửa bảng giá Sỉ E2E ${RUN}` }).first().click();
+  { const d5 = dlg(); await d5.locator('[data-tab-value="info"]').click();
+    assert(await d5.getByRole("radio", { name: "Chưa áp dụng" }).isChecked(), "mở lại bảng giá: trạng thái Chưa áp dụng");
+    await btn(d5, "Bỏ qua").click(); await page.getByRole("dialog").waitFor({ state: "hidden" }); }
   await shot("gaps2-pricelists.png");
 
   step("Công nợ → Phiếu thu/chi: lọc và đảo phiếu");
@@ -152,7 +156,7 @@ try {
   await page.getByTestId("all-payments").getByRole("button", { name: /^Bộ lọc/ }).click();
   await page.getByTestId("all-payments").getByRole("button", { name: "Tuỳ chọn", exact: true }).click();
   await page.getByLabel("Loại phiếu").selectOption("in");
-  await page.getByLabel("Đối tác").selectOption("customer");
+  await page.locator("select").filter({ has: page.locator("option[value=customer]") }).first().selectOption("customer");
   await page.getByLabel("Từ ngày").fill(TODAY);
   await page.getByLabel("Đến ngày").fill(TODAY);
   await page.getByTestId("all-payments").getByText(pay.payment.code).locator("visible=true").first().waitFor();

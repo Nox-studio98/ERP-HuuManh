@@ -71,6 +71,16 @@ async function login(page, u, p) {
   await page.locator("#main").waitFor();
 }
 const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
+// Đơn sỉ mới (PR #93): khách có bảng giá / lịch sử mua → form tự chọn "Nhập theo bảng" khi bảng hàng tải xong.
+// Các bước dưới dùng cách nhập cũ (tìm từng món, ghi chú / chiết khấu từng dòng) → chờ bảng tải rồi chuyển "Tìm từng món".
+const timTungMon = async (page) => {
+  const bang = page.getByRole("radio", { name: "Nhập theo bảng" }), tim = page.getByRole("radio", { name: "Tìm từng món" });
+  await tim.waitFor();
+  for (let i = 0; i < 30 && !(await bang.isChecked()); i++) await page.waitForTimeout(200);
+  if (!(await tim.isChecked())) await tim.click();
+  for (let i = 0; i < 25 && !(await tim.isChecked()); i++) await page.waitForTimeout(200);
+  if (!(await tim.isChecked())) throw new Error("không chuyển được sang Tìm từng món");
+};
 const noOverflow = async (page, what) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert(w <= 390, `390px: ${what} không tràn ngang (scrollWidth=${w})`);
@@ -138,6 +148,7 @@ try {
   await go(o.page, `/khach-hang/${cust.id}`);
   await o.page.getByRole("button", { name: "Tạo đơn sỉ", exact: true }).first().click();
   await o.page.waitForURL(new RegExp(`/b2b-orders/moi\\?customerId=${cust.id}$`));
+  await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).first().waitFor();
   ok("form đơn sỉ mở sẵn đúng khách");
@@ -190,7 +201,7 @@ try {
   await go(o.page, `/khach-hang/${cust.id}`);
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
   await o.page.getByRole("radio", { name: "Theo chi nhánh" }).waitFor();
-  await o.page.getByText("Tổng công ty mẹ").waitFor();
+  await o.page.getByText("Tổng của khách").waitFor(); // PR #96: dòng tổng đổi tên (bỏ khái niệm công ty mẹ)
   assert(await o.page.getByText(vnd(b2.outstanding), { exact: false }).first().isVisible(), "bảng theo chi nhánh hiện dư nợ chi nhánh Q3");
   assert((await o.page.getByText(/Quán Q1/).count()) > 0 && (await o.page.getByText(/Quán Q3/).count()) > 0, "hiện cả hai chi nhánh");
   await shot(o.page, "khach-si-cong-no-chi-nhanh.png");
@@ -229,7 +240,7 @@ try {
   await login(m.page, OWNER.u, OWNER.p);
   await go(m.page, `/khach-hang/${cust.id}`);
   await m.page.getByRole("button", { name: "Công nợ", exact: true }).click();
-  await m.page.getByText("Tổng công ty mẹ").waitFor();
+  await m.page.getByText("Tổng của khách").waitFor();
   await noOverflow(m.page, "tab Công nợ khách sỉ");
   await shot(m.page, "khach-si-cong-no-390.png");
 } catch (e) {

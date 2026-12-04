@@ -70,6 +70,16 @@ const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/a
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
 const fillNum = async (loc, v) => { await loc.fill(v); await loc.press("Tab"); };
 const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
+// Đơn sỉ mới (PR #93): khách có bảng giá / lịch sử mua → form tự chọn "Nhập theo bảng" khi bảng hàng tải xong.
+// Các bước dưới dùng cách nhập cũ (tìm từng món, ghi chú / chiết khấu từng dòng) → chờ bảng tải rồi chuyển "Tìm từng món".
+const timTungMon = async (page) => {
+  const bang = page.getByRole("radio", { name: "Nhập theo bảng" }), tim = page.getByRole("radio", { name: "Tìm từng món" });
+  await tim.waitFor();
+  for (let i = 0; i < 30 && !(await bang.isChecked()); i++) await page.waitForTimeout(200);
+  if (!(await tim.isChecked())) await tim.click();
+  for (let i = 0; i < 25 && !(await tim.isChecked()); i++) await page.waitForTimeout(200);
+  if (!(await tim.isChecked())) throw new Error("không chuyển được sang Tìm từng món");
+};
 const dlg = (page) => page.getByRole("dialog").last();
 // Ô số Astryx có định dạng nghìn: fill() nối vào giá trị cũ → chọn hết rồi gõ
 const typeNum = async (page, loc, v) => { await loc.click(); await page.keyboard.press("Control+A"); await page.keyboard.type(String(v)); await page.keyboard.press("Tab"); };
@@ -125,11 +135,15 @@ try {
     await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
     await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
     await d.getByLabel("Hạn mức nợ").fill("2000000");
+    await d.getByLabel("Hạn mức nợ").press("Tab"); // ô kỳ hạn chỉ mở khi hạn mức > 0 (PR #96)
     await d.getByLabel("Kỳ hạn thanh toán").fill("7");
+    const created = o.page.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
     await save.click();
+    var custId = (await (await created).json()).id;
   }
-  await o.page.waitForURL(/\/khach-hang\/\d+$/);
-  const custId = Number(o.page.url().match(/khach-hang\/(\d+)/)[1]);
+  // PR #96: tạo xong thì danh sách mở chi tiết khách tại chỗ (không chuyển trang) → mở trang chi tiết đầy đủ
+  await o.page.getByText(/Đã tạo (khách )?KH-/).first().waitFor();
+  await go(o.page, `/khach-hang/${custId}`);
   await o.page.getByRole("heading", { name: custName }).waitFor();
   const cu = await apiGet(o.ctx, `/customers/${custId}`);
   assert(cu.creditLimit === 2000000 && cu.paymentTermsDays === 7 && cu.addresses.length === 1 && cu.contacts[0].isReceiver, `API: khách ${cu.code} hạn mức 2.000.000, 7 ngày, 1 địa chỉ, người nhận`);
@@ -148,7 +162,9 @@ try {
 
   // ============ 4. Báo giá ============
   step("Báo giá từ khách → thêm hàng → lưu → gửi (PDF)");
-  await o.page.getByRole("button", { name: "Tạo báo giá" }).click();
+  // Điện thoại: hồ sơ khách thống nhất (PR #96) gom "Tạo báo giá" vào menu "Thao tác khác"
+  await o.page.getByRole("button", { name: "Thao tác khác" }).click();
+  await o.page.getByRole("menuitem", { name: "Tạo báo giá" }).click();
   await o.page.getByRole("button", { name: "Lưu báo giá" }).waitFor();
   // Giao diện Astryx: ô "Tìm hàng", bấm kết quả để thêm
   await o.page.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
@@ -328,6 +344,7 @@ try {
   step("Đơn thứ hai 20 kg (2.860.000) vượt hạn mức → credit_blocked → chủ duyệt → giữ hàng lại");
   allow(409, /\/b2b\/orders$/, "tạo đơn vượt hạn mức → credit_blocked");
   await go(o.page, `/b2b-orders/moi?customerId=${custId}`);
+  await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByLabel("Tìm hàng").first().fill("TAO-ENVY");
   await o.page.getByRole("button", { name: /Táo Envy · TAO-ENVY/ }).first().click();
@@ -387,12 +404,15 @@ try {
       await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
       await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
       await d.getByLabel("Hạn mức nợ").fill("50000000");
+      await d.getByLabel("Hạn mức nợ").press("Tab"); // ô kỳ hạn chỉ mở khi hạn mức > 0 (PR #96)
       await d.getByLabel("Kỳ hạn thanh toán").fill("7");
       await dsShot(pg, "khach-si-them-1440.png");
+      const created = pg.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
       await d.getByRole("button", { name: "Lưu", exact: true }).click();
+      var cid = (await (await created).json()).id;
     }
-    await pg.waitForURL(/\/khach-hang\/\d+$/);
-    const cid = Number(pg.url().match(/khach-hang\/(\d+)/)[1]);
+    // PR #96: tạo xong không chuyển trang mà mở chi tiết tại chỗ
+    await pg.getByText(new RegExp(`Đã tạo (khách )?${code}`)).first().waitFor();
     const cu2 = await apiGet(dx.ctx, `/customers/${cid}`);
     assert(cu2.code === code && cu2.addresses[0].code === `${code}-CN01`, `mã khách nhập tay ${cu2.code}, chi nhánh ${cu2.addresses[0].code}`);
     const dupR = await dx.ctx.request.post(BASE + "/api/v1/customers", { headers: hdr, data: { name: "Trùng", type: "b2b", code, customerGroupId: cu2.customerGroupId, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "A", isReceiver: true }], addresses: [{ label: "K", address: "1 Lê Lợi", isDefault: true }] } });
@@ -407,6 +427,7 @@ try {
     assert(qz.source === "suggested" && qz.suggested === 44000 && qz.lastCost === 38000, "quote chưa có giá: gợi ý 44.000 từ giá nhập 38.000 + 15%, chủ thấy giá nhập");
     // --- mở màn tạo đơn sỉ (Astryx) cho khách này
     await go(pg, `/b2b-orders/moi?customerId=${cid}`);
+    await timTungMon(pg);
     await pg.getByRole("button", { name: "Chọn nhiều" }).waitFor();
     await pg.getByText("Chi nhánh Tây Hồ").first().waitFor();
     assert(true, "chi nhánh giao mặc định của khách được chọn sẵn");
@@ -434,8 +455,8 @@ try {
     // thêm mã gõ nhanh (hàng chưa có giá) → giá gợi ý từ giá nhập
     await pg.getByLabel("Tìm hàng").first().fill(sku);
     await pg.getByRole("button", { name: new RegExp(`Xoài gợi ý ${RUN}`) }).first().click();
-    await pg.getByText("Giá gợi ý").first().waitFor();
-    assert(true, "hàng chưa có bảng giá được gắn nhãn 'Giá gợi ý'");
+    await pg.getByText("Gợi ý từ giá nhập").first().waitFor(); // PR #94: ô đơn giá ghi nguồn giá (Bảng giá sỉ / Gợi ý từ giá nhập / Nhập tay)
+    assert(true, "hàng chưa có bảng giá được gắn nhãn 'Gợi ý từ giá nhập'");
     await fillNum(qtyAt(0), "3");
     await fillNum(qtyAt(1), "2");
     await fillNum(qtyAt(2), "1,5");
@@ -457,6 +478,7 @@ try {
     await dsShot(pg, "chi-tiet-don-1440.png");
     // --- đơn gần đây + sao chép
     await go(pg, `/b2b-orders/moi?customerId=${cid}`);
+    await timTungMon(pg);
     await pg.getByText(nd.code).first().waitFor();
     assert(true, `panel 'Đơn gần đây của khách' có ${nd.code}`);
     await pg.getByRole("button", { name: "Sao chép đơn này" }).first().click();
@@ -468,6 +490,7 @@ try {
     const mb = await newPage(mobile, "owner-390");
     await login(mb.page, OWNER.u, OWNER.p);
     await go(mb.page, `/b2b-orders/moi?customerId=${cid}`);
+    await timTungMon(mb.page);
     await mb.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
     await dsShot(mb.page, "don-si-thieu-so-luong-390.png");
     assert(true, "điện thoại: màn tạo đơn dạng thẻ dòng, thanh dưới");
@@ -529,7 +552,7 @@ try {
     await toastOk(pg, /Đã lưu thông tin khách/);
     const cu3 = await apiGet(dx.ctx, `/customers/${cid}`);
     assert(cu3.code === newCode && cu3.addresses[0].code === `${newCode}-CN01`, `mã khách đổi ${cu3.code}, chi nhánh theo mã mới ${cu3.addresses[0].code}`);
-    await pg.getByRole("button", { name: /^Chi nhánh giao/ }).click();
+    await pg.getByRole("button", { name: /^Chi nhánh\s*\d*$/ }).click(); // PR #96: tab "Chi nhánh giao" → "Chi nhánh"
     await pg.getByRole("button", { name: "Sửa", exact: true }).last().click();
     await pg.getByRole("dialog").last().getByLabel("Mã chi nhánh").fill("CN-TAY-HO");
     await pg.getByRole("dialog").last().getByRole("button", { name: "Lưu", exact: true }).click();
