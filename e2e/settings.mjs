@@ -207,9 +207,15 @@ try {
   const dk = await newPage(desktop, "owner-desktop");
   await login(dk.page, OWNER.u, OWNER.p);
   await dk.page.goto(BASE + "/settings");
-  await dk.page.locator("button.set-head", { hasText: /Nhân sự & lương/ }).click();
-  await dk.page.locator("button.set-head", { hasText: /Bán hàng & giá/ }).click();
+  // PC: cột trái liệt kê nhóm (nav.settings-nav), bên phải chỉ hiện nhóm đang chọn
+  const nav = dk.page.locator("nav.settings-nav");
+  await nav.getByRole("button", { name: /Nhân sự & lương/ }).click();
+  await dk.page.getByRole("heading", { name: "Nhân sự & lương" }).waitFor();
+  await nav.getByRole("button", { name: /Bán hàng & giá/ }).click();
+  await dk.page.getByRole("heading", { name: "Bán hàng & giá" }).waitFor();
+  await nav.getByRole("button", { name: /Ngưỡng duyệt/ }).click();
   await dk.page.getByRole("heading", { name: "Ngưỡng duyệt" }).waitFor();
+  assert((await dk.page.locator(".set-group").count()) === 1, "PC chỉ hiện một nhóm đang chọn");
   await dk.page.evaluate(() => { window.scrollTo(0, 0); document.querySelector(".main")?.scrollTo(0, 0); });
   await shot(dk.page, "settings-07-params-desktop.png");
 } catch (e) {

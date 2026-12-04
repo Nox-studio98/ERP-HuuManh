@@ -167,8 +167,10 @@ try {
   step("POS: bán 1 kg Táo → thấy giảm 10% tự động ở bước thanh toán");
   const posAddTao = async () => {
     await pg.locator('button.ptile[aria-label="Thêm Táo Envy"]').click();
-    await pg.getByRole("button", { name: "1 kg", exact: true }).click();
-    await pg.getByRole("button", { name: /^Thêm 1 kg/ }).click();
+    // hàng cân vào giỏ ngay (mặc định 1 kg) và mở bảng sửa dòng — không còn nút chọn nhanh "1 kg"
+    await pg.getByTestId("m-weight-quick").waitFor();
+    await pg.getByLabel(/^Số lượng \(kg\)/).fill("1");
+    await pg.getByRole("button", { name: "Xong", exact: true }).click();
     await pg.getByRole("button", { name: /^Xem giỏ/ }).click();
     await pg.getByRole("button", { name: /^Thanh toán/ }).click();
   };
@@ -222,8 +224,10 @@ try {
   const cust = await erp("POST", "/customers", { name: `Khách tích điểm ${RUN}`, phone: "09" + String(Math.floor(10000000 + Math.random() * 89999999)), customerGroupId: 1, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "Người nhận", phone: "0901234567", isReceiver: true }], addresses: [{ label: "Nhà", address: "12 Nguyễn Huệ, Quận 1", isDefault: true }] });
   await goErp(pg, "/pos");
   await pg.locator('button.ptile[aria-label="Thêm Táo Envy"]').click();
-  await pg.getByRole("button", { name: "1 kg", exact: true }).click();
-  await pg.getByRole("button", { name: /^Thêm 1 kg/ }).click();
+  // hàng cân vào giỏ ngay (mặc định 1 kg) và mở bảng sửa dòng — không còn nút chọn nhanh "1 kg"
+  await pg.getByTestId("m-weight-quick").waitFor();
+  await pg.getByLabel(/^Số lượng \(kg\)/).fill("1");
+  await pg.getByRole("button", { name: "Xong", exact: true }).click();
   await pg.getByRole("button", { name: /^Xem giỏ/ }).click();
   await pg.getByRole("button", { name: "Gắn khách" }).click();
   await pg.getByRole("dialog").getByLabel("Tên, mã hoặc số điện thoại").fill(`Khách tích điểm ${RUN}`);
@@ -236,8 +240,10 @@ try {
   assert(loy.points === earn, `khách được tích ${earn} điểm (hiện ${loy.points})`);
   // lần 2: đổi điểm
   await pg.locator('button.ptile[aria-label="Thêm Táo Envy"]').click();
-  await pg.getByRole("button", { name: "1 kg", exact: true }).click();
-  await pg.getByRole("button", { name: /^Thêm 1 kg/ }).click();
+  // hàng cân vào giỏ ngay (mặc định 1 kg) và mở bảng sửa dòng — không còn nút chọn nhanh "1 kg"
+  await pg.getByTestId("m-weight-quick").waitFor();
+  await pg.getByLabel(/^Số lượng \(kg\)/).fill("1");
+  await pg.getByRole("button", { name: "Xong", exact: true }).click();
   await pg.getByRole("button", { name: /^Xem giỏ/ }).click();
   await pg.getByRole("button", { name: "Gắn khách" }).click();
   await pg.getByRole("dialog").getByLabel("Tên, mã hoặc số điện thoại").fill(`Khách tích điểm ${RUN}`);

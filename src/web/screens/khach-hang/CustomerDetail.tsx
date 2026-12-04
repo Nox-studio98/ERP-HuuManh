@@ -174,6 +174,8 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const brInfo = (br.data?.branches ?? []) as { addressId: number; code: string; label: string }[];
   // Thao tác phụ: PC hiện thành nút, điện thoại gom vào menu "Thao tác khác". PR 4b: gộp / ẩn danh cho mọi khách (máy chủ kiểm hoá đơn).
   const more = [
+    // Điện thoại / khung chi tiết không có chỗ cho nút "Tạo báo giá" → đưa vào menu, để vẫn tạo được báo giá từ hồ sơ khách
+    ...(can("b2b.write") && dense ? [{ label: "Tạo báo giá", icon: FileText, disabled: !c.active, run: () => navigate(`/quotes?new=${id}`) }] : []),
     ...(can("b2b.write") ? [{ label: "Gộp", icon: Merge, disabled: anon || !c.active, run: () => navigate(`/khach-hang/gop-trung?nguon=${id}`) }] : []),
     ...(can("b2b.write") ? [{ label: c.active ? "Ngừng hoạt động" : "Kích hoạt", icon: c.active ? Ban : RotateCcw, ghost: true, disabled: anon || !!c.mergedInto, run: () => open("active") }] : []),
     ...(can("b2b.approve") && !anon && !c.active ? [{ label: "Ẩn danh (NĐ 13)", icon: ShieldOff, ghost: true, run: () => open("anon") }] : []),
