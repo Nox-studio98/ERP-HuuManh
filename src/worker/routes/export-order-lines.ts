@@ -11,7 +11,7 @@ import { buildOrderFilter } from "../services/order-filter";
 export const exportOrderLinesRoutes = new Hono<AppBindings>();
 
 export const ORDER_LINES_MAX_ROWS = 20_000;
-const CHANNEL: Record<string, string> = { pos: "Tại quầy", online: "Online", b2b: "Đơn sỉ", fresco: "Fresco", social: "Mạng xã hội" };
+const CHANNEL: Record<string, string> = { pos: "Tại quầy", online: "Website", b2b: "Đơn sỉ", fresco: "Fresco", social: "Mạng xã hội" };
 const STATUS: Record<string, string> = {
   new: "Mới", confirmed: "Đã xác nhận", preparing: "Đang chuẩn bị", shipping: "Đang giao", completed: "Hoàn tất", cancelled: "Đã huỷ",
   delivery_failed: "Giao thất bại", returned: "Đã trả", awaiting_payment: "Chờ thanh toán",
@@ -25,7 +25,7 @@ exportOrderLinesRoutes.get("/exports/order-lines.xlsx", requirePerm("orders.view
   const base = `FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id ${where}`;
   const sql = `
     WITH f AS (SELECT o.id ${base})
-    SELECT x.*, o.code, o.created_at, o.channel, o.kind, o.status, COALESCE(cu.name, o.receiver_name) AS customer, COALESCE(cu.phone, o.receiver_phone) AS phone,
+    SELECT x.*, o.code, o.created_at, o.channel, (SELECT os.name FROM order_sources os WHERE os.code = o.source_code) AS source_name, o.kind, o.status, COALESCE(cu.name, o.receiver_name) AS customer, COALESCE(cu.phone, o.receiver_phone) AS phone,
            u.full_name AS cashier, COALESCE(sl.full_name, u.full_name) AS seller FROM (
       SELECT ol.order_id AS oid, 0 AS part, ol.id AS rid, p.sku AS sku, p.name AS pname, ol.unit AS unit,
              COALESCE(CASE WHEN ol.unit = p.base_unit THEN 1000 ELSE (SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = ol.product_id AND pu.unit = ol.unit) END, 1000) AS factor,
@@ -51,7 +51,7 @@ exportOrderLinesRoutes.get("/exports/order-lines.xlsx", requirePerm("orders.view
     throw new AppError(422, "export_too_large", `Kết quả vượt ${ORDER_LINES_MAX_ROWS.toLocaleString("vi-VN")} dòng hàng. Hãy thu hẹp bộ lọc (khoảng ngày, kênh, người bán...) rồi xuất lại.`, { max: ORDER_LINES_MAX_ROWS });
 
   const columns: XlsxColumn[] = [
-    { header: "Mã đơn" }, { header: "Ngày giờ", type: "datetime" }, { header: "Kênh" }, { header: "Loại" }, { header: "Trạng thái" },
+    { header: "Mã đơn" }, { header: "Ngày giờ", type: "datetime" }, { header: "Kênh" }, { header: "Nguồn đơn" }, { header: "Loại" }, { header: "Trạng thái" },
     { header: "Khách hàng", width: 24 }, { header: "SĐT" }, { header: "Thu ngân" }, { header: "Người bán" },
     { header: "Mã hàng" }, { header: "Tên hàng", width: 30 }, { header: "ĐVT" },
     { header: "Số lượng", type: "qty" }, { header: "Đơn giá", type: "money" }, { header: "Giảm giá dòng", type: "money" }, { header: "Thành tiền", type: "money" },
@@ -62,7 +62,7 @@ exportOrderLinesRoutes.get("/exports/order-lines.xlsx", requirePerm("orders.view
     const isLine = r.part === 0;
     const amount = s * r.amount;
     const row: unknown[] = [
-      r.code, r.created_at, CHANNEL[r.channel] ?? r.channel, r.kind === "return" ? "Trả hàng" : "Bán", STATUS[r.status] ?? r.status,
+      r.code, r.created_at, CHANNEL[r.channel] ?? r.channel, r.source_name ?? "", r.kind === "return" ? "Trả hàng" : "Bán", STATUS[r.status] ?? r.status,
       r.customer ?? "Khách lẻ", maskPhone(r.phone, role) ?? "", r.cashier ?? "", r.seller ?? "",
       r.sku, r.pname, r.unit,
       isLine ? (s * r.qty_milli) / r.factor : null,
@@ -73,7 +73,7 @@ exportOrderLinesRoutes.get("/exports/order-lines.xlsx", requirePerm("orders.view
     if (cost) row.push(isLine ? s * r.cost : null, isLine ? amount - s * r.cost : amount);
     return row;
   });
-  const totalCols = [14, 15, ...(cost ? [16, 17] : [])];
+  const totalCols = [15, 16, ...(cost ? [17, 18] : [])];
   const bytes = buildXlsx([{ name: "Chi tiết dòng hàng", columns, rows, totalCols }]);
   await audit(c, { action: "export.order_lines", entity: "export", entityId: "order-lines", after: { filter: c.req.query(), rows: rows.length, cost } });
   const day = vnDate();

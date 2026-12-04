@@ -55,6 +55,7 @@ describe("b2b orders: access, stock and credit", () => {
     expect(r.status).toBe(201);
     expect(r.body.status).toBe("confirmed");
     expect(r.body.code).toMatch(/^DS-\d{8}-\d{4}$/);
+    expect((await db().prepare(`SELECT source_code s FROM orders WHERE id=?`).bind(r.body.id).first<{ s: string }>())!.s).toBe("si"); // nguồn đơn (PR5)
     expect(r.body.total).toBe(1_000_000);
     expect(r.body.lines[0]).toMatchObject({ qty: 2, qtyMilli: 20000, unit: "thung", reservedMilli: 20000, deliveredMilli: 0 });
     expect((await lot(810)).r).toBe(before.r + 20000);

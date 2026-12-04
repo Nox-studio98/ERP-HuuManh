@@ -125,8 +125,8 @@ export async function createFrescoOrder(env: Env, data: FrescoOrderData, opts: {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO orders(code, channel, kind, store_id, status, subtotal, shipping_fee, total, note, created_by, external_source, external_id)
-           VALUES (?,'fresco','sale',?,'new',?,?,?,?,?,?,?)`,
+          `INSERT INTO orders(code, channel, kind, store_id, status, subtotal, shipping_fee, total, note, created_by, external_source, external_id, source_code)
+           VALUES (?,'fresco','sale',?,'new',?,?,?,?,?,?,?,'fresco')`,
         )
         .bind(code, storeId, subtotal, data.shippingFee, subtotal + data.shippingFee, baseNote, opts.userId ?? null, FRESCO_SOURCE, data.orderId),
       ...mapped.map((l) =>

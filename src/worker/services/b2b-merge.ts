@@ -77,8 +77,8 @@ export async function mergeOrders(c: Ctx, orderIds: number[], note?: string) {
           AND NOT EXISTS (SELECT 1 FROM so_shortages WHERE order_id IN (${ph}) AND status = 'open')`,
       [...ids, status, first.customer_id, first.address_id, first.delivery_date, ids.length, ...ids, resv!.n, ...ids, resv!.q, ...ids]),
     db.prepare(
-      `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by, address_id, delivery_date, credit_override_approval_id, vat_by_line, delivery_window, receiver_name, receiver_phone, discount_reason)
-       VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+      `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by, address_id, delivery_date, credit_override_approval_id, vat_by_line, delivery_window, receiver_name, receiver_phone, discount_reason, source_code)
+       VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,'si')`,
     ).bind(code, `merge-${crypto.randomUUID()}`, storeId, first.customer_id, status, subtotal, discount, total, noteOut, user.id, first.address_id, first.delivery_date, override,
       windows.sort()[0] ?? null, orders.find((o) => o.receiver_name)?.receiver_name ?? null, orders.find((o) => o.receiver_phone)?.receiver_phone ?? null, reasons.join("; ").slice(0, 200) || null),
   ];

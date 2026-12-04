@@ -21,7 +21,7 @@ import { downloadReceiptImage, shareReceiptImage } from "../../lib/receipt-image
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./OrderExtras";
 import { MScreen } from "./mobile-kit";
 
-export type OrderActions = { onReceipt?: () => void; onCopy?: () => void; onMeta?: () => void; onReturn?: () => void; onExchange?: () => void; onCorrect?: () => void; onVoid?: () => void };
+export type OrderActions = { onReceipt?: () => void; onCopy?: () => void; onMeta?: () => void; onReturn?: () => void; onExchange?: () => void; onCorrect?: () => void; onVoid?: () => void; ops?: { label: string; onClick: () => void } };
 
 export const statusVariant = (o: any): "success" | "error" | "warning" | "info" | "neutral" =>
   o.status === "completed" ? "success" : o.status === "cancelled" ? "error" : o.status === "returned" ? "warning" : o.status === "delivery_failed" ? "error" : "info";
@@ -38,7 +38,7 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
   const [share, setShare] = useState(false);
   const a = actions;
   const names: Record<number, string> | undefined = undefined;
-  const hasMenu = !!(a.onReturn || a.onExchange || a.onCorrect || a.onMeta || a.onCopy || a.onVoid);
+  const hasMenu = !!(a.ops || a.onReturn || a.onExchange || a.onCorrect || a.onMeta || a.onCopy || a.onVoid);
   const copyText = async () => { try { await navigator.clipboard.writeText(receiptText(d, names)); toast("Đã sao chép nội dung hoá đơn", "ok"); } catch { toast("Không sao chép được", "error"); } setShare(false); };
   const copyLink = async () => { try { await navigator.clipboard.writeText(`${location.origin}/orders?open=${d.id}`); toast("Đã sao chép liên kết (chỉ người đăng nhập của cửa hàng mở được)", "ok"); } catch { toast("Không sao chép được", "error"); } setShare(false); };
   const sign = d.kind === "return" ? "-" : "";
@@ -49,6 +49,7 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
       right={hasMenu ? (
         <span data-testid="m-order-menu">
           <DropdownMenu button={{ label: "Thao tác", variant: "ghost", isIconOnly: true, icon: <Icon icon={MoreVertical} /> }} hasChevron={false} alignment="end">
+            {a.ops ? <DropdownMenuItem label={a.ops.label} onClick={a.ops.onClick} /> : null}
             {a.onReturn ? <DropdownMenuItem label="Trả hàng" onClick={a.onReturn} /> : null}
             {a.onExchange ? <DropdownMenuItem label="Đổi hàng" onClick={a.onExchange} /> : null}
             {a.onReceipt ? <DropdownMenuItem label="In" onClick={a.onReceipt} /> : null}
@@ -72,7 +73,7 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
       <Card variant="muted" padding={3}>
         <VStack gap={1}>
           <Text weight="semibold">{d.customerName ?? "Khách lẻ"}{d.customerPhone ? ` · ${d.customerPhone}` : ""}</Text>
-          <Text type="supporting" color="secondary">{fmtDateTime(d.createdAt)} · {CHANNELS[d.channel] ?? d.channel} · Người bán {d.sellerName ?? d.cashierName ?? "—"}</Text>
+          <Text type="supporting" color="secondary">{fmtDateTime(d.createdAt)} · {d.sourceName ?? CHANNELS[d.channel] ?? d.channel} · Người bán {d.sellerName ?? d.cashierName ?? "—"}</Text>
           {d.sellerId && d.sellerId !== d.createdBy && d.cashierName ? <Text type="supporting" color="secondary">Thu ngân {d.cashierName}</Text> : null}
           {d.note ? <Text type="supporting" color="secondary">Ghi chú: {d.note}</Text> : null}
         </VStack>

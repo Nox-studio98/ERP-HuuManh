@@ -320,8 +320,9 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   const role = c.get("user").role;
   const o = await db
     .prepare(
-      `SELECT o.*, cu.name AS customer_name, cu.phone AS customer_phone, u.full_name AS cashier_name, sl.full_name AS seller_name
-         FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id WHERE o.id = ?`,
+      `SELECT o.*, cu.name AS customer_name, cu.phone AS customer_phone, u.full_name AS cashier_name, sl.full_name AS seller_name, os.name AS source_name
+         FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id
+         LEFT JOIN order_sources os ON os.code = o.source_code WHERE o.id = ?`,
     )
     .bind(orderId)
     .first<any>();
@@ -610,8 +611,8 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   try {
     const r = await db
       .prepare(
-        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, status, note, created_by, seller_id)
-         VALUES (?,?,?,?,?,?,?,'draft',?,?,?)`,
+        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, status, note, created_by, seller_id, source_code)
+         VALUES (?,?,?,?,?,?,?,'draft',?,?,?,'quay')`,
       )
       .bind(code, body.clientUuid, "pos", "sale", storeId, shift.id, body.customerId ?? null, body.note ?? null, user.id, sellerId)
       .run();
@@ -759,14 +760,14 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
   const pii = can(role, "customers.view_pii");
   // Bộ lọc dùng chung với xuất file chi tiết dòng hàng (services/order-filter.ts)
   const { where, params } = buildOrderFilter(q, pii);
-  const join = `FROM orders o LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id LEFT JOIN customers cu ON cu.id = o.customer_id`;
+  const join = `FROM orders o LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN order_sources os ON os.code = o.source_code`;
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
   const asc = q.sort === "asc"; // P4: sắp xếp Cũ nhất / Mới nhất
   const cursorCond = q.cursor ? `${where ? where + " AND" : "WHERE"} o.id ${asc ? ">" : "<"} ?` : where;
   const rows = (
     await c.env.DB
       .prepare(
-        `SELECT o.id, o.code, o.channel, o.kind, o.status, o.total, o.discount, o.paid_total, o.shift_id, o.customer_id, o.original_order_id, o.exchange_of_order_id, o.exchange_return_order_id, o.corrected_from_order_id,
+        `SELECT o.id, o.code, o.channel, o.source_code, os.name AS source_name, o.kind, o.status, o.total, o.discount, o.paid_total, o.shift_id, o.customer_id, o.original_order_id, o.exchange_of_order_id, o.exchange_return_order_id, o.corrected_from_order_id,
                 o.created_at, o.completed_at, o.created_by AS cashier_id, u.full_name AS cashier_name,
                 COALESCE(o.seller_id, o.created_by) AS seller_id, COALESCE(sl.full_name, u.full_name) AS seller_name, o.note,
                 COALESCE(cu.name, o.receiver_name) AS customer_name, COALESCE(cu.phone, o.receiver_phone) AS customer_phone,

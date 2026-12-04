@@ -45,6 +45,7 @@ const TraHangNhap = lazy(() => import("./screens/giao-dich/TraHangNhap"));
 const HoaDonDauVao = lazy(() => import("./screens/giao-dich/HoaDonDauVao"));
 const MuaDichVu = lazy(() => import("./screens/giao-dich/MuaDichVu"));
 const CaiDatMuaHang = lazy(() => import("./screens/giao-dich/CaiDatMuaHang"));
+const NguonDon = lazy(() => import("./screens/NguonDon"));
 const TuNcc = lazy(() => import("./screens/giao-dich/TuNcc"));
 const Integrations = lazy(() => import("./screens/b2b/Integrations"));
 const Exports = lazy(() => import("./screens/b2b/Exports"));
@@ -113,6 +114,7 @@ const NAV: Nav[] = [
   { path: "/integrations", label: "Tích hợp", group: G.admin, perms: ["integrations.manage"], icon: <Plug size={20} />, el: <Integrations /> },
   { path: "/users", label: "Người dùng", group: G.admin, perms: ["users.manage"], icon: <UserCircle size={20} />, el: <Users /> },
   { path: "/settings", label: "Cài đặt", group: G.admin, perms: ["settings.view"], icon: <SettingsIc size={20} />, el: <Settings /> },
+  { path: "/order-sources", label: "Nguồn đơn", group: G.admin, perms: ["settings.view"], icon: <SettingsIc size={20} />, el: <NguonDon /> },
   // ===== Đợt 4 =====
   { path: "/promotions", label: "Khuyến mãi", group: G.retail, perms: ["prices.view_sell"], icon: <Tag size={20} />, el: <Promotions /> },
   { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.buy, perms: ["purchasing.view"], icon: <Lightbulb size={20} />, el: <Purchasing /> },
@@ -158,7 +160,7 @@ const SETS: TabSet[] = [
   { label: "Báo cáo", group: G.report, icon: <BarChart3 size={20} />, tabs: [{ path: "/reports", label: "Tổng hợp" }, { path: "/reports/daily", label: "Cuối ngày" }, { path: "/sales-reports", label: "Bán hàng" }, { path: "/fin-reports", label: "Tài chính" }, { path: "/exports", label: "Xuất Excel" }] },
   { label: "Chấm công", group: G.hr, icon: <CalendarDays size={20} />, tabs: [{ path: "/hr/attendance", label: "Bảng chấm công" }, { path: "/hr/timesheets", label: "Bảng công" }, { path: "/hr/schedule", label: "Lịch ca" }] }, // Duyệt chấm công nằm trong Bảng chấm công (nút Duyệt)
   { label: "Lương", group: G.hr, icon: <Coins size={20} />, tabs: [{ path: "/payroll", label: "Bảng lương" }, { path: "/hr/commission", label: "Hoa hồng" }] },
-  { label: "Cài đặt", group: G.admin, icon: <SettingsIc size={20} />, tabs: [{ path: "/settings", label: "Cài đặt chung" }, { path: "/purchase-settings", label: "Mua hàng" }, { path: "/message-templates", label: "Mẫu tin Zalo" }] },
+  { label: "Cài đặt", group: G.admin, icon: <SettingsIc size={20} />, tabs: [{ path: "/settings", label: "Cài đặt chung" }, { path: "/order-sources", label: "Nguồn đơn" }, { path: "/purchase-settings", label: "Mua hàng" }, { path: "/message-templates", label: "Mẫu tin Zalo" }] },
 ];
 const SET_OF = new Map<string, TabSet>(SETS.flatMap((s) => s.tabs.map((t) => [t.path, s] as const)));
 /** Mục sidebar: trang thường, hoặc một bộ tab (đại diện bằng tab đầu tiên người dùng được xem). */

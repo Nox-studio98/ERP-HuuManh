@@ -235,8 +235,8 @@ checkoutRoutes.post("/checkout", optionalAuth, async (c) => {
         .prepare(
           `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, is_preorder, subtotal, discount, shipping_fee, total, note,
                               shop_account_id, tracking_token, receiver_name, receiver_phone, ship_address, zone_id, slot_date, slot_id,
-                              payment_method, payment_status, estimated_total, weight_adjust_status, contact_email)
-           VALUES (?,?,'online','sale',?, COALESCE(?, (SELECT id FROM customers WHERE code = ?)), ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,'none', ?)`,
+                              payment_method, payment_status, estimated_total, weight_adjust_status, contact_email, source_code)
+           VALUES (?,?,'online','sale',?, COALESCE(?, (SELECT id FROM customers WHERE code = ?)), ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,'none', ?, 'website')`,
         )
         .bind(
           code, b.clientUuid, storeId, account?.customerId ?? knownGuestId, guestCustomerCode, status, 0,

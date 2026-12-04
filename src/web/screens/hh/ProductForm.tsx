@@ -21,7 +21,7 @@ import { ApiError, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
 import { UNIT_OPTIONS, unitLabel } from "../../format";
 import { ProductOnline } from "../online/ProductOnline";
-import { SideSheet, type Group, type Product } from "./kit";
+import { Modal, SideSheet, type Group, type Product } from "./kit";
 
 type UnitRow = { unit: string; factor: number | undefined; barcode: string };
 const VAT = [{ value: "", label: "Theo mặc định" }, { value: "0", label: "0%" }, { value: "500", label: "5%" }, { value: "800", label: "8%" }, { value: "1000", label: "10%" }, { value: "-1", label: "Không chịu thuế (KCT)" }];
@@ -37,13 +37,33 @@ function Fold({ narrow, title, open, children }: { narrow: boolean; title: strin
   return <Collapsible defaultIsOpen={open} trigger={<Heading level={4}>{title}</Heading>}><VStack gap={2} paddingBlockStart={3}>{children}</VStack></Collapsible>;
 }
 
-export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp, onClose, onSaved, onManageGroups, onCopy, onToggle, onMerge }: {
+const NEW_GROUP = "__new__";
+
+/** Tạo nhanh một nhóm hàng ngay trong form hàng hoá; xong thì chọn luôn nhóm vừa tạo. */
+function NewGroupDialog({ groups, onClose, onCreated }: { groups: Group[]; onClose: () => void; onCreated: (g: Group) => void }) {
+  const [name, setName] = useState(""), [parent, setParent] = useState<string | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const save = async () => {
+    setBusy(true); setErr("");
+    try { const g = await post<Group>("/product-groups", { name: name.trim(), parentId: parent ? Number(parent) : null }, { silent: true }); toast(`Đã tạo nhóm "${g.name}"`, "ok"); onCreated(g); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : "Không tạo được nhóm"); } finally { setBusy(false); }
+  };
+  return (
+    <Modal onClose={onClose} width={440} title="Tạo nhóm hàng mới" footer={<><Button label="Bỏ qua" onClick={onClose} /><Button label="Tạo nhóm" variant="primary" isLoading={busy} isDisabled={!name.trim()} onClick={() => void save()} /></>}>
+      <TextInput label="Tên nhóm" value={name} onChange={setName} placeholder="vd: Trái cây nhập khẩu" status={err ? { type: "error", message: err } : undefined} />
+      <Selector label="Thuộc nhóm (không bắt buộc)" hasClear value={parent} onChange={setParent} placeholder="Nhóm gốc" options={groups.filter((g) => !g.parentId).map((g) => ({ value: String(g.id), label: g.name }))} />
+    </Modal>
+  );
+}
+
+export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, defVatBp, onClose, onSaved, onManageGroups, onGroupCreated, onCopy, onToggle, onMerge }: {
   p: Product | null; mode: "new" | "edit"; kind?: "goods" | "service"; groups: Group[]; locations: { id: number; name: string }[]; defVatBp: number;
-  onClose: () => void; onSaved: (id?: number) => void; onManageGroups: () => void;
+  onClose: () => void; onSaved: (id?: number) => void; onManageGroups: () => void; onGroupCreated?: () => void;
   /** Hành động trên hàng đang sửa (chân form): sao chép, ngừng bán / bán lại, gộp mã trùng. */
   onCopy?: () => void; onToggle?: () => void; onMerge?: () => void;
 }) {
   const narrow = useNarrow();
+  const [added, setAdded] = useState<Group[]>([]), [newGroup, setNewGroup] = useState(false);
+  const groups = [...groups0, ...added.filter((a) => !groups0.some((g) => g.id === a.id))];
   const kind = p?.kind ?? kind0 ?? "goods";
   const service = kind === "service";
   const [f, setF] = useState({
@@ -111,7 +131,7 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
         <Grid columns={{ minWidth: 220 }} gap={3}>
           <TextInput label={service ? "Tên dịch vụ (bắt buộc)" : "Tên hàng (bắt buộc)"} value={f.name} onChange={(v: string) => set("name", v)} status={errs.name ? { type: "error", message: errs.name } : undefined} />
           <TextInput label="Mã hàng (SKU)" value={f.sku} onChange={(v: string) => set("sku", v)} placeholder="Để trống: tự sinh" status={errs.sku ? { type: "error", message: errs.sku } : undefined} />
-          <Selector label="Nhóm hàng" hasClear hasSearch value={f.groupId || null} onChange={(v: string | null) => set("groupId", v ?? "")} options={groupOptions(groups)} placeholder="Chưa phân nhóm" />
+          <Selector label="Nhóm hàng" hasClear hasSearch value={f.groupId || null} onChange={(v: string | null) => (v === NEW_GROUP ? setNewGroup(true) : set("groupId", v ?? ""))} options={[...groupOptions(groups), { value: NEW_GROUP, label: "+ Tạo nhóm mới" }]} placeholder="Chưa phân nhóm" />
           <Selector label="Đơn vị chính" value={f.baseUnit} onChange={(v: string) => set("baseUnit", v)} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
           {!service ? <TextInput label="Xuất xứ" value={f.origin} onChange={(v: string) => set("origin", v)} /> : null}
           <TextInput label="Mã vạch" value={f.barcode} onChange={(v: string) => set("barcode", v)} placeholder="Quét hoặc để trống" status={errs.barcode ? { type: "error", message: errs.barcode } : undefined} />
@@ -150,6 +170,7 @@ export function ProductForm({ p, mode, kind: kind0, groups, locations, defVatBp,
         <Fold narrow={narrow} title="Mô tả" open={!!f.description}><TextArea label="Mô tả" value={f.description} onChange={(v: string) => set("description", v)} /></Fold>
         <Button variant="ghost" label="Quản lý nhóm hàng…" onClick={onManageGroups} />
       </>}
+      {newGroup ? <NewGroupDialog groups={groups} onClose={() => setNewGroup(false)} onCreated={(g) => { setAdded((x) => [...x, g]); set("groupId", String(g.id)); setNewGroup(false); onGroupCreated?.(); }} /> : null}
     </SideSheet>
   );
 }

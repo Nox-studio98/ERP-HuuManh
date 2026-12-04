@@ -25,7 +25,7 @@ import { rangeOf, usePagedList, type DateRange, type Preset } from "../../compon
 import { CHANNELS, METHODS, fmtDateTime, money } from "../../format";
 import { navigate, setQuery } from "../../router";
 import { useCan } from "../../store";
-import { MetaSheet, OrderDetail, useSellers } from "../Orders";
+import { MetaSheet, OrderDetail, useOrderSources, useSellers } from "../Orders";
 import { BulkVoidDialog } from "./VoidDialog";
 import { statusLabel, statusVariant } from "./MobileOrderView";
 import { MScreen } from "./mobile-kit";
@@ -39,17 +39,18 @@ export default function MobileOrders() {
   const can = useCan();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
   const [q, setQ] = useState(() => sp().get("q") ?? "");
-  const [status, setStatus] = useState(""), [channel, setChannel] = useState(""), [seller, setSeller] = useState("");
+  const [status, setStatus] = useState(""), [channel, setChannel] = useState(""), [source, setSource] = useState(""), [seller, setSeller] = useState("");
   const [tab, setTab] = useState("all"), [sort, setSort] = useState("");
   const [show, setShowState] = useState<string[]>(loadShow);
   const [scan, setScan] = useState(false);
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
   const sellers = useSellers();
+  const sources = useOrderSources();
   const effStatus = tab === "giao" ? "shipping" : tab === "huy" ? "cancelled" : status;
   const debt = tab === "no" ? "open" : "";
-  const query = { from: range.from, to: range.to, channel, sellerId: seller, q, debt, sort, ...(effStatus === "returns" ? { kind: "return" } : { status: effStatus }), limit: 30 };
-  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, effStatus, seller, q, debt, sort]);
+  const query = { from: range.from, to: range.to, channel, source, sellerId: seller, q, debt, sort, ...(effStatus === "returns" ? { kind: "return" } : { status: effStatus }), limit: 30 };
+  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, source, effStatus, seller, q, debt, sort]);
   const sum = list.extra?.summary;
   const open = (id: number | null) => { setSel(id); setQuery({ open: id ? String(id) : undefined }); };
   const setShow = (v: string[]) => { setShowState(v); try { localStorage.setItem(SHOW_KEY, JSON.stringify(v)); } catch { /* bỏ qua */ } };
@@ -60,6 +61,7 @@ export default function MobileOrders() {
       <Selector label="Thời gian" isLabelHidden variant="secondary" size="sm" value={range.preset === "custom" ? "today" : range.preset} onChange={(v) => v && setRange(rangeOf(v as Exclude<Preset, "custom">))} options={RANGES.map((r) => ({ value: r.v, label: r.label }))} />
       <Selector label="Trạng thái" isLabelHidden variant="secondary" size="sm" value={status} onChange={(v) => { setStatus(v ?? ""); setTab("all"); }} options={[{ value: "", label: "Trạng thái" }, { value: "completed", label: "Hoàn tất" }, { value: "cancelled", label: "Đã huỷ" }, { value: "returned", label: "Đã trả hàng" }, { value: "returns", label: "Phiếu trả hàng" }]} />
       <Selector label="Kênh bán" isLabelHidden variant="secondary" size="sm" value={channel} onChange={(v) => setChannel(v ?? "")} options={[{ value: "", label: "Kênh" }, ...Object.entries(CHANNELS).map(([value, label]) => ({ value, label }))]} />
+      <Selector label="Nguồn đơn" isLabelHidden variant="secondary" size="sm" value={source} onChange={(v) => setSource(v ?? "")} options={[{ value: "", label: "Nguồn" }, ...(sources ?? []).map((x) => ({ value: x.code, label: x.name }))]} />
       <Selector label="Người bán" isLabelHidden variant="secondary" size="sm" value={seller} onChange={(v) => setSeller(v ?? "")} options={[{ value: "", label: "Người bán" }, ...(sellers ?? []).map((u) => ({ value: String(u.id), label: u.name }))]} />
     </HStack>
   );
@@ -83,7 +85,7 @@ export default function MobileOrders() {
       <VStack gap={2}>
         <Popover placement="below" width={260} label="Thông tin hiển thị" content={
           <CheckboxList label="Thông tin hiển thị" density="compact" value={show} onChange={setShow}>
-            <CheckboxListItem value="khach" label="Khách hàng" /><CheckboxListItem value="ban" label="Người bán" /><CheckboxListItem value="kenh" label="Kênh bán" /><CheckboxListItem value="tt" label="Thanh toán" />
+            <CheckboxListItem value="khach" label="Khách hàng" /><CheckboxListItem value="ban" label="Người bán" /><CheckboxListItem value="kenh" label="Nguồn đơn" /><CheckboxListItem value="tt" label="Thanh toán" />
           </CheckboxList>}>
           <Button label={sum ? `Tổng ${money(sum.saleTotal)} · ${sum.rowsTotal} phiếu` : "Tổng hoá đơn"} variant="ghost" size="sm" endContent={<Icon icon={ChevronDown} size="sm" />} data-testid="m-orders-total" />
         </Popover>
@@ -98,9 +100,10 @@ export default function MobileOrders() {
           <VStack gap={0} data-testid="m-orders-list">
             {rows.map((o: any) => {
               const info = [
+                // nguồn đơn (đứng đầu để không bị cắt): luôn hiện với đơn không bán tại quầy (website, Zalo…) để phân biệt trong danh sách chung
+                show.includes("kenh") || (o.sourceCode && o.sourceCode !== "quay") ? (o.sourceName ?? CHANNELS[o.channel] ?? o.channel) : null,
                 show.includes("khach") ? (o.customerName ?? "Khách lẻ") : null,
                 show.includes("ban") ? o.sellerName : null,
-                show.includes("kenh") ? (CHANNELS[o.channel] ?? o.channel) : null,
                 show.includes("tt") && o.methods?.length ? o.methods.map((m: string) => METHODS[m] ?? m).join(" + ") : null,
               ].filter(Boolean).join(" · ");
               return (

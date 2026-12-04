@@ -67,7 +67,8 @@ export default function ProductsAx() {
   const [openId, setOpenId] = useState<number | null>(null);
   const [sort, setSort] = useState<{ sortKey: string; direction: "ascending" | "descending" }[]>([{ sortKey: "name", direction: "ascending" }]);
   const [sheet, setSheet] = useState(false);
-  const [dlg, setDlg] = useState<{ kind: string; p?: Product } | null>(null);
+  // ?nhom=1: mở thẳng màn Nhóm hàng (liên kết từ Website → Menu danh mục)
+  const [dlg, setDlg] = useState<{ kind: string; p?: Product } | null>(() => (new URLSearchParams(search).get("nhom") === "1" && can("products.write") ? { kind: "groups" } : null));
   const [rev, setRev] = useState(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const costOk = can("prices.view_cost");
@@ -259,6 +260,7 @@ export default function ProductsAx() {
             {can("products.export") ? <Button label="Xuất file" icon={<Icon icon={Download} />} onClick={() => setDlg({ kind: "export" })} /> : null}
             {colMenu}
           </> : null}
+          {can("products.write") ? <Button label="Nhóm hàng" icon={<Icon icon={FolderTree} />} onClick={() => setDlg({ kind: "groups" })} /> : null}
           {addMenu}
         </HStack>
       </HStack>
@@ -345,7 +347,7 @@ export default function ProductsAx() {
         <BottomSheet isOpen={sheet} onOpenChange={setSheet} label="Bộ lọc" height="tall" padding={0}>{filters}</BottomSheet>
         <BottomSheet isOpen={!!open} onOpenChange={(o) => !o && setOpenId(null)} label="Chi tiết hàng hoá" height="100dvh" padding={0}>{open ? <QuickBody p={open} groupName={gname(open.groupId)} actions={actions(open)} onClose={() => setOpenId(null)} /> : null}</BottomSheet>
       </>) : null}
-      {d?.kind === "form" ? <ProductForm p={d.p?.id ? d.p : null} kind={d.p?.kind} mode={d.p?.id ? "edit" : "new"} groups={groups} locations={opts.locations} defVatBp={defVat} onClose={() => setDlg(null)} onManageGroups={() => setDlg({ kind: "groups" })} onCopy={d.p?.id ? () => { const a = actions(d.p!); setDlg(null); a.onCopy(); } : undefined} onToggle={d.p?.id ? () => setDlg({ kind: "toggle", p: d.p }) : undefined} onMerge={d.p?.id ? () => setDlg({ kind: "merge", p: d.p }) : undefined} onSaved={(id) => { setDlg(null); reload(); if (id) setOpenId(id); }} /> : null}
+      {d?.kind === "form" ? <ProductForm onGroupCreated={reload} p={d.p?.id ? d.p : null} kind={d.p?.kind} mode={d.p?.id ? "edit" : "new"} groups={groups} locations={opts.locations} defVatBp={defVat} onClose={() => setDlg(null)} onManageGroups={() => setDlg({ kind: "groups" })} onCopy={d.p?.id ? () => { const a = actions(d.p!); setDlg(null); a.onCopy(); } : undefined} onToggle={d.p?.id ? () => setDlg({ kind: "toggle", p: d.p }) : undefined} onMerge={d.p?.id ? () => setDlg({ kind: "merge", p: d.p }) : undefined} onSaved={(id) => { setDlg(null); reload(); if (id) setOpenId(id); }} /> : null}
       {d?.kind === "groups" ? <GroupsDialog groups={groups} onClose={() => setDlg(null)} onChanged={reload} /> : null}
       {d?.kind === "toggle" && d.p ? <StatusDialog p={d.p} mode="toggle" onClose={() => setDlg(null)} onDone={done} /> : null}
       {d?.kind === "delete" && d.p ? <StatusDialog p={d.p} mode="delete" onClose={() => setDlg(null)} onDone={() => { setOpenId(null); done(); }} onSwitch={() => setDlg({ kind: "toggle", p: d.p })} /> : null}

@@ -20,6 +20,7 @@ import { repriceAfterPack } from "./pack-reprice";
 import { slotCapacityGuard, slotRuleProblem, slotUsed } from "./slots";
 import { earnFor, pointsStmts, reversalStatements } from "./loyalty-points";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, type ShortLine } from "./shortages";
+import { resolveOrderSource } from "./order-sources";
 
 type Ctx = Context<AppBindings>;
 
@@ -764,6 +765,8 @@ export interface SocialOrderInput {
   note?: string | null;
   shippingFee?: number;
   acceptPreorder?: boolean;
+  /** Nguồn đơn (bảng order_sources, đang dùng). Bỏ trống: 'quay' nếu giao từ quầy, không thì 'mang_xa_hoi'. */
+  sourceCode?: string | null;
   /** Giao hàng tại quầy (B3): đánh dấu nguồn + ca tạo + người giao, ghi cùng lúc tạo đơn. */
   pos?: {
     shiftId: number; delivererUserId?: number | null; zoneId?: number | null;
@@ -799,6 +802,7 @@ export async function createSocialOrder(c: Ctx, b: SocialOrderInput): Promise<{ 
     group = cu.customer_group_id;
   }
   const storeId = user.storeId ?? 1;
+  const sourceCode = await resolveOrderSource(db, b.sourceCode, b.pos ? "quay" : "mang_xa_hoi");
   type Item = { productId: number; unit: string; qtyMilli: number; unitPrice: number; priceListId: number; preorder: number; reserve: number; lineId?: number; name: string };
   const items: Item[] = [];
   for (const it of b.items) {
@@ -854,12 +858,12 @@ export async function createSocialOrder(c: Ctx, b: SocialOrderInput): Promise<{ 
       .prepare(
         `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, is_preorder, subtotal, discount, shipping_fee, total, note, created_by,
                             tracking_token, receiver_name, receiver_phone, ship_address, zone_id, slot_date, slot_id, payment_method, estimated_total,
-                            source, pos_shift_id, deliverer_user_id)
-         VALUES (?,?,'social','sale',?,?, 'draft', ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?, ?,?,?)`,
+                            source, pos_shift_id, deliverer_user_id, source_code)
+         VALUES (?,?,'social','sale',?,?, 'draft', ?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?, ?,?,?,?)`,
       )
       .bind(code, b.clientUuid ?? null, storeId, b.customerId ?? null, isPre, subtotal, discountTotal, shippingFee, total, b.note ?? null, user.id,
         token, b.receiverName, b.receiverPhone, address, b.pos?.zoneId ?? zone?.id ?? null, b.slotDate ?? null, b.slotId ?? null, b.paymentMethod, total,
-        b.pos ? "pos" : null, b.pos?.shiftId ?? null, b.pos?.delivererUserId ?? null)
+        b.pos ? "pos" : null, b.pos?.shiftId ?? null, b.pos?.delivererUserId ?? null, sourceCode)
       .run();
     orderId = r.meta.last_row_id as number;
   } catch (e) {

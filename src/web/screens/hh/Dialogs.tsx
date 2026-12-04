@@ -27,22 +27,27 @@ import { Barcode } from "../../components/Barcode";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { CHANNELS, fmtDate, todayVN, unitLabel } from "../../format";
-import { Dot, Modal, Stat, StatRow, nf, pctBp, qty, vnd, type Group, type Product } from "./kit";
+import { Dot, Modal, Stat, StatRow, nf, pctBp, qty, useNarrow, vnd, type Group, type Product } from "./kit";
 import { groupOptions } from "./ProductForm";
 
 /** M5. Quản lý nhóm hàng 2 cấp: thêm, sửa tên/nhóm cha, xoá khi rỗng. */
 export function GroupsDialog({ groups, onClose, onChanged }: { groups: Group[]; onClose: () => void; onChanged: () => void }) {
+  const can = useCan();
+  const marginOk = can("prices.view_cost");
+  const narrow = useNarrow(); // điện thoại: danh sách và form sửa là hai bước (form không bị đẩy xuống dưới danh sách) // biên lãi mục tiêu + giá bán ⇒ suy ra giá vốn: chỉ vai trò xem được giá vốn
   const [sel, setSel] = useState<number | "new" | null>(null);
   const cur = typeof sel === "number" ? groups.find((g) => g.id === sel) : undefined;
   const [name, setName] = useState(""), [parent, setParent] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  useEffect(() => { setName(cur?.name ?? ""); setParent(cur?.parentId ? String(cur.parentId) : null); }, [sel]); // eslint-disable-line
+  const [margin, setMargin] = useState<number | undefined>(undefined);
+  useEffect(() => { setName(cur?.name ?? ""); setParent(cur?.parentId ? String(cur.parentId) : null); setMargin(cur?.targetMarginBp != null ? cur.targetMarginBp / 100 : sel === "new" ? 30 : undefined); }, [sel]); // eslint-disable-line
   const roots = groups.filter((g) => !g.parentId);
   const rows = roots.flatMap((r) => [r, ...groups.filter((c) => c.parentId === r.id)]);
   const save = async () => {
     setBusy(true);
     try {
-      if (sel === "new") await post("/product-groups", { name: name.trim(), parentId: parent ? Number(parent) : null }, { silent: true });
-      else if (cur) await put(`/product-groups/${cur.id}`, { name: name.trim(), parentId: parent ? Number(parent) : null }, { silent: true });
+      const body = { name: name.trim(), parentId: parent ? Number(parent) : null, ...(marginOk && margin != null ? { targetMarginBp: Math.round(margin * 100) } : {}) };
+      if (sel === "new") await post("/product-groups", body, { silent: true });
+      else if (cur) await put(`/product-groups/${cur.id}`, body, { silent: true });
       toast("Đã lưu nhóm hàng", "ok"); onChanged(); setSel(null);
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không lưu được", "error"); } finally { setBusy(false); }
   };
@@ -53,28 +58,30 @@ export function GroupsDialog({ groups, onClose, onChanged }: { groups: Group[]; 
   return (
     <Modal onClose={onClose} width={760} title="Nhóm hàng" subtitle="Tối đa 2 cấp. Xoá nhóm chỉ khi nhóm không còn hàng và không còn nhóm con." footer={<Button label="Đóng" onClick={onClose} />}>
       <Grid columns={{ minWidth: 280 }} gap={4}>
-        <VStack gap={2}>
+        {narrow && sel ? <Button variant="ghost" label="← Danh sách nhóm" onClick={() => setSel(null)} /> : null}
+        {narrow && sel ? null : <VStack gap={2}>
           <Button label="Thêm nhóm" icon={<Icon icon={Plus} />} onClick={() => { setSel("new"); setName(""); setParent(null); }} />
           {rows.length ? (
             <List hasDividers>
               {rows.map((g) => (
-                <ListItem key={g.id} itemKey={String(g.id)} isSelected={sel === g.id} onClick={() => setSel(g.id)} label={g.parentId ? `— ${g.name}` : g.name} description={`${g.productCount} hàng${g.childCount ? ` · ${g.childCount} nhóm con` : ""}`} />
+                <ListItem key={g.id} itemKey={String(g.id)} isSelected={sel === g.id} onClick={() => setSel(g.id)} label={g.parentId ? `— ${g.name}` : g.name} description={`${g.productCount} hàng${g.childCount ? ` · ${g.childCount} nhóm con` : ""}${marginOk && g.targetMarginBp != null ? ` · biên lãi ${pctBp(g.targetMarginBp)}` : ""}`} />
               ))}
             </List>
           ) : <EmptyState isCompact title="Chưa có nhóm nào" description="Thêm nhóm đầu tiên để phân loại hàng." />}
-        </VStack>
-        <VStack gap={3}>
+        </VStack>}
+        {narrow && !sel ? null : <VStack gap={3}>
           {sel ? (<>
             <Heading level={4}>{sel === "new" ? "Nhóm mới" : "Sửa nhóm"}</Heading>
             <TextInput label="Tên nhóm" value={name} onChange={setName} />
             <Selector label="Nhóm cha" hasClear value={parent} onChange={setParent} placeholder="Không có (nhóm gốc)" options={roots.filter((r) => r.id !== cur?.id).map((r) => ({ value: String(r.id), label: r.name }))} isDisabled={!!cur && cur.childCount > 0} disabledMessage="Nhóm đang có nhóm con nên không thể làm nhóm con" />
+            {marginOk ? <NumberInput label="Biên lãi mục tiêu (%)" value={margin} onChange={setMargin} min={0} max={95} step={0.5} description="Dùng để gợi ý giá bán theo giá vốn (Thiết lập giá)." /> : null}
             <HStack gap={2}>
-              <Button variant="primary" label="Lưu" isLoading={busy} isDisabled={!name.trim()} onClick={save} />
+              <Button variant="primary" label="Lưu" isLoading={busy} isDisabled={!name.trim() || (marginOk && margin != null && (margin < 0 || margin > 95))} onClick={save} />
               {cur ? <Button variant="destructive" label="Xoá nhóm" icon={<Icon icon={Trash2} />} isDisabled={cur.productCount > 0 || cur.childCount > 0} onClick={remove} /> : null}
             </HStack>
             {cur && (cur.productCount > 0 || cur.childCount > 0) ? <Text type="supporting">{`Còn ${cur.productCount} hàng và ${cur.childCount} nhóm con — chuyển đi hết mới xoá được.`}</Text> : null}
           </>) : <Text type="supporting">Chọn một nhóm để sửa hoặc xoá.</Text>}
-        </VStack>
+        </VStack>}
       </Grid>
     </Modal>
   );
