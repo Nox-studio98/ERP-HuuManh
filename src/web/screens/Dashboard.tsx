@@ -5,16 +5,18 @@ import { KpiRow, PageHeader, deltaPct, type Kpi } from "../components/list";
 import { Banner, Button, Card, Spinner, useAsync } from "../components/ui";
 import { CHANNELS, fmtDate, money, num } from "../format";
 import { navigate } from "../router";
+import { DebtCard, type DebtAlerts, type Receivables } from "./DashboardDebt";
 
 type Day = { day: string; orders: number; revenue: number; returns: number; grossProfit?: number; byChannel: { channel: string; orders: number; revenue: number }[] };
 type Dash = {
   today: string;
   sales?: { today: Day; yesterday: Day; canSeeCost: boolean };
   series7d?: { day: string; revenue: number; orders: number }[];
+  receivables?: Receivables;
   todo: {
     approvalsPending?: number; onlinePending?: number; b2bDeliveries?: { dueToday: number; late: number };
     stock?: { lowStock: number; expiringSoon: number }; overdueDebt?: { invoices: number; amount: number };
-    attendanceReview?: { corrections: number; punches: number };
+    attendanceReview?: { corrections: number; punches: number }; customerDebtAlerts?: DebtAlerts;
   };
 };
 
@@ -88,7 +90,8 @@ export default function Dashboard() {
           )}
         </div>
       </div>
-      {!s && rows.length === 0 && <Banner tone="info">Chưa có số liệu nào dành cho vai trò của bạn.</Banner>}
+      {D.receivables && <DebtCard r={D.receivables} alerts={t.customerDebtAlerts} />}
+      {!s && rows.length === 0 && !D.receivables && <Banner tone="info">Chưa có số liệu nào dành cho vai trò của bạn.</Banner>}
     </div>
   );
 }

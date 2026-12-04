@@ -51,6 +51,16 @@ function useDuplicate(phone: string, taxCode: string, type: "retail" | "b2b", ex
   return hit;
 }
 
+/** Cảnh báo trùng MST: một công ty thường chỉ có một MST; chi nhánh nên thêm vào hồ sơ đã có thay vì tạo khách mới. */
+function TrungMst({ dup, onOpen }: { dup: { id: number; code: string; name: string; reason: string } | null; onOpen?: () => void }) {
+  if (!dup || dup.reason !== "tax_code") return null;
+  return (
+    <Banner status="warning" collapsible={false} title={`MST này đã có ở khách ${dup.code} · ${dup.name}`}
+      description="Một công ty thường chỉ có một MST. Nếu đây là chi nhánh mới, hãy thêm cơ sở vào hồ sơ đã có để công nợ và hạn mức gộp chung."
+      endContent={<Button label={`Mở ${dup.code}`} size="sm" onClick={() => { onOpen?.(); navigate(`/khach-hang/${dup.id}`); }} />} />
+  );
+}
+
 // ---------------------------------------------------------------- Thêm khách
 type BranchRow = { code: string; label: string; address: string; recvName: string; recvPhone: string };
 const newBranch = (): BranchRow => ({ code: "", label: "Cơ sở chính", address: "", recvName: "", recvPhone: "" });
@@ -133,6 +143,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, initialType = "retail", 
             <NumberInput label="Hạn mức nợ chung" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} units="₫" min={0} step={1000000} formatValue={(v) => v.toLocaleString("vi-VN")} description="Áp dụng cho toàn bộ chi nhánh." />
             <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
           </Grid>
+          <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
           <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
           <VStack gap={2}>
             <HStack justify="between" vAlign="center"><Heading level={4}>Chi nhánh giao (tối thiểu 1)</Heading><Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setBranches([...branches, { ...newBranch(), label: `Chi nhánh ${branches.length + 1}` }])} /></HStack>
@@ -194,15 +205,16 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={save} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <TextInput label={retail ? "Họ tên" : "Tên công ty"} isRequired value={f.name} onChange={(v) => set({ name: v })} />
-        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.id !== c.id ? { type: "warning", message: `Trùng ${dup.code} ${dup.name}` } : undefined} />
+        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.id !== c.id && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
         <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} />
-        {retail ? <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} /> : <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} />}
+        {retail ? <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} /> : <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />}
         {retail ? <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" /> : null}
         {retail ? <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={[{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }]} /> : null}
         <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
         {retail ? null : <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />}
         {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
       </Grid>
+      {retail ? null : <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />}
       {retail ? <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} /> : <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />}
       {!retail && can("b2b.approve") ? (
         <VStack gap={2}>

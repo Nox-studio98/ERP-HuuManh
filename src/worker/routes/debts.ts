@@ -20,6 +20,8 @@ import { guarded, parseBody } from "../services/http";
 import { debtByBranch } from "./debt-collect";
 import { statementEvents } from "../services/debt-statement";
 import { IN_J, jarr } from "../lib/sql-in";
+import { branchSummary, companySummary, summarySheet } from "../services/debt-summary";
+import { buildXlsx, XLSX_MIME } from "../services/xlsx";
 import {
   allocStmt, camel, categoryId, createPayment, normDate, openDocs, parseAmount, parseCsv, partnerInfo, paymentResult,
   planExplicit, planOldestFirst, toCsv, voucherStmt, type PartnerType,
@@ -129,13 +131,15 @@ async function summarize(c: Ctx, side: "receivable" | "payable") {
   const cr = side === "receivable" ? await creditMap(db) : new Map<number, number>();
   const partners = (
     await db
-      .prepare(side === "receivable" ? `SELECT id, code, name, credit_limit FROM customers` : `SELECT id, code, name FROM suppliers`)
-      .all<{ id: number; code: string; name: string; credit_limit?: number }>()
+      .prepare(side === "receivable" ? `SELECT id, code, name, credit_limit, tax_code FROM customers` : `SELECT id, code, name, tax_code FROM suppliers`)
+      .all<{ id: number; code: string; name: string; credit_limit?: number; tax_code?: string | null }>()
   ).results;
+  const qTax = q.replace(/\s/g, "");
   const items: any[] = [];
   const totals = { outstanding: 0, unapplied: 0, invoiceCredit: 0, credit: 0, balance: 0, overdueAmount: 0 };
   for (const p of partners) {
-    if (q && !`${p.name} ${p.code}`.toLowerCase().includes(q)) continue;
+    // tìm theo tên, mã hoặc MST (MST bỏ khoảng trắng)
+    if (q && !`${p.name} ${p.code}`.toLowerCase().includes(q) && !(qTax && (p.tax_code ?? "").replace(/\s/g, "").toLowerCase().includes(qTax))) continue;
     const mine = docs.filter((d) => d.pid === p.id);
     const unapplied = un.get(p.id) ?? 0;
     const invoiceCredit = cr.get(p.id) ?? 0;
@@ -154,7 +158,7 @@ async function summarize(c: Ctx, side: "receivable" | "payable") {
     const base: any = { outstanding, unapplied, invoiceCredit, credit: Math.max(0, -balance), balance, overdueAmount, oldestOverdueDays: oldest, buckets };
     totals.outstanding += outstanding; totals.unapplied += unapplied; totals.invoiceCredit += invoiceCredit; totals.balance += base.balance; totals.overdueAmount += overdueAmount;
     totals.credit += base.credit;
-    if (side === "receivable") items.push({ customerId: p.id, customerCode: p.code, customerName: p.name, ...base, creditLimit: p.credit_limit ?? 0 });
+    if (side === "receivable") items.push({ customerId: p.id, customerCode: p.code, customerName: p.name, taxCode: p.tax_code ?? null, ...base, creditLimit: p.credit_limit ?? 0 });
     else
       items.push({
         supplierId: p.id, supplierCode: p.code, supplierName: p.name, ...base,
@@ -166,6 +170,27 @@ async function summarize(c: Ctx, side: "receivable" | "payable") {
 }
 
 debtRoutes.get("/debts/receivables", requirePerm("debt.view"), async (c) => c.json(await summarize(c, "receivable")));
+
+/**
+ * Tổng hợp phải thu theo công ty (MST / mã khách mẹ) hoặc theo từng cơ sở (chi nhánh). ?format=xlsx tải Excel của đúng góc nhìn đang xem.
+ * Σ dòng cơ sở của một công ty (kể cả "Chưa gán cơ sở") = còn nợ hoá đơn của công ty đó.
+ */
+const summaryQuery = z.object({
+  group: z.enum(["company", "branch"]).default("company"),
+  q: z.string().trim().max(100).optional(),
+  overdueOnly: z.enum(["0", "1", "true", "false"]).optional(),
+  format: z.enum(["json", "xlsx"]).default("json"),
+});
+debtRoutes.get("/debts/summary", requirePerm("debt.view"), async (c) => {
+  const p = summaryQuery.parse(c.req.query());
+  const today = vnDate();
+  const opts = { group: p.group, q: p.q || undefined, overdueOnly: p.overdueOnly === "1" || p.overdueOnly === "true" };
+  const s = p.group === "branch" ? await branchSummary(c.env.DB, today, opts) : await companySummary(c.env.DB, today, opts);
+  if (p.format === "json") return c.json(s);
+  await audit(c, { action: "export.debt_summary", entity: "export", entityId: "debt_summary", after: { group: p.group, q: opts.q ?? null, overdueOnly: opts.overdueOnly, rows: s.items.length } });
+  const name = `cong-no-${p.group === "branch" ? "theo-co-so" : "theo-cong-ty"}_${today}.xlsx`;
+  return new Response(buildXlsx([summarySheet(s)]) as BodyInit, { status: 200, headers: { "content-type": XLSX_MIME, "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+});
 debtRoutes.get("/debts/payables", requirePerm("debt.view"), async (c) => c.json(await summarize(c, "payable")));
 
 async function buildAging(c: Ctx) {
