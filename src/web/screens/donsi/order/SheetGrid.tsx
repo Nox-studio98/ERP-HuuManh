@@ -4,7 +4,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
-import { fmtDay, unitLabel } from "../../../format";
+import { fmtDay, unitLabel, num } from "../../../format";
 import { q3 } from "../../b2b/kit";
 import { enterXuong, n3 } from "./LinesGrid";
 import { lineNet, shortMilli, type FLine } from "./model";
@@ -37,8 +37,8 @@ const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, las
   if (sh > 0) bits.push(`thiếu ${q3(sh / 1000)} — chờ hàng về`);
   const qty = (
     <span data-ds-qty data-ds-key={l.key}>
-      <NumberInput label="Số lượng" isLabelHidden size={nho ? "md" : "sm"} value={l.qty || undefined} min={0} step={0.5} placeholder="0"
-        onChange={(v: number) => onQty(l.key, v || 0)} onKeyDown={enterXuong} width={nho ? 84 : 76} />
+      <NumberInput label="Số lượng" isLabelHidden size={nho ? "md" : "sm"} hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} placeholder="0"
+        onChange={(v: number | null) => onQty(l.key, v || 0)} onKeyDown={enterXuong} width={nho ? 84 : 76} />
     </span>
   );
   const unit = multiUnit

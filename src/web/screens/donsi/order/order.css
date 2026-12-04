@@ -69,7 +69,7 @@
 .ds-warnbar { padding: var(--spacing-2) var(--spacing-3); background: var(--ds-warn-soft); color: var(--ds-warn); font-size: 0.85rem; border-bottom: 1px solid var(--ds-line); display: flex; gap: var(--spacing-2-5, 0.625rem); align-items: center; flex-wrap: wrap; }
 .ds-err { padding: var(--spacing-2) var(--spacing-3); background: var(--ds-bad-soft); color: var(--ds-bad); font-size: 0.88rem; font-weight: 600; }
 
-.ds-grid { display: grid; grid-template-columns: 1.625rem 1.875rem minmax(0, 1fr) 10rem 6.25rem 4.5rem 5.5rem 6.75rem; align-items: center; column-gap: var(--spacing-1-5); }
+.ds-grid { display: grid; grid-template-columns: 1.625rem 1.875rem minmax(0, 1fr) 11rem 6.25rem 5rem 5.5rem 6.75rem; align-items: center; column-gap: var(--spacing-1-5); }
 .ds-th { height: 2.375rem; padding: 0 var(--spacing-2-5, 0.625rem); color: var(--ds-sub); font-size: 0.76rem; font-weight: 600; border-bottom: 1px solid var(--ds-line); background: var(--ds-bg); }
 .ds-th .c { text-align: center; } .ds-th .r, .ds-grid .r { text-align: right; justify-self: end; } .ds-grid .c { justify-self: center; }
 .ds-rows { overflow-y: auto; min-height: 0; }

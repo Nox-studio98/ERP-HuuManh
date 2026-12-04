@@ -6,7 +6,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { MoreHorizontal, Trash2 } from "lucide-react";
-import { fmtDay, unitLabel } from "../../../format";
+import { fmtDay, unitLabel, num } from "../../../format";
 import { gridPrice, VAT_OPTIONS } from "../../b2b/OrderLines";
 import { q3 } from "../../b2b/kit";
 import { focusNextField } from "../../../components/ui";
@@ -81,11 +81,11 @@ export default function LinesGrid({ lines, last, nho, onSet, onRemove, canEditPr
                   {m.text ? <span className={"ds-meta" + (m.warn ? " warn" : "")}>{m.text}</span> : null}
                 </span>
                 <span className="ds-qty">
-                  <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden size="sm" value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={72} /></span>
+                  <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden size="sm" hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
                   {unitCtl(l, onSet, i)}
                 </span>
                 <span className="ds-price r"><PriceCell line={l} lastPrice={last[String(l.product.id)]?.unitPrice} canEdit={canEditPrice} canCost={canCost} onPrice={(n) => onSet(i, { unitPrice: n })} /></span>
-                <span className="r"><NumberInput label="Chiết khấu %" isLabelHidden size="sm" value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => onSet(i, { disc: Math.round((v || 0) * 100) })} placeholder="—" width={64} /></span>
+                <span className="r"><NumberInput label="Chiết khấu %" isLabelHidden size="sm" hasClear formatValue={num} value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number | null) => onSet(i, { disc: Math.round((v || 0) * 100) })} placeholder="—" width={72} /></span>
                 <span className="c"><Selector label="Thuế" isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => onSet(i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={80} /></span>
                 <b className="ds-amt r">{n3(lineNet(l))}</b>
               </div>
@@ -119,7 +119,7 @@ function LineCards({ lines, last, onSet, onRemove, canEditPrice = false, canCost
           <li key={l.key} className={l.review ? "is-review" : undefined}>
             <header><b>{l.product.name}</b><b className="ds-amt">{n3(lineNet(l))}</b></header>
             <div className="ds-card-qty">
-              <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden value={l.qty || undefined} min={0} step={0.5} onChange={(v: number) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
+              <span data-ds-qty data-ds-key={l.key}><NumberInput label="Số lượng" isLabelHidden hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => onSet(i, { qty: v || 0 })} onKeyDown={enterXuong} width={88} /></span>
               {multiUnit ? unitCtl(l, onSet, i) : null}
               <span className="calc x">{multiUnit ? "" : unitLabel(l.unit) + " "}×</span>
               <PriceCell nho line={l} lastPrice={last[String(l.product.id)]?.unitPrice} canEdit={canEditPrice} canCost={canCost} onPrice={(n) => onSet(i, { unitPrice: n })} />
@@ -131,7 +131,7 @@ function LineCards({ lines, last, onSet, onRemove, canEditPrice = false, canCost
             {open ? (
               <>
                 <div className="ds-card-tools">
-                  <NumberInput label="Chiết khấu %" size="sm" value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number) => onSet(i, { disc: Math.round((v || 0) * 100) })} width={96} />
+                  <NumberInput label="Chiết khấu %" size="sm" hasClear formatValue={num} value={l.disc / 100 || undefined} min={0} max={100} step={0.5} onChange={(v: number | null) => onSet(i, { disc: Math.round((v || 0) * 100) })} width={96} />
                   <Selector label="Thuế" size="sm" value={String(l.vatRateBp)} onChange={(v) => onSet(i, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={96} />
                   <Button label="Xoá dòng" size="sm" variant="ghost" icon={<Trash2 size={15} />} onClick={() => onRemove(i)} />
                 </div>

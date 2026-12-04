@@ -15,7 +15,7 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Plus, FileDown, Send, Copy } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
-import { downloadHref, fmtDay, todayVN, unitLabel } from "../../format";
+import { downloadHref, fmtDay, todayVN, unitLabel, num } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
@@ -283,7 +283,7 @@ function ConvertDialog({ q, onClose, onDone, onExtend }: { q: any; onClose: () =
     { key: "gh", header: "Giá hiện tại", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={cur.data?.[l.productId] != null ? vnd(cur.data[l.productId]) : "—"} /> },
     { key: "c", header: "Chênh", width: pixel(110), renderCell: (l: any) => { const h = cur.data?.[l.productId]; return h == null ? <Text>—</Text> : h === l.unitPrice ? <Badge variant="neutral" label="Như cũ" /> : <Badge variant={h > l.unitPrice ? "warning" : "success"} label={`${h > l.unitPrice ? "+" : ""}${vnd(h - l.unitPrice)}`} />; } },
     { key: "sl", header: "Số lượng", align: "end", width: pixel(150), renderCell: (l: any) => l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : (
-      <NumberInput label={`Số lượng ${l.productName}`} isLabelHidden size="sm" value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} />) },
+      <NumberInput label={`Số lượng ${l.productName}`} isLabelHidden size="sm" hasClear formatValue={num} value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number | null) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} />) },
   ];
   const footer = !res
     ? <HStack gap={2} justify="end"><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button label="Tạo đơn & giữ hàng" variant="primary" isLoading={busy} isDisabled={busy || !addrId || !date || missing.length > 0} onClick={submit} /></HStack>

@@ -16,7 +16,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Switch } from "@astryxdesign/core/Switch";
 import { Printer } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
-import { fmtDay, todayVN, unitLabel } from "../../format";
+import { fmtDay, todayVN, unitLabel, num } from "../../format";
 import { navigate, usePath, useSearch, setQuery } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
@@ -283,7 +283,7 @@ function ConfirmDialog({ del, toU, busy, canPay, onClose, onSubmit }: { del: any
           return (
             <Card key={l.orderLineId} padding={3}><VStack gap={2}>
               <HStack justify="between"><Text weight="semibold">{l.productName}</Text><Text type="supporting" size="sm">Đặt {q3(l.qty)} {unitLabel(l.unit)}</Text></HStack>
-              <HStack gap={3} wrap="wrap"><NumberInput label={`Giao (${unitLabel(l.unit)})`} value={s.del} min={0} step={0.5} onChange={(n: number) => set(l.orderLineId, { del: n || 0 })} width={150} /><NumberInput label="Từ chối" value={s.rej || undefined} min={0} step={0.5} onChange={(n: number) => set(l.orderLineId, { rej: n || 0, ...(!n ? { reason: "" } : {}) })} width={130} /></HStack>
+              <HStack gap={3} wrap="wrap"><NumberInput label={`Giao (${unitLabel(l.unit)})`} value={s.del} formatValue={num} min={0} step={0.5} onChange={(n: number) => set(l.orderLineId, { del: n || 0 })} width={150} /><NumberInput label="Từ chối" hasClear formatValue={num} value={s.rej || undefined} min={0} step={0.5} onChange={(n: number | null) => set(l.orderLineId, { rej: n || 0, ...(!n ? { reason: "" } : {}) })} width={130} /></HStack>
               {over && <Text size="sm">Giao + từ chối vượt số đặt.</Text>}
               {s.rej > 0 && <Selector label="Lý do từ chối" value={s.reason} onChange={(v) => set(l.orderLineId, { reason: v })} options={REJECT_REASONS.map(([k, v]) => ({ value: k, label: v }))} placeholder="Chọn lý do" />}
             </VStack></Card>
@@ -295,7 +295,7 @@ function ConfirmDialog({ del, toU, busy, canPay, onClose, onSubmit }: { del: any
         {canPay && (
           <VStack gap={2}>
             <SegmentedControl label="Khách trả ngay" value={pay} onChange={(v) => setPay(v as any)} size="sm"><SegmentedControlItem value="" label="Ghi nợ" /><SegmentedControlItem value="cash" label="Trả tiền mặt" /><SegmentedControlItem value="transfer" label="Chuyển khoản" /></SegmentedControl>
-            {pay && <NumberInput label="Số tiền thu ngay (₫)" value={amount || undefined} min={0} step={10000} onChange={(n: number) => setAmount(Math.round(n || 0))} width={220} />}
+            {pay && <NumberInput label="Số tiền thu ngay (₫)" hasClear formatValue={num} value={amount || undefined} min={0} step={10000} onChange={(n: number | null) => setAmount(Math.round(n || 0))} width={220} />}
           </VStack>
         )}
         <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={onClose} />

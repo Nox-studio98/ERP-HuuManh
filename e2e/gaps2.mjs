@@ -79,7 +79,7 @@ try {
   await d2.getByRole("button", { name: "T5", exact: true }).click();
   await d2.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");
   await d2.getByRole("button", { name: /Táo Envy/ }).first().click();
-  await fillNum(d2.getByLabel("Số lượng Táo Envy"), "1");
+  await fillNum(d2.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "1");
   await shot("gaps2-recurring-form.png");
   await btn(d2, "Lưu").click();
   await toastOk(/Đã tạo mẫu đơn lặp/);

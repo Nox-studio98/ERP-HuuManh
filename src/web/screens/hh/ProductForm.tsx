@@ -135,11 +135,11 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
           <Selector label="Đơn vị chính" value={f.baseUnit} onChange={(v: string) => set("baseUnit", v)} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
           {!service ? <TextInput label="Xuất xứ" value={f.origin} onChange={(v: string) => set("origin", v)} /> : null}
           <TextInput label="Mã vạch" value={f.barcode} onChange={(v: string) => set("barcode", v)} placeholder="Quét hoặc để trống" status={errs.barcode ? { type: "error", message: errs.barcode } : undefined} />
-          {!service ? <NumberInput label="Hạn dùng mặc định (ngày)" value={f.shelf} onChange={(v: number | undefined) => set("shelf", v)} /> : null}
-          {!service ? <NumberInput label={`Tồn tối thiểu (${unitLabel(f.baseUnit)})`} value={f.minStock} onChange={(v: number | undefined) => set("minStock", v)} /> : null}
+          {!service ? <NumberInput label="Hạn dùng mặc định (ngày)" hasClear value={f.shelf} onChange={(v: number | null) => set("shelf", v ?? undefined)} /> : null}
+          {!service ? <NumberInput label={`Tồn tối thiểu (${unitLabel(f.baseUnit)})`} hasClear value={f.minStock} onChange={(v: number | null) => set("minStock", v ?? undefined)} /> : null}
           <Selector label="Thuế GTGT" value={f.vat} onChange={(v: string) => set("vat", v)} options={VAT.map((o) => (o.value === "" ? { ...o, label: `Theo mặc định (${defVatBp / 100}%)` } : o))} />
           {!service ? <Selector label="Vị trí mặc định" hasClear value={f.loc || null} onChange={(v: string | null) => set("loc", v ?? "")} options={locations.map((l) => ({ value: String(l.id), label: l.name }))} /> : null}
-          {service && !p ? <NumberInput label="Giá bán (₫)" value={f.price} onChange={(v: number | undefined) => set("price", v)} /> : null}
+          {service && !p ? <NumberInput label="Giá bán (₫)" hasClear value={f.price} onChange={(v: number | null) => set("price", v ?? undefined)} /> : null}
         </Grid>
         <HStack gap={6} wrap="wrap">
           {!service ? <Switch label="Bán theo cân" value={f.byWeight} onChange={(v: boolean) => set("byWeight", v)} /> : null}

@@ -9,7 +9,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { SelectableCard } from "@astryxdesign/core/SelectableCard";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { get, items } from "../../api";
-import { fmtDay } from "../../format";
+import { fmtDay, num } from "../../format";
 import { navigate } from "../../router";
 import { useAsync } from "../../components/ui";
 import { linesFor, productsByIds, type GridLine } from "../b2b/OrderLines";
@@ -67,7 +67,7 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
     { key: "gb", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} /> },
     { key: "gh", header: "Giá hiện tại", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={cur.data?.[l.productId] != null ? vnd(cur.data[l.productId]!) : "—"} /> },
     { key: "c", header: "Chênh", width: pixel(110), renderCell: (l: any) => { const h = cur.data?.[l.productId]; return h == null ? <Text>—</Text> : h === l.unitPrice ? <Badge variant="neutral" label="Như cũ" /> : <Badge variant={h > l.unitPrice ? "warning" : "success"} label={`${h > l.unitPrice ? "+" : ""}${vnd(h - l.unitPrice)}`} />; } },
-    { key: "sl", header: "Số lượng", align: "end", width: pixel(140), renderCell: (l: any) => l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : <NumberInput label={`SL ${l.productName}`} isLabelHidden size="sm" value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} /> },
+    { key: "sl", header: "Số lượng", align: "end", width: pixel(140), renderCell: (l: any) => l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : <NumberInput label={`SL ${l.productName}`} isLabelHidden size="sm" hasClear formatValue={num} value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number | null) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} /> },
   ];
   const ok = n === "bg" ? !!q && !het && thieu === 0 : n === "lap" ? !!lap : false;
   const footer = (

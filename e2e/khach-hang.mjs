@@ -135,7 +135,7 @@ try {
     await x.getByLabel("Tên nhóm").fill(`Mua nhiều ${RUN}`);
     await x.getByRole("radio", { name: "Tự thêm và bỏ" }).click();
     await x.getByRole("button", { name: "Thêm điều kiện" }).click();
-    await typeNum(page, x.getByLabel("Giá trị").first(), 400000);
+    await typeNum(page, x.getByRole("spinbutton", { name: "Giá trị" }).first(), 400000);
     await x.getByText(/Có \d+ khách đủ điều kiện/).waitFor();
     assert(true, "hiện số khách đủ điều kiện trước khi tạo");
     await x.getByRole("button", { name: "Lưu nhóm" }).click();
