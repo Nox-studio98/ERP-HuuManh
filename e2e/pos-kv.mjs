@@ -354,7 +354,8 @@ try {
     await shot(page, `pos-kv-e2e-${tag}-chon-nhieu.png`);
     await page.getByRole("button", { name: "Sửa người bán / ghi chú" }).click();
     const dlg = page.getByRole("dialog");
-    await dlg.getByLabel("Người bán").selectOption({ label: pickSeller });
+    // combobox (thẻ select): không khớp nhầm khung xương "Đang tải danh sách người bán" khi danh sách về chậm
+    await dlg.getByRole("combobox", { name: "Người bán" }).selectOption({ label: pickSeller });
     await dlg.getByLabel(/^Ghi chú/).fill(noteText);
     await shot(page, `pos-kv-e2e-${tag}-sua-hang-loat.png`);
     await dlg.getByRole("button", { name: "Áp dụng cho 2 đơn" }).click();

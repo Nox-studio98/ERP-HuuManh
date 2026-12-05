@@ -138,13 +138,13 @@ b2bExtraRoutes.get("/b2b/customers/:id/last-prices", requirePerm("b2b.view"), as
   return c.json({ prices: out });
 });
 
-/** Số dòng tối đa của bảng nhập đơn theo khách. */
-export const ORDER_SHEET_MAX = 500;
+/** Số dòng tối đa của bảng nhập đơn theo khách (toàn bộ hàng đang bán; vượt thì trả `truncated: true`). */
+export const ORDER_SHEET_MAX = 5000;
 
 /**
- * "Nhập theo bảng" (màn tạo đơn sỉ): các mặt hàng khách hay đặt (90 ngày, không giới hạn 8 món) ∪ các mặt hàng trong bảng giá
- * dành riêng cho khách / nhóm khách / bảng giá kênh sỉ đang áp dụng. Mỗi dòng có sẵn giá (cùng quy tắc với lúc lưu đơn), thuế,
- * giá lần trước, tồn khả dụng, thứ hạng hay đặt. Số lệnh D1 cố định, không phụ thuộc số dòng.
+ * "Nhập theo bảng" (màn tạo đơn sỉ): TOÀN BỘ hàng đang bán (kể cả dịch vụ), hàng khách hay đặt (90 ngày) lên đầu theo thứ hạng,
+ * sau đó theo nhóm hàng rồi theo tên. Mỗi dòng có sẵn giá (cùng quy tắc với lúc lưu đơn), thuế, giá lần trước, tồn khả dụng,
+ * thứ hạng hay đặt, nhóm hàng, cờ "có trong bảng giá riêng/nhóm/kênh sỉ". Số lệnh D1 cố định, không phụ thuộc số dòng.
  * `date` (YYYY-MM-DD, không bắt buộc): mốc tính "hay đặt" (N ngày trước ngày đó). Giá luôn tính tại thời điểm hiện tại như khi lưu đơn.
  */
 b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), async (c) => {
@@ -157,7 +157,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
   const until = q.date ? new Date(Date.parse(`${q.date}T00:00:00+07:00`) + 86400_000).toISOString() : undefined;
   const since = new Date(Date.parse(until ?? now) - q.days * 86400_000).toISOString();
   const freq = await frequentOf(db, cid, since, ORDER_SHEET_MAX, until);
-  // Bảng giá "của khách": riêng khách, riêng nhóm khách, hoặc bảng giá kênh sỉ chung — không lấy bảng giá chung mọi kênh (cả nghìn mặt hàng lẻ).
+  // Bảng giá "của khách": riêng khách, riêng nhóm khách, hoặc bảng giá kênh sỉ chung (chỉ để gắn cờ inPriceList)
   const { results: listed } = await db
     .prepare(
       `SELECT DISTINCT p.product_id, pl.id, pl.valid_from, pl.valid_to, pl.schedule_json
@@ -165,19 +165,30 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
         WHERE pl.active = 1 AND pl.channel IN ('b2b','all') AND p.status = 'active' AND p.effective_from <= ?1 AND (p.effective_to IS NULL OR p.effective_to > ?1)
           AND pr.active = 1 AND pr.merged_into IS NULL
           AND (pl.customer_id = ?2 OR (pl.customer_id IS NULL AND (pl.customer_group_id = ?3 OR (pl.customer_group_id IS NULL AND pl.channel = 'b2b'))))
-        LIMIT 5000`,
+        LIMIT ${ORDER_SHEET_MAX * 2}`,
     )
     .bind(now, cid, cu.customer_group_id)
     .all<{ product_id: number; id: number; valid_from: string | null; valid_to: string | null; schedule_json: string | null }>();
   const inList = new Set(listed.filter((r) => listAppliesAt(r, now)).map((r) => r.product_id));
   const rank = new Map(freq.map((f, i) => [f.product_id, { rank: i + 1, orders: f.orders, qtyMilli: f.qty_milli }]));
-  const ids = [...new Set([...freq.map((f) => f.product_id), ...inList])];
-  const { results: prods } = ids.length
-    ? await db.prepare(`SELECT id, sku, name, base_unit, vat_rate_bp, kind FROM products WHERE id ${IN_J} AND active = 1 AND merged_into IS NULL`).bind(jarr(ids)).all<any>()
-    : { results: [] as any[] };
-  // hay đặt trước (theo thứ hạng), còn lại theo tên
-  prods.sort((a, b) => (rank.get(a.id)?.rank ?? 1e9) - (rank.get(b.id)?.rank ?? 1e9) || String(a.name).localeCompare(String(b.name), "vi"));
+  // toàn bộ hàng đang bán — một lệnh, đọc dư 1 dòng để biết bị cắt; hàng hay đặt xếp trước nên không bao giờ bị cắt mất
+  const { results: prods } = await db
+    .prepare(
+      `SELECT p.id, p.sku, p.name, p.base_unit, p.vat_rate_bp, p.kind, p.group_id, g.name AS group_name, g.sort_order AS group_sort
+         FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
+        WHERE p.active = 1 AND p.merged_into IS NULL
+        ORDER BY p.id ${IN_J} DESC, p.group_id IS NULL, g.sort_order, g.name, p.name, p.id LIMIT ?`,
+    )
+    .bind(jarr(freq.map((f) => f.product_id)), ORDER_SHEET_MAX + 1)
+    .all<any>();
+  const truncated = prods.length > ORDER_SHEET_MAX;
   const rows = prods.slice(0, ORDER_SHEET_MAX);
+  // hay đặt trước (theo thứ hạng), rồi theo nhóm (thứ tự nhóm, tên nhóm; chưa có nhóm xếp cuối), rồi tên (so tiếng Việt)
+  const vi = new Intl.Collator("vi");
+  rows.sort((a, b) =>
+    (rank.get(a.id)?.rank ?? 1e9) - (rank.get(b.id)?.rank ?? 1e9) ||
+    Number(a.group_id == null) - Number(b.group_id == null) || (a.group_sort ?? 0) - (b.group_sort ?? 0) || vi.compare(String(a.group_name ?? ""), String(b.group_name ?? "")) ||
+    vi.compare(String(a.name), String(b.name)) || a.id - b.id);
   const pids = rows.map((p) => p.id as number);
   const units = new Map<number, { unit: string; factorMilli: number }[]>();
   const stock = new Map<number, number>();
@@ -212,9 +223,10 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
       lastPrice: l?.unit_price ?? null, lastUnit: l?.unit ?? null, lastDate: l?.day ?? null, lastOrderCode: l?.code ?? null,
       availableMilli: service ? null : stock.get(p.id) ?? 0,
       rank: f?.rank ?? null, orders: f?.orders ?? 0, inPriceList: inList.has(p.id),
+      groupId: p.group_id ?? null, groupName: p.group_name ?? null,
     };
   });
-  return c.json({ customerId: cid, days: q.days, defaultVatBp, truncated: prods.length > rows.length, items });
+  return c.json({ customerId: cid, days: q.days, defaultVatBp, truncated, items });
 });
 
 /** Khung giờ giao cho phép (Cài đặt b2b.delivery_windows). */

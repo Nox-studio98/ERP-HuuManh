@@ -139,11 +139,12 @@ describe("GET /b2b/customers/:id/order-sheet", () => {
     expect(items[0].productId).toBe(941);
     expect(by.get(941)).toMatchObject({ rank: 1, orders: 2, lastPrice: 8000, lastUnit: "kg", unitPrice: 8000, priceSource: "price_list", availableMilli: expect.any(Number) });
     expect(by.get(940)).toMatchObject({ rank: 2, orders: 1 });
-    // hàng trong bảng riêng / nhóm 2 / kênh sỉ đều có; giá = đúng giá lúc lưu đơn
+    // bảng gồm TOÀN BỘ hàng đang bán; hàng trong bảng riêng / nhóm 2 / kênh sỉ gắn cờ inPriceList; giá = đúng giá lúc lưu đơn
     for (let i = 0; i < N; i++) {
       const pid = P0 + i;
       const inScoped = i % 2 === 0 || i % 3 === 0 || i % 9 === 0;
-      expect(by.has(pid), `hàng ${pid}`).toBe(inScoped);
+      expect(by.has(pid), `hàng ${pid}`).toBe(true);
+      expect(by.get(pid).inPriceList, `hàng ${pid}`).toBe(inScoped);
       if (!inScoped) continue;
       const exp = await resolvePrice(testEnv.DB, pid, { channel: "b2b", customerGroupId: 2, customerId: cust.id });
       expect(by.get(pid)).toMatchObject({ unitPrice: exp.unitPrice, priceListId: exp.priceListId, priceSource: "price_list", rank: null, inPriceList: true });
@@ -152,12 +153,12 @@ describe("GET /b2b/customers/:id/order-sheet", () => {
     // không lộ giá vốn
     expect(JSON.stringify(r.body)).not.toMatch(/lastCost|avgCost|unitCost|marginBp/);
 
-    // khách khác (nhóm 1) chỉ thấy bảng của mình + bảng kênh sỉ chung
+    // khách khác (nhóm 1): cờ inPriceList theo bảng của mình + bảng kênh sỉ chung
     const o = await api("manager", "GET", `${V}/b2b/customers/${other.id}/order-sheet`);
-    const oid = new Set((o.body.items as any[]).map((x) => x.productId));
-    expect(oid.has(P0 + 11)).toBe(true); // bảng riêng khách khác
-    expect(oid.has(P0 + 2)).toBe(false); // chỉ bảng nhóm 2
-    expect(oid.has(P0 + 9)).toBe(true); // bảng kênh sỉ chung
+    const oin = new Map((o.body.items as any[]).map((x) => [x.productId, x.inPriceList]));
+    expect(oin.get(P0 + 11)).toBe(true); // bảng riêng khách khác
+    expect(oin.get(P0 + 2)).toBe(false); // chỉ bảng nhóm 2 — vẫn có dòng, không gắn cờ
+    expect(oin.get(P0 + 9)).toBe(true); // bảng kênh sỉ chung
     expect((o.body.items as any[]).find((x) => x.productId === P0 + 11).unitPrice).toBe(4444);
   });
 

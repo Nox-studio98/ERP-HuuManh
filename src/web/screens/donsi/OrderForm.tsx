@@ -137,7 +137,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   // Bảng hàng của khách (hay đặt + bảng giá riêng): một lệnh cho cả bảng, giá điền sẵn theo khách
   const sheet = useAsync(() => (t.customerId && can("b2b.write") ? get(`/b2b/customers/${t.customerId}/order-sheet`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [t.customerId]);
   const sheetRows: any[] = (sheet.data as any)?.customerId === Number(t.customerId) ? (sheet.data as any).items : [];
-  const sheetMeta = useMemo(() => new Map<number, SheetMeta>(sheetRows.map((r) => [r.productId, { rank: r.rank, orders: r.orders, lastPrice: r.lastPrice, lastDate: r.lastDate, lastUnit: r.lastUnit }])), [sheet.data]); // eslint-disable-line
+  const sheetMeta = useMemo(() => new Map<number, SheetMeta>(sheetRows.map((r) => [r.productId, { rank: r.rank, orders: r.orders, lastPrice: r.lastPrice, lastDate: r.lastDate, lastUnit: r.lastUnit, groupId: r.groupId ?? null, groupName: r.groupName ?? null }])), [sheet.data]); // eslint-disable-line
   // Giá lần trước: hàng trong bảng đã có sẵn; hàng khác chỉ hỏi phần CHƯA hỏi (trước đây mỗi lần thêm hàng hỏi lại cả đơn)
   const lastRef = useRef<{ cid: string; m: Record<string, any>; asked: Set<number> }>({ cid: "", m: {}, asked: new Set() });
   const [lastVer, setLastVer] = useState(0);
@@ -158,7 +158,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
     return m;
   }, [sheetMeta, lastVer]); // eslint-disable-line
 
-  // Bảng hàng tải xong → các tab của khách này: tự chọn cách nhập (có hàng → "Nhập theo bảng") và trộn bảng vào tab.
+  // Bảng hàng (toàn bộ hàng đang bán) tải xong → các tab của khách này: mặc định "Nhập theo bảng" (trừ khi người dùng đã tự chọn) và trộn bảng vào tab.
   // Đổi khách → bỏ các dòng bảng cũ chưa nhập số lượng.
   useEffect(() => {
     if (!sheet.data) return;
@@ -168,7 +168,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       const n = a.map((x) => {
         if (x.customerId !== cid || x.sheetFor === cid) return x;
         changed = true;
-        const mode: Mode = x.modePicked && x.mode ? x.mode : sheetRows.length ? "bang" : "tim";
+        const mode: Mode = x.modePicked && x.mode ? x.mode : "bang";
         const keep = mode === "tim" || x.sheetFor ? x.lines.filter((l) => !(l.fromSheet && !(l.qty > 0))) : x.lines;
         return mode === "bang" ? mergeSheet({ ...x, mode, lines: keep }, sheetRows) : { ...x, mode, lines: keep, sheetFor: cid };
       });
@@ -181,12 +181,13 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const focusKey = useRef<string | null>(null);
   const [loc, setLoc] = useState("");
   const [chiDaNhap, setChiDaNhap] = useState(false);
+  const [nhom, setNhom] = useState("");
   const addProduct = async (p: ProductLite, qty = 0) => {
     // đã có trong đơn/bảng: không thêm trùng, chỉ đưa con trỏ tới dòng đó (bấm "Khách hay đặt" thì đặt tối thiểu 1)
     const co = t.lines.find((l) => l.product.id === p.id);
     if (co) {
       if (qty > 0 && !(co.qty > 0)) setLineByKey(co.key, { qty });
-      setLoc(""); setChiDaNhap(false); focusKey.current = co.key; setLastVer((v) => v + 1);
+      setLoc(""); setChiDaNhap(false); setNhom(""); focusKey.current = co.key; setLastVer((v) => v + 1);
       return;
     }
     const g = await lineFor(p, { groupId: cust?.customerGroupId, customerId: cust?.id }, { qty });
@@ -204,7 +205,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       ...g, ...(g.source === "suggested" && g.sug ? { unitPrice: g.sug.suggested } : {}), disc: 0, note: "", ...(bang ? { fromSheet: true } : {}),
     }));
     focusKey.current = gs[0]?.key ?? null;
-    setLoc(""); setChiDaNhap(false);
+    setLoc(""); setChiDaNhap(false); setNhom("");
     setTabs((a) => a.map((x, i) => (i === cur ? { ...x, lines: [...x.lines, ...gs] } : x)));
   };
   // Đưa con trỏ vào ô số lượng của dòng vừa thêm (một lần sau khi vẽ; không dò DOM theo chu kỳ)
@@ -231,7 +232,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   /** Đổi cách nhập. Sang "tìm từng món": bỏ các dòng bảng chưa nhập số lượng. Sang "bảng": trộn lại bảng hàng của khách. */
   const doiCach = (m: Mode) => {
     if (m === modeOf(t)) return;
-    setLoc(""); setChiDaNhap(false);
+    setLoc(""); setChiDaNhap(false); setNhom("");
     // sheetFor bỏ trống → hiệu ứng trộn bảng chạy lại theo cách nhập mới
     set({ mode: m, modePicked: true, sheetFor: undefined });
   };
@@ -454,7 +455,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         </div>
       ) : null}
       {bang
-        ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />
+        ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} group={nhom} onGroup={setNhom} reveal={focusKey.current} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />
         : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} canEditPrice={canEditPrice} canCost={canCost} />}
       <span className="ds-spacer" />
       <div className="ds-foot">

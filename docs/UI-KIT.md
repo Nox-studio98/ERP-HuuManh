@@ -51,6 +51,18 @@ Các kit cũ giữ tên/props nhưng dựng trên bộ chung: `Gate` (donsi), `L
 
 **Website** (`src/shop/web/kit-skeleton.tsx`, chỉ dùng component Astryx + token theme shop): `SkProductGrid`/`SkProductCard` (lưới sản phẩm, cùng khung `ProductCard`), `SkHomePage`, `SkProductPage`, `SkList` (đơn hàng, sổ địa chỉ, cổng NCC), `SkListPage`, `SkOrder` (theo dõi đơn), `SkFormPage` (thanh toán, đặt sỉ), `SkArticle` (trang nội dung, bài viết), `SkPage` (Suspense). `Loading` (lá + chữ) chỉ còn cho bước xác minh ngắn (xác minh email, kiểm tra liên kết đặt mật khẩu NCC).
 
+## Bảng nhập số lượng ("Nhập theo bảng") — `src/web/components/sheet-tools.tsx`
+Màn có **toàn bộ hàng đang bán** trong một bảng, người dùng gõ số lượng từng dòng (đơn sỉ `donsi/order/SheetGrid.tsx`, POS `ban-le/PosSheet.tsx`). Ảnh: `docs/screenshots/bang-hang-*.png` (script `e2e/bang-hang-shots.mjs`).
+
+| Thành phần | Props | Ghi chú |
+|---|---|---|
+| `OnlyEnteredToggle` | `count`, `isPressed`, `onChange`, `size?` | Nút Astryx `ToggleButton` "Chỉ hiện hàng đã nhập (n)" (`aria-pressed`). `n` = số dòng số lượng > 0. Đặt cạnh ô lọc tên; bấm lần nữa hiện lại tất cả. Đang bật mà chưa nhập dòng nào → màn tự hiện thông báo trống ("Chưa nhập số lượng cho hàng nào…"), không để bảng trắng. |
+| `GroupFilter` | `groups`, `value` ("" = tất cả), `onChange`, `width?` | Astryx `Selector` "Nhóm hàng", lọc tại chỗ (không gọi máy chủ). Ẩn khi chỉ có một nhóm. `groupsOf(rows, get)` dựng danh sách nhóm từ dòng (id 0 = "Chưa phân nhóm"). |
+| `useProgressive(total, resetKey, atLeast?)` | trả `{ count, more(tag) }` | Vẽ dần 100 dòng một; `more("div" \| "li")` đặt cuối danh sách: tự thêm khi cuộn gần tới (IntersectionObserver theo khung cuộn gần nhất), vẫn có nút "Hiện thêm…" để bấm. Lọc/tìm luôn chạy trên **toàn bộ** dữ liệu; `resetKey` đổi (lọc) → về trang đầu. `atLeast`: vẽ tới dòng cần đưa con trỏ tới. |
+| `fold` / `foldOf` | chuỗi | Bỏ dấu tiếng Việt ("rau cai" khớp "Rau cải"); `foldOf` có bộ nhớ đệm cho bảng hàng nghìn dòng. |
+
+Quy tắc hiệu năng (1000–3000 dòng): mỗi dòng `React.memo`, handler ổn định (`useCallback` theo khoá dòng / ref tới hàm mới nhất), props của dòng là giá trị nguyên thuỷ → gõ một ô chỉ vẽ lại đúng dòng đó. Đang tải lần đầu: `SkeletonRows`. Dòng số lượng 0 tự bỏ khi lưu / thanh toán (đơn sỉ `linesToSave`; POS: số lượng 0 = bỏ dòng khỏi giỏ).
+
 ## Mẫu một màn danh sách
 ```tsx
 export default function Foo() {

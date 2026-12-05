@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, items, post } from "../api";
 import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
@@ -16,7 +16,8 @@ import { MobileCart } from "./ban-le/MobileCart";
 import { MobileBar } from "./ban-le/MobileBar";
 import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
-import { PosDesk, type DeskApi } from "./ban-le/PosDesk";
+import { PosDesk, type DeskApi, type PosMode } from "./ban-le/PosDesk";
+import { PosSheet, type PosSheetData } from "./ban-le/PosSheet";
 import type { PriceHint } from "./ban-le/price-edit";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
@@ -62,7 +63,7 @@ function loadTabs(): { tabs: Cart[]; active: string } {
 const MODAL_OPEN = ".sheet-back, dialog[open]";
 let saved = loadTabs();
 const VIEW_KEY = "hm_pos_view";
-const loadView = (): "list" | "grid" => { try { return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list"; } catch { return "list"; } };
+const loadView = (): PosMode => { try { const v = localStorage.getItem(VIEW_KEY); return v === "grid" || v === "table" ? v : "list"; } catch { return "list"; } };
 
 export default function Pos() {
   const can = useCan();
@@ -164,8 +165,8 @@ function Sell({ shift }: { shift: any }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [groupId, setGroupId] = useState(0);
-  const [pview, setPview] = useState<"list" | "grid">(loadView);
-  const chooseView = (v: "list" | "grid") => { setPview(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* bỏ qua */ } };
+  const [pview, setPview] = useState<PosMode>(loadView);
+  const chooseView = (v: PosMode) => { setPview(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* bỏ qua */ } };
   const groups = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => [] as { id: number; name: string }[]), []);
   const prods = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => items<Product>(r)), [dq, groupId]);
   const [view, setView] = useState<"products" | "cart">("products");
@@ -297,6 +298,21 @@ function Sell({ shift }: { shift: any }) {
   totalRef.current = total;
   const count = lines.length;
 
+  // "Nhập theo bảng": mọi hàng đang bán + giá quầy (theo khách / bảng giá chọn tay nếu có) — chỉ tải khi đang ở chế độ bảng
+  const sheet = useAsync(
+    () => (pview === "table" ? get("/pos/price-sheet", { customerId: customer?.id, priceListId: priceListId ?? undefined }, { silent: true }).then((r) => r as PosSheetData) : Promise.resolve(null)),
+    [pview === "table", customer?.id, priceListId],
+  );
+  /** Bảng: đặt số lượng hàng trong giỏ ở đơn vị chính — > 0 thêm/sửa dòng, 0 bỏ dòng. Handler ổn định (dòng bảng memo). */
+  const sheetQtyRef = useRef<(p: Product, qty: number) => void>(() => {});
+  sheetQtyRef.current = (p, qty) => setLines((ls) => {
+    const i = ls.findIndex((l) => l.product.id === p.id && l.unit === p.baseUnit);
+    if (!(qty > 0)) return i < 0 ? ls : ls.filter((_, k) => k !== i);
+    if (i >= 0) return ls[i].qty === qty ? ls : ls.map((l, k) => (k === i ? { ...l, qty } : l));
+    const { quote: _q, ...prod } = p as Product & { quote?: unknown };
+    return [...ls, { key: uuid(), product: prod as Product, unit: p.baseUnit, qty, discount: 0 }];
+  });
+  const onSheetQty = useCallback((p: Product, qty: number) => sheetQtyRef.current(p, qty), []);
   const add = (p: Product, unit?: string, qty?: number) => {
     const u = unit ?? p.baseUnit;
     if (p.sellByWeight && qty === undefined && u === p.baseUnit) {
@@ -508,7 +524,7 @@ function Sell({ shift }: { shift: any }) {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
       tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? shownTotal : cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
       onTab: (id) => setActiveId(id), onAddTab: addTab, onCloseTab: closeTab,
-      mode: pview, onMode: chooseView,
+      mode: pview, onMode: chooseView, sheet: { data: sheet.data, loading: sheet.loading }, onSheetQty,
       q, setQ, products: prods.data ?? [], productsLoading: prods.loading, onAddProduct: (p) => add(p), onScanCode: (code) => { void hw.current(code); },
       canNewProduct: can("products.write"), onNewProduct: () => setQuickAdd(true), canReturn: can("pos.return"), onQuickReturn: () => setQuickReturn(true), onDebt: () => setDebtSheet(true), onSettings: () => setSettings(true),
       onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
@@ -545,22 +561,25 @@ function Sell({ shift }: { shift: any }) {
             <Button variant="ghost" size="sm" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
         </div>
         <div className="pos-filter">
-          {!!groups.data?.length && (
+          {!!groups.data?.length && pview !== "table" && (
             <div className="chips scroll" role="group" aria-label="Nhóm hàng">
               <button className="chip" aria-pressed={groupId === 0} onClick={() => setGroupId(0)}>Tất cả</button>
               {groups.data.map((g) => <button key={g.id} className="chip" aria-pressed={groupId === g.id} onClick={() => setGroupId(g.id)}>{g.name}</button>)}
             </div>
           )}
           <div className="pos-filter-end">
-            <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
-            <SegmentedControl label="Chế độ bán" size="sm" value={pview} onChange={(v) => chooseView(v as "list" | "grid")}>
+            {pview !== "table" && <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>}
+            <SegmentedControl label="Chế độ bán" size="sm" value={pview} onChange={(v) => chooseView(v as PosMode)}>
               <SegmentedControlItem value="list" label="Bán nhanh" />
               <SegmentedControlItem value="grid" label="Bán thường" />
+              <SegmentedControlItem value="table" label="Nhập theo bảng" />
             </SegmentedControl>
           </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
-        {prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
+        {pview === "table" ? (
+          <PosSheet nho data={sheet.data} loading={sheet.loading} lines={shown} unitPrice={unitPrice} factor={factor} onQty={onSheetQty} price={{ canEdit: canEditPrice, onSet: setLinePrice }} />
+        ) : prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
           <>
           <div className={"pgrid" + (pview === "grid" ? " photos" : "")} data-testid={pview === "grid" ? "pos-photo-grid" : undefined}>
             {prods.data.map((p) => (

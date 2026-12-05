@@ -21,16 +21,21 @@ import type { Product, Line, Unit } from "../Pos";
 import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-edit";
 import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
+import { PosSheet, type PosSheetData } from "./PosSheet";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
+/** Cách bán: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng), "table" Nhập theo bảng (bảng mọi hàng + panel). */
+export type PosMode = "list" | "grid" | "table";
 type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
 
 export type DeskApi = {
   // đầu trang
   userName: string; shiftId: number; shiftOpenedAt?: string | null;
   tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
-  mode: "list" | "grid"; onMode: (m: "list" | "grid") => void;
+  mode: PosMode; onMode: (m: PosMode) => void;
+  /** "Nhập theo bảng": dữ liệu GET /pos/price-sheet (chỉ tải ở chế độ bảng) + đặt số lượng một hàng (ổn định, đơn vị chính; 0 = bỏ khỏi giỏ). */
+  sheet: { data: PosSheetData | null | undefined; loading: boolean }; onSheetQty: (p: Product, qty: number) => void;
   q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
@@ -555,7 +560,7 @@ export function PosDesk({ a }: { a: DeskApi }) {
     document.body.classList.add("pos-desk-on");
     return () => document.body.classList.remove("pos-desk-on");
   }, []);
-  const grid = a.mode === "grid";
+  const grid = a.mode === "grid", table = a.mode === "table";
   return (
     <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "")}>
       <TopBar a={a} />
@@ -566,6 +571,17 @@ export function PosDesk({ a }: { a: DeskApi }) {
             <div className="pk-left"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
             <GridPick a={a} onPay={a.onPayDialog} />
           </>
+        ) : table ? (
+          <>
+            <div className="pk-main">
+              <section className="pk-cartbox pk-sheetbox" aria-label="Bảng hàng">
+                <PosSheet data={a.sheet.data} loading={a.sheet.loading} lines={a.lines} unitPrice={a.unitPrice} factor={a.factor} onQty={a.onSheetQty}
+                  price={{ canEdit: a.price.canEdit, onSet: a.price.onSet }} onLast={a.onEnterWeight} />
+                <PromoStrip a={a} />
+              </section>
+            </div>
+            <PosPanel key={a.tabId} a={a} />
+          </>
         ) : (
           <>
             <div className="pk-main"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
@@ -575,8 +591,9 @@ export function PosDesk({ a }: { a: DeskApi }) {
       </div>
       <footer className="pk-bottom">
         <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
-          <button type="button" role="radio" aria-checked={!grid} className={"pk-mode" + (!grid ? " on" : "")} onClick={() => a.onMode("list")}>⚡ Bán nhanh</button>
+          <button type="button" role="radio" aria-checked={a.mode === "list"} className={"pk-mode" + (a.mode === "list" ? " on" : "")} onClick={() => a.onMode("list")}>⚡ Bán nhanh</button>
           <button type="button" role="radio" aria-checked={grid} className={"pk-mode" + (grid ? " on" : "")} onClick={() => a.onMode("grid")}>Bán thường</button>
+          <button type="button" role="radio" aria-checked={table} className={"pk-mode" + (table ? " on" : "")} data-testid="pos-mode-table" onClick={() => a.onMode("table")}>Nhập theo bảng</button>
           <button type="button" className="pk-mode" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Bán giao hàng</button>
         </div>
         <span className="pk-grow" />
