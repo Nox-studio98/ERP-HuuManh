@@ -62,16 +62,11 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
     if (!lots.length) return;
     setBusy(true);
     try {
-      const byLoc = new Map<number, any[]>();
-      for (const l of lots) byLoc.set(l.locationId, [...(byLoc.get(l.locationId) ?? []), l]);
-      let first: number | null = null;
-      for (const [locationId, ls] of byLoc) {
-        const doc: any = await post("/stock-docs", { type: "waste", locationId, note: "Lập từ tab Lô – HSD" }, { silent: true });
-        for (const l of ls) await post(`/stock-docs/${doc.id}/lines`, { lotId: l.lotId, qty: l.qtyOnHandMilli / 1000, unit: pmap?.get(l.productId)?.baseUnit ?? "kg", reason: l.expired ? "het_han" : "dap" }, { silent: true });
-        first ??= doc.id;
-      }
-      toast(`Đã lập ${byLoc.size} phiếu huỷ nháp`, "ok");
-      if (first) onOpenDoc(first);
+      // MỘT request: server tự chia mỗi vị trí kho một phiếu, ghi cả phiếu + dòng trong một batch
+      const r: any = await post("/stock-docs/bulk-waste", { note: "Lập từ tab Lô – HSD", lines: lots.map((l) => ({ lotId: l.lotId, qty: l.qtyOnHandMilli / 1000, unit: pmap?.get(l.productId)?.baseUnit ?? "kg", reason: l.expired ? "het_han" : "dap" })) }, { silent: true });
+      const docs: any[] = r.docs ?? [];
+      toast(`Đã lập ${docs.length} phiếu huỷ nháp`, "ok");
+      if (docs[0]) onOpenDoc(docs[0].id);
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không lập được phiếu huỷ", "error"); } finally { setBusy(false); }
   };
   const bulkButtons = (<>
@@ -146,20 +141,19 @@ export function ExpiryTab({ onOpenDoc }: { onOpenDoc: (id: number) => void }) {
   );
 }
 
-/** M14. Cách ly nhiều lô: gọi tuần tự API cách ly từng lô (mỗi lô một batch kèm audit và lý do), báo số lô thành công / lỗi. */
+/** M14. Cách ly nhiều lô: một request POST /lots/bulk-quarantine (một batch, mỗi lô có audit và lý do). */
 function BulkQuarantineDialog({ lots, onClose, onDone }: { lots: any[]; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   const ok = reason.trim().length >= 3;
   const run = async () => {
     setBusy(true);
-    let done = 0, swapped = 0; const failed: string[] = [];
-    for (const l of lots) {
-      try { const r: any = await post(`/lots/${l.lotId}/quarantine`, { reason: reason.trim() }, { silent: true }); done++; swapped += r.swappedOrders ?? 0; } catch (e) { failed.push(`${l.lotCode}: ${e instanceof ApiError ? e.message : "lỗi"}`); }
-    }
-    setBusy(false);
-    if (done) toast(`Đã cách ly ${done} lô${swapped ? `, chuyển giữ hàng của ${swapped} đơn sang lô khác` : ""}`, "ok");
-    if (failed.length) toast(`${failed.length} lô không cách ly được — ${failed[0]}`, "error");
-    onDone();
+    // MỘT request, một batch: lô nào không còn hoạt động thì không cách ly lô nào và báo rõ mã lô
+    try {
+      const r: any = await post("/lots/bulk-quarantine", { lotIds: lots.map((l) => Number(l.lotId)), reason: reason.trim() }, { silent: true });
+      const swapped = r.swappedOrders?.length ?? 0;
+      toast(`Đã cách ly ${r.quarantined} lô${swapped ? `, chuyển giữ hàng của ${swapped} đơn sang lô khác` : ""}`, "ok");
+      onDone();
+    } catch (e) { toast(e instanceof ApiError ? e.message : "Không cách ly được", "error"); } finally { setBusy(false); }
   };
   return (
     <Modal onClose={onClose} width={480} title={`Cách ly ${lots.length} lô`}

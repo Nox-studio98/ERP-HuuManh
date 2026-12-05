@@ -19,7 +19,7 @@ import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck, Upload } from "lucide-react";
-import { ApiError, del, get, items, post, put } from "../../api";
+import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
@@ -257,11 +257,20 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const canTra = net + (supplierId ? supCost : 0);
   const conLai = canTra - payAmt;
   const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  // Giá nhập lần trước: tải MỘT lần theo NCC (map productId → đơn giá / đơn vị chính), thêm hàng chỉ tra map, không gọi mạng.
+  const lastCosts = useRef<{ sup: string; p: Promise<Record<string, number>> } | null>(null);
+  const lastCostsFor = (sup: string) => {
+    if (lastCosts.current?.sup !== sup) {
+      const p = can("prices.view_cost") ? get("/purchasing/last-costs", { supplierId: sup || undefined }, { silent: true }).then((r) => (r?.prices ?? {}) as Record<string, number>).catch(() => ({})) : Promise.resolve({});
+      lastCosts.current = { sup, p };
+    }
+    return lastCosts.current.p;
+  };
+  useEffect(() => { void lastCostsFor(supplierId); }, [supplierId]); // eslint-disable-line
   const addProduct = async (p: ProductLite) => {
     if (lines.some((l) => l.productId === p.id)) return toast(`${p.name} đã có trong phiếu`, "info");
-    let cost = 0;
-    try { const w = await get("/purchasing/suggestions", { supplierId: supplierId || undefined }, { silent: true }); cost = items<Row>(w).find((x) => x.productId === p.id)?.lastCost ?? 0; } catch { /* không có gợi ý giá */ }
-    setLines((ls) => [...ls, { key: seq++, productId: p.id, name: p.name, unit: p.baseUnit, qty: 1, docQty: 1, unitCost: cost, discount: 0, vatRateBp: null }]);
+    const cost = (await lastCostsFor(supplierId))[String(p.id)] ?? 0;
+    setLines((ls) => (ls.some((l) => l.productId === p.id) ? ls : [...ls, { key: seq++, productId: p.id, name: p.name, unit: p.baseUnit, qty: 1, docQty: 1, unitCost: cost, discount: 0, vatRateBp: null }]));
   };
 
   /** Dòng đã duyệt từ màn "Nhập dòng": cùng hàng + đơn vị + đơn giá → cộng dồn số lượng, còn lại thêm dòng nháp mới. */
@@ -290,11 +299,9 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
         if (!locRef.current) throw new Error("Chưa có vị trí kho");
         const d = await post("/stock-docs", { type: "receipt", locationId: locRef.current, ...(supplierId ? { supplierId: Number(supplierId) } : {}) });
         did = d.id; setDocId(did);
-      } else {
-        const cur = await get(`/stock-docs/${did}`);
-        for (const l of cur.lines ?? []) await del(`/stock-docs/${did}/lines/${l.id}`);
       }
-      for (const l of lines) await post(`/stock-docs/${did}/lines`, { productId: l.productId, unit: l.unit, qty: l.qty, docQty: l.docQty, unitCost: l.unitCost, ...(l.discount ? { discount: l.discount } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}), ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}) });
+      // MỘT request thay toàn bộ dòng (server xoá + thêm trong một batch), không xoá/thêm từng dòng
+      await put(`/stock-docs/${did}/lines`, { lines: lines.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty, docQty: l.docQty, unitCost: l.unitCost, ...(l.discount ? { discount: l.discount } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}), ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}) })) });
       const res = await put(`/stock-docs/${did}/purchase`, {
         supplierId: supplierId ? Number(supplierId) : null, supplierRef: supplierRef.trim() || null, invoiceDate: invoiceDate ?? null, note: note.trim() || null, discountAmount: discount,
         ...(dupReason.trim() ? { dupRefReason: dupReason.trim() } : {}),

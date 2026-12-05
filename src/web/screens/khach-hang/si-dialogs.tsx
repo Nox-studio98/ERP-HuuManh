@@ -12,6 +12,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Table } from "@astryxdesign/core/Table";
 import { post, put, get, items } from "../../api";
 import { toast } from "../../components/toast";
+import { useDebounced } from "../../components/ui";
 import { Modal, useLoad, vnd } from "./kit";
 
 type Dlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
@@ -105,11 +106,12 @@ export function LienHeDialog({ isOpen, onOpenChange, d, c, onDone }: Dlg & { d: 
 /** Đặt giá riêng cho một mặt hàng (chọn từ danh sách tìm theo tên / mã). */
 export function GiaRiengDialog({ isOpen, onOpenChange, d, onDone }: Dlg & { d: any; onDone: () => void }) {
   const [q, setQ] = useState("");
+  const dq = useDebounced(q, 300); // gõ xong 300 ms mới tìm
   const [sel, setSel] = useState<any>(null);
   const [price, setPrice] = useState<number | null>(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (isOpen) { setQ(""); setSel(null); setPrice(0); } }, [isOpen]);
-  const found = useLoad(async () => (q.trim().length >= 2 ? items<any>(await get("/products", { sort: "relevance", q: q.trim(), limit: 8 }, { silent: true })) : []), [q]);
+  const found = useLoad(async () => (dq.trim().length >= 2 ? items<any>(await get("/products", { sort: "relevance", q: dq.trim(), limit: 8 }, { silent: true })) : []), [dq]);
   const save = async () => {
     setBusy(true);
     try { await put(`/customers/${d.id}/prices`, { items: [{ productId: sel.id, unitPrice: price ?? 0 }], note: "Giá riêng theo khách" }); toast("Đã lưu giá riêng", "ok"); onDone(); onOpenChange(false); } catch { /* toast */ } finally { setBusy(false); }

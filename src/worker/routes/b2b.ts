@@ -241,6 +241,39 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
   return c.json(await loadOrderDetail(db, oid));
 });
 
+/**
+ * Đổi ngày giao nhiều đơn sỉ trong MỘT batch (thay vòng lặp PUT /b2b/orders/:id { deliveryDate } ở danh sách đơn).
+ * Luật như bản đơn lẻ: đơn nháp / mới / đã xác nhận / đang soạn; ngày giao không trước hôm nay. Mỗi đơn một assertStmt
+ * (trạng thái không đổi từ lúc đọc) + audit b2b_order.update. Một đơn không đổi được → không đổi đơn nào (trả danh sách đơn lỗi).
+ */
+b2bRoutes.post("/b2b/orders/bulk-delivery-date", requirePerm("b2b.write"), async (c) => {
+  const db = c.env.DB;
+  const b = await parse(c, z.object({ orderIds: z.array(z.number().int().positive()).min(1).max(200), deliveryDate: z.string().regex(DATE_RE) }));
+  if (b.deliveryDate < vnDate()) throw new AppError(422, "invalid_delivery_date", "Ngày giao không hợp lệ");
+  const ids = [...new Set(b.orderIds)];
+  const orders = [];
+  for (const oid of ids) orders.push(await orderRow(db, oid));
+  const bad = orders.filter((o) => !["draft", "new", "confirmed", "preparing"].includes(o.status));
+  if (bad.length) throw conflict("order_not_editable", `Không đổi được ngày giao: ${bad.map((o) => o.code).join(", ")}`, { orders: bad.map((o) => ({ id: o.id, code: o.code, status: o.status })) });
+  // như PUT đơn lẻ: khách còn hoạt động và địa chỉ giao còn thuộc khách
+  for (const o of orders) {
+    try { await loadCustomerForOrder(db, o.customer_id, o.address_id); } catch (e) {
+      if (e instanceof AppError) throw new AppError(e.status, e.code, `Đơn ${o.code}: ${e.message}`, { orderId: o.id, code: o.code });
+      throw e;
+    }
+  }
+  await db.batch([
+    ...orders.map((o) => assertStmt(db, "b2b.update", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, o.id])),
+    ...orders.map((o) => db.prepare(`UPDATE orders SET delivery_date = ? WHERE id = ?`).bind(b.deliveryDate, o.id)),
+    ...orders.map((o) => auditStmt(c, {
+      action: "b2b_order.update", entity: "b2b_order", entityId: o.code,
+      before: { addressId: o.address_id, deliveryDate: o.delivery_date, total: o.total, status: o.status },
+      after: { addressId: o.address_id, deliveryDate: b.deliveryDate, subtotal: o.subtotal, total: o.total, relines: false, priceListId: null, bulk: ids.length },
+    })),
+  ]);
+  return c.json({ updated: orders.map((o) => ({ id: o.id, code: o.code, deliveryDate: b.deliveryDate })) });
+});
+
 b2bRoutes.post("/b2b/orders/merge", requirePerm("b2b.write"), async (c) => {
   const b = await parse(c, z.object({ orderIds: z.array(z.number().int().positive()).min(2).max(20), note: z.string().trim().max(200).optional() }));
   const res = await mergeOrders(c, b.orderIds, b.note);
@@ -1018,6 +1051,38 @@ b2bRoutes.post("/invoices/:id/einvoice", requirePerm("invoices.issue"), async (c
   await db.batch(stmts);
   try { await kickJobs(c.env, "invoice", iid); } catch { /* cron quét lại */ }
   return c.json(await invoiceDetail(db, iid), 202);
+});
+
+/**
+ * Phát hành HĐĐT hàng loạt: MỘT request từ client, server xếp hàng từng hoá đơn (mỗi hoá đơn một batch + audit như
+ * POST /invoices/:id/einvoice) và trả kết quả từng hoá đơn; một hoá đơn lỗi không dừng cả loạt.
+ * Việc gọi nhà cung cấp HĐĐT vẫn chạy qua hàng đợi, mỗi hoá đơn một job.
+ */
+b2bRoutes.post("/invoices/bulk-einvoice", requirePerm("invoices.issue"), async (c) => {
+  const db = c.env.DB;
+  const b = await parse(c, z.object({ invoiceIds: z.array(z.number().int().positive()).min(1).max(200) }));
+  const results: { id: number; code: string | null; ok: boolean; error?: { code: string; message: string } }[] = [];
+  for (const iid of [...new Set(b.invoiceIds)]) {
+    let code: string | null = null;
+    try {
+      const i = await db.prepare(`SELECT id, code, kind, einvoice_status, status FROM invoices WHERE id = ?`).bind(iid).first<any>();
+      if (!i) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn");
+      code = i.code;
+      if (i.status !== "open") throw conflict("invoice_cancelled", "Hoá đơn đã huỷ");
+      if (i.einvoice_status === "issued") throw conflict("already_issued", "Hoá đơn đã phát hành điện tử");
+      const pending = await db.prepare(`SELECT id FROM integration_jobs WHERE ref_type='invoice' AND ref_id=? AND type IN ('einvoice.issue','einvoice.adjust') AND status IN ('queued','running')`).bind(iid).first();
+      const stmts: D1PreparedStatement[] = [db.prepare(`UPDATE invoices SET einvoice_status='queued', einvoice_error=NULL WHERE id=? AND einvoice_status <> 'issued'`).bind(iid)];
+      if (!pending) stmts.push(enqueueJobByInvoiceCode(db, i.kind === "adjustment" ? "einvoice.adjust" : "einvoice.issue", i.code));
+      stmts.push(auditStmt(c, { action: "invoice.einvoice_request", entity: "invoice", entityId: i.code, before: { einvoiceStatus: i.einvoice_status }, after: { einvoiceStatus: "queued", bulk: true } }));
+      await db.batch(stmts);
+      try { await kickJobs(c.env, "invoice", iid); } catch { /* cron quét lại */ }
+      results.push({ id: iid, code, ok: true });
+    } catch (e) {
+      const err = e instanceof AppError ? { code: e.code, message: e.message } : { code: "error", message: "Không xếp hàng được" };
+      results.push({ id: iid, code, ok: false, error: err });
+    }
+  }
+  return c.json({ ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results }, 202);
 });
 
 b2bRoutes.get("/invoices/:id/pdf", requirePerm("debt.view"), async (c) => {

@@ -1,5 +1,5 @@
 // Kho: phiếu kho trong khung trượt phải (M16 kiểm kê, M17 chuyển kho + nhận hàng, M18 huỷ hàng; thêm nhập hàng, xuất dùng nội bộ, trả hàng NCC).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text } from "@astryxdesign/core/Text";
@@ -34,21 +34,19 @@ import { SupplierPicker } from "../../components/pickers";
 const pname = (x: any) => x.productName ?? x.name ?? `#${x.productId}`;
 const WIDTH: Record<string, number> = { count: 980, receipt: 900, transfer: 900, waste: 800, internal_use: 760 };
 
-/** Nạp tồn hiện tại của các lô (tối đa 5 trang) để cảnh báo "đã bán thêm sau khi chụp số liệu" và % hao hụt của lô. */
-function useLotMap(on: boolean, key: unknown) {
+/** Nạp tồn hiện tại của đúng các lô trong phiếu (GET /stock/lots?ids=…) để cảnh báo "đã bán thêm sau khi chụp số liệu" và % hao hụt của lô. */
+function useLotMap(on: boolean, lotIds: number[]) {
   const [m, setM] = useState<Map<number, any>>(new Map());
+  const key = [...new Set(lotIds)].sort((a, b) => a - b).join(",");
   useEffect(() => {
-    if (!on) return;
+    if (!on || !key) { setM(new Map()); return; }
     let live = true;
     (async () => {
+      const ids = key.split(",");
       const out = new Map<number, any>();
-      let cursor: number | undefined;
-      for (let i = 0; i < 5; i++) {
-        const r: any = await get("/stock/lots", { limit: 200, ...(cursor ? { cursor } : {}) }, { silent: true }).catch(() => null);
-        if (!r) break;
-        for (const l of items<any>(r)) out.set(l.id, l);
-        if (!r.nextCursor) break;
-        cursor = r.nextCursor;
+      for (let i = 0; i < ids.length; i += 500) {
+        const r: any = await get("/stock/lots", { ids: ids.slice(i, i + 500).join(","), includeEmpty: 1 }, { silent: true }).catch(() => null);
+        for (const l of r ? items<any>(r) : []) out.set(l.id, l);
       }
       if (live) setM(out);
     })();
@@ -186,7 +184,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
   const costOk = can("prices.view_cost");
   const writer = can("inventory.write");
   const { photoVnd: PHOTO_VND, wasteBp: WASTE_WARN_BP } = useWasteThresholds(type === "waste");
-  const lotMap = useLotMap(!!d && (type === "count" || type === "waste") && (d.status === "draft" || d.status === "pending_approval"), d?.id);
+  const lotMap = useLotMap(!!d && (type === "count" || type === "waste") && (d.status === "draft" || d.status === "pending_approval"), (raw?.lines ?? []).map((l: any) => l.lotId).filter(Boolean));
 
   const act = async (what: "post" | "cancel") => {
     setBusy(true);
@@ -198,11 +196,61 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
       if (what === "post" && !pending) onClose(); else reload();
     } catch (e) { toast(e instanceof ApiError ? e.message : what === "post" ? "Không ghi sổ được" : "Không huỷ được", "error"); } finally { setBusy(false); }
   };
-  const delLine = async (lid: number) => { try { await del(`/stock-docs/${id}/lines/${lid}`, undefined, { silent: true }); reload(); } catch (e) { toast(e instanceof ApiError ? e.message : "Không xoá được", "error"); } };
-  const setCount = async (l: any, v: number) => {
+  /** Sửa dòng tại chỗ (không tải lại cả phiếu): thay đúng dòng `lineId` bằng bản server trả về, hoặc bỏ dòng. */
+  const patchLine = (lineId: number, next: any | null) => setRaw((r: any) => (r ? { ...r, lines: next ? r.lines.map((x: any) => (x.id === lineId ? next : x)) : r.lines.filter((x: any) => x.id !== lineId) } : r));
+  const delLine = async (lid: number) => { try { await del(`/stock-docs/${id}/lines/${lid}`, undefined, { silent: true }); patchLine(lid, null); } catch (e) { toast(e instanceof ApiError ? e.message : "Không xoá được", "error"); } };
+  /** Số đếm đang gửi (theo dòng) — Enter rồi rời ô không gửi trùng; Ctrl+Enter chờ các lần ghi này xong mới ghi sổ. */
+  const sending = useRef(new Map<number, { v: number; p: Promise<void> }>());
+  const setCount = (l: any, v: number) => {
     if (Math.abs(v - (l.qtyShown ?? l.qtyMilli) / 1000) < 0.0005) return;
-    try { await post(`/stock-docs/${id}/lines`, { lotId: l.lotId, countedQty: v, unit: l.unit }, { silent: true }); reload(); } catch (e) { toast(e instanceof ApiError ? e.message : "Không ghi được số đếm", "error"); }
+    const cur = sending.current.get(l.id);
+    if (cur && Math.abs(cur.v - v) < 0.0005) return;
+    let p: Promise<void> | undefined = undefined;
+    p = (async () => {
+      try {
+        const r: any = await post(`/stock-docs/${id}/lines`, { lotId: l.lotId, countedQty: v, unit: l.unit }, { silent: true });
+        const next = (r?.lines ?? []).find((x: any) => x.id === l.id || x.lotId === l.lotId);
+        if (next) patchLine(l.id, next); else reload();
+      } catch (e) { toast(e instanceof ApiError ? e.message : "Không ghi được số đếm", "error"); }
+      finally { if (sending.current.get(l.id)?.p === p) sending.current.delete(l.id); }
+    })();
+    sending.current.set(l.id, { v, p });
   };
+  /** Enter ở ô đếm: xuống ô đếm kế tiếp (thứ tự trên màn). */
+  const nextCount = (e: { key: string; ctrlKey: boolean; metaKey: boolean; currentTarget: HTMLInputElement }) => {
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+    const me = e.currentTarget;
+    setTimeout(() => {
+      const all = [...document.querySelectorAll<HTMLInputElement>(".kk-count input")];
+      const nx = all[all.indexOf(me) + 1];
+      if (nx) { nx.focus(); nx.select(); } else me.blur();
+    }, 0);
+  };
+  const modal = receiving || returning || importing || bulk; // hộp thoại con đang mở: không bắt phím tắt của phiếu
+  const latest = useRef({ editable, writer, lines, code: d?.code as string | undefined, type, adding, modal });
+  latest.current = { editable, writer, lines, code: d?.code, type, adding, modal };
+  // Phím tắt phiếu kho: F3 tìm / quét hàng, Ctrl+Enter ghi sổ (hỏi xác nhận)
+  useEffect(() => {
+    const h = async (e: KeyboardEvent) => {
+      const L = latest.current;
+      if (L.modal) return;
+      if (e.key === "F3") {
+        e.preventDefault();
+        if (!L.editable || !L.writer) return;
+        if (!L.adding) setAdding(true);
+        else document.querySelector<HTMLInputElement>('input[placeholder="Tìm hàng hoặc quét mã vạch"]')?.focus();
+      } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        if (!L.editable || !L.writer || !L.lines.length) return;
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur(); // chốt số đang gõ
+        await new Promise((r) => setTimeout(r, 0));
+        await Promise.allSettled([...sending.current.values()].map((x) => x.p));
+        if (window.confirm(`Ghi sổ phiếu ${L.code ?? ""}? ${L.type === "count" ? "Chênh lệch kiểm kê sẽ được điều chỉnh vào kho." : ""}`.trim())) void act("post");
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [id]); // eslint-disable-line
 
   /** Số liệu tổng hợp theo loại phiếu. */
   const money = (l: any) => (l.unitCost != null ? Math.round((l.unitCost * (l.qtyMilli ?? 0)) / 1000) : null);
@@ -224,7 +272,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
     name, lotCol,
     { key: "sys", header: "Hệ thống", align: "end", width: pixel(110), renderCell: (l) => (l.docQtyShown != null ? qtyText(l.docQtyShown, l.unit) : "—") },
     { key: "real", header: "Thực tế", align: "end", width: pixel(150), renderCell: (l) => editable
-      ? <NumberInput label={`Thực tế ${pname(l)}`} isLabelHidden size="sm" value={(l.qtyShown ?? l.qtyMilli) / 1000} min={0} onChange={(v) => setCount(l, v)} />
+      ? <NumberInput label={`Thực tế ${pname(l)}`} isLabelHidden size="sm" containerClassName="kk-count" value={(l.qtyShown ?? l.qtyMilli) / 1000} min={0} onChange={(v) => setCount(l, v)} onKeyDown={nextCount} />
       : qtyText(l.qtyShown ?? l.qtyMilli, l.unit) },
     { key: "diff", header: "Chênh lệch", align: "end", width: pixel(120), renderCell: (l) => { const x = diffOf(l); return <Num tone={x < 0 ? "red" : x > 0 ? "green" : undefined}>{`${x > 0 ? "+" : ""}${nf(x)}`}</Num>; } },
     ...(costOk ? [{ key: "val", header: "Thành tiền chênh", align: "end", width: pixel(140), renderCell: (l: any) => { const v = countDiffValue(l); return v == null ? "—" : <Num tone={v < 0 ? "red" : v > 0 ? "green" : undefined}>{vnd(v)}</Num>; } }] as TableColumn<any>[] : []),
@@ -268,7 +316,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
           endContent={<VStack gap={0.5} hAlign="end">
             {editable ? <HStack gap={1} vAlign="center">
               <IconButton label={`Giảm ${pname(l)}`} icon={<Icon icon={Minus} />} size="sm" onClick={() => setCount(l, Math.max(0, +(((l.qtyShown ?? l.qtyMilli) / 1000) - step(l)).toFixed(3)))} />
-              <NumberInput label={`Thực tế ${pname(l)}`} isLabelHidden size="sm" width={92} value={(l.qtyShown ?? l.qtyMilli) / 1000} min={0} onChange={(v) => setCount(l, v)} />
+              <NumberInput label={`Thực tế ${pname(l)}`} isLabelHidden size="sm" width={92} containerClassName="kk-count" value={(l.qtyShown ?? l.qtyMilli) / 1000} min={0} onChange={(v) => setCount(l, v)} onKeyDown={nextCount} />
               <IconButton label={`Tăng ${pname(l)}`} icon={<Icon icon={Plus} />} size="sm" onClick={() => setCount(l, +(((l.qtyShown ?? l.qtyMilli) / 1000) + step(l)).toFixed(3))} />
             </HStack> : <Text weight="semibold">{qtyText(l.qtyShown ?? l.qtyMilli, l.unit)}</Text>}
             <Num tone={x < 0 ? "red" : x > 0 ? "green" : undefined}>{`Chênh ${x > 0 ? "+" : ""}${nf(x)}`}</Num>
@@ -315,6 +363,9 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
           {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Thêm hàng theo nhóm" icon={<Icon icon={Layers} />} onClick={() => setBulk(true)} /> : null}
           {type === "count" ? <Button size={narrow ? "sm" : "md"} label="Nhập kết quả từ Excel / CSV" icon={<Icon icon={FileSpreadsheet} />} onClick={() => setImporting(true)} data-testid="count-import-open" /> : null}
         </HStack>
+      ) : null}
+      {editable && writer && !narrow ? (
+        <Text type="supporting" size="sm">{type === "count" ? "Phím tắt: Enter xuống ô đếm kế tiếp · F3 tìm / quét hàng · Ctrl+Enter ghi sổ" : "Phím tắt: F3 tìm / quét hàng · Ctrl+Enter ghi sổ"}</Text>
       ) : null}
       {adding && editable ? <LineAdder type={type} docId={d.id} docLocationId={d.locationId} onDone={reload} onCancel={() => setAdding(false)} /> : null}
       {lines.length === 0 ? <Text type="supporting">Chưa có dòng nào.</Text> : narrow ? <List hasDividers>{lines.map(mobileRow)}</List> : <Table<any> data={lines} idKey="id" density="balanced" hasHover columns={columns} />}

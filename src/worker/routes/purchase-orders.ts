@@ -322,6 +322,7 @@ purchaseOrderRoutes.post("/purchase-orders/:id/receive", requirePerm("purchasing
         .array(z.object({ poLineId: z.number().int().positive(), qtyMilli: z.number().int().positive().max(1_000_000_000), expiresAt: z.string().datetime().nullish(), unitCost: z.number().int().min(0).max(1_000_000_000).nullish() }))
         .min(1)
         .max(100),
+      deliveryCodes: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     }),
   );
   const r = await receivePo(c.env.DB, c, pid, b);

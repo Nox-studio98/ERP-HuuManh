@@ -18,14 +18,14 @@ import { Dialog } from "@astryxdesign/core/Dialog";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge } from "lucide-react";
-import { get, items, post, put } from "../../api";
+import { get, items, post } from "../../api";
 import { downloadCsv } from "../../csv";
 import { fmtDay, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { useAuth, useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
-import { useAsync } from "../../components/ui";
+import { useAsync, useDebounced } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
 import { ZaloSheet } from "./Zalo";
 import { waitLabel } from "../b2b/kit";
@@ -96,6 +96,7 @@ export default function OrderList() {
   const [pay, setPay] = useState("");
   const [win, setWin] = useState("");
   const [q, setQ] = useState("");
+  const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [gom, setGom] = useState("phang");
   const auth = useAuth();
   const cotKey = `donsi_cols_${auth.user?.id ?? 0}`;
@@ -112,7 +113,7 @@ export default function OrderList() {
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
   const range = PERIODS[period]();
-  const list = usePagedList<any>("/b2b/orders", { customerId: cust, addressId: branch, statuses: sts.join(","), payment: pay, deliveryWindow: win, q, from: range.from, to: range.to, limit: 100 }, [cust, branch, sts.join(","), pay, win, q, period]);
+  const list = usePagedList<any>("/b2b/orders", { customerId: cust, addressId: branch, statuses: sts.join(","), payment: pay, deliveryWindow: win, q: dq, from: range.from, to: range.to, limit: 100 }, [cust, branch, sts.join(","), pay, win, dq, period]);
   const sum = list.extra?.summary;
   const rows: Row[] = useMemo(() => (list.rows as any[]).map((r: any) => ({ ...r, customer: r.customerName, day: r.deliveryDate, window: r.deliveryWindow ?? "", os: r.outstanding ?? 0 })), [list.rows]);
   const tongNo = rows.reduce((a, r: any) => a + (r.outstanding ?? 0), 0);
@@ -143,8 +144,10 @@ export default function OrderList() {
 
   const chon = rows.filter((r) => sel.has(String(r.id)));
   const doiNgay = async () => {
+    // đơn đã giao / huỷ không đổi được: bỏ ra trước, phần còn lại đổi trong MỘT request (server ghi một batch)
+    const doiDuoc = chon.filter((r) => ["draft", "new", "confirmed", "preparing"].includes(String(r.status)));
     let n = 0;
-    for (const r of chon) { try { await put(`/b2b/orders/${r.id}`, { deliveryDate: ngayMoi }); n++; } catch { /* đơn đã giao/huỷ không đổi được */ } }
+    if (doiDuoc.length) { try { const r: any = await post("/b2b/orders/bulk-delivery-date", { orderIds: doiDuoc.map((x) => Number(x.id)), deliveryDate: ngayMoi }); n = r.updated?.length ?? 0; } catch { /* api đã hiện lỗi */ } }
     toast(`Đã đổi ngày giao ${n}/${chon.length} đơn`, n ? "ok" : "error"); setNgay(false); setSel(new Set()); list.reload?.();
   };
   /** Điều kiện gộp kiểm ngay ở máy (server kiểm lại): ≥2 đơn, cùng khách + chi nhánh + ngày giao + trạng thái chưa soạn. */

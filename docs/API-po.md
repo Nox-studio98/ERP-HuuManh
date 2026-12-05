@@ -69,7 +69,7 @@ Mã lỗi riêng: `po_not_found` 404, `invalid_status` 409, `version_conflict` 4
 
 ## 5. Nhận hàng theo PO
 
-`POST /purchase-orders/:id/receive` body `{version?, locationId?, supplierRef?, vatAmount?, note?, lines:[{poLineId, qtyMilli, expiresAt?, unitCost?}]}`.
+`POST /purchase-orders/:id/receive` body `{version?, locationId?, supplierRef?, vatAmount?, note?, lines:[{poLineId, qtyMilli, expiresAt?, unitCost?}], deliveryCodes?}`. `deliveryCodes` (PR C, ≤ 20): phiếu báo giao của NCC cho đúng PO này được đánh dấu `received` ngay trong batch nhận hàng (audit `po_delivery.received`); phiếu không còn `announced` thì bỏ qua — thay cho N lần `POST /po-deliveries/:code/received`.
 - PO phải `confirmed` hoặc `partially_received`; `assertPeriodOpen` (kỳ khoá → 423, không ghi gì).
 - **Một batch**: `assertStmt` (trạng thái + version + `received_milli` từng dòng — hai người nhận trùng thì một người 409) → `stock_docs` (`receipt`, `posted`, `po_id`) + `stock_doc_post_guard` + dòng phiếu → lô (HML...) + `stock_moves` + `received_milli` → `supplier_bills` (tổng theo giá đã chốt, `is_provisional = 1` nếu không có `supplierRef`, hạn theo `payment_terms_days` của NCC) → trạng thái PO (`partially_received` / `received`) → audit.
 - Số nhận ≤ phần còn lại (`over_receive`). Giá: `unitCost` trong body, không thì giá chốt, không thì giá đặt; không có giá nào → `missing_cost`.

@@ -20,7 +20,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
-import { useAsync } from "../../components/ui";
+import { useAsync, useDebounced } from "../../components/ui";
 import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
 import { quoteMessage, type ShopInfo } from "../../lib/message-templates";
 import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
@@ -48,10 +48,11 @@ export default function Quotes() {
   const [status, setStatus] = useState("");
   const [cust, setCust] = useState(qparam("customerId") ?? "");
   const [q, setQ] = useState("");
+  const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
   const [creating, setCreating] = useState<boolean>(!!pre);
   const range = PERIODS[period]();
-  const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, period]);
+  const list = usePagedList<any>("/quotes", { status, customerId: cust, q: dq, from: range.from, to: range.to, limit: 50 }, [status, cust, dq, period]);
   const sum = list.extra?.summary;
   const by = (k: string) => sum?.byStatus?.[k] ?? { count: 0, total: 0 };
   const dirty = !!(status || cust || q);

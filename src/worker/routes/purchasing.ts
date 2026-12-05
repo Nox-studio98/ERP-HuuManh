@@ -92,6 +92,36 @@ purchasingRoutes.get("/purchasing/suggestions", requirePerm("purchasing.view"), 
   return c.json({ items, nextCursor: null });
 });
 
+/**
+ * Giá nhập lần trước theo NCC, trả MỘT lần cho cả phiếu nhập: { prices: { [productId]: đơn giá / đơn vị chính } }.
+ * Cùng cách tính `lastCost` của /purchasing/suggestions (hàng có liên kết NCC đang hoạt động; lô mới nhất, ưu tiên lô của NCC đó)
+ * nhưng một câu SQL, không tính tồn / tốc độ bán. Giá vốn: chỉ vai trò có prices.view_cost.
+ */
+purchasingRoutes.get("/purchasing/last-costs", requirePerm("inventory.view", "prices.view_cost"), async (c) => {
+  const supplierId = Number(c.req.query("supplierId")) || null;
+  const { results } = await c.env.DB
+    .prepare(
+      `WITH chosen AS (
+         SELECT product_id, supplier_id FROM (
+           SELECT ps.product_id, ps.supplier_id,
+                  ROW_NUMBER() OVER (PARTITION BY ps.product_id ORDER BY ps.preferred DESC, ps.lead_time_days, ps.supplier_id) AS rn
+             FROM product_suppliers ps
+             JOIN products p ON p.id = ps.product_id AND p.active = 1 AND p.merged_into IS NULL
+             JOIN suppliers s ON s.id = ps.supplier_id AND s.active = 1
+            ${supplierId ? "WHERE ps.supplier_id = ?1" : ""}
+         ) WHERE rn = 1
+       )
+       SELECT product_id, unit_cost FROM (
+         SELECT ch.product_id, l.unit_cost,
+                ROW_NUMBER() OVER (PARTITION BY ch.product_id ORDER BY (l.supplier_id = ch.supplier_id) DESC, l.received_at DESC, l.id DESC) AS rn
+           FROM chosen ch JOIN lots l ON l.product_id = ch.product_id
+       ) WHERE rn = 1`,
+    )
+    .bind(...(supplierId ? [supplierId] : []))
+    .all<{ product_id: number; unit_cost: number }>();
+  return c.json({ supplierId, prices: Object.fromEntries(results.map((r) => [r.product_id, r.unit_cost])) });
+});
+
 purchasingRoutes.post("/purchasing/suggestions/to-receipt", requirePerm("purchasing.view", "inventory.write"), async (c) => {
   const db = c.env.DB;
   const u = c.get("user");

@@ -17,7 +17,7 @@ import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
-import { useAsync } from "../../components/ui";
+import { useAsync, useDebounced } from "../../components/ui";
 import { QrImage } from "../../components/QrImage";
 import { EINVOICE, INVOICE_KIND } from "../b2b/kit";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
@@ -105,11 +105,12 @@ export default function Invoices() {
   const [cust, setCust] = useState("");
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState(sp.get("q") ?? "");
+  const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mo, setMo] = useState<Set<string>>(new Set(sp.get("id") ? [sp.get("id")!] : []));
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const range = PERIODS[period]();
-  const list = usePagedList<any>("/invoices", { status: pay === "open" ? "open" : undefined, overdue: pay === "overdue" ? 1 : undefined, customerId: cust, addressId: branch, q, from: range.from, to: range.to, limit: 100 }, [pay, cust, branch, q, period]);
+  const list = usePagedList<any>("/invoices", { status: pay === "open" ? "open" : undefined, overdue: pay === "overdue" ? 1 : undefined, customerId: cust, addressId: branch, q: dq, from: range.from, to: range.to, limit: 100 }, [pay, cust, branch, dq, period]);
   const rows: Row[] = list.rows as any;
   const sum = list.extra?.summary;
   const { selectionConfig, selectionState } = useTableSelectionState<Row>({ data: rows, idKey: "id", selectedKeys: sel, setSelectedKeys: setSel } as any) as any;
@@ -132,7 +133,11 @@ export default function Invoices() {
   const chon = rows.filter((r) => sel.has(String(r.id)));
   const phatHanh = async () => {
     let ok = 0; const fail: string[] = [];
-    for (const r of chon) { try { await post(`/invoices/${r.id}/einvoice`, {}, { silent: true }); ok++; } catch (e) { fail.push(`${r.code}: ${(e as Error).message}`); } }
+    // MỘT request; server xếp hàng từng hoá đơn và trả kết quả từng cái, hoá đơn lỗi không chặn cả loạt
+    try {
+      const res: any = await post("/invoices/bulk-einvoice", { invoiceIds: chon.map((r) => Number(r.id)) }, { silent: true });
+      for (const x of res.results ?? []) { if (x.ok) ok++; else fail.push(`${x.code ?? x.id}: ${x.error?.message ?? "lỗi"}`); }
+    } catch (e) { fail.push((e as Error).message); }
     toast(`Đã xếp hàng phát hành ${ok}/${chon.length} hoá đơn${fail.length ? `. Lỗi: ${fail.slice(0, 2).join("; ")}` : ""}`, fail.length ? "error" : "ok"); setSel(new Set()); list.reload();
   };
   const loc = (

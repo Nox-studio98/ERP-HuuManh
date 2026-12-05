@@ -105,8 +105,9 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
       const r = await post(`/purchase-orders/${id}/receive`, {
         version: po.version, supplierRef: ref.trim() || null, note: note.trim() || null,
         lines: chosen.map((l) => ({ poLineId: l.id, qtyMilli: Math.round(val(l) * 1000), ...(exp[l.id] ? { expiresAt: new Date(`${exp[l.id]}T23:59:00+07:00`).toISOString() } : {}), ...(cost[l.id] != null ? { unitCost: cost[l.id] } : {}) })),
+        // phiếu báo giao của NCC đánh dấu "đã nhận" ngay trong cùng lần ghi sổ
+        ...(deliveries.length ? { deliveryCodes: deliveries.map((d) => String(d.code)) } : {}),
       }, { silent: true });
-      for (const d of deliveries) await post(`/po-deliveries/${d.code}/received`).catch(() => {}); // đánh dấu phiếu báo giao đã nhận
       toast("Đã nhận hàng và ghi sổ", "ok"); setRes(r); onDone?.();
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không ghi sổ được", "error"); } finally { setBusy(false); }
   };
