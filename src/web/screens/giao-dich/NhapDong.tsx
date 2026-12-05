@@ -10,7 +10,6 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { FileInput } from "@astryxdesign/core/FileInput";
@@ -18,11 +17,11 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { Download, FileSpreadsheet, ClipboardPaste, Camera, Search, Trash2 } from "lucide-react";
+import { Download, FileSpreadsheet, ClipboardPaste, Camera, Trash2 } from "lucide-react";
 import { ApiError, api, get, post } from "../../api";
 import { downloadHref } from "../../format";
-import { loadCatalog, type Prod } from "../d4/shared";
 import { FormDialog, Note, Pick, useCompact, vnd } from "./kit";
+import { ProductPicker } from "../../components/pickers";
 
 type Row = Record<string, any>;
 const SelectorAny = Selector as any;
@@ -76,9 +75,7 @@ async function toDataUrl(file: File): Promise<string> {
   throw new Error("Ảnh quá lớn — hãy chụp gần hơn, chỉ lấy vùng bảng hàng");
 }
 
-function HangCell({ r, catalog, onPickProduct, onToggleSearch, compact }: { r: Ed; catalog: Prod[]; onPickProduct: (id: number) => void; onToggleSearch: () => void; compact: boolean }) {
-  const [q, setQ] = useState("");
-  const sug = q.trim() ? catalog.filter((p) => (p.name + " " + p.sku).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
+function HangCell({ r, onPickProduct, onToggleSearch, compact }: { r: Ed; onPickProduct: (id: number) => void; onToggleSearch: () => void; compact: boolean }) {
   const cands = r.candidates.filter((c) => c.productId !== r.productId);
   const open = r.searching || !r.productId;
   return (
@@ -89,8 +86,7 @@ function HangCell({ r, catalog, onPickProduct, onToggleSearch, compact }: { r: E
         options={cands.map((c) => ({ value: String(c.productId), label: c.name, description: `${c.score}%${c.fromSupplier ? " · NCC này hay giao" : ""}` }))} /> : null}
       {cands.length && r.productId && r.searching ? <Pick label="Hàng gần giống" isLabelHidden size="sm" placeholder="Hàng gần giống…" value={null} onChange={(v) => v && onPickProduct(Number(v))}
         options={cands.map((c) => ({ value: String(c.productId), label: c.name, description: `${c.score}%${c.fromSupplier ? " · NCC này hay giao" : ""}` }))} /> : null}
-      {open ? <TextInput label="Tìm hàng khác" isLabelHidden size="sm" startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên / mã" value={q} onChange={setQ} /> : null}
-      {sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => { setQ(""); onPickProduct(p.id); }} />)}
+      {open ? <ProductPicker label="Tìm hàng khác" isLabelHidden size="sm" placeholder="Tìm hàng theo tên / mã" clearOnSelect showPrice={false} onChange={(p) => p && onPickProduct(p.id)} /> : null}
       {r.productId && !r.searching ? <HStack><Button variant="ghost" size="sm" label="Đổi hàng" onClick={onToggleSearch} /></HStack> : null}
     </VStack>
   );
@@ -106,12 +102,10 @@ export default function NhapDongDialog({ supplierId, onAdd, onClose }: { supplie
   const [rows, setRows] = useState<Ed[] | null>(null);
   const [result, setResult] = useState<Row | null>(null);
   const [filter, setFilter] = useState<"all" | "todo">("all");
-  const [catalog, setCatalog] = useState<Prod[]>([]);
   const file = useRef<File | null>(null);
 
   useEffect(() => {
     get(`${BASE}/info`, undefined, { silent: true }).then(setInfo).catch(() => {});
-    loadCatalog().then((c) => setCatalog(c.products)).catch(() => {});
   }, []);
 
   const run = async (p: Promise<Row>) => {
@@ -232,7 +226,7 @@ export default function NhapDongDialog({ supplierId, onAdd, onClose }: { supplie
     <CheckboxInput label={`Thêm dòng ${r.line}`} isLabelHidden value={r.include} isDisabled={problems(r).length > 0} onChange={(v: boolean) => patch(r.id, { include: v })} />
   );
   const statusBadge = (r: Ed) => { const [t, v] = STATUS[r.via === "manual" && r.status === "ok" ? "ok" : r.status] ?? [r.status, "neutral" as const]; return <Badge variant={v} label={r.via === "manual" ? "Chọn tay" : t} />; };
-  const hang = (r: Ed) => <HangCell r={r} catalog={catalog} compact={compact} onPickProduct={(id) => void changeProduct(r, id)} onToggleSearch={() => patch(r.id, { searching: !r.searching })} />;
+  const hang = (r: Ed) => <HangCell r={r} compact={compact} onPickProduct={(id) => void changeProduct(r, id)} onToggleSearch={() => patch(r.id, { searching: !r.searching })} />;
   const qtyIn = (r: Ed) => <NumberInput label="Số lượng" isLabelHidden={!compact} size="sm" value={r.qty ?? 0} step={0.5} onChange={(v) => patch(r.id, { qty: v })} />;
   const unitIn = (r: Ed) => <SelectorAny label="Đơn vị" isLabelHidden={!compact} size="sm" value={r.unit} options={unitOpts(r)} onChange={(v: string | null) => patch(r.id, { unit: v || null })} />;
   const costIn = (r: Ed) => <NumberInput label="Đơn giá nhập" isLabelHidden={!compact} size="sm" isIntegerOnly value={r.unitCost ?? 0} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => patch(r.id, { unitCost: v, costSource: "file" })} />;

@@ -18,7 +18,7 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import { Search, Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck, Upload } from "lucide-react";
+import { Trash2, Save, Check, Plus, Printer, Undo2, Copy, X, CircleCheck, Upload } from "lucide-react";
 import { ApiError, del, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
@@ -26,7 +26,7 @@ import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { selectAllOnFocus } from "../../components/ui";
-import { loadCatalog, type Prod } from "../d4/shared";
+import { ProductPicker, SupplierPicker, type ProductLite } from "../../components/pickers";
 import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
@@ -122,9 +122,6 @@ export default function NhapHang() {
   const switchTab = async (key: number) => { if (saveRef.current && !(await saveRef.current())) return; setEds((x) => (x ? { ...x, active: key } : x)); };
   const addTab = async () => { if (saveRef.current && !(await saveRef.current())) return; setEds((x) => (x ? { tabs: [...x.tabs, { key: nk.current, id: null, label: "Phiếu mới" }], active: nk.current++ } : x)); };
   const [tab, setTab] = useState("ct");
-  const suppliers = useMemo(() => ({ list: [] as Row[] }), []);
-  const [sups, setSups] = useState<Row[]>(suppliers.list);
-  useEffect(() => { get("/suppliers", { limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   const range = useMemo(() => {
     const now = new Date(Date.now() + 7 * 3600_000);
     const ymd = (d: Date) => d.toISOString().slice(0, 10);
@@ -180,8 +177,7 @@ export default function NhapHang() {
         filters={<>
           <FilterGroup title="Thời gian"><Pick label="Thời gian" isLabelHidden value={period} onChange={(v) => setPeriod(v ?? "month")}
             options={[{ value: "today", label: "Hôm nay" }, { value: "week", label: "7 ngày qua" }, { value: "month", label: "Tháng này" }, { value: "all", label: "Tất cả" }]} /></FilterGroup>
-          <FilterGroup title="Nhà cung cấp"><Pick label="Nhà cung cấp" isLabelHidden hasSearch value={supplierId || "all"} onChange={(v) => setSupplierId(!v || v === "all" ? "" : v)}
-            options={[{ value: "all", label: "Tất cả NCC" }, ...sups.map((s) => ({ value: String(s.id), label: s.name + (s.active ? "" : " (ngừng)") }))]} /></FilterGroup>
+          <FilterGroup title="Nhà cung cấp"><SupplierPicker label="Nhà cung cấp" isLabelHidden activeOnly={false} placeholder="Tất cả NCC" value={supplierId} onChange={(v) => setSupplierId(v)} /></FilterGroup>
           <FilterGroup title="Trạng thái">
             {([["draft", "Nháp"], ["pending_approval", "Chờ duyệt"], ["posted", "Đã ghi sổ"], ["cancelled", "Đã huỷ"]] as const).map(([k, l]) => <Chk key={k} label={l} on={!!stat[k]} onChange={(v) => setStat((s) => ({ ...s, [k]: v }))} />)}
           </FilterGroup>
@@ -223,11 +219,9 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const [payFund, setPayFund] = useState<string>("");
   const [dupReason, setDupReason] = useState("");
   const [dupInfo, setDupInfo] = useState<string | null>(null);
-  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [sups, setSups] = useState<Row[]>([]);
-  const [catalog, setCatalog] = useState<Prod[]>([]);
+  const [supName, setSupName] = useState("");
   const [types, setTypes] = useState<Row[]>([]);
   const [funds, setFunds] = useState<Row[]>([]);
   const [preview, setPreview] = useState<any>(null);
@@ -236,8 +230,6 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const locRef = useRef<number | null>(null);
 
   useEffect(() => {
-    get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {});
-    loadCatalog().then((c) => setCatalog(c.products)).catch(() => {});
     get("/purchase-cost-types", undefined, { silent: true }).then((r) => setTypes(items<Row>(r).filter((t) => t.active))).catch(() => {});
     get("/purchase-funds", undefined, { silent: true }).then((r) => setFunds(items<Row>(r))).catch(() => {});
     get("/locations", undefined, { silent: true }).then((r) => { const l = items<Row>(r); locRef.current = (l.find((x) => x.sellable) ?? l[0])?.id ?? null; }).catch(() => {});
@@ -245,7 +237,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   useEffect(() => {
     if (!id) return;
     get(`/purchase-receipts/${id}`).then((d) => {
-      setSupplierId(d.supplierId ? String(d.supplierId) : ""); setSupplierRef(d.supplierRef ?? ""); setInvoiceDate(d.invoiceDate ?? undefined); setNote(d.note ?? "");
+      setSupplierId(d.supplierId ? String(d.supplierId) : ""); setSupName(d.supplierName ?? ""); setSupplierRef(d.supplierRef ?? ""); setInvoiceDate(d.invoiceDate ?? undefined); setNote(d.note ?? "");
       setDiscount(d.discountAmount ?? 0); setPayAmt(d.payNowAmount ?? 0); setPayMethod(d.payNowMethod ?? "cash"); setPayFund(d.payNowFundId ? String(d.payNowFundId) : ""); setDupReason(d.dupRefReason ?? "");
       // số lượng lưu theo milli đơn vị chính, đơn giá theo đơn vị chính → đổi về đơn vị của dòng (1 thùng = 10 kg: factorMilli 10000)
       setLines(d.lines.map((l: Row) => { const f = (l.factorMilli ?? 1000) / 1000; return { key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000 / f, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000 / f, unitCost: Math.round((l.unitCost ?? 0) * f), discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null, expiresAt: l.expiresAt ? String(l.expiresAt).slice(0, 10) : null }; }));
@@ -264,10 +256,8 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const net = gross - lineDisc - discount;
   const canTra = net + (supplierId ? supCost : 0);
   const conLai = canTra - payAmt;
-  const sug = q.trim() ? catalog.filter((p) => (p.name + " " + p.sku).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
   const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const addProduct = async (p: Prod) => {
-    setQ("");
+  const addProduct = async (p: ProductLite) => {
     if (lines.some((l) => l.productId === p.id)) return toast(`${p.name} đã có trong phiếu`, "info");
     let cost = 0;
     try { const w = await get("/purchasing/suggestions", { supplierId: supplierId || undefined }, { silent: true }); cost = items<Row>(w).find((x) => x.productId === p.id)?.lastCost ?? 0; } catch { /* không có gợi ý giá */ }
@@ -312,7 +302,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
         costs: costs.filter((c) => c.amount > 0).map((c) => ({ typeId: c.typeId, amount: c.amount, ...(c.fundId ? { fundId: c.fundId } : {}) })),
       });
       setPreview(res.preview);
-      onMeta(did, `${sups.find((x) => String(x.id) === supplierId)?.name?.split(" ").slice(-2).join(" ") ?? "Phiếu"} · ${lines.length} dòng`);
+      onMeta(did, `${supplierId && supName ? supName.split(" ").slice(-2).join(" ") : "Phiếu"} · ${lines.length} dòng`);
       if (doPost) {
         const r = await post(`/stock-docs/${did}/post`);
         const w = r.purchaseWarnings ?? [];
@@ -332,7 +322,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === "F3") { e.preventDefault(); (document.querySelector(".gd-find input") as HTMLInputElement | null)?.focus(); }
-      else if (e.key === "F4") { e.preventDefault(); (document.querySelector(".gd-supplier button") as HTMLElement | null)?.click(); }
+      else if (e.key === "F4") { e.preventDefault(); (document.querySelector(".gd-supplier input") as HTMLInputElement | null)?.focus(); }
       else if (e.key === "F8") { e.preventDefault(); (document.querySelector(".gd-pay input") as HTMLInputElement | null)?.focus(); }
       else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void saveRefLatest.current(true); }
     };
@@ -340,7 +330,6 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const supOpts = sups.map((s) => ({ value: String(s.id), label: s.name, description: s.phone ?? undefined }));
   const warnFor = (lineId: number | undefined) => (preview?.warnings ?? []).filter((w: Row) => w.productId === lineId);
   const lineCols = [
     { key: "stt", header: "#", width: pixel(40), renderCell: (_: Line, i?: number) => <Text>{i ?? ""}</Text> },
@@ -361,10 +350,9 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const lineArea = (
     <VStack gap={3}>
       <HStack gap={2} vAlign="center">
-        <StackItem size="fill"><TextInput label="Tìm hàng" isLabelHidden containerClassName="gd-find" startIcon={<Icon icon={Search} />} placeholder="Tìm hàng theo tên hoặc mã (F3)" value={q} onChange={setQ} hasClear /></StackItem>
+        <StackItem size="fill"><ProductPicker label="Tìm hàng" isLabelHidden containerClassName="gd-find" placeholder={compact ? "Tìm hàng theo tên, mã…" : "Tìm hàng theo tên, mã hoặc mã vạch (F3)"} clearOnSelect showPrice={false} onChange={(p) => { if (p) void addProduct(p); }} /></StackItem>
         <Button label="Nhập dòng" icon={<Icon icon={Upload} />} variant="secondary" onClick={() => setImporting(true)} data-testid="nhap-dong" />
       </HStack>
-      {sug.length ? <VStack gap={1}>{sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => void addProduct(p)} />)}</VStack> : null}
       {compact ? <VStack gap={3}>{lines.map((l) => (
         <Card key={l.key} padding={3} variant="muted"><VStack gap={2}>
           <HStack vAlign="center"><StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem><IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /></HStack>
@@ -382,7 +370,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const summary = (
     <VStack gap={3} padding={compact ? 0 : 1}>
       <Heading level={3}>Thông tin phiếu</Heading>
-      <Pick label="Nhà cung cấp (F4)" containerClassName="gd-supplier" hasSearch placeholder="Chọn nhà cung cấp" options={supOpts} value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} />
+      <SupplierPicker label="Nhà cung cấp (F4)" containerClassName="gd-supplier" placeholder="Tìm nhà cung cấp" value={supplierId} onChange={(v, s) => { setSupplierId(v); setSupName(s?.name ?? ""); }} />
       {overview?.debt ? <Banner status={overview.debt.overdueAmount > 0 ? "warning" : "info"} title={`Nợ hiện tại ${vnd(overview.debt.balance)}`} description={overview.debt.overdueAmount > 0 ? `Quá hạn ${vnd(overview.debt.overdueAmount)}.` : overview.debt.credit > 0 ? `Dư có NCC ${vnd(overview.debt.credit)} sẽ tự cấn vào hoá đơn này.` : undefined} /> : null}
       <TextInput label="Số hoá đơn NCC" value={supplierRef} onChange={setSupplierRef} description="Để trống = hoá đơn tạm tính" />
       <DateInput label="Ngày hoá đơn NCC" value={invoiceDate as any} onChange={setInvoiceDate} hasClear description="Hạn trả tính từ ngày này" />

@@ -376,17 +376,26 @@ export function randomVoucherCode(len = 10) {
   return Array.from(b, (x) => B32[x & 31]).join("");
 }
 
+const voucherListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  /** phân trang theo id giảm dần: trả các voucher có id < cursor (nextCursor của trang trước) */
+  cursor: z.coerce.number().int().min(0).optional(),
+});
 promotionRoutes.get("/promotions/:id/vouchers", requirePerm("promotions.write"), async (c) => {
   const id = Number(c.req.param("id"));
   const db = c.env.DB;
   await loadPromo(db, id);
-  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 100, 1), 500);
+  const q = voucherListQuery.parse({ limit: c.req.query("limit"), cursor: c.req.query("cursor") || undefined });
   const { results } = await db
-    .prepare(`SELECT id, code, max_uses, per_customer_limit, used_count, customer_id, active FROM vouchers WHERE promotion_id = ? ORDER BY id DESC LIMIT ?`)
-    .bind(id, limit)
+    .prepare(`SELECT id, code, max_uses, per_customer_limit, used_count, customer_id, active FROM vouchers WHERE promotion_id = ? ${q.cursor ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`)
+    .bind(id, ...(q.cursor ? [q.cursor] : []), q.limit + 1)
     .all<any>();
+  const page = results.slice(0, q.limit);
+  const total = q.cursor ? undefined : (await db.prepare(`SELECT COUNT(*) AS n FROM vouchers WHERE promotion_id = ?`).bind(id).first<{ n: number }>())?.n ?? 0;
   return c.json({
-    items: results.map((v) => ({ id: v.id, code: v.code, maxUses: v.max_uses, perCustomerLimit: v.per_customer_limit, usedCount: v.used_count, customerId: v.customer_id, active: !!v.active })),
+    items: page.map((v) => ({ id: v.id, code: v.code, maxUses: v.max_uses, perCustomerLimit: v.per_customer_limit, usedCount: v.used_count, customerId: v.customer_id, active: !!v.active })),
+    nextCursor: results.length > q.limit ? page[page.length - 1].id : null,
+    ...(total !== undefined ? { total } : {}),
   });
 });
 

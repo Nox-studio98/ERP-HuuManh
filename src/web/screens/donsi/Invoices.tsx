@@ -24,6 +24,7 @@ import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, Tien, Trang, useNarrow, vnd, B
 import { ZaloSheet } from "./Zalo";
 import { Modal } from "./OrderDetail";
 import { SkeletonDetail } from "../../components/skeleton";
+import { CustomerPicker } from "../../components/pickers";
 
 type Row = Record<string, unknown> & { id: number };
 const PERIODS: Record<string, () => { from?: string; to?: string }> = {
@@ -106,7 +107,6 @@ export default function Invoices() {
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mo, setMo] = useState<Set<string>>(new Set(sp.get("id") ? [sp.get("id")!] : []));
-  const customers = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const range = PERIODS[period]();
   const list = usePagedList<any>("/invoices", { status: pay === "open" ? "open" : undefined, overdue: pay === "overdue" ? 1 : undefined, customerId: cust, addressId: branch, q, from: range.from, to: range.to, limit: 100 }, [pay, cust, branch, q, period]);
@@ -139,7 +139,7 @@ export default function Invoices() {
     <VStack gap={5}>
       <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "all", label: "Tất cả" }]} /></Nhom>
       <Nhom tieuDe="Thanh toán"><Selector label="Thanh toán" isLabelHidden value={pay} onChange={setPay} options={[{ value: "", label: "Tất cả" }, { value: "open", label: "Còn nợ" }, { value: "overdue", label: "Quá hạn" }]} /></Nhom>
-      <Nhom tieuDe="Khách mẹ"><Selector label="Khách mẹ" isLabelHidden hasSearch value={cust} onChange={(v) => { setCust(v); setBranch(""); }} options={[{ value: "", label: "Tất cả khách" }, ...(customers.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]} /></Nhom>
+      <Nhom tieuDe="Khách mẹ"><CustomerPicker label="Khách mẹ" isLabelHidden placeholder="Tất cả khách" value={cust} onChange={(v) => { setCust(v); setBranch(""); }} /></Nhom>
       {cust && (cd.data as any)?.addresses?.length ? <Nhom tieuDe="Chi nhánh giao"><Selector label="Chi nhánh" isLabelHidden value={branch} onChange={setBranch} options={[{ value: "", label: "Mọi chi nhánh" }, ...(cd.data as any).addresses.map((a: any) => ({ value: String(a.id), label: a.label }))]} /></Nhom> : null}
     </VStack>
   );

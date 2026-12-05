@@ -1,28 +1,29 @@
 import "./d4.css";
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { get, items } from "../../api";
 import { Button, Input, Sheet, useAsync, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { SkeletonRows } from "../../components/skeleton";
+import { PICKER_DEBOUNCE_MS, forgetProducts, searchProducts, useProductsByIds, type ProductLite } from "../../components/pickers";
 import { money } from "../../format";
 import { copyToClipboard } from "../../lib/share-text";
 
-export type Prod = { id: number; sku: string; name: string; groupId?: number | null; baseUnit: string; sellByWeight?: boolean | number; units?: { unit: string; factorMilli: number }[]; availableMilli?: number; price?: number | null; avgCost?: number | null };
+export type Prod = ProductLite;
 
-/** Danh mục sản phẩm + nhóm (tải một lần, dùng chung giữa các màn Đợt 4). */
-let catalogP: Promise<{ products: Prod[]; groups: { id: number; name: string }[] }> | null = null;
-export const reloadCatalog = () => { catalogP = null; };
-export function loadCatalog() {
-  catalogP ??= Promise.all([
-    get("/products", { limit: 200, active: 1 }).then((r) => items<Prod>(r)),
-    get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => []),
-  ]).then(([products, groups]) => ({ products, groups })).catch((e) => { catalogP = null; throw e; });
-  return catalogP;
+/**
+ * Nhóm hàng (tải một lần, dùng chung giữa các màn Đợt 4). Danh mục hàng KHÔNG còn tải "tất cả" ở đây
+ * (máy chủ chỉ trả tối đa 200 dòng/lần): tìm hàng bằng `ProductPicker` (tìm trên máy chủ), lấy tên các hàng đã có bằng `useProductsByIds`.
+ */
+let groupsP: Promise<{ id: number; name: string }[]> | null = null;
+export const reloadCatalog = () => { groupsP = null; forgetProducts(); };
+export function loadGroups() {
+  groupsP ??= get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => { groupsP = null; return []; });
+  return groupsP;
 }
-export function useCatalog(deps: unknown[] = []) {
-  const a = useAsync(() => loadCatalog(), deps);
-  const byId = useMemo(() => new Map((a.data?.products ?? []).map((p) => [p.id, p])), [a.data]);
-  return { products: a.data?.products ?? [], groups: a.data?.groups ?? [], byId, loading: a.loading, reload: () => { reloadCatalog(); a.reload(); } };
+export function useCatalog(productIds: number[] = []) {
+  const a = useAsync(() => loadGroups(), []);
+  const byId = useProductsByIds(productIds);
+  return { groups: a.data ?? [], byId, loading: a.loading, reload: () => { reloadCatalog(); a.reload(); } };
 }
 
 export const bpPct = (bp: number | null | undefined) => (bp == null ? "—" : `${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`);
@@ -45,17 +46,20 @@ export function Tile({ label, value, sub, tone }: { label: string; value: ReactN
   return <div className="kpi"><div className="l">{label}</div><div className="v" style={{ color: c }}>{value}</div>{sub && <div className="small muted">{sub}</div>}</div>;
 }
 
-/** Hộp chọn sản phẩm (tìm theo tên / SKU). */
+/** Hộp chọn sản phẩm (tìm trên máy chủ theo tên / mã / mã vạch, mọi hàng đang bán — không giới hạn 200). */
 export function ProductPicker({ open, onClose, onPick, title = "Chọn sản phẩm", only }: { open: boolean; onClose: () => void; onPick: (p: Prod) => void; title?: string; only?: (p: Prod) => boolean }) {
-  const { products, loading } = useCatalog();
   const [q, setQ] = useState("");
-  const dq = useDebounced(q, 120).trim().toLowerCase();
-  const list = products.filter((p) => (!only || only(p)) && (!dq || p.name.toLowerCase().includes(dq) || p.sku.toLowerCase().includes(dq))).slice(0, 60);
+  const dq = useDebounced(q, PICKER_DEBOUNCE_MS).trim();
+  const res = useAsync(() => (open && dq ? searchProducts(dq, { limit: 30 }) : Promise.resolve([] as Prod[])), [open, dq]);
+  const list = (res.data ?? []).filter((p) => !only || only(p));
+  const typing = q.trim() !== dq;
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       <div className="stack">
-        <Input label="Tìm sản phẩm" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        {loading ? <SkeletonRows rows={4} height={48} label="Đang tìm sản phẩm" /> : list.length === 0 ? <div className="muted">Không có sản phẩm phù hợp.</div> : (
+        <Input label="Tìm sản phẩm" type="search" placeholder="Tên, mã hoặc mã vạch" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        {!dq && !typing ? <div className="muted">Gõ tên, mã hoặc mã vạch để tìm hàng.</div>
+          : typing || res.loading ? <SkeletonRows rows={4} height={48} label="Đang tìm sản phẩm" />
+          : list.length === 0 ? <div className="muted">Không có sản phẩm phù hợp.</div> : (
           <div className="stack" style={{ gap: 6 }}>
             {list.map((p) => (
               <button key={p.id} type="button" className="dt-card" onClick={() => { onPick(p); setQ(""); onClose(); }}>

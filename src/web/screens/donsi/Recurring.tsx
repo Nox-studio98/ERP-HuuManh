@@ -21,6 +21,7 @@ import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Trang, VStack, use
 import { LinesEditor } from "./Lines";
 import RecurringPreview from "./RecurringPreview";
 import { SkeletonRows } from "../../components/skeleton";
+import { CustomerPicker } from "../../components/pickers";
 
 const WD: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 const wdText = (w: number[]) => (w.length === 7 ? "Hằng ngày" : WD.filter(([n]) => w.includes(n)).map(([, l]) => l).join(", "));
@@ -28,7 +29,6 @@ const wdText = (w: number[]) => (w.length === 7 ? "Hằng ngày" : WD.filter(([n
 export default function Recurring() {
   const nho = useNarrow();
   const list = useAsync(() => get("/b2b/recurring").then((r) => items<any>(r)), []);
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [q, setQ] = useState(""), [cust, setCust] = useState(""), [act, setAct] = useState("");
   const all = list.data ?? [];
   const rows = all.filter((r) => (!cust || String(r.customerId) === cust) && (!act || (act === "1") === !!r.active) && (!q.trim() || `${r.customerName} ${r.lines.map((l: any) => l.productName ?? "").join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
@@ -76,7 +76,7 @@ export default function Recurring() {
           </Gate>
         </VStack>
       </Trang>
-      {edit && <RecurForm tpl={edit === "new" ? null : edit} custs={custs.data ?? []} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
+      {edit && <RecurForm tpl={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
       {pre && <RecurringPreview recurringId={pre.id} title={pre.title} onClose={() => setPre(null)} onChanged={() => list.reload()} />}
       {gen && <GenDialog tpl={gen} onClose={() => setGen(null)} onDone={() => { setGen(null); list.reload(); }} />}
     </>
@@ -101,7 +101,7 @@ function GenDialog({ tpl, onClose, onDone }: { tpl: any; onClose: () => void; on
   );
 }
 
-function RecurForm({ tpl, custs, onClose, onSaved }: { tpl: any | null; custs: any[]; onClose: () => void; onSaved: () => void }) {
+function RecurForm({ tpl, onClose, onSaved }: { tpl: any | null; onClose: () => void; onSaved: () => void }) {
   const [cid, setCid] = useState(tpl ? String(tpl.customerId) : "");
   const [cust, setCust] = useState<any>(null);
   const [addr, setAddr] = useState<string>(tpl ? String(tpl.addressId) : "");
@@ -139,7 +139,7 @@ function RecurForm({ tpl, custs, onClose, onSaved }: { tpl: any | null; custs: a
       {boot.loading ? <SkeletonRows rows={6} height={40} /> : (
         <VStack gap={3}>
           <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
-            <Selector label="Khách hàng" hasSearch value={cid} isDisabled={!!tpl} placeholder="Chọn khách" onChange={(v) => { setCid(v); setAddr(""); setLines([]); load(v, false); }} options={custs.map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} />
+            <CustomerPicker label="Khách hàng" value={cid} isDisabled={!!tpl} placeholder="Tìm khách theo tên, mã, SĐT, MST" onChange={(v) => { setCid(v); setAddr(""); setLines([]); void load(v, false); }} />
             {cust ? <Selector label="Địa chỉ giao" value={addrId} onChange={setAddr} options={addrs.map((a: any) => ({ value: String(a.id), label: `${a.label}${a.address ? " — " + a.address : ""}` }))} /> : null}
           </Grid>
           {cust ? (

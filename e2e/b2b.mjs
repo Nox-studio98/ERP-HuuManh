@@ -522,7 +522,7 @@ try {
     await pg.getByTestId("recurring").waitFor();
     await pg.getByRole("button", { name: "Tạo mẫu lặp", exact: true }).first().click();
     const rd = pg.getByRole("dialog", { name: "Mẫu đơn lặp mới" });
-    await rd.getByRole("button", { name: /Chọn khách/ }).click();
+    await rd.getByRole("combobox", { name: "Khách hàng" }).fill(`Khách thuế ${RUN}`);
     await pg.getByRole("option", { name: new RegExp(`Khách thuế ${RUN}`) }).click();
     await rd.getByRole("button", { name: "T2", exact: true }).click();
     await rd.getByLabel("Tìm hàng", { exact: true }).fill("TAO-ENVY");

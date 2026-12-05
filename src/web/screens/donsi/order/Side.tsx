@@ -9,21 +9,20 @@ import { fmtDay } from "../../../format";
 import { navigate } from "../../../router";
 import { n3 } from "./LinesGrid";
 import type { Tab } from "./model";
+import { CustomerPicker, type CustomerLite } from "../../../components/pickers";
 
 const vnd0 = n3;
 
 /** Thẻ khách mẹ + chi nhánh giao + ngày + khung giờ + bảng giá (chỉ đọc) + ghi chú in của chi nhánh. */
 export function DeliveryCard(p: {
-  t: Tab; custs: any[]; addrs: any[]; wins: string[]; priceList: string | null; busyEdit: boolean;
-  onSet: (x: Partial<Tab>) => void; compact?: boolean;
+  t: Tab; cust: any | null; addrs: any[]; wins: string[]; priceList: string | null; busyEdit: boolean;
+  onSet: (x: Partial<Tab>) => void; onPickCustomer?: (c: CustomerLite | null) => void; compact?: boolean;
 }) {
-  const { t, custs, addrs, wins, priceList } = p;
-  const cust = custs.find((c) => String(c.id) === t.customerId);
+  const { t, cust, addrs, wins, priceList } = p;
   const addr = addrs.find((a) => String(a.id) === t.addressId);
   return (
     <section className="ds-card ds-deliv" aria-label="Khách và giao hàng">
-      <Selector label="Khách mẹ" hasSearch value={t.customerId} onChange={(v) => p.onSet({ customerId: v, addressId: "" })} placeholder="Chọn khách" isDisabled={p.busyEdit}
-        options={custs.map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} width="100%" />
+      <CustomerPicker label="Khách mẹ" value={t.customerId} onChange={(v, c) => { p.onPickCustomer?.(c); p.onSet({ customerId: v, addressId: "" }); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" isDisabled={p.busyEdit} />
       {cust ? <span className="ds-chip"><b>{cust.name}</b><span>{cust.code} · khách mẹ</span></span> : null}
       <div className="ds-form2">
         <Selector label="Chi nhánh giao" value={t.addressId} onChange={(v) => p.onSet({ addressId: v })} options={addrs.map((a: any) => ({ value: String(a.id), label: a.label }))} placeholder="Chọn chi nhánh" width="100%" />

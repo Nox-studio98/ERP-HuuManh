@@ -6,6 +6,7 @@ import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { useCan } from "../../store";
 import { useCatalog } from "../d4/shared";
+import { ProductPicker } from "../../components/pickers";
 import { MonthSelect, periodLabel, thisPeriod } from "./kit";
 import { SkeletonPage } from "../../components/skeleton";
 
@@ -92,7 +93,7 @@ function RuleSheet({ rule, onClose, onSaved }: { rule: any | null; onClose: () =
         <Input label="Tên quy tắc" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Ví dụ: Hoa hồng trái cây nhập khẩu" maxLength={120} />
         <Select label="Áp dụng cho" value={f.scope} onChange={(e) => set("scope", e.target.value)}>{Object.entries(SCOPE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
         {f.scope === "group" && <Select label="Nhóm hàng" value={f.groupId} onChange={(e) => set("groupId", e.target.value)}><option value="">Chọn nhóm hàng</option>{cat.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Select>}
-        {f.scope === "product" && <Select label="Mặt hàng" value={f.productId} onChange={(e) => set("productId", e.target.value)}><option value="">Chọn mặt hàng</option>{cat.products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}</Select>}
+        {f.scope === "product" && <ProductPicker label="Mặt hàng" placeholder="Tìm mặt hàng theo tên, mã" activeOnly={false} showPrice={false} value={Number(f.productId) || null} onChange={(p) => set("productId", p ? String(p.id) : "")} />}
         <Select label="Nhân viên" value={f.employeeId} onChange={(e) => set("employeeId", e.target.value)}><option value="">Mọi nhân viên</option>{(emps.data ?? []).map((e: any) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
         <Input label="Tỉ lệ hoa hồng (% trên doanh thu thuần)" type="number" inputMode="decimal" min={0} max={100} step={0.1} value={f.rate} onChange={(e) => set("rate", e.target.value)} hint="Ví dụ 2 = 2%. Đặt 0 để loại mặt hàng này khỏi hoa hồng." />
         <div className="two-col"><Input label="Hiệu lực từ ngày" type="date" value={f.from} onChange={(e) => set("from", e.target.value)} /><Input label="Đến ngày" type="date" value={f.to} onChange={(e) => set("to", e.target.value)} /></div>

@@ -21,6 +21,7 @@ import type { ProductLite } from "../kit";
 import { ProductPickDialog } from "./AxParts";
 import { QuickProduct, type NewProduct } from "./QuickProduct";
 import { SkeletonRows } from "../../../components/skeleton";
+import { CustomerPicker } from "../../../components/pickers";
 
 type Sub = "unmatched" | "dictionary" | "customer";
 
@@ -178,7 +179,6 @@ function Dictionary({ canEdit, onChanged, version }: { canEdit: boolean; onChang
 
 function CustomerAliases({ canEdit, onChanged }: { canEdit: boolean; onChanged: () => void }) {
   const nho = useNarrow();
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [cust, setCust] = useState("");
   const list = useAsync(() => get("/bulk-import/customer-aliases", cust ? { customerId: cust } : undefined, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), [cust]);
   const act = async (fn: () => Promise<unknown>, okMsg: string) => {
@@ -195,7 +195,7 @@ function CustomerAliases({ canEdit, onChanged }: { canEdit: boolean; onChanged: 
     <VStack gap={2}>
       <HStack justify="between" align="center" wrap="wrap" gap={2}>
         <Heading level={5}>Tên riêng theo khách</Heading>
-        <Selector label="Khách" isLabelHidden hasSearch value={cust} onChange={setCust} width={260} options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: c.name }))]} />
+        <CustomerPicker label="Khách" isLabelHidden placeholder="Tất cả khách" width={260} value={cust} onChange={(v) => setCust(v)} />
       </HStack>
       <Gate loading={list.loading && !list.data} empty={!rows.length} emptyTitle="Chưa có tên riêng nào" emptyHint="Khi nhân viên chọn sản phẩm cho tên lạ lúc nhập đơn (bật “Nhớ cho khách này”), tên đó hiện ở đây.">
         {nho ? (

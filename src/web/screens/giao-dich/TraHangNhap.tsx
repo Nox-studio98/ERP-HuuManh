@@ -21,6 +21,7 @@ import { navigate, useSearch } from "../../router";
 import { useCan } from "../../store";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
+import { SupplierPicker } from "../../components/pickers";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -123,7 +124,6 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
   const [kind, setKind] = useState(receiptId ? "receipt" : "receipt");
   const [recId, setRecId] = useState<string>(receiptId ? String(receiptId) : "");
   const [supplierId, setSupplierId] = useState("");
-  const [sups, setSups] = useState<Row[]>([]);
   const [recs, setRecs] = useState<Row[]>([]);
   const [lots, setLots] = useState<Row[]>([]);
   const [qty, setQty] = useState<Record<number, number>>({});
@@ -136,7 +136,6 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    get("/suppliers", { limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {});
     get("/purchase-funds", undefined, { silent: true }).then((r) => setFunds(items<Row>(r))).catch(() => {});
   }, []);
   useEffect(() => {
@@ -171,7 +170,7 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
     <FormDialog onClose={() => onClose(false)} width={720} title="Phiếu trả hàng NCC" subtitle="Chọn lô và số lượng trả" actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Tạo phiếu trả" variant="primary" isLoading={busy} isDisabled={!ready} onClick={() => void submit()} /></>}>
         {err ? <Banner status="error" title="Chưa tạo được phiếu" description={err} /> : null}
         <TabList value={kind} onChange={(v) => { setKind(v); setRecId(""); }} size="sm"><Tab value="receipt" label="Theo phiếu nhập" /><Tab value="quick" label="Trả nhanh (không theo phiếu)" /></TabList>
-        <Pick label="Nhà cung cấp" hasSearch value={supplierId || null} onChange={(v) => { setSupplierId(v ?? ""); setRecId(""); }} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+        <SupplierPicker label="Nhà cung cấp" activeOnly={false} placeholder="Tìm nhà cung cấp" value={supplierId} onChange={(v) => { setSupplierId(v); setRecId(""); }} />
         {kind === "receipt" ? <Pick label="Phiếu nhập" hasSearch value={recId || null} onChange={(v) => setRecId(v ?? "")}
           options={[...(receiptId && !recs.some((x) => x.id === receiptId) ? [{ value: String(receiptId), label: `Phiếu #${receiptId}` }] : []), ...recs.map((x) => ({ value: String(x.id), label: `${x.code} · ${x.supplierRef ?? "tạm tính"}` }))]} /> : null}
         {lots.length ? (
