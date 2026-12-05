@@ -29,6 +29,7 @@ import { AttachmentsPanel, BulkCountDialog, useWasteThresholds } from "./Invento
 import { LineAdder, REASONS } from "./InvLine";
 import { docDot } from "./InvDocs";
 import CountImportSheet from "../CountImport";
+import { SupplierPicker } from "../../components/pickers";
 
 const pname = (x: any) => x.productName ?? x.name ?? `#${x.productId}`;
 const WIDTH: Record<string, number> = { count: 980, receipt: 900, transfer: 900, waste: 800, internal_use: 760 };
@@ -128,10 +129,9 @@ function ReturnDialog({ doc, onClose, onDone }: { doc: any; onClose: () => void;
 
 /** Phiếu mới: chọn vị trí kho, nhà cung cấp, lý do... trước khi tạo bản nháp. */
 function useCreate(type: string, onCreated: (id: number) => void) {
-  const [locs, setLocs] = useState<any[]>([]), [sups, setSups] = useState<any[]>([]);
+  const [locs, setLocs] = useState<any[]>([]);
   useEffect(() => {
     get("/locations", undefined, { silent: true }).then((r) => setLocs(items<any>(r))).catch(() => {});
-    if (type === "receipt") get("/suppliers", undefined, { silent: true }).then((r) => setSups(items<any>(r))).catch(() => {});
   }, [type]);
   const [loc, setLoc] = useState<string | null>(null), [toLoc, setToLoc] = useState<string | null>(null), [sup, setSup] = useState<string | null>(null);
   const [lock, setLock] = useState(false), [ref, setRef] = useState(""), [note, setNote] = useState(""), [purpose, setPurpose] = useState(""), [busy, setBusy] = useState(false);
@@ -151,7 +151,7 @@ function useCreate(type: string, onCreated: (id: number) => void) {
       <Grid columns={{ minWidth: 240 }} gap={3}>
         <Selector label={type === "transfer" ? "Kho đi" : "Vị trí kho"} value={locationId} onChange={(v: string | null) => v && setLoc(v)} options={locOpts} />
         {type === "transfer" ? <Selector label="Kho nhận" placeholder="Chọn vị trí đích" hasClear value={toLoc} onChange={setToLoc} options={locOpts.filter((o) => o.value !== locationId)} /> : null}
-        {type === "receipt" ? <Selector label="Nhà cung cấp" placeholder="Chọn nhà cung cấp" hasClear hasSearch value={sup} onChange={setSup} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} /> : null}
+        {type === "receipt" ? <SupplierPicker label="Nhà cung cấp" placeholder="Tìm nhà cung cấp" value={sup ?? ""} onChange={(v) => setSup(v)} /> : null}
         {type === "receipt" ? <TextInput label="Số chứng từ NCC" value={ref} onChange={setRef} /> : null}
       </Grid>
       {type === "count" ? <Switch label="Khoá lô trong lúc kiểm kê (không bán / xuất)" value={lock} onChange={setLock} /> : null}

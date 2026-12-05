@@ -22,12 +22,12 @@ import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { loadCatalog, type Prod } from "./catalog";
 import NhanHangPo from "./NhanHangPo";
 import { MessageSheet } from "../../components/MessageSheet";
 import { poMessage } from "../../lib/message-templates";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
+import { ProductPicker, SupplierPicker, productsByIds, type ProductLite } from "../../components/pickers";
 
 type Row = Record<string, any>;
 export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" | "neutral" | "info"]> = {
@@ -119,17 +119,18 @@ type FLine = { key: string; productId: number; name: string; baseUnit: string; u
 export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: { supplierId: number; lines: FLine[] }; onClose: () => void; onSaved: (id: number) => void }) {
   const costVisible = useCan()("prices.view_cost");
   const [supplierId, setSupplierId] = useState<string>(po ? String(po.supplierId) : preset ? String(preset.supplierId) : "");
-  const [sups, setSups] = useState<Row[]>([]);
-  const [catalog, setCatalog] = useState<Prod[]>([]);
-  const [q, setQ] = useState("");
   const [date, setDate] = useState<string | undefined>(po?.expectedDate ?? undefined);
   const [note, setNote] = useState<string>(po?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<FLine[]>(() => po ? po.lines.map((l: Row) => ({ key: String(l.id), productId: l.productId, name: l.productName, baseUnit: l.baseUnit, units: [], unit: l.orderUnit, qty: l.orderQty, unitCost: l.unitCost })) : preset?.lines ?? []);
-  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); loadCatalog().then((c) => setCatalog(c.products)).catch(() => {}); }, []);
-  const sug = q.trim() ? catalog.filter((p) => (p.name + " " + p.sku).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
+  // PO đang sửa: lấy đơn vị phụ (thùng, hộp…) của các dòng đã có theo id (≤ 100 id/lệnh), không tải cả danh mục
+  useEffect(() => {
+    const miss = lines.filter((l) => !l.units.length).map((l) => l.productId);
+    if (!miss.length) return;
+    productsByIds(miss).then((m) => setLines((x) => x.map((l) => (l.units.length || !m.get(l.productId) ? l : { ...l, units: m.get(l.productId)!.units ?? [] })))).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: string, patch: Partial<FLine>) => setLines((x) => x.map((l) => (l.key === k ? { ...l, ...patch } : l)));
-  const add = (p: Prod) => { setQ(""); if (lines.some((l) => l.productId === p.id)) return toast("Mặt hàng đã có trong PO", "error"); setLines((x) => [...x, { key: `n${p.id}`, productId: p.id, name: p.name, baseUnit: p.baseUnit, units: p.units ?? [], unit: p.baseUnit, qty: 1, unitCost: null }]); };
+  const add = (p: ProductLite) => { if (lines.some((l) => l.productId === p.id)) return toast("Mặt hàng đã có trong PO", "error"); setLines((x) => [...x, { key: `n${p.id}`, productId: p.id, name: p.name, baseUnit: p.baseUnit, units: p.units ?? [], unit: p.baseUnit, qty: 1, unitCost: null }]); };
   const total = useMemo(() => lines.reduce((s, l) => { const f = l.unit === l.baseUnit ? 1000 : l.units.find((u) => u.unit === l.unit)?.factorMilli ?? 1000; return s + (l.unitCost == null ? 0 : Math.round((Math.round(l.qty * f) * l.unitCost) / 1000)); }, 0), [lines]);
   const save = async () => {
     setBusy(true);
@@ -141,10 +142,9 @@ export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: 
   };
   return (
     <FormDialog onClose={() => onClose()} width={720} title={po ? `Sửa ${po.code}` : "Tạo đơn đặt NCC"} actions={<><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label={po ? "Lưu" : "Tạo PO nháp"} variant="primary" isLoading={busy} isDisabled={(!po && !supplierId) || !lines.length || lines.some((l) => !(l.qty > 0))} onClick={() => void save()} /></>}>
-        {po ? <Text weight="semibold">{po.supplierName}</Text> : <Pick label="Nhà cung cấp" hasSearch value={supplierId} onChange={setSupplierId} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} placeholder="Chọn nhà cung cấp" />}
+        {po ? <Text weight="semibold">{po.supplierName}</Text> : <SupplierPicker label="Nhà cung cấp" placeholder="Tìm nhà cung cấp" value={supplierId} onChange={(v) => setSupplierId(v)} />}
         <DateInput label="Ngày giao dự kiến" value={date as any} onChange={setDate} hasClear />
-        <TextInput label="Thêm mặt hàng" placeholder="Gõ tên hoặc mã hàng" value={q} onChange={setQ} hasClear />
-        {sug.length ? <VStack gap={1}>{sug.map((p) => <Button key={p.id} variant="ghost" size="sm" label={`${p.name} · ${p.sku}`} onClick={() => add(p)} />)}</VStack> : null}
+        <ProductPicker label="Thêm mặt hàng" placeholder="Gõ tên, mã hoặc quét mã vạch" clearOnSelect showPrice={false} onChange={(p) => p && add(p)} />
         {lines.map((l) => (
           <HStack key={l.key} gap={2} vAlign="end" wrap="wrap">
             <StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem>

@@ -73,7 +73,7 @@ try {
   await page.getByTestId("recurring").waitFor();
   await page.getByRole("button", { name: "Tạo mẫu lặp", exact: true }).first().click();
   const d2 = page.getByRole("dialog", { name: "Mẫu đơn lặp mới" });
-  await d2.getByRole("button", { name: /Chọn khách/ }).click();
+  await d2.getByRole("combobox", { name: "Khách hàng" }).fill(cName);
   await page.getByRole("option", { name: new RegExp(cName) }).click();
   await d2.getByRole("button", { name: "T2", exact: true }).click();
   await d2.getByRole("button", { name: "T5", exact: true }).click();

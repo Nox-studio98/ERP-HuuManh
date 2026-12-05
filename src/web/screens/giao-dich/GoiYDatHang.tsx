@@ -19,9 +19,9 @@ import { ApiError, get, items, post, put } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { loadCatalog, type Prod } from "./catalog";
 import { FormDialog, LoadingBody, Note, Pick, useCompact, vnd } from "./kit";
 import { SkeletonRows } from "../../components/skeleton";
+import { ProductPicker, SupplierPicker, type ProductLite } from "../../components/pickers";
 
 type Sug = {
   productId: number; name: string; baseUnit: string; onHandMilli: number; reservedMilli: number; expiringMilli: number; incomingMilli: number; shortageMilli: number;
@@ -45,8 +45,6 @@ export default function GoiYDatHang() {
   const [made, setMade] = useState<{ codes: string[]; total: number } | null>(null);
   const [psOpen, setPsOpen] = useState(false);
   const [rev, setRev] = useState(0);
-  const [sups, setSups] = useState<Row[]>([]);
-  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   useEffect(() => {
     setRows(null); setErr(false);
     get("/purchasing/suggestions", { supplierId: cfg.supplierId, onlyNeeded: cfg.method === "system" && cfg.needOnly ? 1 : "" }).then((r) => setRows(items<Sug>(r))).catch(() => setErr(true));
@@ -115,7 +113,7 @@ export default function GoiYDatHang() {
 
   const filters = (
     <VStack gap={5}>
-      <Pick label="Nhà cung cấp" hasSearch value={cfg.supplierId} onChange={(v) => apply({ ...cfg, supplierId: v })} placeholder={`Tất cả (${sups.length})`} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+      <SupplierPicker label="Nhà cung cấp" value={cfg.supplierId} onChange={(v) => apply({ ...cfg, supplierId: v })} placeholder="Tất cả nhà cung cấp" />
       <RadioList label="Cách tính số lượng" value={cfg.method} onChange={(v) => apply({ ...cfg, method: v })}>
         <RadioListItem value="system" label="Theo hệ thống" description="Bán × (giao + dự trữ) − tồn − hàng chờ về" />
         <RadioListItem value="days" label="Đủ N ngày bán" />
@@ -217,11 +215,9 @@ export default function GoiYDatHang() {
 
 function ConfigDialog({ cfg, onClose, onApply }: { cfg: Cfg; onClose: () => void; onApply: (c: Cfg) => void }) {
   const [c, setC] = useState(cfg);
-  const [sups, setSups] = useState<Row[]>([]);
-  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   return (
     <FormDialog onClose={() => onClose()} width={520} title="Thiết lập đề xuất" subtitle="Chọn nhà cung cấp, điều kiện tồn và cách tính số lượng" actions={<><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Áp dụng" variant="primary" onClick={() => onApply(c)} /></>}>
-        <Pick label="Nhà cung cấp" hasSearch value={c.supplierId} onChange={(v) => setC({ ...c, supplierId: v })} placeholder="Tất cả nhà cung cấp" options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+        <SupplierPicker label="Nhà cung cấp" value={c.supplierId} onChange={(v) => setC({ ...c, supplierId: v })} placeholder="Tất cả nhà cung cấp" />
         <RadioList label="Điều kiện tồn" value={c.stockCond} onChange={(v) => setC({ ...c, stockCond: v })}>
           <RadioListItem value="all" label="Tất cả mặt hàng của NCC" />
           <RadioListItem value="low" label="Sắp hết trước khi hàng về" description="Số ngày còn đủ nhỏ hơn thời gian giao" />
@@ -241,31 +237,28 @@ type Row = Record<string, any>;
 type PS = { supplierId: string; leadTimeDays: number; orderUnit: string; minOrder: number; preferred: boolean };
 function ProductSuppliers({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const can = useCan();
-  const [catalog, setCatalog] = useState<Prod[]>([]);
-  const [sups, setSups] = useState<Row[]>([]);
-  const [pid, setPid] = useState("");
+  const [p, setP] = useState<ProductLite | null>(null);
+  const pid = p ? String(p.id) : "";
   const [rows, setRows] = useState<PS[] | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { loadCatalog().then((c) => setCatalog(c.products)).catch(() => {}); get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   useEffect(() => {
     setRows(null);
     if (!pid) return;
     get("/product-suppliers", { productId: pid }).then((r) => setRows(items<Row>(r).map((x) => ({ supplierId: String(x.supplierId), leadTimeDays: x.leadTimeDays, orderUnit: x.orderUnit ?? "", minOrder: x.minOrderMilli / 1000, preferred: !!x.preferred })))).catch(() => setRows([]));
   }, [pid]);
   const set = (i: number, patch: Partial<PS>) => setRows((x) => x!.map((r, j) => (j === i ? { ...r, ...patch } : patch.preferred ? { ...r, preferred: false } : r)));
-  const p = catalog.find((x) => String(x.id) === pid);
   const save = async () => {
     setBusy(true);
     try { await put(`/product-suppliers?productId=${pid}`, { items: rows!.map((r) => ({ supplierId: Number(r.supplierId), leadTimeDays: r.leadTimeDays, orderUnit: r.orderUnit || null, minOrderMilli: Math.round(r.minOrder * 1000), preferred: r.preferred })) }); toast("Đã lưu nhà cung cấp theo sản phẩm", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <FormDialog onClose={() => onClose()} width={640} title="Nhà cung cấp theo sản phẩm" actions={<><Button label="Đóng" variant="secondary" onClick={onClose} />{can("products.write") ? <Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!rows} onClick={() => void save()} /> : null}</>}>
-        <Pick label="Sản phẩm" hasSearch value={pid} onChange={setPid} placeholder="Chọn sản phẩm" options={catalog.map((x) => ({ value: String(x.id), label: x.name }))} />
+    <FormDialog onClose={() => onClose()} width={640} title="Nhà cung cấp theo sản phẩm" actions={<><Button label="Đóng" variant="secondary" onClick={onClose} />{can("products.write") ? <Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!rows || rows.some((r) => !r.supplierId)} onClick={() => void save()} /> : null}</>}>
+        <ProductPicker label="Sản phẩm" placeholder="Tìm sản phẩm theo tên, mã" showPrice={false} value={p?.id ?? null} selected={p} onChange={setP} />
         {rows ? (
           <VStack gap={3}>
             {rows.map((r, i) => (
               <Card key={i} padding={3} variant="muted"><VStack gap={2}>
-                <Pick label="Nhà cung cấp" value={r.supplierId} onChange={(v) => set(i, { supplierId: v })} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+                <SupplierPicker label="Nhà cung cấp" placeholder="Tìm nhà cung cấp" hasClear={false} value={r.supplierId} onChange={(v) => set(i, { supplierId: v })} />
                 <HStack gap={2} wrap="wrap">
                   <NumberInput label="Ngày giao" size="sm" isIntegerOnly min={0} max={60} value={r.leadTimeDays} onChange={(v) => set(i, { leadTimeDays: v })} />
                   <Pick label="Đơn vị đặt" size="sm" value={r.orderUnit} onChange={(v) => set(i, { orderUnit: v })} placeholder={p?.baseUnit ?? "kg"} options={[p?.baseUnit ?? "kg", ...(p?.units ?? []).map((u) => u.unit).filter((u) => u !== p?.baseUnit)].map((u) => ({ value: u, label: u }))} />
@@ -273,7 +266,7 @@ function ProductSuppliers({ onClose, onSaved }: { onClose: () => void; onSaved: 
                 </HStack>
                 <HStack gap={2} vAlign="center"><StackItem size="fill"><CheckboxInput label="NCC ưu tiên" value={r.preferred} onChange={(v) => set(i, { preferred: v })} /></StackItem><Button label="Bỏ" icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setRows((x) => x!.filter((_, j) => j !== i))} /></HStack>
               </VStack></Card>))}
-            {can("products.write") ? <Button label="Thêm nhà cung cấp" icon={<Icon icon={Plus} />} variant="secondary" onClick={() => setRows([...rows, { supplierId: String(sups.find((s) => !rows.some((r) => r.supplierId === String(s.id)))?.id ?? sups[0]?.id ?? ""), leadTimeDays: 1, orderUnit: "", minOrder: 0, preferred: rows.length === 0 }])} /> : <Note>Cần quyền sửa hàng hoá để đổi nhà cung cấp.</Note>}
+            {can("products.write") ? <Button label="Thêm nhà cung cấp" icon={<Icon icon={Plus} />} variant="secondary" onClick={() => setRows([...rows, { supplierId: "", leadTimeDays: 1, orderUnit: "", minOrder: 0, preferred: rows.length === 0 }])} /> : <Note>Cần quyền sửa hàng hoá để đổi nhà cung cấp.</Note>}
           </VStack>
         ) : pid ? <SkeletonRows rows={2} height={56} /> : null}
     </FormDialog>

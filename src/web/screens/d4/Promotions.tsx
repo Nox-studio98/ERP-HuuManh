@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput } from "../../components/list";
+import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, usePagedList } from "../../components/list";
 import { ApiError, get, items, post, put } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync, when } from "../../components/ui";
 import { toast } from "../../components/toast";
@@ -90,7 +90,7 @@ function PromoList({ canWrite }: { canWrite: boolean }) {
 }
 
 function PromoView({ p, canWrite, onClose, onChanged }: { p: any; canWrite: boolean; onClose: () => void; onChanged: () => void }) {
-  const cat = useCatalog();
+  const cat = useCatalog((p.items ?? []).map((i: Item) => i.productId).filter(Boolean));
   const [busy, setBusy] = useState(false);
   const end = async () => { setBusy(true); try { await post(`/promotions/${p.id}/end`); toast("Đã kết thúc khuyến mãi", "ok"); onChanged(); } catch {} finally { setBusy(false); } };
   return (
@@ -119,7 +119,7 @@ const itemLabel = (i: Item, cat: ReturnType<typeof useCatalog>) =>
 
 function PromoForm({ init, onClose, onSaved }: { init: Form; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState<Form>(init);
-  const cat = useCatalog();
+  const cat = useCatalog(f.items.map((i) => i.productId ?? 0).filter(Boolean));
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -197,11 +197,41 @@ function PromoForm({ init, onClose, onSaved }: { init: Form; onClose: () => void
 }
 
 // ---------------------------------------------------------------- voucher
+/** Danh sách voucher phân trang thật (100 mã/lần, "Tải thêm"); xuất CSV đọc hết mọi trang. */
+function VoucherList({ pid, code }: { pid: string; code: string }) {
+  const vs = usePagedList<any>(`/promotions/${pid}/vouchers`, { limit: 100 }, [pid]);
+  const [exporting, setExporting] = useState(false);
+  const total: number = vs.extra?.total ?? vs.rows.length;
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const all: any[] = [];
+      let cursor: string | number | undefined;
+      do { const r: any = await get(`/promotions/${pid}/vouchers`, { limit: 500, cursor }); all.push(...items<any>(r)); cursor = r.nextCursor ?? undefined; } while (cursor);
+      downloadCsv(`voucher-${code}-dung.csv`, [["Mã", "Đã dùng", "Tối đa", "Lượt/khách", "Trạng thái"], ...all.map((v) => [v.code, v.usedCount, v.maxUses ?? "không giới hạn", v.perCustomerLimit, v.active ? "hoạt động" : "khoá"])]);
+    } catch {} finally { setExporting(false); }
+  };
+  return (
+    <Card title={`Danh sách voucher (${total.toLocaleString("vi-VN")})`} actions={total > 0 && <Button size="sm" variant="ghost" loading={exporting} onClick={exportAll}>Xuất CSV</Button>}>
+      {vs.loading ? <SkeletonRows rows={4} height={40} /> : vs.rows.length === 0 ? <div className="muted">Chưa có voucher.</div> : (
+        <div>{vs.rows.map((v) => (
+          <div className="li" key={v.id}>
+            <div className="t"><b style={{ fontFamily: "ui-monospace, monospace" }}>{v.code}</b><span className="small muted">Đã dùng {v.usedCount}/{v.maxUses ?? "∞"}{v.customerId ? " · voucher cá nhân" : ""}</span></div>
+            {v.maxUses != null && v.usedCount >= v.maxUses ? <Badge tone="warn">Hết lượt</Badge> : v.active ? <Badge tone="ok">Dùng được</Badge> : <Badge tone="danger">Khoá</Badge>}
+            <Button size="sm" variant="ghost" aria-label={`Sao chép ${v.code}`} onClick={() => copyText(v.code)}>Chép</Button>
+          </div>))}
+          {vs.hasMore ? <div className="row" style={{ justifyContent: "center", marginTop: 8 }}><Button size="sm" variant="soft" loading={vs.loadingMore} onClick={() => void vs.loadMore()}>Tải thêm ({vs.rows.length.toLocaleString("vi-VN")}/{total.toLocaleString("vi-VN")})</Button></div> : null}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function Vouchers({ canWrite }: { canWrite: boolean }) {
   const promos = useAsync(() => get("/promotions").then((r) => items<any>(r).filter((p) => !["ended", "cancelled"].includes(p.status))), []);
   const [pid, setPid] = useState("");
   useEffect(() => { if (!pid && promos.data?.length) setPid(String((promos.data.find((p) => p.requiresVoucher) ?? promos.data[0]).id)); }, [promos.data]); // eslint-disable-line
-  const vs = useAsync(() => (pid ? get(`/promotions/${pid}/vouchers`, { limit: 500 }).then((r) => items<any>(r)) : Promise.resolve([])), [pid]);
+  const [rev, setRev] = useState(0);
   const [gen, setGen] = useState({ count: 5, prefix: "", maxUses: 1, perCustomerLimit: 1, unlimited: false });
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
@@ -209,10 +239,9 @@ function Vouchers({ canWrite }: { canWrite: boolean }) {
     setBusy(true);
     try {
       const r = await post(`/promotions/${pid}/vouchers`, { count: gen.count, prefix: gen.prefix.trim().toUpperCase(), ...(gen.unlimited ? {} : { maxUses: gen.maxUses }), perCustomerLimit: gen.perCustomerLimit });
-      setFresh(r.codes); toast(`Đã tạo ${r.count} voucher`, "ok"); vs.reload();
+      setFresh(r.codes); toast(`Đã tạo ${r.count} voucher`, "ok"); setRev((x) => x + 1);
     } catch {} finally { setBusy(false); }
   };
-  const list = vs.data ?? [];
   const sel = promos.data?.find((p) => String(p.id) === pid);
   return (
     <div className="stack">
@@ -237,16 +266,7 @@ function Vouchers({ canWrite }: { canWrite: boolean }) {
               )}
             </Card>
           )}
-          <Card title={`Danh sách voucher (${list.length})`} actions={list.length > 0 && <Button size="sm" variant="ghost" onClick={() => downloadCsv(`voucher-${sel?.code ?? pid}-dung.csv`, [["Mã", "Đã dùng", "Tối đa", "Lượt/khách", "Trạng thái"], ...list.map((v) => [v.code, v.usedCount, v.maxUses ?? "không giới hạn", v.perCustomerLimit, v.active ? "hoạt động" : "khoá"])])}>Xuất CSV</Button>}>
-            {vs.loading ? <SkeletonRows rows={4} height={40} /> : list.length === 0 ? <div className="muted">Chưa có voucher.</div> : (
-              <div>{list.map((v) => (
-                <div className="li" key={v.id}>
-                  <div className="t"><b style={{ fontFamily: "ui-monospace, monospace" }}>{v.code}</b><span className="small muted">Đã dùng {v.usedCount}/{v.maxUses ?? "∞"}{v.customerId ? " · voucher cá nhân" : ""}</span></div>
-                  {v.maxUses != null && v.usedCount >= v.maxUses ? <Badge tone="warn">Hết lượt</Badge> : v.active ? <Badge tone="ok">Dùng được</Badge> : <Badge tone="danger">Khoá</Badge>}
-                  <Button size="sm" variant="ghost" aria-label={`Sao chép ${v.code}`} onClick={() => copyText(v.code)}>Chép</Button>
-                </div>))}</div>
-            )}
-          </Card>
+          {pid ? <VoucherList key={`${pid}-${rev}`} pid={pid} code={sel?.code ?? pid} /> : null}
         </>
       )}
     </div>

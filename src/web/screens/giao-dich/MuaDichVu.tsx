@@ -20,6 +20,7 @@ import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
+import { SupplierPicker } from "../../components/pickers";
 
 type Row = Record<string, any>;
 const state = (r: Row) => (r.status === "cancelled" ? "cancelled" : r.outstanding <= 0 ? "paid" : r.dueDate && r.dueDate < new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) ? "overdue" : "owing");
@@ -116,7 +117,6 @@ export default function MuaDichVu() {
 
 function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => void }) {
   const [cats, setCats] = useState<Row[]>([]);
-  const [sups, setSups] = useState<Row[]>([]);
   const [funds, setFunds] = useState<Row[]>([]);
   const [categoryId, setCategoryId] = useState(init.categoryId ? String(init.categoryId) : "");
   const [supplierId, setSupplierId] = useState(init.supplierId && init.supplierId !== 940 ? String(init.supplierId) : "");
@@ -133,7 +133,6 @@ function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => 
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     get("/cash-categories", undefined, { silent: true }).then((r) => setCats(items<Row>(r).filter((c) => c.direction === "out" && c.pnlLine !== "transfer"))).catch(() => {});
-    get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {});
     get("/purchase-funds", undefined, { silent: true }).then((r) => { const l = items<Row>(r); setFunds(l); setFund(String(l[0]?.id ?? "")); }).catch(() => {});
   }, []);
   const total = subtotal + vat;
@@ -151,7 +150,7 @@ function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => 
         }} /></>}>
         {err ? <Banner status="error" title="Chưa lưu được phiếu" description={err} /> : null}
         <Pick label="Loại chi (bắt buộc)" value={categoryId || null} onChange={(v) => setCategoryId(v ?? "")} options={cats.map((c) => ({ value: String(c.id), label: c.name }))} />
-        <Pick label="Đối tượng (để trống = Dịch vụ khác)" hasSearch hasClear value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />
+        <SupplierPicker label="Đối tượng (để trống = Dịch vụ khác)" placeholder="Tìm nhà cung cấp" value={supplierId} onChange={(v) => setSupplierId(v)} />
         <HStack gap={2} wrap="wrap"><TextInput label="Số hoá đơn đầu vào" value={ref} onChange={setRef} /><DateInput label="Ngày hoá đơn" value={invDate as any} onChange={setInvDate} hasClear /></HStack>
         <DateInput label="Ngày phát sinh" value={svcDate as any} onChange={setSvcDate} hasClear description="Để trống = hôm nay" />
         <HStack gap={2} wrap="wrap">

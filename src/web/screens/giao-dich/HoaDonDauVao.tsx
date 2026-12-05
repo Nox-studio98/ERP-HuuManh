@@ -17,9 +17,9 @@ import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { loadCatalog, type Prod } from "../d4/shared";
 import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
+import { ProductPicker, SupplierPicker, productsByIds } from "../../components/pickers";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -27,10 +27,10 @@ const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "
 function InvoiceDetail({ r, reload }: { r: Row; reload: () => void }) {
   const can = useCan();
   const [d, setD] = useState<any>(null);
-  const [cat, setCat] = useState<Prod[]>([]);
   const [busy, setBusy] = useState(false);
-  const load = () => get(`/purchase-invoices/${r.id}`).then(setD).catch(() => {});
-  useEffect(() => { void load(); loadCatalog().then((c) => setCat(c.products)).catch(() => {}); }, [r.id]); // eslint-disable-line
+  // nạp sẵn tên hàng của mọi dòng đã khớp trong một lệnh (ô chọn từng dòng lấy từ đệm)
+  const load = () => get(`/purchase-invoices/${r.id}`).then(async (x) => { await productsByIds((x.lines ?? []).map((l: Row) => l.productId).filter(Boolean)); setD(x); }).catch(() => {});
+  useEffect(() => { void load(); }, [r.id]); // eslint-disable-line
   if (!d) return <VStack padding={3}><SkeletonDetail title pairs={6} /></VStack>;
   const handle = can("purchasing.approve", "debt.write");
   const setProduct = async (lineId: number, productId: string | null) => { if (!productId) return; try { await fetchPatch(r.id, { lines: [{ lineId, productId: Number(productId) }] }); void load(); } catch { /* toast */ } };
@@ -41,7 +41,7 @@ function InvoiceDetail({ r, reload }: { r: Row; reload: () => void }) {
       <Table<Row> data={d.lines} idKey="id" density="compact" dividers="rows" verticalAlign="middle" emptyState={<Note>Hoá đơn không có dòng hàng (nhập thủ công nếu cần).</Note>} columns={[
         { key: "d", header: "Dòng trên hoá đơn", width: proportional(1, { minWidth: 130 }), renderCell: (l) => <Text>{l.nameRaw}</Text> },
         { key: "k", header: "Hàng trong kho", width: proportional(1, { minWidth: 180 }), renderCell: (l) => d.status !== "new" || !handle ? <Text weight="semibold">{l.productName ?? "—"}</Text> :
-          <Pick label="Khớp hàng" isLabelHidden size="sm" hasSearch placeholder="Chọn hàng" value={l.productId ? String(l.productId) : null} onChange={(v) => void setProduct(l.id, v)} options={cat.map((p) => ({ value: String(p.id), label: p.name }))} /> },
+          <ProductPicker label="Khớp hàng" isLabelHidden size="sm" placeholder="Tìm hàng để khớp" hasClear={false} showPrice={false} value={l.productId ?? null} onChange={(p) => void setProduct(l.id, p ? String(p.id) : null)} /> },
         { key: "p", header: "Điểm", width: pixel(76), align: "end", renderCell: (l) => l.matchScore == null ? <Text color="secondary">—</Text> : <Badge variant={l.matchScore > 80 ? "success" : "warning"} label={`${l.matchScore}%`} /> },
         { key: "q", header: "SL", width: pixel(80), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
         { key: "t", header: "Thành tiền", width: pixel(120), align: "end", renderCell: (l) => <Money n={l.amount} /> },
@@ -64,9 +64,7 @@ async function fetchPatch(id: number, body: unknown) {
   return api(`/purchase-invoices/${id}`, { method: "PATCH", body });
 }
 function SupplierPick({ onPick }: { onPick: (id: number) => void }) {
-  const [sups, setSups] = useState<Row[]>([]);
-  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
-  return <Pick label="Chọn nhà cung cấp" hasSearch value={null} onChange={(v) => v && onPick(Number(v))} options={sups.map((s) => ({ value: String(s.id), label: s.name }))} />;
+  return <SupplierPicker label="Chọn nhà cung cấp" placeholder="Tìm nhà cung cấp" value="" onChange={(v) => v && onPick(Number(v))} />;
 }
 
 export default function HoaDonDauVao() {
@@ -122,11 +120,9 @@ export default function HoaDonDauVao() {
 
 function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: boolean) => void }) {
   const [f, setF] = useState({ sellerName: initial?.sellerName ?? "", sellerTaxCode: initial?.sellerTaxCode ?? "", series: initial?.series ?? "", invoiceNo: initial?.invoiceNo ?? "", invoiceDate: (initial?.invoiceDate as string | undefined) || undefined, subtotal: initial ? Math.max((initial.total ?? 0) - (initial.vatAmount ?? 0), 0) : 0, vat: initial?.vatAmount ?? 0 });
-  const [sups, setSups] = useState<Row[]>([]);
   const [supplierId, setSupplierId] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { get("/suppliers", { activeOnly: 1, limit: 200 }, { silent: true }).then((r) => setSups(items<Row>(r))).catch(() => {}); }, []);
   const ok = f.invoiceNo.trim() && f.invoiceDate && (supplierId || f.sellerTaxCode.trim());
   return (
     <FormDialog onClose={() => onClose(false)} width={560} title={initial ? "Xác nhận dữ liệu từ XML" : "Nhập hoá đơn đầu vào"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu hoá đơn" variant="primary" isLoading={busy} isDisabled={!ok} onClick={async () => {
@@ -142,7 +138,7 @@ function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: b
           } catch (e) { setErr(e instanceof ApiError ? e.message : "Lỗi không xác định"); } finally { setBusy(false); }
         }} /></>}>
         {err ? <Banner status="error" title="Chưa lưu được hoá đơn" description={err} /> : null}
-        <Pick label="Nhà cung cấp (để trống = khớp theo MST)" hasSearch hasClear value={supplierId || null} onChange={(v) => setSupplierId(v ?? "")} options={sups.map((s) => ({ value: String(s.id), label: s.name, description: s.taxCode ? `MST ${s.taxCode}` : undefined }))} />
+        <SupplierPicker label="Nhà cung cấp (để trống = khớp theo MST)" placeholder="Tìm nhà cung cấp" value={supplierId} onChange={(v) => setSupplierId(v)} />
         <HStack gap={2} wrap="wrap"><TextInput label="Tên người bán" value={f.sellerName} onChange={(v) => setF({ ...f, sellerName: v })} /><TextInput label="Mã số thuế" value={f.sellerTaxCode} onChange={(v) => setF({ ...f, sellerTaxCode: v })} /></HStack>
         <HStack gap={2} wrap="wrap"><TextInput label="Ký hiệu" value={f.series} onChange={(v) => setF({ ...f, series: v })} /><TextInput label="Số hoá đơn" value={f.invoiceNo} onChange={(v) => setF({ ...f, invoiceNo: v })} /></HStack>
         <DateInput label="Ngày hoá đơn" value={f.invoiceDate as any} onChange={(v) => setF({ ...f, invoiceDate: v })} />

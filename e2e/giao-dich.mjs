@@ -103,6 +103,13 @@ try {
     await pg.getByText(label, { exact: true }).first().click();
     await pg.getByRole("option", { name: option }).first().click();
   };
+  // Ô chọn tìm trên máy chủ (Typeahead): gõ vào ô theo nhãn, chờ gợi ý rồi chọn
+  const typeahead = async (pg, label, text, option = text) => {
+    const box = pg.getByRole("combobox", { name: label }).first();
+    await box.click();
+    await box.fill(text);
+    await pg.getByRole("option", { name: new RegExp(option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().click();
+  };
   const toastOf = async (pg, re) => { await pg.locator(".toast", { hasText: re }).first().waitFor({ timeout: 10000 }); };
 
   for (const [vp, tag] of [[desktop, "1440"], [mobile, "390"]]) {
@@ -123,9 +130,9 @@ try {
     step(`Nhập hàng: tạo phiếu mới rồi ghi sổ @${tag}`);
     await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
     await pg.getByText("Thông tin phiếu").first().waitFor();
-    await pick(pg, "Chọn nhà cung cấp", s2.name);
+    await typeahead(pg, "Nhà cung cấp (F4)", s2.name);
     await pg.getByPlaceholder(/Tìm hàng theo tên/).fill(pA.name.slice(0, 5));
-    await pg.getByRole("button", { name: new RegExp(pA.name) }).first().click();
+    await pg.getByRole("option", { name: new RegExp(pA.name) }).first().click();
     await pg.getByText("Chưa có dòng hàng").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     const price = pg.getByRole("spinbutton", { name: "Đơn giá nhập" }).first();
     await price.fill("118000"); await price.press("Tab");
@@ -153,7 +160,7 @@ try {
       }
       await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
       await pg.getByText("Thông tin phiếu").first().waitFor();
-      await pick(pg, "Chọn nhà cung cấp", s2.name);
+      await typeahead(pg, "Nhà cung cấp (F4)", s2.name);
       await pg.getByTestId("nhap-dong").click();
       await pg.getByText("Từ Excel/CSV, bảng dán hoặc ảnh hoá đơn nhà cung cấp").waitFor();
       await shot(pg, `nhap-dong-nguon-${tag}.png`);
@@ -203,9 +210,9 @@ try {
     step(`Nhập hàng: trùng số hoá đơn bị chặn @${tag}`);
     await pg.getByRole("button", { name: /Phiếu nhập/ }).first().click();
     await pg.getByText("Thông tin phiếu").first().waitFor();
-    await pick(pg, "Chọn nhà cung cấp", s2.name);
+    await typeahead(pg, "Nhà cung cấp (F4)", s2.name);
     await pg.getByPlaceholder(/Tìm hàng theo tên/).fill(pA.name.slice(0, 5));
-    await pg.getByRole("button", { name: new RegExp(pA.name) }).first().click();
+    await pg.getByRole("option", { name: new RegExp(pA.name) }).first().click();
     await pg.getByLabel("Số hoá đơn NCC").fill(`HD-UI-${RUN}-${tag}`);
     await pg.getByRole("button", { name: "Ghi sổ" }).click();
     await pg.getByText("Trùng số hoá đơn NCC").first().waitFor();

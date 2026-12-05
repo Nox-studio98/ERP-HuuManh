@@ -133,7 +133,7 @@ try {
   await w.page.getByRole("button", { name: "Nhập hàng", exact: true }).click();
   {
     const dlg = w.page.getByRole("dialog");
-    await dlg.getByRole("button", { name: /^Nhà cung cấp/ }).click();
+    await dlg.getByRole("combobox", { name: /^Nhà cung cấp/ }).click(); // ô tìm NCC: bấm vào hiện sẵn vài NCC đầu
     await w.page.getByRole("option").first().click();
     await dlg.getByLabel("Số chứng từ NCC").fill("NCC-" + RUN);
     await dlg.getByRole("button", { name: "Tạo phiếu nháp" }).click();

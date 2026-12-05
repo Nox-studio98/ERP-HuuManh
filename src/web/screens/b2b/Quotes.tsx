@@ -12,6 +12,7 @@ import { CreditBlocked, CustomerSelect, Lnk, QUOTE_STATUS, ReasonSheet, errCode,
 import { OrderLinesGrid, gridPayload, gridPrice, gridTotals, vatLabel, type GridLine } from "./OrderLines";
 import { ApiError } from "../../api";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
+import { CustomerPicker } from "../../components/pickers";
 
 export default function Quotes() {
   const can = useCan();
@@ -20,7 +21,6 @@ export default function Quotes() {
   const [sel, setSel] = useState<number | null>(null);
   const pre = qparam("new");
   const [creating, setCreating] = useState<boolean>(!!pre);
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, range.from, range.to]);
   const sum = list.extra?.summary;
   const by = (k: string) => sum?.byStatus?.[k] ?? { count: 0, total: 0 };
@@ -39,7 +39,7 @@ export default function Quotes() {
         </>} />
       <FilterBar dirty={dirty} onReset={reset} activeCount={[status, cust].filter(Boolean).length} advanced={<>
         <FilterSelect label="Trạng thái" value={status} onChange={setStatus} options={Object.entries(QUOTE_STATUS).map(([v, label]) => ({ v, label }))} />
-        <FilterSelect label="Khách hàng" value={cust} onChange={setCust} options={(custs.data ?? []).map((c: any) => ({ v: String(c.id), label: c.name }))} />
+        <CustomerPicker label="Khách hàng" placeholder="Tất cả" containerClassName="filter-select" value={cust} onChange={(v) => setCust(v)} />
       </>}>
         <DateRangeFilter value={range} onChange={setRange} presets={["today", "7d", "month", "lastMonth", "custom"]} />
         <SearchInput value={q} onSearch={setQ} placeholder="Mã báo giá, tên khách…" label="Tìm báo giá" />

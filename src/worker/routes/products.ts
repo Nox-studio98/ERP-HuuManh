@@ -210,6 +210,38 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   return c.json({ items, nextCursor: !relevance && results.length > limit ? rows[rows.length - 1].id : null, coverWindowDays: f.window, defaultVatBp: await getSettingInt(db, "product.default_vat_bp", 500) });
 });
 
+/**
+ * Bản đồ đơn vị nhẹ cho MỌI hàng hoá (kể cả ngừng bán / đã gộp — chứng từ cũ vẫn cần tên + hệ số quy đổi):
+ * id, mã, tên, đơn vị chính, các đơn vị phụ + hệ số. KHÔNG có giá bán / giá vốn / tồn kho.
+ * Thay cho việc tải /products?limit=200 (bị chặn 200 dòng). Đọc theo từng trang id nội bộ để tránh giới hạn D1.
+ * Phải đăng ký trước /products/:id.
+ */
+const unitsQuery = z.object({ active: z.enum(["0", "1"]).optional() }).strict();
+const UNITS_PAGE = 1000;
+productRoutes.get("/products/units", requirePerm("inventory.view"), async (c) => {
+  const db = c.env.DB;
+  const q = unitsQuery.parse(c.req.query());
+  const out: { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean; active: boolean; mergedInto: number | null; units: { unit: string; factorMilli: number }[] }[] = [];
+  let after = 0;
+  for (;;) {
+    const { results } = await db
+      .prepare(`SELECT id, sku, name, base_unit, sell_by_weight, active, merged_into FROM products WHERE id > ?1 ${q.active ? "AND active = ?3" : ""} ORDER BY id LIMIT ?2`)
+      .bind(after, UNITS_PAGE, ...(q.active ? [Number(q.active)] : []))
+      .all<any>();
+    if (!results.length) break;
+    const unitMap = await loadUnits(db, results.map((r) => r.id));
+    for (const p of results) {
+      out.push({
+        id: p.id, sku: p.sku, name: p.name, baseUnit: p.base_unit, sellByWeight: !!p.sell_by_weight, active: !!p.active, mergedInto: p.merged_into ?? null,
+        units: (unitMap.get(p.id) ?? []).map((u: any) => ({ unit: u.unit, factorMilli: u.factorMilli })),
+      });
+    }
+    if (results.length < UNITS_PAGE) break;
+    after = results[results.length - 1].id;
+  }
+  return c.json({ items: out });
+});
+
 /** Tra cứu theo mã quét. Luôn ghi scan_events (M2-16). Phải đăng ký trước /products/:id. */
 productRoutes.get("/products/lookup", requirePerm("inventory.view"), async (c) => {
   const db = c.env.DB;
@@ -680,6 +712,7 @@ async function checkSupplierGroup(db: D1Database, groupId: number | null | undef
   if (!(await db.prepare(`SELECT id FROM supplier_groups WHERE id = ?`).bind(groupId).first())) throw new AppError(422, "invalid_group", "Nhóm nhà cung cấp không tồn tại");
 }
 
+const idsParam = z.string().max(2000).transform((v) => [...new Set(v.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100));
 productRoutes.get("/suppliers", requirePerm("inventory.view"), async (c) => {
   const q = c.req.query("q")?.trim();
   const { limit, cursor } = pageParams(c);
@@ -693,6 +726,13 @@ productRoutes.get("/suppliers", requirePerm("inventory.view"), async (c) => {
   if (c.req.query("activeOnly") === "1") where.push("s.active = 1");
   if (c.req.query("kind") === "goods" || c.req.query("kind") === "service") (where.push("s.kind = ?"), binds.push(c.req.query("kind")));
   if (c.req.query("groupId")) (where.push("s.group_id = ?"), binds.push(Number(c.req.query("groupId"))));
+  // ids=1,2,3: lấy đúng các NCC (ô chọn NCC hiển thị NCC đã chọn dù không nằm trong kết quả tìm gần nhất)
+  const rawIds = c.req.query("ids");
+  if (rawIds != null) {
+    const ids = idsParam.parse(rawIds);
+    where.push(ids.length ? `s.id ${IN_J}` : "0");
+    if (ids.length) binds.push(jarr(ids));
+  }
   const role = c.get("user").role;
   const { results } = await c.env.DB.prepare(`${supplierSel} WHERE ${where.join(" AND ")} ORDER BY s.id LIMIT ?`).bind(...binds, limit + 1).all<any>();
   return c.json({ items: results.slice(0, limit).map((r) => supplierOut(r, role)), nextCursor: results.length > limit ? results[limit - 1].id : null });

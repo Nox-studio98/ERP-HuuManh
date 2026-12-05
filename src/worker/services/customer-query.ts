@@ -100,6 +100,8 @@ export const listQuery = z.object({
   hasBranch: z.enum(["0", "1"]).optional(),
   sort: z.enum(["id_desc", "name", "spend_desc", "debt_desc", "last_desc", "code"]).default("id_desc"),
   offset: z.coerce.number().int().min(0).default(0),
+  /** ids=1,2,3 (tối đa 100): lấy đúng các khách — ô chọn khách hiển thị khách đã chọn dù không nằm trong kết quả tìm gần nhất. */
+  ids: z.string().max(2000).transform((v) => [...new Set(v.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100)).optional(),
 });
 
 /** Điều kiện lọc dùng chung cho danh sách + xuất file. `dv` = có debt.view, `pii` = có customers.view_pii. */
@@ -108,6 +110,7 @@ export function customerFilter(q: z.infer<typeof listQuery>, dv: boolean, pii: b
   const where: string[] = [];
   const binds: unknown[] = [];
   if (q.type && !skipType) (where.push("cu.type = ?"), binds.push(q.type));
+  if (q.ids) (where.push(q.ids.length ? `cu.id ${IN_J}` : "0"), q.ids.length && binds.push(jarr(q.ids)));
   if (q.groupId) (where.push("cu.customer_group_id = ?"), binds.push(q.groupId));
   if (q.ownerUserId) (where.push("cu.owner_user_id = ?"), binds.push(q.ownerUserId));
   if (q.status === "active") where.push("cu.active = 1 AND cu.merged_into IS NULL");

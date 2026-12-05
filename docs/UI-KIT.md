@@ -89,3 +89,12 @@ Quy tắc: bộ lọc nặng/tổng hợp tính **ở server** trên toàn bộ 
 
 ## Việc còn lại cho các màn khác (gợi ý thứ tự)
 Đơn sỉ, Đơn online, Khách sỉ, Hoá đơn, Công nợ, Thu chi, Kho/Chứng từ, Hàng hoá, Nhân viên, Bảng công… Mỗi màn: thay tiêu đề trong nội dung bằng `PageHeader`, thêm `FilterBar` + `KpiRow` nếu có số tổng, nâng `DataTable` (sort/hideBelow/phân trang), đổi `Sheet` chi tiết sang `DetailPanel`, thêm `ExportButton`, `emptyState` có nút. Cập nhật e2e chỉ khi giao diện cố ý đổi.
+
+## Ô chọn tìm trên máy chủ (`src/web/components/pickers.tsx`)
+
+Máy chủ trả tối đa 200 dòng/lần, nên **không** tải "tất cả" hàng / NCC / khách để lọc tại chỗ. Dùng:
+
+- `ProductPicker` — tìm `/products?sort=relevance&q=` (chờ 300 ms), hiện mã · đơn vị · giá (nếu được xem); Enter khi kết quả chưa về → tra đúng SKU / mã vạch. `clearOnSelect` cho ô "thêm dòng".
+- `SupplierPicker`, `CustomerPicker` — giá trị là id dạng chuỗi (`""` = chưa chọn / tất cả); bấm vào hiện sẵn 20 mục đầu.
+- Giá trị đang chọn luôn hiện đúng tên: thiếu trong đệm thì tải theo `?ids=` (gom lô ≤ 100 id/lệnh). `useProductsByIds(ids)` lấy tên các dòng đã có trên chứng từ.
+- Bản đồ đơn vị (`useUnitMap`) lấy từ `GET /products/units` (mọi hàng, không giá), một promise dùng chung cả phiên, tự xoá khi sửa hàng.

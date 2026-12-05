@@ -28,6 +28,7 @@ import { gridPayload, gridPrice, gridTotals, linesFor, vatLabel, type GridLine }
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
 import { SkeletonRows } from "../../components/skeleton";
+import { CustomerPicker } from "../../components/pickers";
 
 const TT: Record<string, "neutral" | "info" | "success" | "warning" | "error"> = { draft: "neutral", pending_approval: "warning", sent: "info", accepted: "success", expired: "warning", cancelled: "neutral" };
 export const QuoteBadge = ({ s }: { s: string }) => <Badge variant={TT[s] ?? "neutral"} label={QUOTE_STATUS[s] ?? s} />;
@@ -49,7 +50,6 @@ export default function Quotes() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
   const [creating, setCreating] = useState<boolean>(!!pre);
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const range = PERIODS[period]();
   const list = usePagedList<any>("/quotes", { status, customerId: cust, q, from: range.from, to: range.to, limit: 50 }, [status, cust, q, period]);
   const sum = list.extra?.summary;
@@ -61,7 +61,7 @@ export default function Quotes() {
     <VStack gap={5}>
       <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "today", label: "Hôm nay" }, { value: "all", label: "Tất cả" }]} /></Nhom>
       <Nhom tieuDe="Trạng thái"><Selector label="Trạng thái" isLabelHidden value={status} onChange={setStatus} options={[{ value: "", label: "Mọi trạng thái" }, ...Object.entries(QUOTE_STATUS).map(([v, label]) => ({ value: v, label }))]} /></Nhom>
-      <Nhom tieuDe="Khách hàng"><Selector label="Khách hàng" isLabelHidden hasSearch value={cust} onChange={setCust} placeholder="Tất cả khách" options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]} /></Nhom>
+      <Nhom tieuDe="Khách hàng"><CustomerPicker label="Khách hàng" isLabelHidden placeholder="Tất cả khách" value={cust} onChange={(v) => setCust(v)} /></Nhom>
       {dirty ? <Button label="Xoá lọc" variant="ghost" size="sm" onClick={reset} /> : null}
     </VStack>
   );
@@ -102,11 +102,13 @@ export default function Quotes() {
 
 function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: number; onClose: () => void; onSaved: (q: any) => void }) {
   const can = useCan();
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const [cid, setCid] = useState(presetCustomerId ? String(presetCustomerId) : "");
+  // khách mở sẵn từ hồ sơ (?new=1&customerId=) → tải hồ sơ theo id; chọn trong ô tìm → dùng ngay bản ghi tìm được
+  const [picked, setPicked] = useState<any>(null);
+  const preset = useAsync(() => (presetCustomerId ? get(`/customers/${presetCustomerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [presetCustomerId]);
   const [lines, setLines] = useState<GridLine[]>([]);
   const [days, setDays] = useState(7), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
-  const cust: any = (custs.data ?? []).find((c: any) => String(c.id) === cid) ?? null;
+  const cust: any = picked && String(picked.id) === cid ? picked : (preset.data as any)?.id && String((preset.data as any).id) === cid ? preset.data : null;
   const tong = useMemo(() => gridTotals(lines), [lines]);
   const thieu = lines.filter((l) => !(l.qty > 0)).length;
   const submit = async () => {
@@ -131,7 +133,7 @@ function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: 
     <FormDialog title="Tạo báo giá" subtitle={cust?.name} onClose={onClose} footer={footer} width={860} tall>
       <VStack gap={3}>
         <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
-          <Selector label="Khách hàng" hasSearch value={cid} onChange={(v) => { setCid(v); setLines([]); }} placeholder="Chọn khách" options={(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))} />
+          <CustomerPicker label="Khách hàng" value={cid} onChange={(v, c) => { setCid(v); setPicked(c); setLines([]); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" />
           <NumberInput label="Hiệu lực (ngày)" value={days} min={1} max={365} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(365, Math.round(v || 1))))} />
         </Grid>
         {cust ? (

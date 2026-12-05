@@ -76,8 +76,13 @@ export async function api<T = any>(path: string, opt: Opt = {}): Promise<T> {
     else if (!opt.silent && code !== "approval_required") toast(e.message, "error");
     throw e;
   }
+  if (method !== "GET") for (const h of mutateHooks) { try { h(path); } catch { /* bỏ qua */ } }
   return (opt.raw ? data : camelize(data)) as T;
 }
+
+/** Gọi sau mỗi lệnh ghi thành công (POST/PUT/DELETE) — dùng để xoá bộ nhớ đệm (vd. bản đồ đơn vị hàng hoá khi sửa hàng). */
+const mutateHooks: ((path: string) => void)[] = [];
+export const onMutate = (h: (path: string) => void) => { mutateHooks.push(h); };
 export const get = <T = any>(p: string, query?: Opt["query"], o: Opt = {}) => api<T>(p, { ...o, query });
 export const post = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "POST", body });
 export const put = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "PUT", body });

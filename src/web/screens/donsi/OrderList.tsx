@@ -30,6 +30,7 @@ import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useN
 import { ZaloSheet } from "./Zalo";
 import { waitLabel } from "../b2b/kit";
 import { SkeletonDetail } from "../../components/skeleton";
+import { CustomerPicker } from "../../components/pickers";
 
 type Row = Record<string, unknown> & { id: number };
 const COT: [string, string][] = [["code", "Mã đơn"], ["customer", "Khách / Chi nhánh"], ["day", "Ngày giao"], ["window", "Khung giờ"], ["status", "Trạng thái"], ["total", "Tổng tiền"], ["paid", "Đã thu"], ["os", "Còn nợ"]];
@@ -108,7 +109,6 @@ export default function OrderList() {
   const [ngay, setNgay] = useState(false);
   const [ngayMoi, setNgayMoi] = useState(todayVN(1));
 
-  const custs = useAsync(() => get("/customers", { status: "active", limit: 200 }, { silent: true }).then((r) => items<any>(r)).catch(() => [] as any[]), []);
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
   const range = PERIODS[period]();
@@ -172,7 +172,7 @@ export default function OrderList() {
   const loc = (
     <VStack gap={5}>
       <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "today", label: "Hôm nay" }, { value: "all", label: "Tất cả" }]} /></Nhom>
-      <Nhom tieuDe="Khách mẹ"><Selector label="Khách mẹ" isLabelHidden hasSearch value={cust} onChange={(v) => { setCust(v); setBranch(""); }} placeholder="Tất cả khách" options={[{ value: "", label: "Tất cả khách" }, ...(custs.data ?? []).map((c: any) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]} /></Nhom>
+      <Nhom tieuDe="Khách mẹ"><CustomerPicker label="Khách mẹ" isLabelHidden placeholder="Tất cả khách" value={cust} onChange={(v) => { setCust(v); setBranch(""); }} /></Nhom>
       {cust && (cd.data as any)?.addresses?.length ? <Nhom tieuDe="Chi nhánh giao"><Selector label="Chi nhánh giao" isLabelHidden value={branch} onChange={setBranch} options={[{ value: "", label: "Mọi chi nhánh" }, ...(cd.data as any).addresses.map((a: any) => ({ value: String(a.id), label: a.label }))]} /></Nhom> : null}
       <Nhom tieuDe="Trạng thái">
         <CheckboxList label="Trạng thái" isLabelHidden value={sts} onChange={setSts}>
@@ -224,7 +224,7 @@ export default function OrderList() {
           {(cust || branch || sts.length || pay || win) && (
             <HStack gap={1} wrap="wrap" align="center">
               <Text type="supporting" size="xsm">Đang lọc:</Text>
-              {cust && <Token label={(custs.data ?? []).find((c: any) => String(c.id) === cust)?.name ?? "Khách"} size="sm" onRemove={() => { setCust(""); setBranch(""); }} />}
+              {cust && <Token label={(cd.data as any)?.name ?? "Khách"} size="sm" onRemove={() => { setCust(""); setBranch(""); }} />}
               {branch && <Token label="Một chi nhánh" size="sm" onRemove={() => setBranch("")} />}
               {sts.length > 0 && <Token label={sts.map((s) => ORDER_TT[s]?.label).join(", ")} size="sm" onRemove={() => setSts([])} />}
               {pay && <Token label={{ unpaid: "Còn nợ", overdue: "Quá hạn", paid: "Đã thu" }[pay] ?? pay} size="sm" onRemove={() => setPay("")} />}
