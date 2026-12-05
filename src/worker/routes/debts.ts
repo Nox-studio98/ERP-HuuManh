@@ -576,6 +576,66 @@ debtRoutes.post("/debts/adjustments", requirePerm("debt.write"), async (c) => {
   return c.json({ adjustment: camel(adj), status: adj.status, approvalId: adj.approval_id ?? null }, 201);
 });
 
+/**
+ * Chiết khấu / xoá nợ cho NHIỀU hoá đơn của một đối tác trong MỘT batch (thay vòng lặp POST /debts/adjustments
+ * ở "Chiết khấu thanh toán sớm" của NCC). Mỗi dòng một chứng từ DCN gắn đúng hoá đơn, luật như bản đơn lẻ
+ * (không vượt số còn nợ; vượt ngưỡng approval.writeoff_vnd mà không có debt.approve → chờ duyệt). Mỗi hoá đơn một
+ * assertStmt "còn nợ ≥ số điều chỉnh" ở đầu batch; một dòng lỗi → không ghi gì.
+ */
+const bulkAdjSchema = z.object({
+  type: z.enum(["discount", "write_off"]),
+  partnerType: partnerTypeEnum,
+  partnerId: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(300),
+  items: z.array(z.object({ invoiceId: z.number().int().positive().optional(), billId: z.number().int().positive().optional(), amount: money }).refine((x) => (x.invoiceId != null) !== (x.billId != null), "Mỗi dòng gắn đúng một hoá đơn")).min(1).max(100),
+});
+
+debtRoutes.post("/debts/adjustments/bulk", requirePerm("debt.write"), async (c) => {
+  const body = await parseBody(c, bulkAdjSchema);
+  const db = c.env.DB;
+  const user = c.get("user");
+  const partner = await partnerInfo(db, body.partnerType, body.partnerId);
+  await assertPeriodOpen(db, new Date(), "điều chỉnh công nợ");
+  const keys = body.items.map((x) => (x.invoiceId != null ? `i${x.invoiceId}` : `b${x.billId}`));
+  if (new Set(keys).size !== keys.length) throw new AppError(422, "validation_error", "Hoá đơn bị lặp");
+  const threshold = await getSettingInt(db, "approval.writeoff_vnd", 0);
+  const guards: D1PreparedStatement[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  const codes: string[] = [];
+  for (const [n, x] of body.items.entries()) {
+    const [doc] = await adjDocs(db, body.partnerType, body.partnerId, x.invoiceId, x.billId);
+    if (x.amount > doc.outstanding) throw new AppError(422, "adjustment_exceeds_outstanding", `Số điều chỉnh vượt số còn nợ của ${doc.code} (${doc.outstanding}đ)`, { line: n + 1, outstanding: doc.outstanding });
+    guards.push(doc.kind === "bill"
+      ? assertStmt(db, "debt.adjust_bulk", `SELECT ${BILL_OUTSTANDING_SQL} >= ? FROM supplier_bills b WHERE b.id = ?`, [x.amount, doc.id])
+      : assertStmt(db, "debt.adjust_bulk", `SELECT ${INVOICE_OUTSTANDING_SQL} >= ? FROM invoices i WHERE i.id = ?`, [x.amount, doc.id]));
+    const needApproval = x.amount > threshold && !can(user.role, "debt.approve");
+    const code = await nextCode(db, "DCN");
+    codes.push(code);
+    stmts.push(
+      db
+        .prepare(`INSERT INTO debt_adjustments(code, type, partner_type, partner_id, amount, status, reason, created_by, posted_at) VALUES (?,?,?,?,?,?,?,?, CASE WHEN ? = 'posted' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END)`)
+        .bind(code, body.type, body.partnerType, body.partnerId, x.amount, needApproval ? "pending_approval" : "posted", body.reason, user.id, needApproval ? "pending_approval" : "posted"),
+    );
+    if (needApproval) {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by)
+             VALUES ('debt_adjustment.post','debt_adjustment', CAST((SELECT id FROM debt_adjustments WHERE code = ?) AS TEXT), ?, ?, ?)`,
+          )
+          .bind(code, JSON.stringify({ code, type: body.type, partnerType: body.partnerType, partnerId: body.partnerId, amount: x.amount, invoiceId: x.invoiceId ?? null, billId: x.billId ?? null }), `${body.type === "write_off" ? "Xoá nợ" : "Chiết khấu"} ${x.amount}đ ${partner.name}: ${body.reason}`, user.id),
+        db.prepare(`UPDATE debt_adjustments SET approval_id = (SELECT MAX(id) FROM approvals WHERE type='debt_adjustment.post' AND ref_id = CAST(debt_adjustments.id AS TEXT)) WHERE code = ?`).bind(code),
+      );
+    } else {
+      stmts.push(allocStmt(db, doc, x.amount, { adjustmentCode: code }));
+    }
+    stmts.push(auditStmt(c, { action: `debt.${body.type}`, entity: "debt_adjustment", entityId: code, after: { amount: x.amount, partnerType: body.partnerType, partnerId: body.partnerId, pending: needApproval, invoiceId: x.invoiceId ?? null, billId: x.billId ?? null, bulk: body.items.length }, reason: body.reason }));
+  }
+  await db.batch([...guards, ...stmts]);
+  const { results } = await db.prepare(`SELECT * FROM debt_adjustments WHERE code ${IN_J} ORDER BY id`).bind(jarr(codes)).all<any>();
+  return c.json({ adjustments: results.map(camel), posted: results.filter((a) => a.status === "posted").length, pending: results.filter((a) => a.status === "pending_approval").length }, 201);
+});
+
 registerApprovalHandler("debt_adjustment.post", {
   perm: "debt.approve",
   async onApprove(c, a) {

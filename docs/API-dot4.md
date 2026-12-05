@@ -97,6 +97,7 @@ Hook cron có sẵn (điền nội dung, KHÔNG sửa `scheduled.ts`): `services
 | POST | /price-suggestions/:id/accept | prices.write | tạo giá qua **luồng M3 hiện có** (`/prices/bulk` logic: lịch sử giá, duyệt nếu thiếu prices.approve) — M7 KHÔNG tự đổi giá |
 | POST | /price-suggestions/:id/dismiss | competitors.write | |
 | GET | /purchasing/suggestions?supplierId= | purchasing.view | M2-11 `{items:[{productId, name, baseUnit, onHandMilli, reservedMilli, avgDailySalesMilli, daysCover, leadTimeDays, suggestedMilli, supplierId, supplierName, lastCost}]}` — tốc độ bán = Σ stock_moves sale trong `reorder.lookback_days`; đề xuất = max(0, tốc độ × (lead_time + `reorder.cover_days`) − (tồn khả dụng)) làm tròn lên đơn vị đặt; cảnh báo hàng sắp hết hạn không tính vào tồn |
+| GET | /purchasing/last-costs?supplierId= | inventory.view + prices.view_cost | Giá nhập lần trước cho cả phiếu nhập (PR C): `{supplierId, prices:{[productId]: đơn giá / đơn vị chính}}` — cùng cách tính `lastCost` ở trên (hàng có liên kết NCC đang hoạt động; lô mới nhất, ưu tiên lô của NCC đó) nhưng một câu SQL; màn Nhập hàng tải một lần theo NCC thay vì gọi `/purchasing/suggestions` mỗi lần thêm hàng |
 | POST | /purchasing/suggestions/to-receipt | purchasing.view + inventory.write | tạo **phiếu nhập nháp** (stock_doc receipt draft) cho 1 NCC từ các dòng chọn |
 | GET/PUT | /product-suppliers?productId= | inventory.view / products.write | |
 

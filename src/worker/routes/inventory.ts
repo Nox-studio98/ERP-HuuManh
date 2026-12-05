@@ -10,6 +10,7 @@ import { addDays } from "../services/debt";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
 import { LOT_NOT_LOCKED_SQL, moveStatements } from "../services/stock";
 import { assertStmt, onceStmt } from "../services/guard";
+import { IN_J, jarr } from "../lib/sql-in";
 import { assertPeriodOpen } from "../services/period";
 import { freeLotReservations, swapBadReservations } from "../services/reservations";
 import { sysAuditStmt } from "../services/sysaudit";
@@ -201,6 +202,23 @@ const countLine = z.object({
   unit: z.string().trim().min(1),
 });
 
+type ReceiptLineIn = z.infer<typeof receiptLine>;
+/** Kiểm tra + tính một dòng phiếu nhập (đổi đơn vị dòng về milli đơn vị chính, đơn giá theo đơn vị chính). Dùng chung cho thêm từng dòng và thay cả bộ dòng. */
+async function receiptLineStmt(db: D1Database, docId: number, b: ReceiptLineIn, idx?: number): Promise<D1PreparedStatement> {
+  const at = idx != null ? { line: idx + 1 } : undefined;
+  const p = await db.prepare(`SELECT id, active, merged_into, kind FROM products WHERE id = ?`).bind(b.productId).first<any>();
+  if (!p || !p.active || p.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng không tồn tại hoặc đã ngừng kinh doanh", at);
+  if (p.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho", at);
+  const f = await unitFactor(db, b.productId, b.unit);
+  const qty = toMilli(b.qty, f);
+  const docQty = b.docQty != null ? toMilli(b.docQty, f) : qty;
+  const unitCost = Math.round((b.unitCost * 1000) / f);
+  if ((b.discount ?? 0) > Math.round(b.qty * b.unitCost)) throw new AppError(422, "discount_exceeds_line", "Giảm giá dòng lớn hơn thành tiền của dòng", at);
+  return db
+    .prepare(`INSERT INTO stock_doc_lines(doc_id, product_id, unit, doc_qty_milli, qty_milli, unit_cost, expires_at, amount, discount, vat_rate_bp) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .bind(docId, b.productId, b.unit, docQty, qty, unitCost, b.expiresAt ? normDate(b.expiresAt) : null, Math.round(b.qty * b.unitCost), b.discount ?? 0, b.vatRateBp ?? null);
+}
+
 inventoryRoutes.post("/stock-docs/:id/lines", requirePerm("inventory.write"), async (c) => {
   const db = c.env.DB;
   const doc = await requireDraft(db, Number(c.req.param("id")));
@@ -209,18 +227,7 @@ inventoryRoutes.post("/stock-docs/:id/lines", requirePerm("inventory.write"), as
   let lineSql: D1PreparedStatement | null = null;
 
   if (type === "receipt") {
-    const b = await parseBody(c, receiptLine);
-    const p = await db.prepare(`SELECT id, active, merged_into, kind FROM products WHERE id = ?`).bind(b.productId).first<any>();
-    if (!p || !p.active || p.merged_into != null) throw new AppError(422, "invalid_product", "Mặt hàng không tồn tại hoặc đã ngừng kinh doanh");
-    if (p.kind === "service") throw new AppError(422, "service_not_stocked", "Hàng loại Dịch vụ không nhập kho");
-    const f = await unitFactor(db, b.productId, b.unit);
-    const qty = toMilli(b.qty, f);
-    const docQty = b.docQty != null ? toMilli(b.docQty, f) : qty;
-    const unitCost = Math.round((b.unitCost * 1000) / f);
-    lineSql = db
-      .prepare(`INSERT INTO stock_doc_lines(doc_id, product_id, unit, doc_qty_milli, qty_milli, unit_cost, expires_at, amount, discount, vat_rate_bp) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(doc.id, b.productId, b.unit, docQty, qty, unitCost, b.expiresAt ? normDate(b.expiresAt) : null, Math.round(b.qty * b.unitCost), b.discount ?? 0, b.vatRateBp ?? null);
-    if ((b.discount ?? 0) > Math.round(b.qty * b.unitCost)) throw new AppError(422, "discount_exceeds_line", "Giảm giá dòng lớn hơn thành tiền của dòng");
+    lineSql = await receiptLineStmt(db, doc.id, await parseBody(c, receiptLine));
   } else if (type === "internal_use") {
     // Xuất dùng nội bộ: chọn đích danh lô (lotId) hoặc chỉ nêu mặt hàng + số lượng để hệ thống chọn lô theo FEFO (hết hạn trước xuất trước)
     const b = await parseBody(c, internalUseLine);
@@ -297,6 +304,31 @@ inventoryRoutes.delete("/stock-docs/:id/lines/:lineId", requirePerm("inventory.w
     auditStmt(c, { action: "stock_doc.line_delete", entity: "stock_doc", entityId: doc.id, before: line }),
   ]);
   return c.json({ ok: true });
+});
+
+/**
+ * Lưu nháp phiếu nhập bằng MỘT request: thay toàn bộ dòng (xoá dòng cũ + thêm dòng mới) trong một batch.
+ * Thay cho vòng lặp DELETE từng dòng + POST từng dòng ở màn Nhập hàng (30 dòng ≈ 60 request → 1).
+ * Kiểm tra từng dòng giống hệt POST /stock-docs/:id/lines (dùng chung receiptLineStmt); một dòng sai → không ghi gì.
+ */
+const replaceLinesBody = z.object({ lines: z.array(receiptLine).max(500) });
+
+inventoryRoutes.put("/stock-docs/:id/lines", requirePerm("inventory.write"), async (c) => {
+  const db = c.env.DB;
+  const doc = await requireDraft(db, Number(c.req.param("id")));
+  if (doc.type !== "receipt") throw new AppError(422, "not_receipt", "Chỉ thay cả bộ dòng cho phiếu nhập hàng");
+  const b = await parseBody(c, replaceLinesBody);
+  if (doc.invoice_date) await assertPeriodOpen(db, doc.invoice_date, "phiếu nhập (ngày hoá đơn NCC)");
+  const ins: D1PreparedStatement[] = [];
+  for (const [i, l] of b.lines.entries()) ins.push(await receiptLineStmt(db, doc.id, l, i));
+  const before = await db.prepare(`SELECT COUNT(*) AS n FROM stock_doc_lines WHERE doc_id = ?`).bind(doc.id).first<{ n: number }>();
+  await db.batch([
+    assertStmt(db, "stock_doc.replace_lines", `SELECT status = 'draft' FROM stock_docs WHERE id = ?`, [doc.id]),
+    db.prepare(`DELETE FROM stock_doc_lines WHERE doc_id = ?`).bind(doc.id),
+    ...ins,
+    auditStmt(c, { action: "stock_doc.lines_replace", entity: "stock_doc", entityId: doc.id, before: { lines: before?.n ?? 0 }, after: { lines: b.lines.length, items: b.lines.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty })) } }),
+  ]);
+  return c.json({ ...docShape(doc), lines: await loadLines(db, doc.id, c.get("user").role) });
 });
 
 // ---------------------------------------------------------------- quét mã (M2-16)
@@ -772,6 +804,87 @@ inventoryRoutes.post("/lots/:id/release-quarantine", requirePerm("inventory.appr
   return c.json({ ok: true });
 });
 
+// ---------------------------------------------------------------- ghi theo lô: cách ly nhiều lô / lập phiếu huỷ cho nhiều lô
+/**
+ * Cách ly nhiều lô trong MỘT batch (thay vòng lặp POST /lots/:id/quarantine ở tab Lô – HSD).
+ * Luật giữ nguyên: chỉ lô đang hoạt động; mỗi lô một assertStmt + audit kèm lý do. Một lô không hợp lệ → không cách ly lô nào.
+ * Sau batch: chuyển phần giữ hàng của các đơn sang lô tốt khác như bản đơn lẻ.
+ */
+const bulkQuarantineBody = z.object({ lotIds: z.array(z.number().int().positive()).min(1).max(200), reason: z.string().trim().min(3).max(200) });
+
+inventoryRoutes.post("/lots/bulk-quarantine", requirePerm("inventory.write"), async (c) => {
+  const db = c.env.DB;
+  const u = c.get("user");
+  const b = await parseBody(c, bulkQuarantineBody);
+  const ids = [...new Set(b.lotIds)];
+  const { results: lots } = await db.prepare(`SELECT l.*, loc.store_id FROM lots l JOIN locations loc ON loc.id = l.location_id WHERE l.id ${IN_J}`).bind(jarr(ids)).all<any>();
+  const byId = new Map(lots.map((l) => [l.id, l]));
+  const missing = ids.filter((id) => !byId.has(id));
+  if (missing.length) throw new AppError(404, "not_found", "Không tìm thấy lô hàng", { lotIds: missing });
+  const bad = lots.filter((l) => l.status !== "active");
+  if (bad.length) throw conflict("lot_not_active", `Chỉ cách ly được lô đang hoạt động: ${bad.map((l) => l.lot_code).join(", ")}`, { lots: bad.map((l) => ({ lotId: l.id, lotCode: l.lot_code, status: l.status })) });
+  const now = new Date().toISOString();
+  await db.batch([
+    ...ids.map((id) => assertStmt(db, "lot.quarantine", `SELECT status = 'active' FROM lots WHERE id = ?`, [id])),
+    ...ids.map((id) => db.prepare(`UPDATE lots SET status = 'quarantine', quarantine_reason = ?, quarantined_at = ?, quarantined_by = ? WHERE id = ?`).bind(b.reason, now, u.id, id)),
+    ...ids.map((id) => auditStmt(c, { action: "lot.quarantine", entity: "lot", entityId: id, before: { status: "active" }, after: { status: "quarantine", lotCode: byId.get(id).lot_code, bulk: ids.length }, reason: b.reason })),
+  ]);
+  const swapped = new Set<number>();
+  const short: any[] = [];
+  for (const id of ids) {
+    const r = await swapBadReservations(db, byId.get(id).store_id, { lotId: id, actorId: u.id });
+    r.swapped.forEach((o) => swapped.add(o));
+    short.push(...r.short);
+  }
+  for (const o of new Set(short.map((x) => x.orderId))) await kickJobs(c.env, "order", o).catch(() => {});
+  return c.json({ quarantined: ids.length, swappedOrders: [...swapped], shortOrders: short });
+});
+
+/**
+ * Lập phiếu huỷ nháp cho nhiều lô trong MỘT batch: mỗi vị trí kho một phiếu (thay POST /stock-docs + POST từng dòng).
+ * Kiểm tra từng dòng như POST /stock-docs/:id/lines với phiếu huỷ (lô thuộc vị trí, số lượng > 0, có lý do).
+ * Chỉ tạo nháp, chưa trừ kho: ghi sổ vẫn qua POST /stock-docs/:id/post (ảnh chứng từ, ngưỡng duyệt giữ nguyên).
+ */
+const bulkWasteBody = z.object({
+  note: z.string().trim().max(500).nullish(),
+  lines: z.array(z.object({ lotId: z.number().int().positive(), qty: z.number().positive().max(1_000_000), unit: z.string().trim().min(1), reason: z.string().trim().min(1).max(100) })).min(1).max(200),
+});
+
+inventoryRoutes.post("/stock-docs/bulk-waste", requirePerm("inventory.write"), async (c) => {
+  const db = c.env.DB;
+  const u = c.get("user");
+  const b = await parseBody(c, bulkWasteBody);
+  if (new Set(b.lines.map((l) => l.lotId)).size !== b.lines.length) throw new AppError(422, "validation_error", "Lô bị lặp");
+  type WasteRow = { lot: any; qtyMilli: number; unit: string; reason: string };
+  const byLoc = new Map<number, { storeId: number; rows: WasteRow[] }>();
+  for (const [i, l] of b.lines.entries()) {
+    const lot = await db.prepare(`SELECT l.*, loc.store_id FROM lots l JOIN locations loc ON loc.id = l.location_id WHERE l.id = ?`).bind(l.lotId).first<any>();
+    if (!lot) throw new AppError(422, "unknown_lot", "Không tìm thấy lô hàng", { line: i + 1, lotId: l.lotId });
+    const f = await unitFactor(db, lot.product_id, l.unit);
+    const g = byLoc.get(lot.location_id) ?? { storeId: lot.store_id as number, rows: [] as WasteRow[] };
+    g.rows.push({ lot, qtyMilli: toMilli(l.qty, f), unit: l.unit, reason: l.reason });
+    byLoc.set(lot.location_id, g);
+  }
+  const stmts: D1PreparedStatement[] = [];
+  const codes: string[] = [];
+  for (const [locationId, g] of byLoc) {
+    const code = await nextCode(db, PREFIX.waste);
+    codes.push(code);
+    stmts.push(
+      db.prepare(`INSERT INTO stock_docs(code, type, store_id, location_id, note, created_by) VALUES (?, 'waste', ?, ?, ?, ?)`).bind(code, g.storeId, locationId, b.note ?? null, u.id),
+      ...g.rows.map((r) =>
+        db
+          .prepare(`INSERT INTO stock_doc_lines(doc_id, product_id, lot_id, unit, qty_milli, unit_cost, expires_at, reason) VALUES ((SELECT id FROM stock_docs WHERE code = ?),?,?,?,?,?,?,?)`)
+          .bind(code, r.lot.product_id, r.lot.id, r.unit, r.qtyMilli, r.lot.unit_cost, r.lot.expires_at, r.reason),
+      ),
+      auditStmt(c, { action: "stock_doc.create", entity: "stock_doc", entityId: code, after: { type: "waste", locationId, note: b.note ?? null, bulk: true, lines: g.rows.map((r) => ({ lotId: r.lot.id, qtyMilli: r.qtyMilli, reason: r.reason })) } }),
+    );
+  }
+  await guarded(() => db.batch(stmts));
+  const { results } = await db.prepare(`${docSel} WHERE d.code ${IN_J} ORDER BY d.id`).bind(jarr(codes)).all<any>();
+  return c.json({ docs: results.map((d) => ({ ...docShape(d), lineCount: byLoc.get(d.location_id)?.rows.length ?? 0 })) }, 201);
+});
+
 // ---------------------------------------------------------------- thông báo trong ứng dụng
 /** Thông báo: mọi vai trò đăng nhập đều có hr.self hoặc inventory.view; từng thông báo còn lọc theo người nhận / quyền. */
 const requireNotifyAccess: MiddlewareHandler<AppBindings> = async (c, next) => {
@@ -813,14 +926,22 @@ const lotShape = (l: any, seeCost: boolean) => ({
 });
 
 inventoryRoutes.get("/stock/lots", requirePerm("inventory.view"), async (c) => {
-  const { productId, status, includeEmpty, supplierId } = c.req.query();
+  const { productId, status, includeEmpty, supplierId, ids } = c.req.query();
   const where: string[] = [];
   const binds: unknown[] = [];
+  // ?ids=1,2,3: chỉ lấy đúng các lô cần (màn kiểm kê / huỷ hàng), một tham số JSON qua json_each — không vướng giới hạn 100 bind của D1
+  if (ids != null) {
+    const list = [...new Set(ids.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0))];
+    if (list.length > 1000) throw new AppError(422, "validation_error", "Tối đa 1000 lô mỗi lần");
+    where.push(`l.id ${IN_J}`);
+    binds.push(jarr(list));
+  }
   if (productId) (where.push("l.product_id = ?"), binds.push(Number(productId)));
   if (supplierId) (where.push("l.supplier_id = ?"), binds.push(Number(supplierId))); // trả nhanh hàng NCC (nhóm Giao dịch)
   if (status) (where.push("l.status = ?"), binds.push(status));
   if (includeEmpty !== "1") where.push("l.qty_on_hand_milli > 0");
-  const { limit, cursor } = pageParams(c);
+  const { limit: pl, cursor } = pageParams(c);
+  const limit = ids != null ? 1000 : pl; // theo danh sách id: trả đủ trong một lần
   if (cursor) (where.push("l.id > ?"), binds.push(cursor));
   const { results } = await c.env.DB
     .prepare(`SELECT l.*, p.name AS product_name, (SELECT COALESCE(-SUM(m.qty_delta_milli),0) FROM stock_moves m WHERE m.lot_id = l.id AND m.move_type = 'waste') AS wasted_milli FROM lots l JOIN products p ON p.id = l.product_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY l.id LIMIT ?`)

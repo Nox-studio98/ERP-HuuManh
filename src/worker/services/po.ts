@@ -14,7 +14,7 @@ import { enqueueJobStmt } from "./outbox";
 import { unitFactor } from "./http";
 import { allocateReceivedToShortages, fillShortagesFromStock, linkCoveredShortages, sweepDeadShortagesStmt } from "./shortages";
 
-import { NOT_IN_J, jarr } from "../lib/sql-in";
+import { IN_J, NOT_IN_J, jarr } from "../lib/sql-in";
 /**
  * Đơn đặt NCC (PO) — docs/PO-NCC.md.
  * Nguồn nhu cầu: so_shortages (phần thiếu khi xác nhận SO). Job chốt đêm gom thành PO nháp theo NCC; quản lý duyệt → gửi;
@@ -677,6 +677,8 @@ export interface ReceiveInput {
   vatAmount?: number;
   note?: string | null;
   lines: { poLineId: number; qtyMilli: number; expiresAt?: string | null; unitCost?: number | null }[];
+  /** Phiếu báo giao của NCC cho PO này: đánh dấu "đã nhận" ngay trong batch nhận hàng (thay N lần POST /po-deliveries/:code/received). */
+  deliveryCodes?: string[];
 }
 
 /**
@@ -813,6 +815,16 @@ export async function receivePo(db: D1Database, c: Ctx, poId: number, input: Rec
       after: { status: newStatus, doc: docCode, bill: billCode, total, lines: rows.map((r) => ({ poLineId: r.pl.id, productId: r.pl.product_id, qtyMilli: r.qty })) },
     }),
   );
+  if (input.deliveryCodes?.length) {
+    // chỉ phiếu báo giao còn "announced" của đúng PO này; phiếu đã xử lý thì bỏ qua như vòng lặp cũ ở giao diện
+    const { results: dl } = await db.prepare(`SELECT code FROM po_deliveries WHERE po_id = ? AND status = 'announced' AND code ${IN_J}`).bind(poId, jarr(input.deliveryCodes)).all<{ code: string }>();
+    for (const d of dl) {
+      stmts.push(
+        db.prepare(`UPDATE po_deliveries SET status = 'received' WHERE code = ? AND status = 'announced'`).bind(d.code),
+        auditStmt(c, { action: "po_delivery.received", entity: "po_delivery", entityId: d.code }),
+      );
+    }
+  }
   await db.batch(stmts);
 
   const filled = await allocateReceivedToShortages(

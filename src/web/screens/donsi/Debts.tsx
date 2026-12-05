@@ -19,7 +19,7 @@ import { downloadHref, fmtDay, money } from "../../format";
 import { navigate, useSearch, setQuery } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
-import { useAsync } from "../../components/ui";
+import { useAsync, useDebounced } from "../../components/ui";
 import { QrImage } from "../../components/QrImage";
 import { PaymentSheet } from "../b2b/DebtsOld";
 import { HStack, VStack, Gate, Kpi, KpiRow, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
@@ -64,11 +64,12 @@ function Receivables({ onOther }: { onOther: () => void }) {
   const nho = useNarrow();
   const sp = new URLSearchParams(useSearch());
   const [q, setQ] = useState("");
+  const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại tổng hợp
   const [od, setOd] = useState("");
   const [group, setGroup] = useState<Nhom>(sp.get("group") === "branch" ? "branch" : "company");
   const [sel, setSel] = useState<number | null>(Number(sp.get("customer")) || null);
   const [qr, setQr] = useState(sp.get("qr") === "1");
-  const list = useAsync(() => get("/debts/summary", { group, q: q || undefined, overdueOnly: od ? 1 : undefined }), [group, q, od]);
+  const list = useAsync(() => get("/debts/summary", { group, q: dq || undefined, overdueOnly: od ? 1 : undefined }), [group, dq, od]);
   const data: any = list.data;
   // tránh nháy dữ liệu của góc nhìn cũ trong lúc tải góc nhìn mới
   const items: any[] = data?.group === group ? data.items : [];
