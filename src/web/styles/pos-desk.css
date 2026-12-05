@@ -356,3 +356,48 @@ body.pos-m-on .main { padding: 0; }
 .pm-btn.ghost { border: 1px solid var(--color-accent); background: var(--color-background-surface); color: var(--color-text-accent); }
 .pm-btn.solid { flex: 2; border: 0; background: var(--color-accent); color: var(--color-on-accent); font-size: 1rem; letter-spacing: .02em; text-transform: uppercase; }
 .pm-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- "Nhập theo bảng" (ban-le/PosSheet.tsx): máy tính trong .pk-main, điện thoại trong .pm ---------- */
+.pk-sheetbox { display: flex; flex-direction: column; }
+.pos-sheet { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--color-background-surface); }
+.pos-sheet-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-3); padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-border-emphasized); }
+.pos-sheet-filter { flex: 1 1 14rem; max-width: 22rem; min-width: 0; }
+.pos-sheet-count { margin-left: auto; color: var(--color-text-secondary); font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pos-sheet-count b { color: var(--color-text-accent); }
+.pos-sheet-table { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pos-sheet-rows { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.pos-sheet-row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 4.5rem 8.5rem 8rem 6.5rem; align-items: center; column-gap: var(--spacing-2); min-height: 2.875rem; padding: var(--spacing-1) var(--spacing-3); border-bottom: 1px solid var(--color-background-body); }
+.pos-sheet-row.head { flex: none; min-height: 2.375rem; color: var(--color-text-secondary); font-size: .76rem; font-weight: 600; background: var(--color-background-body); border-bottom: 1px solid var(--color-border-emphasized); }
+.pos-sheet-row .r { text-align: right; } .pos-sheet-row .c { text-align: center; }
+.pos-sheet-row.has, .pos-sheet-card.has { background: var(--pos-soft); }
+.pos-sheet-no { color: var(--color-text-secondary); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.pos-sheet-name { display: flex; flex-direction: column; min-width: 0; }
+.pos-sheet-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-sheet-meta { color: var(--color-text-secondary); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-sheet-u { color: var(--color-text-secondary); }
+.pos-sheet-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.pos-sheet-stock { text-align: right; color: var(--color-text-secondary); font-size: .85rem; }
+.pos-sheet-stock.over, .pos-sheet-warn { color: var(--color-text-error); }
+.pos-sheet-stock small { display: block; font-size: .7rem; }
+.pos-sheet-q { justify-self: center; }
+.pos-sheet-noprice { color: var(--pos-warn); font-size: .8rem; }
+.pos-sheet-qty { width: 5.5rem; height: 2.125rem; padding: 0 var(--spacing-2); text-align: right; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pos-sheet-qty:focus { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
+.pos-sheet-qty::placeholder { color: var(--color-text-secondary); font-weight: 400; }
+.pos-sheet-empty { margin: 0; padding: 3rem var(--spacing-4); text-align: center; color: var(--color-text-secondary); }
+.pk-sheetbox > .pk-promo { flex: none; }
+@container pk (max-width: 60rem) {
+  .pos-sheet-row { grid-template-columns: 1.75rem minmax(0, 1fr) 3.5rem 7rem 6rem 5.5rem; }
+  .pos-sheet-qty { width: 4.75rem; }
+}
+/* điện thoại: danh sách thẻ có ô số lượng, không tràn ngang */
+.pos-sheet.nho { background: transparent; }
+.pos-sheet.nho .pos-sheet-tools { padding: var(--spacing-2) 0; border-bottom: 0; }
+.pos-sheet.nho .pos-sheet-filter { flex-basis: 100%; max-width: none; }
+.pos-sheet-cards { list-style: none; margin: 0; padding: 0; background: var(--color-background-surface); border-radius: var(--radius-element); overflow: hidden; }
+.pos-sheet-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--spacing-2); padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-background-body); }
+.pos-sheet-card .pos-sheet-name b { white-space: normal; overflow-wrap: anywhere; }
+.pos-sheet-card .pos-sheet-meta { white-space: normal; }
+.pos-sheet-in { display: flex; align-items: center; gap: var(--spacing-1); }
+.pos-sheet-in .pos-sheet-qty { width: 4.5rem; height: 2.5rem; font-size: 1rem; }
+.pos-sheet-unit { color: var(--color-text-secondary); font-size: .85rem; min-width: 2rem; }

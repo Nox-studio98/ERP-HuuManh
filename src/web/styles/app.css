@@ -1324,3 +1324,12 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 /* Nằm ngoài luồng (absolute) nên không chiếm khoảng `gap` của .stack; khối cha cần `.sk-host` (position: relative). */
 .sk-bar { position: absolute; inset-inline: 0; top: 0; z-index: 6; pointer-events: none; }
 .sk-line { display: inline-flex; vertical-align: middle; max-width: 100%; }
+
+/* ===== Bảng nhập số lượng dùng chung (components/sheet-tools.tsx): ô "Hiện thêm" cuối danh sách hiển thị dần ===== */
+.sheet-more-row { display: flex; justify-content: center; padding: var(--spacing-2) var(--spacing-3); list-style: none; }
+.sheet-more { border: 1px dashed var(--color-border-emphasized); border-radius: var(--radius-inner); background: transparent; color: var(--color-text-accent); font: inherit; font-size: 0.85rem; padding: var(--spacing-1) var(--spacing-3); min-height: 2.25rem; cursor: pointer; }
+.sheet-more:hover { background: var(--color-background-body); }
+/* nút lọc "Chỉ hiện hàng đã nhập (n)": viền rõ khi tắt, nền xanh nhạt + chữ xanh khi bật */
+.only-entered { display: inline-flex; flex: none; }
+.only-entered button { border: 1px solid var(--color-border-emphasized); }
+.only-entered button[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent-muted) 55%, var(--color-background-surface)); color: var(--color-text-accent); }
