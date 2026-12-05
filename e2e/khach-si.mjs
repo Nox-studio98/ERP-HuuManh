@@ -150,7 +150,7 @@ try {
   await o.page.waitForURL(new RegExp(`/b2b-orders/moi\\?customerId=${cust.id}$`));
   await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
-  await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).first().waitFor();
+  await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).filter({ visible: true }).first().waitFor();
   ok("form đơn sỉ mở sẵn đúng khách");
 
   step("Đơn sỉ có dòng Dịch vụ: nhập hàng + dịch vụ trên giao diện, lưu và giữ hàng");
