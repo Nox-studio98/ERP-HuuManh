@@ -23,6 +23,7 @@ import { Gate, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { QuickProduct, storedUnit, type NewProduct } from "./QuickProduct";
 import { CreditBlockedAx, ProductPickDialog, UnitFixAx } from "./AxParts";
 import type { SourceProps } from "./BulkImport";
+import { confirmDialog } from "../../../components/confirm";
 
 /** Dòng do server trả (POST /bulk-import/parse-chat) + trạng thái thao tác trên màn. */
 interface Row {
@@ -85,7 +86,7 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
 
   const doRead = async (t = text) => {
     if (!t.trim()) { toast("Dán tin nhắn của khách vào ô bên trên", "error"); return; }
-    if (edited.current && rows.length && !window.confirm("Đọc lại sẽ bỏ các chỗ bạn đã chọn/sửa. Tiếp tục?")) return;
+    if (edited.current && rows.length && !(await confirmDialog({ title: "Đọc lại tin nhắn?", message: "Đọc lại sẽ bỏ các chỗ bạn đã chọn / sửa.", confirmLabel: "Đọc lại", cancelLabel: "Giữ chỗ đã sửa" }))) return;
     setReading(true);
     try {
       const r = await post("/bulk-import/parse-chat", { customerId, text: t }, { silent: true });

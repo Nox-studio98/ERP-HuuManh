@@ -108,15 +108,17 @@ financeRoutes.get("/vouchers", requirePerm("finance.view"), async (c) => {
   const baseConds = [...conds], baseParams = [...params];
   if (q.cursor) { conds.push(`v.id < ?`); params.push(Number(q.cursor)); }
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+  // Phân trang đánh số (Sổ quỹ): offset = (trang - 1) × limit; chỉ dùng khi không có con trỏ
+  const offset = q.cursor ? 0 : z.coerce.number().int().min(0).max(1_000_000).optional().parse(q.offset || undefined) ?? 0;
   const rows = (
     await c.env.DB
       .prepare(
         `SELECT v.*, cc.name AS category_name, cc.pnl_line, f.name AS fund_name, u.full_name AS created_by_name
            FROM cash_vouchers v JOIN cash_categories cc ON cc.id = v.category_id JOIN funds f ON f.id = v.fund_id
            LEFT JOIN users u ON u.id = v.created_by
-          ${conds.length ? "WHERE " + conds.join(" AND ") : ""} ORDER BY v.id DESC LIMIT ?`,
+          ${conds.length ? "WHERE " + conds.join(" AND ") : ""} ORDER BY v.id DESC LIMIT ? OFFSET ?`,
       )
-      .bind(...params, limit + 1)
+      .bind(...params, limit + 1, offset)
       .all<any>()
   ).results;
   const items = rows.slice(0, limit);

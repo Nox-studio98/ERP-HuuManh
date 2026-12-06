@@ -318,7 +318,7 @@ try {
     await d.getByLabel(/Đối tượng/).fill(who);
     await d.getByLabel("Ghi chú").fill(note);
     await d.getByRole("button", { name: "Lưu phiếu" }).click();
-    await toastOk(o.page, /Đã lập phiếu/);
+    await toastOk(o.page, /Đã lưu phiếu|Đã lập phiếu/);
   };
   await mkVoucher("Tiền điện, nước", 350000, "Điện lực TP.HCM", "Tiền điện tháng " + RUN);
   await mkVoucher("Vận chuyển", 120000, "Xe tải Ba Tèo", "Cước nhầm " + RUN);

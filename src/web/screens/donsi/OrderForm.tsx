@@ -25,6 +25,7 @@ import SheetGrid, { type SheetMeta } from "./order/SheetGrid";
 import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
 import { hopLeTab, linesToSave, modeOf, newTab, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
 import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
+import { applySheet } from "./order/sheet-merge";
 import "./order/order.css";
 
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
@@ -87,7 +88,9 @@ export default function OrderForm({ editId }: { editId?: number }) {
       const lines: FLine[] = gs.map((g, i) => ({
         ...g, unitPrice: editId ? o.lines[i].unitPrice : g.source === "suggested" && g.sug ? g.sug.suggested : 0, disc: 0, note: o.lines[i].note ?? "",
       }));
-      setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : {}) })]);
+      // Sao chép: mở ở "Tìm từng món" và chốt cách nhập — bảng hàng của khách tải xong sau KHÔNG chuyển tab sang "Nhập theo bảng"
+      // (trước đây làm lệch các dòng đang sao chép); vẫn chuyển sang bảng được bằng nút "Nhập theo bảng".
+      setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : { mode: "tim" as Mode, modePicked: true }) })]);
     })().catch(() => toast("Không tải được đơn", "error"));
   }, []); // eslint-disable-line
 
@@ -164,15 +167,8 @@ export default function OrderForm({ editId }: { editId?: number }) {
     if (!sheet.data) return;
     const cid = String((sheet.data as any).customerId);
     setTabs((a) => {
-      let changed = false;
-      const n = a.map((x) => {
-        if (x.customerId !== cid || x.sheetFor === cid) return x;
-        changed = true;
-        const mode: Mode = x.modePicked && x.mode ? x.mode : "bang";
-        const keep = mode === "tim" || x.sheetFor ? x.lines.filter((l) => !(l.fromSheet && !(l.qty > 0))) : x.lines;
-        return mode === "bang" ? mergeSheet({ ...x, mode, lines: keep }, sheetRows) : { ...x, mode, lines: keep, sheetFor: cid };
-      });
-      return changed ? n : a;
+      const n = a.map((x) => applySheet(x, cid, sheetRows));
+      return n.some((x, i) => x !== a[i]) ? n : a;
     });
   }, [sheet.data, tabs.map((x) => `${x.customerId}:${x.sheetFor ?? ""}`).join("|")]); // eslint-disable-line
 
@@ -515,7 +511,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       </div>
 
       <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={addMany} />
-      {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: ganDong(t.lines, ls.map((l) => ({ ...l, disc: 0, note: "" }))), ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
+      {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: ganDong(t.lines, ls.map((l) => ({ ...l, disc: 0, note: "" }))), mode: modeOf(t), modePicked: true, ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
       <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
       {menu && (
         <BottomSheet isOpen onOpenChange={(o) => !o && setMenu(false)} label="Nhập nhanh" padding={4}>
@@ -611,27 +607,6 @@ function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => 
     </VStack>
   );
   return nho ? <BottomSheet isOpen onOpenChange={(o) => !o && onClose()} label="Vượt hạn mức" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
-}
-
-/** Dòng bảng hàng (order-sheet) → dòng đơn: số lượng 0, đơn vị lần trước nếu còn hợp lệ, giá theo khách điền sẵn. */
-function sheetLine(r: any): FLine {
-  const units: { unit: string; factorMilli: number }[] = r.units ?? [];
-  const unit = r.lastUnit && (r.lastUnit === r.baseUnit || units.some((u) => u.unit === r.lastUnit)) ? r.lastUnit : r.baseUnit;
-  return {
-    key: `${r.productId}-${Math.random().toString(36).slice(2, 8)}`,
-    product: { id: r.productId, name: r.name, sku: r.sku, baseUnit: r.baseUnit, units, vatRateBp: r.productVatRateBp, availableMilli: r.availableMilli ?? undefined, kind: r.kind },
-    unit, qty: 0, listPrice: r.unitPrice, source: r.priceSource,
-    // hàng chưa có bảng giá: dùng giá gợi ý từ giá nhập (máy chủ chỉ nhận đúng giá gợi ý này nếu người lưu không có quyền duyệt)
-    unitPrice: r.priceSource === "suggested" ? r.unitPrice : 0,
-    ...(r.priceSource === "suggested" ? { sug: { suggested: r.unitPrice } } : {}),
-    vatRateBp: r.vatRateBp, disc: 0, note: "", fromSheet: true,
-  };
-}
-
-/** Trộn bảng hàng vào tab: giữ dòng đã có (kể cả đã nhập), thêm hàng còn thiếu. */
-function mergeSheet(x: Tab, rows: any[]): Tab {
-  const have = new Set(x.lines.map((l) => l.product.id));
-  return { ...x, lines: [...x.lines, ...rows.filter((r) => !have.has(r.productId)).map(sheetLine)], sheetFor: x.customerId };
 }
 
 /** Thêm dòng từ nguồn (báo giá / đơn lặp): dòng bảng cùng hàng chưa nhập số lượng thì thay tại chỗ, còn lại nối cuối. */

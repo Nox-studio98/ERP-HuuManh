@@ -29,9 +29,10 @@ const vatByRate = (lines: any[]) => {
   return [...m].sort((a, b) => a[0] - b[0]);
 };
 
-export function Modal({ open, onClose, width = 520, children }: { open: boolean; onClose: () => void; width?: number; children: React.ReactNode }) {
+/** Hộp thoại ở máy tính, ngăn kéo đáy ở điện thoại. `height="hug"`: ngăn kéo cao vừa nội dung (hộp xác nhận ngắn). */
+export function Modal({ open, onClose, width = 520, height = "tall", children }: { open: boolean; onClose: () => void; width?: number; height?: "tall" | "hug"; children: React.ReactNode }) {
   const nho = useNarrow();
-  return nho ? <BottomSheet isOpen={open} onOpenChange={(o) => !o && onClose()} label="Hộp thoại" height="tall" padding={4}>{children}</BottomSheet> : <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={width}>{children}</Dialog>;
+  return nho ? <BottomSheet isOpen={open} onOpenChange={(o) => !o && onClose()} label="Hộp thoại" height={height} padding={4}>{children}</BottomSheet> : <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={width}>{children}</Dialog>;
 }
 
 function ReasonDialog({ title, confirm, onClose, onSubmit }: { title: string; confirm: string; onClose: () => void; onSubmit: (r: string) => Promise<void> }) {

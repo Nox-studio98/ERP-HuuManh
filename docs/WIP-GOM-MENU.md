@@ -17,11 +17,11 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 
 - [ ] Tab cấp ứng dụng vẫn là Thu chi | Ngân hàng | SePay. "Tổng quỹ" mới chỉ là tab con trong Thu chi.
 - [x] Chưa có bộ lọc "Loại thu chi" (API chưa hỗ trợ). Bộ lọc loại chứng từ chưa có "Chuyển quỹ". — **Đã xong** (đối chiếu ảnh 3/12: đã có bộ lọc Loại thu chi và loại chứng từ Chuyển quỹ).
-- [ ] Chưa có nút "In phiếu", chưa hiện cột "Người lập".
-- [ ] Danh sách phiếu dùng nút "Tải thêm", concept dùng phân trang số.
+- [x] Chưa có nút "In phiếu", chưa hiện cột "Người lập". — **Đã xong** (6/12, nhánh `claude/thao-tac-nhanh`: cột "In" có nút in từng phiếu, dùng lại mẫu in sẵn có; cột "Người lập" hiện ở PC).
+- [x] Danh sách phiếu dùng nút "Tải thêm", concept dùng phân trang số. — **Đã xong** (6/12: `Pagination` của Astryx, điện thoại dùng kiểu gọn; API `GET /vouchers` nhận thêm `offset`, giữ nguyên `cursor` cũ).
 - [ ] Các view Tổng quỹ, Sổ chi tiết, Chuyển quỹ, Đối soát ca mới chỉ đặt trong khung mới, nội dung bên trong vẫn như cũ.
 - [ ] Màn Mua dịch vụ chưa chỉnh.
-- [ ] Sổ quỹ 1440: bảng phiếu tràn ngang, cột Trạng thái bị cắt. Cần thu hẹp cột "Người nộp / nhận · ghi chú" hoặc ẩn bớt cột ở độ rộng này.
+- [x] Sổ quỹ 1440: bảng phiếu tràn ngang, cột Trạng thái bị cắt. Cần thu hẹp cột "Người nộp / nhận · ghi chú" hoặc ẩn bớt cột ở độ rộng này. — **Đã xong** (6/12: đặt lại độ rộng cột, ảnh `docs/screenshots/nhanh-soquy-1440.png`).
 - [ ] Chi phí đầu vào 1440: tên người bán bị cắt rất ngắn ("Công ty NK Tr...").
 - [ ] E2E có thể vỡ: `smoke.mjs` (tab "Quỹ" đổi thành "Tổng quỹ", nút "+ Lập phiếu" tách thành "Phiếu thu" / "Phiếu chi", danh sách không còn `.dt-card`, "Đảo phiếu" nằm trong hàng mở rộng); `ban-le-shots` (tab "Sổ quỹ" đổi thành "Sổ chi tiết"); `import-internal-shots` và `ux-audit-shots` (nhãn nút bỏ tiền tố "+" và "⇄").
 
@@ -80,7 +80,9 @@ Concept đã duyệt nằm ở `docs/wip/thiet-ke-menu/*.dc.html`. Đợt 2/12/2
 - [ ] Sổ chi tiết, Chuyển quỹ, Đối soát ca vẫn là tab con trong Thu chi (concept không có thiết kế riêng).
 - [ ] Cột "Đã trả" ở Dịch vụ mua ngoài vẫn ẩn mặc định để bảng không tràn ở 1440.
 - [ ] Ảnh `gom-soquy-*`, `gom-chiphi-*` chụp trước lần sửa độ rộng cột cuối: cần chụp lại 1440 để xác nhận bảng phiếu Sổ quỹ hết tràn ngang và tên người bán ở Chi phí đầu vào không còn bị cắt.
+  - Sổ quỹ: **đã chụp lại** 6/12 (`docs/screenshots/nhanh-soquy-1440.png`, `-390.png`) sau khi thêm cột In, Người lập và phân trang số. Chi phí đầu vào chưa chụp lại.
 - [ ] `e2e/smoke.mjs` mục 8 đã sửa locator, chưa chạy.
+- Ghi chú API (6/12): `GET /vouchers` nhận thêm `offset` cho phân trang số (chỉ dùng khi không gửi `cursor`).
 - Ghi chú API: `GET /vouchers` thêm tham số `categoryIds` (bộ lọc "Loại thu chi") và trả thêm `created_by_name`; quyền `finance.view` giữ nguyên.
 
 ### Nhóm 2 (PR #82)

@@ -9,6 +9,7 @@ import { PaymentSheet } from "./DebtsOld";
 import { ymd } from "./kit";
 import { copyText } from "../d4/shared";
 import { SkeletonTable } from "../../components/skeleton";
+import { confirmDialog } from "../../components/confirm";
 
 export function FinalizeSheet({ bill, onClose, onDone }: { bill: any; onClose: () => void; onDone: () => void }) {
   const [ref, setRef] = useState(bill.supplierRef ?? ""), [total, setTotal] = useState(bill.total), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
@@ -78,7 +79,7 @@ export function PortalBox({ supplier }: { supplier: any }) {
                   {a.pendingInvite && <Button size="sm" variant="ghost" loading={busy === `revoke-${a.id}`} onClick={() => act(a, "revoke")}>Thu hồi lời mời</Button>}
                   {a.status === "locked"
                     ? <Button size="sm" variant="ghost" loading={busy === `unlock-${a.id}`} onClick={() => act(a, "unlock")}>Mở khoá</Button>
-                    : <Button size="sm" variant="ghost" loading={busy === `lock-${a.id}`} onClick={() => { if (confirm(`Khoá tài khoản ${a.fullName}? Phiên đang mở sẽ bị đăng xuất ngay.`)) void act(a, "lock"); }}>Khoá</Button>}
+                    : <Button size="sm" variant="ghost" loading={busy === `lock-${a.id}`} onClick={async () => { if (await confirmDialog({ title: `Khoá tài khoản ${a.fullName}?`, message: "Phiên đang mở sẽ bị đăng xuất ngay.", confirmLabel: "Khoá tài khoản", danger: true })) void act(a, "lock"); }}>Khoá</Button>}
                 </div>
               </div>
             );

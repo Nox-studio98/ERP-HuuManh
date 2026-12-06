@@ -4,6 +4,7 @@ import { Badge, Banner, Button, DecInput, Input, TextArea, useAsync } from "../.
 import { toast } from "../../components/toast";
 import { Img, ImagePicker, Markdown, Toggle } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
+import { confirmDialog } from "../../components/confirm";
 
 /** Tab "Bán online" của hàng hoá: bật bán, slug, mô tả (markdown + xem trước), ảnh. */
 export function ProductOnline({ productId }: { productId: number }) {
@@ -57,7 +58,7 @@ export function ProductOnline({ productId }: { productId: number }) {
             </div>
             <Button size="sm" variant="ghost" disabled={i === 0} aria-label="Lên" onClick={() => move(i, -1)}>↑</Button>
             <Button size="sm" variant="ghost" disabled={i === images.length - 1} aria-label="Xuống" onClick={() => move(i, 1)}>↓</Button>
-            <Button size="sm" variant="danger" aria-label={`Xoá ảnh ${i + 1}`} onClick={() => { if (confirm("Xoá ảnh này?")) imgOp(() => del(`/products/${productId}/images/${i}`)); }}>Xoá</Button>
+            <Button size="sm" variant="danger" aria-label={`Xoá ảnh ${i + 1}`} onClick={async () => { if (await confirmDialog({ title: "Xoá ảnh này?", message: "Ảnh bị gỡ khỏi trang sản phẩm trên website.", confirmLabel: "Xoá ảnh", danger: true })) imgOp(() => del(`/products/${productId}/images/${i}`)); }}>Xoá</Button>
           </div>
         ))}
         {images.length < 10 && <ImagePicker path={`/products/${productId}/images`} label="Tải ảnh lên" onUploaded={(r) => { setP(r); toast("Đã tải ảnh", "ok"); }} />}

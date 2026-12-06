@@ -3,6 +3,7 @@ import { ApiError, get, items, post } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Segmented, Select, Sheet, TextArea, useAsync } from "../../components/ui";
 import { DateRangeFilter, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, rangeOf, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
+import { confirmDialog } from "../../components/confirm";
 import { fmtDateTime, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { Confirm, CORR_TYPE, KIND, PUNCH_METHOD, PUNCH_STATUS, REQ_STATUS, days10, dmy, errCode, hm, reqTone, useLeaveTypes } from "./kit";
@@ -58,6 +59,59 @@ export function Decide({ onDecide, approveLabel = "Duyệt", disabled }: { onDec
     </>
   );
 }
+/* ---------- chọn nhiều + duyệt hàng loạt (POST /attendance/bulk-decide) ---------- */
+type BulkKind = "punch" | "correction" | "leave" | "overtime";
+const BULK_NOUN: Record<BulkKind, string> = { punch: "lần chấm công", correction: "yêu cầu bổ sung công", leave: "đơn nghỉ", overtime: "yêu cầu tăng ca" };
+/**
+ * Chọn nhiều mục trong một tab rồi duyệt / từ chối một lần. Mục đã xử lý (lẻ hoặc hàng loạt) bỏ khỏi danh sách ngay tại chỗ, không tải lại.
+ * Máy chủ duyệt từng mục đúng như duyệt lẻ; mục lỗi (kỳ đã chốt, vượt phép, tự duyệt mình…) giữ lại và được báo.
+ */
+function useBulk(kind: BulkKind, onChange: () => void, approveWord = "Duyệt") {
+  const [gone, setGone] = useState<Set<number>>(() => new Set());
+  const [pick, setPick] = useState<Set<number>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const hide = (ids: number[]) => {
+    setGone((g) => { const n = new Set(g); ids.forEach((i) => n.add(i)); return n; });
+    setPick((p) => { const n = new Set(p); ids.forEach((i) => n.delete(i)); return n; });
+  };
+  const toggle = (id: number) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const run = async (decision: "approved" | "rejected") => {
+    const ids = [...pick];
+    const word = decision === "approved" ? approveWord : "Từ chối";
+    if (!ids.length || !(await confirmDialog({ title: `${word} ${ids.length} ${BULK_NOUN[kind]}?`, message: decision === "approved" ? "Mỗi mục được xử lý như khi duyệt từng mục; mục nào không duyệt được sẽ giữ lại." : "Nhân viên sẽ thấy yêu cầu bị từ chối.", confirmLabel: `${word} ${ids.length} mục`, danger: decision === "rejected" }))) return;
+    setBusy(true);
+    try {
+      const r: any = await post("/attendance/bulk-decide", { items: ids.map((id) => ({ kind, id })), decision });
+      const ok = (r.results ?? []).filter((x: any) => x.ok).map((x: any) => x.id as number);
+      const bad = (r.results ?? []).filter((x: any) => !x.ok);
+      hide(ok);
+      if (ok.length) toast(`Đã ${word.toLowerCase()} ${ok.length} ${BULK_NOUN[kind]}`, "ok");
+      if (bad.length) toast(`${bad.length} mục chưa xử lý được: ${bad[0].message}`, "error");
+      onChange();
+    } catch { /* toast */ } finally { setBusy(false); }
+  };
+  /** Ô chọn trên thẻ */
+  const box = (id: number, label: string, disabled?: boolean) => (
+    <label className="att-pick" title={disabled ? "Mục này cần xử lý riêng" : undefined}>
+      <input type="checkbox" checked={pick.has(id)} disabled={disabled} onChange={() => toggle(id)} aria-label={`Chọn ${label}`} />
+    </label>
+  );
+  /** Thanh chọn tất cả + nút duyệt hàng loạt (chỉ hiện khi có từ 2 mục chọn được) */
+  const bar = (selectable: number[]) => {
+    if (selectable.length < 2) return null;
+    const all = selectable.every((i) => pick.has(i));
+    const n = [...pick].filter((i) => selectable.includes(i)).length;
+    return (
+      <div className="att-bulk" data-testid="att-bulk">
+        <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={all} onChange={() => setPick(all ? new Set() : new Set(selectable))} /> <b>{n ? `Đã chọn ${n}` : `Chọn tất cả (${selectable.length})`}</b></label>
+        <span className="grow" />
+        <Button size="sm" variant="ghost" disabled={!n || busy} onClick={() => run("rejected")}>Từ chối{n ? ` ${n}` : ""}</Button>
+        <Button size="sm" loading={busy} disabled={!n} onClick={() => run("approved")}>{approveWord} {n || ""} mục đã chọn</Button>
+      </div>
+    );
+  };
+  return { gone, hide, box, bar };
+}
 const Empty = ({ t }: { t: string }) => <Card className="grid-full"><div className="muted">{t}</div></Card>;
 
 const ALERT_KIND: Record<string, string> = { late_no_checkin: "Chưa vào ca", open_in_2300: "Quên chấm ra", multi_device: "Nhiều thiết bị", far_punch: "Chấm xa cửa hàng", offline_unverified: "Chấm offline chưa xác thực" };
@@ -100,20 +154,23 @@ function Punches({ onChange }: { onChange: () => void }) {
     const [a, b] = await Promise.all([get("/attendance/punches", { status: "pending", limit: 100 }), get("/attendance/punches", { reviewFlag: 1, limit: 100 })]);
     return [...items<any>(a), ...items<any>(b)];
   }, []);
+  const bk = useBulk("punch", onChange, "Xác nhận");
   if (l.loading && !l.data) return <SkeletonCardGrid />;
+  const list = (l.data ?? []).filter((p) => !bk.gone.has(p.id));
   return (
     <div className="stack" data-testid="pending-punches">
       <div className="hint">Chấm công offline (mất mạng) được tính công theo giờ máy nhân viên nếu hợp lý và hiện ở đây để quản lý xem lại; bạn có thể xác nhận hoặc từ chối (từ chối sẽ không tính công).</div>
+      {bk.bar(list.map((p) => p.id))}
       <div className="card-grid">
-      {!(l.data ?? []).length && <Empty t="Không có lần chấm công nào cần xem lại." />}
-      {l.data!.map((p) => (
+      {!list.length && <Empty t="Không có lần chấm công nào cần xem lại." />}
+      {list.map((p) => (
         <Card key={p.id}>
           <div className="stack" style={{ gap: 6 }}>
-            <div className="row between"><b>{p.employeeName} · {KIND[p.kind]}</b><span className="row">{p.reviewFlag && <Badge tone="info">Đã tính công</Badge>}<Badge tone="warn">{PUNCH_METHOD[p.method] ?? p.method}</Badge></span></div>
+            <div className="row between"><span className="row">{list.length > 1 && bk.box(p.id, `${p.employeeName} ${KIND[p.kind]}`)}<b>{p.employeeName} · {KIND[p.kind]}</b></span><span className="row">{p.reviewFlag && <Badge tone="info">Đã tính công</Badge>}<Badge tone="warn">{PUNCH_METHOD[p.method] ?? p.method}</Badge></span></div>
             <div className="small">Giờ máy khách: {fmtDateTime(p.clientAt)} · giờ nhận: {fmtDateTime(p.serverAt)}{p.reviewFlag ? ` · tính công theo ${fmtDateTime(p.effectiveAt)}` : ""}</div>
             {p.note && p.method === "offline" && <div className="small" style={{ color: "var(--warn, #b45309)" }}>{p.note}</div>}
             {p.distanceM != null && <div className="small muted">Cách cửa hàng {p.distanceM} m{p.accuracyM != null ? `, sai số GPS ${Math.round(p.accuracyM)} m` : ""}</div>}
-            <Decide onDecide={async (d, note) => { await post(`/attendance/punches/${p.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã xác nhận" : "Đã từ chối", "ok"); l.reload(); onChange(); }} approveLabel="Xác nhận" />
+            <Decide onDecide={async (d, note) => { await post(`/attendance/punches/${p.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã xác nhận" : "Đã từ chối", "ok"); bk.hide([p.id]); onChange(); }} approveLabel="Xác nhận" />
           </div>
         </Card>
       ))}
@@ -124,21 +181,24 @@ function Punches({ onChange }: { onChange: () => void }) {
 
 function Corrections({ onChange }: { onChange: () => void }) {
   const l = useAsync(() => get("/attendance/corrections", { status: "pending", limit: 100 }).then((r) => items<any>(r)), []);
+  const bk = useBulk("correction", onChange);
   if (l.loading && !l.data) return <SkeletonCardGrid />;
+  const list = (l.data ?? []).filter((r) => !bk.gone.has(r.id));
   return (
     <div className="stack" data-testid="pending-corrections">
+      {bk.bar(list.filter((r) => r.kind && r.requestedAt).map((r) => r.id))}
       <div className="card-grid">
-      {!(l.data ?? []).length && <Empty t="Không có yêu cầu bổ sung công nào chờ duyệt." />}
-      {l.data!.map((r) => {
+      {!list.length && <Empty t="Không có yêu cầu bổ sung công nào chờ duyệt." />}
+      {list.map((r) => {
         const incomplete = !r.kind || !r.requestedAt;
         return (
           <Card key={r.id}>
             <div className="stack" style={{ gap: 6 }}>
-              <div className="row between"><b>{r.employeeName}</b><Badge tone="warn">{CORR_TYPE[r.type] ?? r.type}</Badge></div>
+              <div className="row between"><span className="row">{list.length > 1 && bk.box(r.id, r.employeeName, incomplete)}<b>{r.employeeName}</b></span><Badge tone="warn">{CORR_TYPE[r.type] ?? r.type}</Badge></div>
               <div className="small">Ngày {dmy(r.workDate)} · đề nghị {r.kind ? KIND[r.kind] : "?"} lúc {r.requestedAt ? fmtDateTime(r.requestedAt) : "—"}</div>
               <div className="small muted">Lý do: {r.reason}</div>
               {incomplete && <div className="small" style={{ color: "var(--danger)" }}>Yêu cầu thiếu loại vào/ra hoặc giờ — chỉ có thể từ chối và nhờ nhân viên gửi lại.</div>}
-              <Decide disabled={incomplete} onDecide={async (d, note) => { await post(`/attendance/corrections/${r.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã duyệt, đã tạo bản ghi chấm công" : "Đã từ chối", "ok"); l.reload(); onChange(); }} />
+              <Decide disabled={incomplete} onDecide={async (d, note) => { await post(`/attendance/corrections/${r.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã duyệt, đã tạo bản ghi chấm công" : "Đã từ chối", "ok"); bk.hide([r.id]); onChange(); }} />
             </div>
           </Card>
         );
@@ -154,22 +214,25 @@ function Leaves({ onChange }: { onChange: () => void }) {
   const [over, setOver] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [exReason, setExReason] = useState("");
+  const bk = useBulk("leave", onChange);
   if (l.loading && !l.data) return <SkeletonCardGrid />;
-  const done = (t: string) => { toast(t, "ok"); l.reload(); onChange(); };
+  const list = (l.data ?? []).filter((r) => !bk.gone.has(r.id));
+  const done = (t: string, id: number) => { toast(t, "ok"); bk.hide([id]); onChange(); };
   return (
     <div className="stack" data-testid="pending-leaves">
+      {bk.bar(list.filter((r) => !r.overBalance).map((r) => r.id))}
       <div className="card-grid">
-      {!(l.data ?? []).length && <Empty t="Không có đơn nghỉ nào chờ duyệt." />}
-      {l.data!.map((r) => (
+      {!list.length && <Empty t="Không có đơn nghỉ nào chờ duyệt." />}
+      {list.map((r) => (
         <Card key={r.id}>
           <div className="stack" style={{ gap: 6 }}>
-            <div className="row between"><b>{r.employeeName}</b><span className="row">{r.overBalance && <Badge tone="danger">Vượt số dư phép</Badge>}<Badge>{lt.label(r.leaveTypeCode)}</Badge></span></div>
+            <div className="row between"><span className="row">{list.length > 1 && bk.box(r.id, r.employeeName, r.overBalance)}<b>{r.employeeName}</b></span><span className="row">{r.overBalance && <Badge tone="danger">Vượt số dư phép</Badge>}<Badge>{lt.label(r.leaveTypeCode)}</Badge></span></div>
             <div className="small">{dmy(r.fromDate)}{r.toDate !== r.fromDate ? ` – ${dmy(r.toDate)}` : ""} · {days10(r.daysX10)} ngày{r.halfDay ? " (nửa ngày)" : ""}</div>
             {r.reason && <div className="small muted">Lý do: {r.reason}</div>}
             {r.overBalance && <div className="small" style={{ color: "var(--danger)" }}>Đơn vượt số ngày phép còn lại. Duyệt sẽ là ngoại lệ và được ghi vào nhật ký.</div>}
             <Decide approveLabel={r.overBalance ? "Duyệt ngoại lệ…" : "Duyệt"} onDecide={async (d, note) => {
               if (d === "approved" && r.overBalance) { setOver(r); return; }
-              try { await post(`/leave-requests/${r.id}/decide`, { decision: d, note }, { silent: true }); done(d === "approved" ? "Đã duyệt đơn nghỉ" : "Đã từ chối"); }
+              try { await post(`/leave-requests/${r.id}/decide`, { decision: d, note }, { silent: true }); done(d === "approved" ? "Đã duyệt đơn nghỉ" : "Đã từ chối", r.id); }
               catch (e) { if (e instanceof ApiError && e.code === "over_balance") { setExReason(""); setOver(r); } else { toast((e as Error).message, "error"); throw e; } }
             }} />
           </div>
@@ -178,7 +241,7 @@ function Leaves({ onChange }: { onChange: () => void }) {
       </div>
       {over && (
         <Confirm title="Duyệt vượt số dư phép" confirmLabel="Duyệt ngoại lệ" busy={busy} disabled={exReason.trim().length < 3} onClose={() => setOver(null)}
-          onConfirm={async () => { setBusy(true); try { await post(`/leave-requests/${over.id}/decide`, { decision: "approved", allowOverBalance: true, exceptionReason: exReason.trim() }); setOver(null); done("Đã duyệt ngoại lệ"); } catch { /* toast */ } finally { setBusy(false); } }}>
+          onConfirm={async () => { setBusy(true); try { await post(`/leave-requests/${over.id}/decide`, { decision: "approved", allowOverBalance: true, exceptionReason: exReason.trim() }); const id = over.id; setOver(null); done("Đã duyệt ngoại lệ", id); } catch { /* toast */ } finally { setBusy(false); } }}>
           <Banner><b>{over.employeeName}</b> xin nghỉ {days10(over.daysX10)} ngày, vượt số dư phép năm còn lại. Bạn xác nhận duyệt ngoại lệ?</Banner>
           <TextArea label="Lý do ngoại lệ (bắt buộc)" rows={2} value={exReason} onChange={(e) => setExReason(e.target.value)} />
         </Confirm>
@@ -191,18 +254,21 @@ function Overtime({ onChange }: { onChange: () => void }) {
   const l = useAsync(() => get("/overtime-requests", { status: "pending" }).then((r) => items<any>(r)), []);
   const emps = useAsync(() => get("/employees", { status: "active", limit: 200 }).then((r) => items<any>(r)), []);
   const [add, setAdd] = useState(false);
+  const bk = useBulk("overtime", onChange);
   if (l.loading && !l.data) return <SkeletonCardGrid />;
+  const list = (l.data ?? []).filter((r) => !bk.gone.has(r.id));
   return (
     <div className="stack" data-testid="pending-ot">
       <div className="row between"><div className="hint">Chỉ phần tăng ca đã duyệt mới được tính lương.</div><Button size="sm" variant="soft" onClick={() => setAdd(true)}>+ Ghi nhận tăng ca</Button></div>
+      {bk.bar(list.map((r) => r.id))}
       <div className="card-grid">
-      {!(l.data ?? []).length && <Empty t="Không có yêu cầu tăng ca nào chờ duyệt." />}
-      {l.data!.map((r) => (
+      {!list.length && <Empty t="Không có yêu cầu tăng ca nào chờ duyệt." />}
+      {list.map((r) => (
         <Card key={r.id}>
           <div className="stack" style={{ gap: 6 }}>
-            <div className="row between"><b>{r.employeeName}</b><Badge tone="warn">{hm(r.minutes)} tăng ca</Badge></div>
+            <div className="row between"><span className="row">{list.length > 1 && bk.box(r.id, r.employeeName)}<b>{r.employeeName}</b></span><Badge tone="warn">{hm(r.minutes)} tăng ca</Badge></div>
             <div className="small">Ngày {dmy(r.workDate)}{r.reason ? ` · ${r.reason}` : ""}</div>
-            <Decide onDecide={async (d, note) => { await post(`/overtime-requests/${r.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã duyệt tăng ca" : "Đã từ chối", "ok"); l.reload(); onChange(); }} />
+            <Decide onDecide={async (d, note) => { await post(`/overtime-requests/${r.id}/decide`, { decision: d, note }); toast(d === "approved" ? "Đã duyệt tăng ca" : "Đã từ chối", "ok"); bk.hide([r.id]); onChange(); }} />
           </div>
         </Card>
       ))}

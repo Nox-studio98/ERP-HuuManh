@@ -10,6 +10,7 @@ import { SiteInfoTab } from "./SiteInfo";
 import { PagesTab } from "./SitePages";
 import { HomeTab } from "./SiteHome";
 import { SkeletonRows } from "../../components/skeleton";
+import { confirmDialog } from "../../components/confirm";
 
 export default function Website() {
   const [tab, setTab] = useState<"banners" | "posts" | "products" | "info" | "pages" | "home">("banners");
@@ -72,7 +73,7 @@ function BannerForm({ b, onClose, onSaved }: { b: any; onClose: () => void; onSa
     const body = { title: f.title.trim(), imageKey: f.imageKey, linkUrl: f.linkUrl.trim() || null, sort: Number(f.sort) || 0, startsAt: f.startsAt || null, endsAt: f.endsAt || null, active: f.active };
     try { if (b.id) await put(`/cms/banners/${b.id}`, body); else await post("/cms/banners", body); toast("Đã lưu banner", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
   };
-  const remove = async () => { if (!confirm("Xoá banner này?")) return; try { await del(`/cms/banners/${b.id}`); toast("Đã xoá banner", "ok"); onSaved(); } catch { /* */ } };
+  const remove = async () => { if (!(await confirmDialog({ title: "Xoá banner này?", message: "Banner không còn hiện trên trang chủ website.", confirmLabel: "Xoá banner", danger: true }))) return; try { await del(`/cms/banners/${b.id}`); toast("Đã xoá banner", "ok"); onSaved(); } catch { /* */ } };
   return (
     <Sheet open onClose={onClose} title={b.id ? "Sửa banner" : "Thêm banner"} footer={<>{b.id && <Button variant="danger" onClick={remove}>Xoá</Button>}<Button className="grow" loading={busy} disabled={!f.title.trim() || !f.imageKey} onClick={save}>Lưu banner</Button></>}>
       <div className="stack">
@@ -117,7 +118,7 @@ function PostForm({ p, onClose, onSaved }: { p: any; onClose: () => void; onSave
     const body = { title: f.title.trim(), ...(f.slug.trim() ? { slug: f.slug.trim() } : {}), excerpt: f.excerpt.trim() || null, bodyMd: f.bodyMd, coverKey: f.coverKey || null, status: f.status };
     try { if (p.id) await put(`/cms/posts/${p.id}`, body); else await post("/cms/posts", body); toast("Đã lưu bài viết", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
   };
-  const remove = async () => { if (!confirm("Xoá bài viết này?")) return; try { await del(`/cms/posts/${p.id}`); toast("Đã xoá bài viết", "ok"); onSaved(); } catch { /* */ } };
+  const remove = async () => { if (!(await confirmDialog({ title: "Xoá bài viết này?", message: "Bài viết không còn hiện trên website.", confirmLabel: "Xoá bài viết", danger: true }))) return; try { await del(`/cms/posts/${p.id}`); toast("Đã xoá bài viết", "ok"); onSaved(); } catch { /* */ } };
   return (
     <Sheet open wide onClose={onClose} title={p.id ? "Sửa bài viết" : "Viết bài"} footer={<>{p.id && <Button variant="danger" onClick={remove}>Xoá</Button>}<Button className="grow" loading={busy} disabled={!f.title.trim() || !f.bodyMd.trim()} onClick={save}>Lưu bài viết</Button></>}>
       <div className="stack">

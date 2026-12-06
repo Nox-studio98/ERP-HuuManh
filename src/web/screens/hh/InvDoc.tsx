@@ -30,6 +30,7 @@ import { LineAdder, REASONS } from "./InvLine";
 import { docDot } from "./InvDocs";
 import CountImportSheet from "../CountImport";
 import { SupplierPicker } from "../../components/pickers";
+import { confirmDialog } from "../../components/confirm";
 
 const pname = (x: any) => x.productName ?? x.name ?? `#${x.productId}`;
 const WIDTH: Record<string, number> = { count: 980, receipt: 900, transfer: 900, waste: 800, internal_use: 760 };
@@ -245,7 +246,7 @@ export function DocEditor({ type: t0, id: id0, onClose }: { type?: string; id?: 
         (document.activeElement as HTMLElement | null)?.blur(); // chốt số đang gõ
         await new Promise((r) => setTimeout(r, 0));
         await Promise.allSettled([...sending.current.values()].map((x) => x.p));
-        if (window.confirm(`Ghi sổ phiếu ${L.code ?? ""}? ${L.type === "count" ? "Chênh lệch kiểm kê sẽ được điều chỉnh vào kho." : ""}`.trim())) void act("post");
+        if (await confirmDialog({ title: `Ghi sổ phiếu ${L.code ?? ""}?`.replace("  ", " "), message: L.type === "count" ? "Chênh lệch kiểm kê sẽ được điều chỉnh vào kho." : "Phiếu ghi sổ xong không sửa được; muốn sửa thì lập phiếu điều chỉnh.", confirmLabel: "Ghi sổ" })) void act("post");
       }
     };
     window.addEventListener("keydown", h);

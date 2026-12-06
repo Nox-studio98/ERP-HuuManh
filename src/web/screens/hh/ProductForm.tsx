@@ -19,6 +19,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Ban, Copy, Merge, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ApiError, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
+import { EnterToSave } from "../../components/quick-form";
 import { UNIT_OPTIONS, unitLabel } from "../../format";
 import { ProductOnline } from "../online/ProductOnline";
 import { Modal, SideSheet, type Group, type Product } from "./kit";
@@ -55,9 +56,11 @@ function NewGroupDialog({ groups, onClose, onCreated }: { groups: Group[]; onClo
   );
 }
 
-export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, defVatBp, onClose, onSaved, onManageGroups, onGroupCreated, onCopy, onToggle, onMerge }: {
+export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, defVatBp, onClose, onSaved, onSavedMore, onManageGroups, onGroupCreated, onCopy, onToggle, onMerge }: {
   p: Product | null; mode: "new" | "edit"; kind?: "goods" | "service"; groups: Group[]; locations: { id: number; name: string }[]; defVatBp: number;
   onClose: () => void; onSaved: (id?: number) => void; onManageGroups: () => void; onGroupCreated?: () => void;
+  /** "Lưu và thêm tiếp" (chỉ form thêm mới): đã lưu một hàng, form trống lại để nhập hàng sau (màn danh sách tải lại ngầm). */
+  onSavedMore?: (id?: number) => void;
   /** Hành động trên hàng đang sửa (chân form): sao chép, ngừng bán / bán lại, gộp mã trùng. */
   onCopy?: () => void; onToggle?: () => void; onMerge?: () => void;
 }) {
@@ -77,12 +80,14 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
   const [busy, setBusy] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [locked, setLocked] = useState(false);
+  const [round, setRound] = useState(0); // tăng sau mỗi lần "Lưu và thêm tiếp" → ô Tên nhận con trỏ
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k]: "" })); };
   useEffect(() => {
     if (p) get(`/products/${p.id}/impact`, undefined, { silent: true }).then((r: any) => setLocked((r.deleteBlockedBy ?? []).length > 0)).catch(() => {});
   }, [p?.id]); // eslint-disable-line
 
-  const save = async () => {
+  const save = async (more = false) => {
+    if (busy) return;
     const e: Record<string, string> = {};
     if (!f.name.trim()) e.name = "Nhập tên hàng";
     if (!f.sku.trim() && p) e.sku = "Nhập mã hàng";
@@ -104,8 +109,15 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
         id = r.id;
         if (service && f.price) await post("/prices/bulk", { priceListId: (await get("/price-lists").then((x) => items<any>(x).find((l) => l.kind === "base" && l.active && (l.channel === "all" || l.channel === "pos"))))?.id, items: [{ productId: id, unitPrice: f.price }], note: "Giá dịch vụ khi tạo" }, { silent: true }).catch(() => toast("Đã tạo dịch vụ nhưng chưa đặt được giá — vào Giá để đặt", "info"));
       }
-      toast(service ? "Đã lưu dịch vụ" : "Đã lưu hàng hoá", "ok");
-      onSaved(id);
+      toast(`${service ? "Đã lưu dịch vụ" : "Đã lưu hàng hoá"} “${body.name}”`, "ok");
+      if (more && !p) {
+        // giữ nhóm, đơn vị chính, thuế, vị trí, bán theo cân, xuất xứ; xoá phần riêng của từng hàng
+        setF((x) => ({ ...x, name: "", sku: "", barcode: "", description: "", price: undefined, shelf: x.shelf, minStock: undefined }));
+        setUnits((us) => us.map((u) => ({ ...u, barcode: "" })));
+        setErrs({});
+        setRound((n) => n + 1);
+        (onSavedMore ?? onSaved)(id);
+      } else onSaved(id);
     } catch (x) {
       if (x instanceof ApiError) {
         const fields = (x.details?.fields ?? {}) as Record<string, string>;
@@ -124,12 +136,15 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
         {p && onCopy ? <Button variant="ghost" label="Sao chép" icon={<Icon icon={Copy} />} onClick={onCopy} /> : null}
         {p && !service && onMerge ? <Button variant="ghost" label="Gộp mã trùng" icon={<Icon icon={Merge} />} onClick={onMerge} /> : null}
         {p && onToggle ? <Button variant="ghost" label={p.active === false ? "Cho bán lại" : "Ngừng bán"} icon={<Icon icon={p.active === false ? RotateCcw : Ban} />} onClick={onToggle} /> : null}
-        <Button label="Bỏ qua" onClick={onClose} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
+        <Button label="Bỏ qua" onClick={onClose} />
+        {!p && onSavedMore ? <Button label="Lưu và thêm tiếp" isDisabled={busy} onClick={() => void save(true)} /> : null}
+        <Button label="Lưu" variant="primary" isLoading={busy} onClick={() => void save()} /></>}>
       {p && !service ? <TabList value={tab} onChange={setTab} hasDivider><Tab value="info" label="Thông tin" /><Tab value="online" label="Bán online" /></TabList> : null}
       {tab === "online" && p ? <ProductOnline productId={p.id} /> : <>
         {Object.values(errs).some(Boolean) && mode === "edit" && errs.version ? <Banner status="error" title="Chưa lưu được" description={errs.version} container="section" collapsible={false} /> : null}
+        <EnterToSave onEnter={() => void save()} className="contents">
         <Grid columns={{ minWidth: 220 }} gap={3}>
-          <TextInput label={service ? "Tên dịch vụ (bắt buộc)" : "Tên hàng (bắt buộc)"} value={f.name} onChange={(v: string) => set("name", v)} status={errs.name ? { type: "error", message: errs.name } : undefined} />
+          <TextInput key={round} hasAutoFocus={round > 0} label={service ? "Tên dịch vụ (bắt buộc)" : "Tên hàng (bắt buộc)"} value={f.name} onChange={(v: string) => set("name", v)} status={errs.name ? { type: "error", message: errs.name } : undefined} />
           <TextInput label="Mã hàng (SKU)" value={f.sku} onChange={(v: string) => set("sku", v)} placeholder="Để trống: tự sinh" status={errs.sku ? { type: "error", message: errs.sku } : undefined} />
           <Selector label="Nhóm hàng" hasClear hasSearch value={f.groupId || null} onChange={(v: string | null) => (v === NEW_GROUP ? setNewGroup(true) : set("groupId", v ?? ""))} options={[...groupOptions(groups), { value: NEW_GROUP, label: "+ Tạo nhóm mới" }]} placeholder="Chưa phân nhóm" />
           <Selector label="Đơn vị chính" value={f.baseUnit} onChange={(v: string) => set("baseUnit", v)} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
@@ -141,6 +156,7 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
           {!service ? <Selector label="Vị trí mặc định" hasClear value={f.loc || null} onChange={(v: string | null) => set("loc", v ?? "")} options={locations.map((l) => ({ value: String(l.id), label: l.name }))} /> : null}
           {service && !p ? <NumberInput label="Giá bán (₫)" hasClear value={f.price} onChange={(v: number | null) => set("price", v ?? undefined)} /> : null}
         </Grid>
+        </EnterToSave>
         <HStack gap={6} wrap="wrap">
           {!service ? <Switch label="Bán theo cân" value={f.byWeight} onChange={(v: boolean) => set("byWeight", v)} /> : null}
           <Switch label="Đang bán" value={f.active} onChange={(v: boolean) => set("active", v)} />

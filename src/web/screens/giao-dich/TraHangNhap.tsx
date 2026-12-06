@@ -22,6 +22,7 @@ import { useCan } from "../../store";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
 import { SupplierPicker } from "../../components/pickers";
+import { confirmDialog } from "../../components/confirm";
 
 type Row = Record<string, any>;
 const REASONS = [["dap", "Dập nát"], ["heo", "Héo, hỏng"], ["het_han", "Hết hạn"], ["sai_quy_cach", "Sai quy cách"], ["sai_gia", "Sai giá"], ["thieu_can", "Giao thiếu cân"], ["khac", "Lý do khác"]] as const;
@@ -56,7 +57,7 @@ function ReturnDetail({ r, reload }: { r: Row; reload: () => void }) {
         {d.status === "posted" && d.settleMode === "exchange" && !d.exchangeDoneAt && d.refundDue > 0 && can("inventory.write") ?
           <Button label="NCC đã bù hàng" variant="secondary" size="sm" icon={<Icon icon={Check} />} onClick={async () => { await post(`/purchase-returns/${r.id}/exchange-done`); toast("Đã ghi nhận NCC bù hàng", "ok"); reload(); }} /> : null}
         {(d.status === "draft" || d.status === "pending_approval") && can("inventory.write") ?
-          <Button label="Huỷ phiếu trả" variant="destructive" size="sm" icon={<Icon icon={X} />} onClick={async () => { if (!confirm(`Huỷ phiếu ${d.code}?`)) return; await post(`/purchase-returns/${r.id}/cancel`); toast("Đã huỷ phiếu trả", "ok"); reload(); }} /> : null}
+          <Button label="Huỷ phiếu trả" variant="destructive" size="sm" icon={<Icon icon={X} />} onClick={async () => { if (!(await confirmDialog({ title: `Huỷ phiếu ${d.code}?`, message: "Phiếu trả hàng nhập sẽ chuyển sang Đã huỷ.", confirmLabel: "Huỷ phiếu", cancelLabel: "Giữ phiếu", danger: true }))) return; await post(`/purchase-returns/${r.id}/cancel`); toast("Đã huỷ phiếu trả", "ok"); reload(); }} /> : null}
       </HStack>
     </VStack>
   );
