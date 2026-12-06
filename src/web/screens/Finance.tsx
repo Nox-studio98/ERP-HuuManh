@@ -247,15 +247,20 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
     list.rows.map((x) => [x.code, x.direction === "in" ? "Thu" : "Chi", fmtDateTime(x.createdAt), x.fundName, x.categoryName, x.counterparty, x.note, x.createdByName, vLabel(x.status), sgn(x)]));
   const doPrint = (x: any) => { setPrinting(x); print("a4"); };
   const cols: Col<any>[] = [
-    { key: "c", header: "Mã phiếu", width: 150, render: (x) => <Text weight="semibold">{x.code}</Text> },
-    { key: "t", header: "Thời gian", width: 104, render: (x) => <Text hasTabularNumbers>{fmtShort(x.createdAt)}</Text> },
-    { key: "k", header: "Loại thu chi", fill: 1, min: 100, render: (x) => <Text maxLines={1}>{x.categoryName}</Text> },
-    { key: "n", header: "Người nộp / nhận · ghi chú", fill: 2, min: 120, render: (x) => <Text maxLines={1}>{[x.counterparty, x.note].filter(Boolean).join(" · ") || "—"}</Text> },
+    { key: "c", header: "Mã phiếu", width: 160, render: (x) => <Text weight="semibold">{x.code}</Text> },
+    { key: "t", header: "Thời gian", width: 100, render: (x) => <Text hasTabularNumbers>{fmtShort(x.createdAt)}</Text> },
+    { key: "k", header: "Loại thu chi", fill: 1, min: 84, render: (x) => <Text maxLines={1}>{x.categoryName}</Text> },
+    { key: "n", header: "Người nộp / nhận · ghi chú", fill: 2, min: 104, render: (x) => <Text maxLines={1}>{[x.counterparty, x.note].filter(Boolean).join(" · ") || "—"}</Text> },
     { key: "f", header: "Quỹ", fill: 1, min: 110, off: true, render: (x) => <Text maxLines={1}>{x.fundName}</Text> },
-    { key: "u", header: "Người lập", fill: 1, min: 96, render: (x) => <Text maxLines={1}>{x.createdByName || "Hệ thống"}</Text> },
+    { key: "u", header: "Người lập", fill: 1, min: 84, render: (x) => <Text maxLines={1}>{x.createdByName || "Hệ thống"}</Text> },
     { key: "a", header: "Giá trị", width: 118, align: "end", render: (x) => <Tone bold tone={x.direction === "in" ? "green" : "red"} strike={x.status === "cancelled"}>{signed(x)}</Tone> },
-    { key: "s", header: "Trạng thái", width: 116, render: (x) => x.reversesId ? <AxBadge variant="neutral" label="Phiếu đảo" /> : x.refType === "fund_transfer" && x.status === "posted" ? <AxBadge variant="info" label="Chuyển quỹ" /> : <StatusBadge s={x.status} /> },
-    { key: "p", header: "In", width: 52, align: "center", render: (x) => <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><IconButton label={`In phiếu ${x.code}`} tooltip="In phiếu" icon={<Icon icon={Printer} />} variant="ghost" size="sm" onClick={() => doPrint(x)} /></span> },
+    // Trạng thái + nút In phiếu chung một cột (tách riêng thì bảng tràn ngang ở 1440)
+    { key: "s", header: "Trạng thái", width: 148, render: (x) => (
+      <HStack gap={1} vAlign="center" justify="between">
+        {x.reversesId ? <AxBadge variant="neutral" label="Phiếu đảo" /> : x.refType === "fund_transfer" && x.status === "posted" ? <AxBadge variant="info" label="Chuyển quỹ" /> : <StatusBadge s={x.status} />}
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><IconButton label={`In phiếu ${x.code}`} tooltip="In phiếu" icon={<Icon icon={Printer} />} variant="ghost" size="sm" onClick={() => doPrint(x)} /></span>
+      </HStack>
+    ) },
   ];
   const kpis = [
     { label: "Quỹ đầu kỳ", value: t ? money(t.opening) : "—" },
