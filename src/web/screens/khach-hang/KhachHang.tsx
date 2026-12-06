@@ -25,7 +25,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Plus, Upload, Download, Columns3, SlidersHorizontal, Search, Users, FolderTree, Ban, UserCog, Merge, Layers } from "lucide-react";
 import { post } from "../../api";
 import { toast } from "../../components/toast";
-import { navigate, setQuery } from "../../router";
+import { navigate, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { fmtDay } from "../../format";
 import { Modal, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
@@ -99,6 +99,17 @@ export default function KhachHang() {
   const [page, setPage] = useState(1);
   const [qText, setQText] = useState(f.q);
   const [open, setOpen] = useState<number | null>(Number(qs.get("open")) || null);
+  // Link sâu khi màn đang mở (?open=, ?q=, ?type=, ?mst=, ?cn=): cập nhật đúng phần đổi
+  useSearchChange((p, changed) => {
+    if (changed("open")) setOpen(Number(p.get("open")) || null);
+    if (changed("q")) { setQText(p.get("q") ?? ""); setF((x) => ({ ...x, q: p.get("q") ?? "" })); setPage(1); }
+    const b = (k: string) => (p.get(k) === "1" || p.get(k) === "0" ? p.get(k) : "") as "" | "1" | "0";
+    if (changed("type") || changed("mst") || changed("cn")) {
+      // màn tự ghi type/mst/cn lên URL khi đổi bộ lọc → chỉ cập nhật khi khác state hiện tại (link sâu, nút Back)
+      const t = (p.get("type") === "retail" || p.get("type") === "b2b" ? p.get("type") : "") as Filters["type"];
+      if (t !== f.type || b("mst") !== f.hasTax || b("cn") !== f.hasBranch) { setF((x) => ({ ...x, type: t, hasTax: b("mst"), hasBranch: b("cn") })); setPage(1); }
+    }
+  });
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [showFilter, setShowFilter] = useState(true);
   const [sheet, setSheet] = useState(false);

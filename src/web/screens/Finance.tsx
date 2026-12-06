@@ -19,7 +19,7 @@ import { PrintDoc, usePrintDoc } from "../components/report-print";
 import { downloadCsv } from "../csv";
 import { toast } from "../components/toast";
 import { fmtDateTime, fmtTime, money, todayVN, uuid } from "../format";
-import { navigate, setQuery } from "../router";
+import { navigate, setQuery, useSearchChange } from "../router";
 import { useCan } from "../store";
 import { Ledger } from "./ban-le/Ledger";
 import { Check, Col, FilterGroup, KpiRow, ListScreen, Meta, Note, Pager, Pick, RowTable, StatusBadge, Tone, useCompact } from "./giao-dich/kit";
@@ -48,6 +48,11 @@ export default function Finance() {
     setViewState(v as View); setQuery({ view: v === "phieu" ? undefined : v });
   };
   const [fundId, setFundId] = useState(() => sp.get("fund") ?? "");
+  // Tab "Tổng quỹ" ở thanh tab, "Xem sổ quỹ" (?fund=) đổi query trong lúc màn đang mở → cập nhật (màn không còn dựng lại)
+  useSearchChange((p, changed) => {
+    if (changed("view")) { const v = p.get("view") as View; setViewState(v === "tong-quy" && fin ? v : views.includes(v) ? v : views[0] ?? "doi-soat"); }
+    if (changed("fund")) setFundId(p.get("fund") ?? "");
+  });
   const [add, setAdd] = useState<null | "in" | "out">(null);
   const [xfer, setXfer] = useState(false);
   const [tick, setTick] = useState(0);
@@ -147,16 +152,14 @@ const refText = (x: any) => (x.refType ? `${REF_LABEL[x.refType] ?? x.refType}${
 const TIME_OPTS: { v: Preset; label: string }[] = [{ v: "today", label: "Hôm nay" }, { v: "yesterday", label: "Hôm qua" }, { v: "7d", label: "7 ngày qua" }, { v: "month", label: "Tháng này" }, { v: "lastMonth", label: "Tháng trước" }, { v: "custom", label: "Tuỳ chọn" }];
 const PAGE = 20;
 
-/** Đầu kỳ / thu / chi / tồn của các quỹ thật (bỏ quỹ trung gian COD, sàn, thẻ) trong khoảng ngày — cộng từ sổ quỹ từng quỹ. */
+/** Đầu kỳ / thu / chi / tồn của các quỹ thật (bỏ quỹ trung gian COD, sàn, thẻ) trong khoảng ngày — một request `/funds/totals` (máy chủ cộng). */
 function useFundTotals(funds: any[], fundId: string, from: string, to: string, reloadKey: number) {
-  const ids = fundId ? [fundId] : funds.filter((f) => f.active !== 0 && !CLEARING.includes(f.type)).map((f) => String(f.id));
+  const ready = funds.length > 0;
   return useAsync(async () => {
-    if (!ids.length) return null;
-    const all = await Promise.all(ids.map((id) => get(`/funds/${id}/ledger`, { from, to }, { silent: true }).catch(() => null)));
-    const ok = all.filter(Boolean) as any[];
-    if (!ok.length) return null;
-    return ok.reduce((a, d) => ({ opening: a.opening + d.opening, totalIn: a.totalIn + d.totalIn, totalOut: a.totalOut + d.totalOut, closing: a.closing + d.closing }), { opening: 0, totalIn: 0, totalOut: 0, closing: 0 });
-  }, [ids.join(","), from, to, reloadKey]);
+    if (!ready) return null;
+    const r: any = await get("/funds/totals", { from, to, ...(fundId ? { fundId } : {}) }, { silent: true }).catch(() => null);
+    return r && r.funds > 0 ? { opening: r.opening, totalIn: r.totalIn, totalOut: r.totalOut, closing: r.closing } : null;
+  }, [ready, fundId, from, to, reloadKey]);
 }
 
 /** "03/12 07:35" (giờ VN) — gọn cho cột Thời gian ở bảng 1440. */

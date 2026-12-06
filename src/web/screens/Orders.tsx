@@ -5,7 +5,7 @@ import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, Kp
 import { Receipt, lineName, receiptText } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { CHANNELS, METHODS, ORDER_STATUS, fmtDateTime, fmtTime, money, qtyText, todayVN, unitLabel, withShown } from "../format";
-import { navigate, setQuery } from "../router";
+import { navigate, setQuery, useSearchChange } from "../router";
 import { useUnitMap } from "../units";
 import { useCan } from "../store";
 import { downloadFile } from "../download";
@@ -39,6 +39,16 @@ function OrdersDesktop() {
   const [q, setQ] = useState(() => sp().get("q") ?? "");
   const [sort, setSort] = useState(""), [debt, setDebt] = useState(""), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
+  // Link sâu (?q=, ?open=, ?source=) khi màn đang mở: màn không còn bị dựng lại nên tự cập nhật
+  // (màn tự ghi ?q=/?open= khi gõ tìm / mở dòng → chỉ xử lý khi khác state hiện tại, tức là thay đổi từ bên ngoài)
+  useSearchChange((p, changed) => {
+    const nq = p.get("q") ?? "", no = Number(p.get("open")) || null;
+    const ext = (changed("q") && nq !== q) || (changed("open") && no !== sel);
+    if (changed("q") && nq !== q) setQ(nq);
+    if (changed("open") && no !== sel) setSel(no);
+    if (ext && (nq || no)) setRange((r) => (r.preset === "today" ? rangeOf("month") : r));
+    if (changed("source")) setSource(p.get("source") ?? "");
+  });
   const cashiers = useAsync(() => get("/orders/cashiers").then((r) => items<{ id: number; name: string }>(r)), []);
   const sellers = useSellers();
   const sources = useOrderSources();

@@ -4,7 +4,7 @@ import type { AppBindings } from "../env";
 import { can, maskPhone, requirePerm } from "../lib/rbac";
 import { AppError } from "../lib/errors";
 import { parseDayRange, vnDate, vnDayRangeUtc } from "../lib/time";
-import { supplierDebtStatus } from "../services/debt";
+import { supplierDebtStatusMany } from "../services/debt";
 import { netTotalSql } from "../lib/revenue-sql";
 
 /**
@@ -178,8 +178,9 @@ salesReportRoutes.get("/reports/sales/suppliers", requirePerm("reports.view", "p
   ).results;
   const sup = (await db.prepare(`SELECT id, code, name FROM suppliers ORDER BY name`).all<any>()).results;
   const rb = new Map(receipts.map((r) => [r.sid as number, r])), tb = new Map(rets.map((r) => [r.sid as number, r]));
+  // Công nợ mọi NCC trong MỘT câu lệnh (trước đây 1 câu/NCC)
   const debts = new Map<number, number>();
-  if (withDebt) await Promise.all(sup.map(async (x) => debts.set(x.id, (await supplierDebtStatus(db, x.id)).balance)));
+  if (withDebt) for (const [sid, st] of await supplierDebtStatusMany(db, sup.map((x) => x.id as number))) debts.set(sid, st.balance);
   const items = sup
     .map((x) => {
       const r = rb.get(x.id), t = tb.get(x.id);

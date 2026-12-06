@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Select, Sheet, TextArea, useAsync, useDebounced } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Select, Sheet, TextArea, useAsync, useAutoRefresh, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { fmtDateTime, money, todayVN, unitLabel, uuid } from "../../format";
-import { navigate, usePath } from "../../router";
+import { navigate, usePath, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { Back, Lnk, q3, waitLabel } from "../b2b/kit";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, usePagedList, useWide, type DateRange } from "../../components/list";
@@ -28,7 +28,10 @@ function OrderList() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<number | null>(null);
   const wide = useWide();
+  useSearchChange((p, changed) => { if (changed("status")) setStatus(p.get("status") || "all"); });
   const l = usePagedList<any>("/online-orders", { status: status === "all" ? undefined : status, slotDate, channel: channel === "pos" ? "all" : channel || "all", source: channel === "pos" ? "pos" : undefined, q, from: range.from, to: range.to, limit: 50 }, [status, slotDate, channel, q, range.from, range.to]);
+  // Tự làm mới mỗi 45 giây khi tab đang hiện (dừng khi ẩn) + ngay khi tab hiện lại: giữ dòng đang mở, bộ lọc, số dòng đã tải
+  useAutoRefresh(l.refresh, 45_000);
   const counts: Record<string, number> = l.extra?.counts ?? {};
   const sum = l.extra?.summary;
   const cnt = (v: string) => counts[v.replace(/_([a-z])/g, (_, c) => c.toUpperCase())];

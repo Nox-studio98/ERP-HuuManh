@@ -10,7 +10,7 @@ import { Button as AButton } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Trang, VStack } from "../../donsi/kit";
 import { money, todayVN } from "../../../format";
-import { setQuery } from "../../../router";
+import { setQuery, useSearchChange } from "../../../router";
 import { CustomerSelect, type CustomerLite } from "../kit";
 import ChatMode from "./ChatMode";
 import NamingTab from "./NamingTab";
@@ -110,6 +110,18 @@ export default function BulkImport() {
     const sr = q.get("src"); if (sr && SOURCES.some((x) => x.id === sr)) setSource(sr as SourceId);
     const cid = Number(q.get("customerId")); if (cid) pickCustomer({ id: cid, name: "" });
   }, []); // eslint-disable-line
+  // Màn không còn dựng lại khi chỉ đổi query: link sâu ?tab=&open= / ?customerId=&date=&src= trong lúc đang mở
+  useSearchChange((q, changed) => {
+    if (changed("tab") || changed("open")) {
+      const p = q.get("tab");
+      const t: TabId = p === "naming" || p === "templates" || p === "batches" ? p : "entry";
+      if (t !== tab) setTabState(t);
+      if ((q.get("open") ?? null) !== openId) setOpenId(q.get("open"));
+    }
+    const d = q.get("date"); if (changed("date") && d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    const sr = q.get("src"); if (changed("src") && sr && SOURCES.some((x) => x.id === sr)) setSource(sr as SourceId);
+    const cid = Number(q.get("customerId")); if (changed("customerId") && cid) pickCustomer({ id: cid, name: "" });
+  });
 
   const addrs = (customer?.addresses ?? []).filter((a: any) => a.active);
   const addrId = addr || String(addrs.find((a: any) => a.isDefault)?.id ?? addrs[0]?.id ?? "");

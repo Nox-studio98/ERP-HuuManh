@@ -20,7 +20,7 @@ import { ApiError, get, items, post, put } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
-import { navigate } from "../../router";
+import { navigate, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import NhanHangPo from "./NhanHangPo";
 import { MessageSheet } from "../../components/MessageSheet";
@@ -238,6 +238,11 @@ export default function DatHangNhap() {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState("");
   const [rev, setRev] = useState(0);
+  // Màn không còn dựng lại khi chỉ đổi query: ?open= (mở PO vừa tạo / từ Phần thiếu) → về tab PO và tải lại danh sách; ?tab=short
+  useSearchChange((p, changed) => {
+    if (changed("open") && p.get("open")) { setTab("po"); setRev((x) => x + 1); }
+    else if (changed("tab")) setTab(p.get("tab") === "short" ? "short" : "po");
+  });
   const run = async (what: "cutoff-now" | "recalculate") => {
     setBusy(what);
     try {

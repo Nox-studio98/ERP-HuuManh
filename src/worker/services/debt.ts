@@ -167,5 +167,43 @@ export async function supplierDebtStatus(db: D1Database, supplierId: number, tod
   };
 }
 
+export interface SupplierDebtRow { outstanding: number; unapplied: number; balance: number; overdueAmount: number; overdueCount: number; dueBy: number }
+
+/**
+ * Công nợ nhiều NCC trong MỘT câu lệnh (thay vòng lặp gọi `supplierDebtStatus` từng NCC — N+1).
+ * Cùng công thức với `supplierDebtStatus`, gộp theo NCC bằng GROUP BY; danh sách id bind qua `json_each` (không chạm giới hạn 100 tham số).
+ * `dueBy`: tổng còn phải trả (phần dương) của hoá đơn có hạn ≤ `dueBy` (cột "Đến hạn trong tuần"); bỏ trống = 0.
+ */
+export async function supplierDebtStatusMany(db: D1Database, supplierIds: number[], today = vnDate(), dueBy?: string): Promise<Map<number, SupplierDebtRow>> {
+  const out = new Map<number, SupplierDebtRow>();
+  if (!supplierIds.length) return out;
+  const { results } = await db
+    .prepare(
+      `WITH ids AS (SELECT DISTINCT value AS sid FROM json_each(?1)),
+       bl AS (SELECT b.supplier_id AS sid, b.due_date, ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.supplier_id IN (SELECT sid FROM ids) AND b.status = 'open'),
+       bs AS (SELECT sid, SUM(os) AS outstanding, SUM(CASE WHEN due_date < ?2 THEN os ELSE 0 END) AS overdue_amount,
+                     SUM(CASE WHEN due_date < ?2 THEN 1 ELSE 0 END) AS overdue_count, SUM(CASE WHEN due_date <= ?3 THEN os ELSE 0 END) AS due_by
+                FROM bl WHERE os > 0 GROUP BY sid),
+       pay AS (SELECT p.partner_id AS sid, SUM(p.amount) AS amt FROM debt_payments p
+                WHERE p.partner_type = 'supplier' AND p.partner_id IN (SELECT sid FROM ids) AND p.direction = 'out' AND p.status = 'posted' GROUP BY p.partner_id),
+       alloc AS (SELECT p.partner_id AS sid, SUM(x.amount) AS amt FROM debt_allocations x JOIN debt_payments p ON p.id = x.payment_id
+                  WHERE p.partner_type = 'supplier' AND p.partner_id IN (SELECT sid FROM ids) AND p.status = 'posted' GROUP BY p.partner_id),
+       adj AS (SELECT d.partner_id AS sid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) AS amt
+                 FROM debt_adjustments d WHERE d.partner_type = 'supplier' AND d.partner_id IN (SELECT sid FROM ids) AND d.type = 'return_credit' AND d.status = 'posted' GROUP BY d.partner_id)
+       SELECT ids.sid, COALESCE(bs.outstanding, 0) AS outstanding, COALESCE(bs.overdue_amount, 0) AS overdue_amount, COALESCE(bs.overdue_count, 0) AS overdue_count,
+              COALESCE(bs.due_by, 0) AS due_by, COALESCE(pay.amt, 0) - COALESCE(alloc.amt, 0) + COALESCE(adj.amt, 0) AS unapplied
+         FROM ids LEFT JOIN bs ON bs.sid = ids.sid LEFT JOIN pay ON pay.sid = ids.sid LEFT JOIN alloc ON alloc.sid = ids.sid LEFT JOIN adj ON adj.sid = ids.sid`,
+    )
+    .bind(JSON.stringify(supplierIds), today, dueBy ?? "")
+    .all<{ sid: number; outstanding: number; overdue_amount: number; overdue_count: number; due_by: number; unapplied: number }>();
+  for (const r of results) {
+    out.set(r.sid, {
+      outstanding: r.outstanding, unapplied: r.unapplied, balance: r.outstanding - r.unapplied,
+      overdueAmount: r.overdue_amount, overdueCount: r.overdue_count, dueBy: dueBy ? r.due_by : 0,
+    });
+  }
+  return out;
+}
+
 /** Cộng N ngày cho chuỗi YYYY-MM-DD. */
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);

@@ -282,6 +282,23 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   }, [...deps, n]); // eslint-disable-line
   return { data, loading, err, reload: () => setN((x) => x + 1), setData };
 }
+/**
+ * Tự làm mới: gọi `fn` mỗi khi tab trình duyệt hiện lại (`visibilitychange`); `everyMs` > 0 thì gọi thêm định kỳ
+ * trong lúc tab đang hiện, dừng hẳn khi tab ẩn (không tốn request khi không ai nhìn).
+ */
+export function useAutoRefresh(fn: () => void, everyMs = 0) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    let t: ReturnType<typeof setInterval> | null = null;
+    const start = () => { if (everyMs > 0 && !t) t = setInterval(() => ref.current(), everyMs); };
+    const stop = () => { if (t) { clearInterval(t); t = null; } };
+    const onVis = () => { if (document.visibilityState === "visible") { ref.current(); start(); } else stop(); };
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => { stop(); document.removeEventListener("visibilitychange", onVis); };
+  }, [everyMs]);
+}
 export function useDebounced<T>(v: T, ms = 250) {
   const [d, setD] = useState(v);
   useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);

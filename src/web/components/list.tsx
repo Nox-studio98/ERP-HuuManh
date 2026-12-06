@@ -278,7 +278,23 @@ export function usePagedList<T = any>(path: string, query: Q, deps: unknown[]) {
       setRows((x) => [...x, ...asItems<T>(r)]); setNext(r?.nextCursor != null ? String(r.nextCursor) : null);
     } catch { /* toast */ } finally { setLoadingMore(false); }
   };
-  return { rows, loading, loadingMore, hasMore: !!next, nextCursor: next, loadMore, reload: () => setTick((x) => x + 1), extra, error };
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  /**
+   * Làm mới tại chỗ (tự làm mới định kỳ / khi tab hiện lại): tải lại đủ số dòng đang hiện (kể cả phần "Tải thêm", tối đa 200)
+   * và GIỮ dữ liệu cũ trong lúc tải — không về khung xương, không mất dòng đang chọn. Lỗi mạng thì im lặng giữ dữ liệu cũ.
+   */
+  const refresh = () => {
+    if (loadingMore) return;
+    const my = ++seq.current;
+    const q = qRef.current;
+    const limit = Math.min(200, Math.max(Number(q.limit) || 50, rowsRef.current.length));
+    setLoading(true);
+    get(path, { ...q, limit }, { silent: true })
+      .then((r: any) => { if (my !== seq.current) return; setRows(asItems<T>(r)); setNext(r?.nextCursor != null ? String(r.nextCursor) : null); const { items: _i, rows: _r, nextCursor: _n, ...rest } = r ?? {}; setExtra(rest); setError(false); })
+      .catch(() => { /* giữ dữ liệu cũ */ })
+      .finally(() => { if (my === seq.current) setLoading(false); });
+  };
+  return { rows, loading, loadingMore, hasMore: !!next, nextCursor: next, loadMore, reload: () => setTick((x) => x + 1), refresh, extra, error };
 }
 
 /** Theo dõi một media query (vd. "(min-width: 1024px)"). */

@@ -4,7 +4,7 @@ import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, 
 import { DetailPanel, ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, SplitLayout } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
-import { navigate } from "../../router";
+import { navigate, useSearchChange } from "../../router";
 import { Confirm, WD_SHORT, dm, hm, periodLabel, shiftPeriod, thisPeriod, wdOf, days10, dmy } from "./kit";
 import { SkeletonTable } from "../../components/skeleton";
 
@@ -13,6 +13,7 @@ export default function Timesheets() {
   const manage = can("timesheet.close");
   const qp = (() => { try { return new URLSearchParams(location.search).get("period"); } catch { return null; } })();
   const [period, setPeriod] = useState(qp && /^\d{4}-\d{2}$/.test(qp) ? qp : shiftPeriod(thisPeriod(), 0));
+  useSearchChange((p, changed) => { const v = p.get("period"); if (changed("period") && v && /^\d{4}-\d{2}$/.test(v)) setPeriod(v); });
   const l = useAsync(() => get("/timesheets/" + period), [period]);
   const [emp, setEmp] = useState<any>(null);
   const [closing, setClosing] = useState(false);

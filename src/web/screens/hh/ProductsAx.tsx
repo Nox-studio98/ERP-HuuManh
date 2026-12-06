@@ -32,7 +32,7 @@ import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Search, Plus, Columns3, Download, Upload, Printer, Tag, FolderInput, ShoppingBasket, Ban, Trash2, SlidersHorizontal, X, Apple, Wrench, FolderTree } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { useCan } from "../../store";
-import { navigate, useSearch } from "../../router";
+import { navigate, useSearch, useSearchChange } from "../../router";
 import { toast } from "../../components/toast";
 import { unitLabel } from "../../format";
 import { Dot, Num, Stat, StatRow, dayBadge, nf, qty, useNarrow, vnd, type Group, type Product } from "./kit";
@@ -70,6 +70,11 @@ export default function ProductsAx() {
   // ?nhom=1: mở thẳng màn Nhóm hàng (liên kết từ Website → Menu danh mục)
   const [dlg, setDlg] = useState<{ kind: string; p?: Product } | null>(() => (new URLSearchParams(search).get("nhom") === "1" && can("products.write") ? { kind: "groups" } : null));
   const [rev, setRev] = useState(0);
+  // Link sâu khi màn đang mở (?q= từ Ctrl+K / màn khác, ?nhom=1)
+  useSearchChange((p, changed) => {
+    if (changed("q")) setF((x) => ({ ...x, q: p.get("q") ?? "" }));
+    if (changed("nhom") && p.get("nhom") === "1" && can("products.write")) setDlg({ kind: "groups" });
+  });
   const searchRef = useRef<HTMLInputElement | null>(null);
   const costOk = can("prices.view_cost");
 

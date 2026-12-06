@@ -16,7 +16,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Plus, FileDown, Send, Copy } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { downloadHref, fmtDay, todayVN, unitLabel, num } from "../../format";
-import { navigate } from "../../router";
+import { navigate, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
@@ -43,7 +43,7 @@ const quoteVat = (lines: any[]) => {
 
 export default function Quotes() {
   const can = useCan();
-  const pre = qparam("new");
+  const [pre, setPre] = useState(() => qparam("new"));
   const [period, setPeriod] = useState("month");
   const [status, setStatus] = useState("");
   const [cust, setCust] = useState(qparam("customerId") ?? "");
@@ -51,6 +51,12 @@ export default function Quotes() {
   const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
   const [creating, setCreating] = useState<boolean>(!!pre);
+  // ?new= / ?customerId= / ?id= mới trong lúc màn đang mở (màn không còn dựng lại khi chỉ đổi query)
+  useSearchChange((p, changed) => {
+    if (changed("new") && p.get("new")) { setPre(p.get("new")); setCreating(true); }
+    if (changed("customerId") && p.get("customerId")) setCust(p.get("customerId")!);
+    if (changed("id") && Number(p.get("id"))) setSel(Number(p.get("id")));
+  });
   const range = PERIODS[period]();
   const list = usePagedList<any>("/quotes", { status, customerId: cust, q: dq, from: range.from, to: range.to, limit: 50 }, [status, cust, dq, period]);
   const sum = list.extra?.summary;
@@ -94,8 +100,8 @@ export default function Quotes() {
           </Gate>
         </VStack>
       </Trang>
-      {creating && <QuoteForm presetCustomerId={pre ? Number(pre) : undefined} onClose={() => { setCreating(false); if (pre) history.replaceState({}, "", "/quotes"); }}
-        onSaved={(x) => { setCreating(false); if (pre) history.replaceState({}, "", "/quotes"); list.reload(); setSel(x.id); }} />}
+      {creating && <QuoteForm key={pre ?? ""} presetCustomerId={pre ? Number(pre) : undefined} onClose={() => { setCreating(false); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } }}
+        onSaved={(x) => { setCreating(false); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } list.reload(); setSel(x.id); }} />}
       {sel != null && <QuoteDetail id={sel} onClose={() => setSel(null)} onChanged={list.reload} />}
     </>
   );

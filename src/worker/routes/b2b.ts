@@ -16,7 +16,7 @@ import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from
 import { kickJobs } from "../services/outbox";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { getSettingInt } from "../services/settings";
-import { assertStmt } from "../services/guard";
+import { assertStmt, onceStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
   assertDeliveryWindow, assertDiscountAllowed, spreadOrderDiscount,
@@ -106,7 +106,8 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
                 (SELECT MAX(i.id) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale') AS invoice_id,
                 (SELECT SUM(${INVOICE_OUTSTANDING_SQL}) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS outstanding,
                 (SELECT MIN(i.due_date) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0) AS due_date,
-                (SELECT COALESCE(SUM(s.qty_milli), 0) FROM so_shortages s WHERE s.order_id = o.id AND s.status = 'open') AS short_milli
+                (SELECT COALESCE(SUM(s.qty_milli), 0) FROM so_shortages s WHERE s.order_id = o.id AND s.status = 'open') AS short_milli,
+                (SELECT MAX(d.id) FROM deliveries d WHERE d.order_id = o.id AND d.status IN ('picking','ready','shipping')) AS active_delivery_id
            FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
           WHERE ${where.join(" AND ")} ORDER BY o.id DESC LIMIT ?`,
       )
@@ -123,6 +124,8 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
       outstanding: r.invoice_id ? Math.max(0, r.outstanding ?? 0) : null, paid: r.invoice_id ? Math.max(0, r.total - Math.max(0, r.outstanding ?? 0)) : null,
       overdue: !!r.invoice_id && (r.outstanding ?? 0) > 0 && !!r.due_date && r.due_date < vnDate(),
       awaitingStock: r.short_milli > 0, shortMilli: r.short_milli, shortLines: shorts.get(r.id) ?? [],
+      // phiếu giao đang xử lý (soạn / chờ giao / đang giao) — màn Soạn & giao mở thẳng, không cần GET chi tiết đơn
+      activeDeliveryId: r.active_delivery_id ?? null,
     })),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     summary,
@@ -334,17 +337,12 @@ async function loadDelivery(db: D1Database, did: number) {
 
 b2bRoutes.get("/deliveries/:id", requirePerm("b2b.view"), async (c) => c.json(await loadDelivery(c.env.DB, id(c))));
 
-b2bRoutes.post("/b2b/orders/:id/pick", requirePerm("b2b.deliver"), async (c) => {
+/** Câu lệnh tạo một phiếu soạn cho đơn `oid` (dùng chung cho soạn từng đơn và soạn nhiều đơn). Assert đặt ở đầu — batch rollback nếu đơn đổi trạng thái. */
+async function pickStmts(c: Ctx, oid: number, code: string) {
   const db = c.env.DB;
-  const oid = id(c);
-  await fillShortagesFromStock(db, { orderId: oid, actorUserId: c.get("user").id }); // K-PO1b: tồn tự do phủ phần thiếu thì giữ trước khi soạn
   const o = await orderRow(db, oid);
-  if (o.status !== "confirmed") throw conflict("invalid_status", "Chỉ soạn hàng cho đơn đã xác nhận (đã giữ tồn)", { status: o.status });
-  const open = await db.prepare(`SELECT id FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping')`).bind(oid).first<{ id: number }>();
-  if (open) throw conflict("delivery_exists", "Đơn đã có phiếu giao đang xử lý", { deliveryId: open.id });
-  const code = await nextCode(db, "GH");
   const lines = (await db.prepare(`SELECT ol.id, p.kind FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`).bind(oid).all<{ id: number; kind: string }>()).results;
-  await db.batch([
+  return [
     assertStmt(db, "b2b.pick", `SELECT (SELECT status FROM orders WHERE id = ?) = 'confirmed' AND NOT EXISTS (SELECT 1 FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping'))`, [oid, oid]),
     db.prepare(`INSERT INTO deliveries(code, order_id, address_id, status, picked_by) VALUES (?,?,?,'picking',?)`).bind(code, oid, o.address_id, c.get("user").id),
     // Dịch vụ không cần soạn: coi như đã soạn đủ ngay từ đầu (không lô để quét)
@@ -355,10 +353,56 @@ b2bRoutes.post("/b2b/orders/:id/pick", requirePerm("b2b.deliver"), async (c) => 
     ),
     db.prepare(`UPDATE orders SET status='preparing' WHERE id = ? AND status='confirmed'`).bind(oid),
     auditStmt(c, { action: "delivery.pick", entity: "delivery", entityId: code, after: { orderId: oid } }),
-  ]);
+  ];
+}
+
+b2bRoutes.post("/b2b/orders/:id/pick", requirePerm("b2b.deliver"), async (c) => {
+  const db = c.env.DB;
+  const oid = id(c);
+  await fillShortagesFromStock(db, { orderId: oid, actorUserId: c.get("user").id }); // K-PO1b: tồn tự do phủ phần thiếu thì giữ trước khi soạn
+  const o = await orderRow(db, oid);
+  if (o.status !== "confirmed") throw conflict("invalid_status", "Chỉ soạn hàng cho đơn đã xác nhận (đã giữ tồn)", { status: o.status });
+  const open = await db.prepare(`SELECT id FROM deliveries WHERE order_id = ? AND status IN ('picking','ready','shipping')`).bind(oid).first<{ id: number }>();
+  if (open) throw conflict("delivery_exists", "Đơn đã có phiếu giao đang xử lý", { deliveryId: open.id });
+  const code = await nextCode(db, "GH");
+  await db.batch(await pickStmts(c, oid, code));
   const d = await db.prepare(`SELECT id FROM deliveries WHERE code = ?`).bind(code).first<{ id: number }>();
   const det = await loadDelivery(db, d!.id);
   return c.json({ deliveryId: d!.id, ...det }, 201);
+});
+
+/**
+ * Soạn nhiều đơn một lần (màn Soạn & giao → "Soạn các đơn đã chọn"): mỗi đơn một phiếu soạn, cùng quy tắc với soạn từng đơn.
+ * Tất cả trong MỘT db.batch: đơn nào đổi trạng thái giữa chừng thì cả lô rollback (409 state_changed).
+ * `requestId` do máy khách sinh mỗi lần xác nhận — bấm lại / gửi trùng trả 409 already_done thay vì tạo thêm phiếu.
+ */
+const pickBatchBody = z.object({
+  orderIds: z.array(z.number().int().positive()).min(1).max(50).refine((a) => new Set(a).size === a.length, "Đơn bị trùng"),
+  requestId: z.string().trim().min(8).max(64),
+});
+b2bRoutes.post("/b2b/orders/pick-batch", requirePerm("b2b.deliver"), async (c) => {
+  const db = c.env.DB;
+  const b = await parse(c, pickBatchBody);
+  for (const oid of b.orderIds) await fillShortagesFromStock(db, { orderId: oid, actorUserId: c.get("user").id }); // như soạn từng đơn
+  const rows = (await db.prepare(`SELECT o.id, o.code, o.status, (SELECT MAX(d.id) FROM deliveries d WHERE d.order_id = o.id AND d.status IN ('picking','ready','shipping')) AS open_id
+                                     FROM orders o WHERE o.id IN (SELECT value FROM json_each(?)) AND o.channel = 'b2b' AND o.kind = 'sale'`).bind(JSON.stringify(b.orderIds)).all<any>()).results;
+  const byId = new Map(rows.map((r) => [r.id as number, r]));
+  const missing = b.orderIds.filter((x) => !byId.has(x));
+  if (missing.length) throw new AppError(404, "order_not_found", `Không tìm thấy đơn sỉ #${missing.join(", #")}`);
+  const bad = rows.filter((r) => r.status !== "confirmed" || r.open_id);
+  if (bad.length) throw conflict("invalid_status", "Có đơn không còn ở bước cần soạn (chưa xác nhận hoặc đã có phiếu giao)", { orders: bad.map((r) => ({ id: r.id, code: r.code, status: r.status, deliveryId: r.open_id ?? null })) });
+  const codes: string[] = [];
+  const stmts: D1PreparedStatement[] = [onceStmt(db, "b2b.pick_batch", b.requestId)];
+  for (const oid of b.orderIds) {
+    const code = await nextCode(db, "GH");
+    codes.push(code);
+    stmts.push(...(await pickStmts(c, oid, code)));
+  }
+  stmts.push(auditStmt(c, { action: "delivery.pick_batch", entity: "delivery", entityId: codes.join(","), after: { orderIds: b.orderIds, requestId: b.requestId } }));
+  await db.batch(stmts);
+  const made = (await db.prepare(`SELECT id, code, order_id FROM deliveries WHERE code IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(codes)).all<any>()).results;
+  const byCode = new Map(made.map((d) => [d.code as string, d]));
+  return c.json({ items: codes.map((code, i) => ({ orderId: b.orderIds[i], deliveryId: byCode.get(code)?.id ?? null, code })) }, 201);
 });
 
 const scanBody = z.object({

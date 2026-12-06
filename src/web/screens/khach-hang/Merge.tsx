@@ -18,7 +18,7 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { ArrowLeft, ArrowLeftRight, Merge, CheckCircle2, Copy, Link2 } from "lucide-react";
 import { get, post } from "../../api";
 import { toast } from "../../components/toast";
-import { navigate } from "../../router";
+import { navigate, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { ErrorBanner, LoadingRows, PageTitle, useCompact, useLoad } from "./kit";
 
@@ -51,6 +51,7 @@ export default function GopTrung() {
   const dup = useLoad(() => get<any>("/customers/duplicates"), []);
   const [pair, setPair] = useState<{ src: number; dst: number } | null>(qs.get("nguon") && qs.get("dich") ? { src: Number(qs.get("nguon")), dst: Number(qs.get("dich")) } : null);
   const [why, setWhy] = useState("");
+  useSearchChange((p, changed) => { if ((changed("nguon") || changed("dich")) && p.get("nguon") && p.get("dich")) setPair({ src: Number(p.get("nguon")), dst: Number(p.get("dich")) }); });
   const [busy, setBusy] = useState(false);
   const pv = useLoad(async () => (pair ? await get<any>("/customers/merge-preview", { sourceId: pair.src, targetId: pair.dst }) : null), [pair?.src, pair?.dst]);
   const clusters: any[] = dup.data?.items ?? [];

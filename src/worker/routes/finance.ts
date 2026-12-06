@@ -12,6 +12,7 @@ import { cashFormula } from "../services/shift-report";
 import { approveVoucher, cancelPendingVoucher } from "../services/vouchers";
 import { assertStmt } from "../services/guard";
 import { FUND_ORDER_OK } from "../services/fund-sql";
+import { CLEARING_FUND_TYPES } from "../services/finance-reports";
 
 export const financeRoutes = new Hono<AppBindings>();
 type Ctx = Context<AppBindings>;
@@ -36,7 +37,49 @@ financeRoutes.get("/funds", requirePerm("finance.view"), async (c) => {
   });
 });
 
-financeRoutes.get("/cash-categories", requirePerm("finance.view"), async (c) => {
+/**
+ * Đầu kỳ / tổng thu / tổng chi / tồn của các quỹ thật trong khoảng ngày VN — MỘT câu lệnh, cùng quy tắc với sổ quỹ
+ * `GET /funds/:id/ledger` (phiếu đã ghi + thanh toán đơn vào quỹ; ẩn phiếu lương khi không có hr.sensitive).
+ * Không có fundId: mọi quỹ đang dùng trừ quỹ trung gian (COD, sàn, thẻ) — giống thẻ KPI ở màn Thu chi.
+ */
+const fundTotalsQuery = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  fundId: z.coerce.number().int().positive().optional(),
+});
+financeRoutes.get("/funds/totals", requirePerm("finance.view"), async (c) => {
+  const q = fundTotalsQuery.safeParse(c.req.query());
+  if (!q.success) throw new AppError(422, "validation_error", "Cần from và to (YYYY-MM-DD)", q.error.flatten());
+  const range = parseDayRange(q.data.from, q.data.to)!;
+  const { from } = vnDayRangeUtc(range.from);
+  const { to } = vnDayRangeUtc(range.to);
+  const sens = can(c.get("user").role, "hr.sensitive");
+  const fundId = q.data.fundId ?? null;
+  const r = await c.env.DB
+    .prepare(
+      `WITH f AS (SELECT id FROM funds WHERE CASE WHEN ?3 IS NULL THEN active <> 0 AND type NOT IN (SELECT value FROM json_each(?4)) ELSE id = ?3 END),
+       r AS (
+         SELECT v.created_at AS at, CASE WHEN v.direction = 'in' THEN v.amount ELSE -v.amount END AS d
+           FROM cash_vouchers v LEFT JOIN cash_categories cc ON cc.id = v.category_id
+          WHERE v.fund_id IN (SELECT id FROM f) AND v.status = 'posted' ${sens ? "" : "AND COALESCE(v.ref_type,'') NOT IN ('payroll_item','salary_advance','payroll') AND COALESCE(cc.code,'') <> 'LUONG'"}
+         UNION ALL
+         SELECT p.created_at, p.amount FROM payments p JOIN orders o ON o.id = p.order_id
+          WHERE p.fund_id IN (SELECT id FROM f) AND p.status = 'confirmed' AND ${FUND_ORDER_OK}
+       )
+       SELECT COALESCE(SUM(CASE WHEN at < ?1 THEN d ELSE 0 END), 0) AS opening,
+              COALESCE(SUM(CASE WHEN at >= ?1 AND d > 0 THEN d ELSE 0 END), 0) AS total_in,
+              COALESCE(SUM(CASE WHEN at >= ?1 AND d < 0 THEN -d ELSE 0 END), 0) AS total_out,
+              COALESCE(SUM(d), 0) AS closing,
+              (SELECT COUNT(*) FROM f) AS funds
+         FROM r WHERE at < ?2`,
+    )
+    .bind(from, to, fundId, JSON.stringify(CLEARING_FUND_TYPES))
+    .first<{ opening: number; total_in: number; total_out: number; closing: number; funds: number }>();
+  if (fundId != null && !r?.funds) throw notFound("fund_not_found", "Không tìm thấy quỹ");
+  return c.json({ from: range.from, to: range.to, fundId, funds: r?.funds ?? 0, opening: r?.opening ?? 0, totalIn: r?.total_in ?? 0, totalOut: r?.total_out ?? 0, closing: r?.closing ?? 0 });
+});
+
+financeRoutes.get("/cash-categories",requirePerm("finance.view"), async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT * FROM cash_categories ORDER BY id`).all();
   return c.json({ items: results });
 });

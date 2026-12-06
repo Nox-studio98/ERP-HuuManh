@@ -5,7 +5,7 @@ import { ExportButton, KpiRow, PageHeader, ReportSec, ReportShell } from "../com
 import { PAY_LABEL, PayTable, payTotals, type PayRow } from "../components/pay-breakdown";
 import { PrintButtons, PrintDoc, usePrintDoc, type DocSection } from "../components/report-print";
 import { CHANNELS, fmtDate, fmtDateTime, fmtTime, money, todayVN } from "../format";
-import { navigate } from "../router";
+import { navigate, useSearchChange } from "../router";
 import { useCan } from "../store";
 import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
@@ -13,6 +13,7 @@ import { LoadingBar, SkeletonPage } from "../components/skeleton";
 export default function DailyReport() {
   const can = useCan();
   const [day, setDay] = useState(() => new URLSearchParams(location.search).get("day") || todayVN());
+  useSearchChange((p, changed) => { if (changed("day")) setDay(p.get("day") || todayVN()); });
   const r = useAsync(() => get("/reports/daily", { day }), [day]);
   const { paper, print } = usePrintDoc();
   const d = r.data;

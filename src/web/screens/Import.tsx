@@ -4,7 +4,7 @@ import { Badge, Banner, Button, Card, DataTable, EmptyState, Segmented, useAsync
 import { KpiRow, PageHeader } from "../components/list";
 import { toast } from "../components/toast";
 import { downloadHref } from "../format";
-import { navigate } from "../router";
+import { navigate, useSearchChange } from "../router";
 import { useCan } from "../store";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { Text as AxText } from "@astryxdesign/core/Text";
@@ -34,6 +34,7 @@ export default function Import() {
   const kinds = KINDS.filter((k) => can(k.perm));
   const initial = new URLSearchParams(location.search).get("kind");
   const [kind, setKind] = useState<Kind>((kinds.find((k) => k.v === initial)?.v ?? kinds[0]?.v ?? "products") as Kind);
+  useSearchChange((p, changed) => { const k = kinds.find((x) => x.v === p.get("kind")); if (changed("kind") && k) setKind(k.v as Kind); });
   if (!kinds.length) return <Card><EmptyState title="Bạn chưa có quyền nhập dữ liệu hàng loạt" hint="Cần quyền tạo hàng hoá, khách sỉ hoặc nhà cung cấp." /></Card>;
   return (
     <div className="stack">
