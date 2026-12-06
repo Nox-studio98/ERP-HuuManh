@@ -5,7 +5,7 @@ import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
 import { vnDate } from "../lib/time";
-import { BILL_OUTSTANDING_SQL, supplierDebtStatus } from "../services/debt";
+import { BILL_OUTSTANDING_SQL, supplierDebtStatus, supplierDebtStatusMany } from "../services/debt";
 import { addVnRange, guarded, pageParams, parseBody } from "../services/http";
 import { supplierCredits } from "../services/purchase-post";
 import { VN_BANKS } from "../lib/vn-banks";
@@ -103,8 +103,11 @@ supplierExtRoutes.get("/suppliers-board", requirePerm("inventory.view"), async (
   const { results } = await db.prepare(sql).bind(...rb, ...binds, limit + 1).all<any>();
   const today = vnDate();
   const weekEnd = new Date(Date.parse(today + "T00:00:00Z") + 7 * 86400_000).toISOString().slice(0, 10);
+  const page = results.slice(0, limit);
+  // Công nợ cả trang trong MỘT câu lệnh (trước đây 2 câu/NCC)
+  const debts = debtView ? await supplierDebtStatusMany(db, page.map((s) => s.id as number), today, weekEnd) : null;
   const items = [];
-  for (const s of results.slice(0, limit)) {
+  for (const s of page) {
     const row: any = {
       id: s.id, code: s.code, name: s.name, phone: s.phone, taxCode: s.tax_code, groupId: s.group_id, groupName: s.group_name ?? null, kind: s.kind,
       paymentTermsDays: s.payment_terms_days, active: !!s.active, zalo: s.zalo, contactName: s.contact_name,
@@ -112,12 +115,8 @@ supplierExtRoutes.get("/suppliers-board", requirePerm("inventory.view"), async (
       portal: s.portal_active > 0 ? "active" : s.portal_total > 0 ? "invited" : "none",
     };
     if (debtView) {
-      const st = await supplierDebtStatus(db, s.id, today);
-      const due = await db
-        .prepare(`SELECT COALESCE(SUM(os),0) AS s FROM (SELECT ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.supplier_id = ? AND b.status='open' AND b.due_date <= ?) WHERE os > 0`)
-        .bind(s.id, weekEnd)
-        .first<{ s: number }>();
-      Object.assign(row, { outstanding: st.outstanding, overdueAmount: st.overdueAmount, balance: st.balance, dueThisWeek: due?.s ?? 0 });
+      const st = debts!.get(s.id)!;
+      Object.assign(row, { outstanding: st.outstanding, overdueAmount: st.overdueAmount, balance: st.balance, dueThisWeek: st.dueBy });
     }
     items.push(row);
   }

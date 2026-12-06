@@ -16,7 +16,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { QrCode, Send, HandCoins, ScrollText, CalendarRange, FileSpreadsheet } from "lucide-react";
 import { ApiError, get, post } from "../../api";
 import { downloadHref, fmtDay, money } from "../../format";
-import { navigate, useSearch, setQuery } from "../../router";
+import { navigate, useSearch, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced } from "../../components/ui";
@@ -34,6 +34,10 @@ const OldDebts = lazy(() => import("../b2b/DebtsOld"));
 export default function Debts() {
   const sp = new URLSearchParams(useSearch());
   const [view, setView] = useState(sp.get("view") === "khac" || sp.get("statement") ? "khac" : "thu");
+  // Link sâu khi màn đang mở (?customer=, ?statement=, ?view=): màn không còn dựng lại khi chỉ đổi query
+  useSearchChange((p, changed) => {
+    if (changed("view") || changed("statement") || changed("customer")) setView(p.get("view") === "khac" || p.get("statement") ? "khac" : "thu");
+  });
   if (view === "khac") return (
     <VStack gap={2}>
       <HStack padding={3}><SegmentedControl label="Loại công nợ" value={view} onChange={(v) => { setView(v); setQuery({ view: v === "khac" ? "khac" : undefined }); }} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label="Phải trả, phiếu thu/chi, nhắc nợ, điều chỉnh" /></SegmentedControl></HStack>
@@ -69,6 +73,14 @@ function Receivables({ onOther }: { onOther: () => void }) {
   const [group, setGroup] = useState<Nhom>(sp.get("group") === "branch" ? "branch" : "company");
   const [sel, setSel] = useState<number | null>(Number(sp.get("customer")) || null);
   const [qr, setQr] = useState(sp.get("qr") === "1");
+  const [qrTick, setQrTick] = useState(0);
+  useSearchChange((p, changed) => {
+    if (changed("group")) { const g = p.get("group") === "branch" ? "branch" : "company"; if (g !== group) setGroup(g); }
+    if (changed("customer") || changed("qr")) {
+      const c = Number(p.get("customer")) || null;
+      if (c) { setSel(c); setQr(p.get("qr") === "1"); setQrTick((x) => x + 1); } // mở lại khung khách (kể cả mở QR thu nợ)
+    }
+  });
   const list = useAsync(() => get("/debts/summary", { group, q: dq || undefined, overdueOnly: od ? 1 : undefined }), [group, dq, od]);
   const data: any = list.data;
   // tránh nháy dữ liệu của góc nhìn cũ trong lúc tải góc nhìn mới
@@ -110,7 +122,7 @@ function Receivables({ onOther }: { onOther: () => void }) {
   return (
     <Trang title="Công nợ" hint="Hạn mức tính chung cho công ty (một MST / một mã khách); xem dư nợ, sao kê và thu nợ theo từng cơ sở."
       actions={<HStack gap={2} wrap="wrap"><SegmentedControl label="Loại công nợ" value="thu" onChange={(v) => v === "khac" && onOther()} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label={nho ? "Phải trả, khác" : "Phải trả, phiếu, nhắc nợ…"} /></SegmentedControl><Button label="Xuất Excel" variant="ghost" icon={<FileSpreadsheet size={16} />} href={xuat} /><Button label="Tuổi nợ (PDF)" variant="ghost" href={downloadHref("/debts/aging.pdf?side=receivable")} /></HStack>}
-      phai={sel && !nho ? <Customer key={sel} id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /> : undefined} phaiRong={460}>
+      phai={sel && !nho ? <Customer key={`${sel}-${qrTick}`} id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /> : undefined} phaiRong={460}>
       <VStack gap={3}>
         <KpiRow>
           <Kpi nhan="Còn phải thu (hoá đơn)" gia={vnd(t.outstanding)} />
@@ -132,7 +144,7 @@ function Receivables({ onOther }: { onOther: () => void }) {
           {group === "branch" && items.length ? <Text type="supporting" size="xsm">Theo cơ sở tính trên hoá đơn còn nợ. Tiền khách trả trước chưa gạch nợ chỉ trừ ở cấp công ty.</Text> : null}
         </Gate>
       </VStack>
-      {nho && sel ? <Modal open onClose={() => setSel(null)} width={600}><Customer id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /></Modal> : null}
+      {nho && sel ? <Modal open onClose={() => setSel(null)} width={600}><Customer key={`${sel}-${qrTick}`} id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /></Modal> : null}
     </Trang>
   );
 }

@@ -5,7 +5,7 @@ import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, Kp
 import { PrintButtons, usePrintDoc, type Paper } from "../components/report-print";
 import { ShiftDetailBody, ShiftHandoverDoc } from "../components/shift-detail";
 import { fmtDateTime, fmtTime, money } from "../format";
-import { navigate, setQuery } from "../router";
+import { navigate, setQuery, useSearchChange } from "../router";
 import { useMobile } from "./ban-le/mobile-kit";
 import { useCan } from "../store";
 import { SkeletonDetail, SkeletonRows } from "../components/skeleton";
@@ -17,6 +17,7 @@ export default function ShiftHistory() {
   const [range, setRange] = useState<DateRange>(() => rangeOf("7d"));
   const [userId, setUserId] = useState(""), [status, setStatus] = useState("");
   const [sel, setSel] = useState<number | null>(() => Number(new URLSearchParams(location.search).get("open")) || null);
+  useSearchChange((p, changed) => { const v = Number(p.get("open")) || null; if (changed("open") && v !== sel) setSel(v); });
   const list = usePagedList<any>("/shifts/history", { from: range.from, to: range.to, userId, status, limit: 50 }, [range.from, range.to, userId, status]);
   const cashiers = useAsync(async () => (seeAll ? (await get("/orders/cashiers", undefined, { silent: true }).catch(() => null))?.items ?? [] : []), [seeAll]);
   const rows = list.rows;

@@ -22,7 +22,7 @@ import { Scanner } from "../../components/Scanner";
 import { Sheet } from "../../components/ui";
 import { rangeOf, usePagedList, type DateRange, type Preset } from "../../components/list";
 import { CHANNELS, METHODS, fmtDateTime, money } from "../../format";
-import { navigate, setQuery } from "../../router";
+import { navigate, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { MetaSheet, OrderDetail, useOrderSources, useSellers } from "../Orders";
 import { BulkVoidDialog } from "./VoidDialog";
@@ -45,6 +45,15 @@ export default function MobileOrders() {
   const [scan, setScan] = useState(false);
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
+  // Link sâu (?q=, ?open=, ?source=) khi màn đang mở: màn không còn bị dựng lại nên tự cập nhật
+  // (màn tự ghi ?q=/?open= khi gõ tìm / mở dòng → chỉ xử lý khi khác state hiện tại, tức là thay đổi từ bên ngoài)
+  useSearchChange((p, changed) => {
+    const nq = p.get("q") ?? "", no = Number(p.get("open")) || null;
+    const ext = (changed("q") && nq !== q) || (changed("open") && no !== sel);
+    if (changed("q") && nq !== q) setQ(nq);
+    if (changed("open") && no !== sel) setSel(no);
+    if (ext && (nq || no)) setRange((r) => (r.preset === "today" ? rangeOf("month") : r));
+  });
   const sellers = useSellers();
   const sources = useOrderSources();
   const effStatus = tab === "giao" ? "shipping" : tab === "huy" ? "cancelled" : status;

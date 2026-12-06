@@ -5,6 +5,7 @@ import { ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput,
 import { toast } from "../../components/toast";
 import { fmtDateTime } from "../../format";
 import { useCan } from "../../store";
+import { useSearch, useSearchChange } from "../../router";
 import { CustomerSelect, type CustomerLite } from "../b2b/kit";
 
 const B2B: Record<string, string> = { none: "Giá bán lẻ", pending: "Chờ liên kết giá sỉ", approved: "Giá sỉ", rejected: "Từ chối" };
@@ -12,9 +13,10 @@ export default function ShopAccounts() {
   const can = useCan();
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const [q, setQ] = useState(""), [b2b, setB2b] = useState("");
-  const qsel = new URLSearchParams(location.search).get("id");
+  const qsel = new URLSearchParams(useSearch()).get("id");
   const l = usePagedList<any>("/shop-accounts", { b2bStatus: tab === "pending" ? "pending" : b2b || undefined, q, limit: 100 }, [tab, b2b, q]);
   const [sel, setSel] = useState<any>(null);
+  useSearchChange((_p, changed) => { if (changed("id")) setSel(null); }); // ?id= mới → mở đúng tài khoản đó
   if (!can("customers.view_pii")) return <EmptyState title="Bạn không có quyền xem tài khoản khách" />;
   const rows = l.rows;
   const target = sel ?? (qsel ? rows.find((a) => String(a.id) === qsel) : null);

@@ -13,7 +13,7 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Send, FileText, ShieldCheck } from "lucide-react";
 import { get, items, post } from "../../api";
 import { downloadHref, fmtDay, todayVN, qtyText } from "../../format";
-import { navigate, useSearch } from "../../router";
+import { navigate, useSearch, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { usePagedList } from "../../components/list";
@@ -108,6 +108,11 @@ export default function Invoices() {
   const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [mo, setMo] = useState<Set<string>>(new Set(sp.get("id") ? [sp.get("id")!] : []));
+  // ?id= / ?q= mới trong lúc màn đang mở (Ctrl+K, thông báo, "Mở hoá đơn" từ phiếu giao) → mở đúng hoá đơn
+  useSearchChange((p, changed) => {
+    if (changed("id") && p.get("id")) { setPeriod("all"); setMo(new Set([p.get("id")!])); }
+    if (changed("q")) setQ(p.get("q") ?? "");
+  });
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const range = PERIODS[period]();
   const list = usePagedList<any>("/invoices", { status: pay === "open" ? "open" : undefined, overdue: pay === "overdue" ? 1 : undefined, customerId: cust, addressId: branch, q: dq, from: range.from, to: range.to, limit: 100 }, [pay, cust, branch, dq, period]);

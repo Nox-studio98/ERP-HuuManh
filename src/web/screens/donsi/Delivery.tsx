@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
@@ -14,13 +14,17 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Switch } from "@astryxdesign/core/Switch";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { StackItem } from "@astryxdesign/core/Layout";
 import { Printer } from "lucide-react";
-import { ApiError, get, items, post } from "../../api";
+import { ApiError, get, post } from "../../api";
 import { fmtDay, todayVN, unitLabel, num } from "../../format";
-import { navigate, usePath, useSearch, setQuery } from "../../router";
+import { navigate, usePath, useSearch, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
-import { useAsync } from "../../components/ui";
+import { useAsync, useAutoRefresh, useDebounced } from "../../components/ui";
+import { usePagedList } from "../../components/list";
+import { LoadingBar } from "../../components/skeleton";
 import { Scanner } from "../../components/Scanner";
 import { DELIVERY_STATUS, REJECT_REASONS, REJECT_LABEL, q3, round3 } from "../b2b/kit";
 import { HStack, VStack, Gate, Tien, Trang, useNarrow, vnd, Nhom } from "./kit";
@@ -50,63 +54,147 @@ const COLS: { v: Col3; label: string; hint: string; cta: string }[] = [
   { v: "shipping", label: "Đang giao", hint: "Không có phiếu đang giao", cta: "Mở phiếu" },
 ];
 
+const PAGE = 30;
+/** Một cột của bảng việc: đơn theo trạng thái, lọc ngày giao / khung giờ / tìm ở máy chủ, phân trang theo con trỏ. */
+function useCol(status: Col3, f: { date: string; win: string; q: string }) {
+  const list = usePagedList<any>("/b2b/orders", { status, limit: PAGE, deliveryDate: f.date || undefined, deliveryWindow: f.win || undefined, q: f.q || undefined }, [f.date, f.win, f.q]);
+  const [ready, setReady] = useState(false);
+  if (!ready && !list.loading) setReady(true);
+  const sorted = useMemo(() => [...list.rows].sort((a, b) => String(a.deliveryDate + (a.deliveryWindow ?? "99")).localeCompare(b.deliveryDate + (b.deliveryWindow ?? "99"))), [list.rows]);
+  return { ...list, rows: sorted, ready, count: (list.extra?.summary?.count as number | undefined) ?? list.rows.length };
+}
+const reqId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `pick-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
 function DeliveryList() {
   const nho = useNarrow();
-  const sp = new URLSearchParams(useSearch());
+  const can = useCan();
+  const canPick = can("b2b.deliver");
+  const search = useSearch();
+  const sp = new URLSearchParams(search);
   const [view, setView] = useState(sp.get("tab") === "gop" ? "gop" : "bang");
-  const [date, setDate] = useState(sp.get("date") || todayVN(1));
+  // Ngày giao đang chọn: lọc cả bảng việc (máy chủ) lẫn phiếu soạn gộp. Bỏ trống ở bảng việc = mọi ngày.
+  const [date, setDateState] = useState(sp.get("date") ?? "");
+  const setDate = (d: string) => { setDateState(d); setQuery({ date: d || undefined }); };
+  useSearchChange((p, changed) => {
+    if (changed("tab")) setView(p.get("tab") === "gop" ? "gop" : "bang");
+    if (changed("date")) setDateState(p.get("date") ?? "");
+  });
   const [win, setWin] = useState("");
   const [q, setQ] = useState("");
+  const dq = useDebounced(q.trim(), 300);
   const [tab, setTab] = useState<Col3>("confirmed");
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
-  const l = (st: Col3) => useAsync(() => get("/b2b/orders", { status: st, limit: 100, ...(win ? { deliveryWindow: win } : {}) }).then((r) => items<any>(r)), [win]); // eslint-disable-line
-  const l1 = l("confirmed"), l2 = l("preparing"), l3 = l("shipping");
+  const f = { date, win, q: dq };
+  const l1 = useCol("confirmed", f), l2 = useCol("preparing", f), l3 = useCol("shipping", f);
   const lists: Record<Col3, typeof l1> = { confirmed: l1, preparing: l2, shipping: l3 };
-  const data = (c: Col3) => (lists[c].data ?? []).filter((o) => !q.trim() || `${o.code} ${o.customerName} ${o.addressLabel ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => String(a.deliveryDate + (a.deliveryWindow ?? "99")).localeCompare(b.deliveryDate + (b.deliveryWindow ?? "99")));
   const [busy, setBusy] = useState<number | null>(null);
+  // Chọn nhiều đơn "Cần soạn" → tạo phiếu soạn một lần (hỏi xác nhận trước)
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [ask, setAsk] = useState<{ ids: number[]; requestId: string } | null>(null);
+  const [making, setMaking] = useState(false);
+  const pickable = l1.rows;
+  const chosen = pickable.filter((o) => picked.has(o.id));
+  const toggle = (oid: number) => setPicked((s) => { const n = new Set(s); if (n.has(oid)) n.delete(oid); else n.add(oid); return n; });
+  const allOn = pickable.length > 0 && chosen.length === pickable.length;
+  // Làm mới tại chỗ: giữ dữ liệu + số dòng đã "Tải thêm", chỉ hiện thanh tải mảnh
+  const reload = () => { l1.refresh(); l2.refresh(); l3.refresh(); };
+  // Tab trình duyệt hiện lại → làm mới (thủ kho quay lại sau khi in phiếu / quét ở máy khác)
+  useAutoRefresh(reload);
   const open = async (o: any, col: Col3) => {
+    if (col !== "confirmed") {
+      if (o.activeDeliveryId) { navigate(`/deliveries/${o.activeDeliveryId}`); return; }
+      toast("Đơn chưa có phiếu giao đang xử lý", "error"); return;
+    }
     setBusy(o.id);
-    try {
-      if (col === "confirmed") { const r: any = await post(`/b2b/orders/${o.id}/pick`); toast("Đã tạo phiếu soạn", "ok"); navigate(`/deliveries/${r.deliveryId}`); }
-      else { const d: any = await get(`/b2b/orders/${o.id}`); const dl = [...d.deliveries].reverse().find((x: any) => ["picking", "ready", "shipping"].includes(x.status)); if (dl) navigate(`/deliveries/${dl.id}`); else toast("Đơn chưa có phiếu giao đang xử lý", "error"); }
-    } catch { /* toast */ } finally { setBusy(null); }
+    try { const r: any = await post(`/b2b/orders/${o.id}/pick`); toast("Đã tạo phiếu soạn", "ok"); navigate(`/deliveries/${r.deliveryId}`); }
+    catch { /* toast */ } finally { setBusy(null); }
   };
-  const card = (o: any, col: Col3, cta: string) => (
-    <Card key={o.id} padding={3} onClick={() => open(o, col)}>
-      <VStack gap={1}>
-        <HStack justify="between"><Text weight="semibold">{o.code}</Text><Text hasTabularNumbers>{vnd(o.total)}</Text></HStack>
-        <Text maxLines={1}>{o.customerName}</Text>
-        <HStack justify="between" align="center"><Text type="supporting" size="xsm">{o.addressLabel ?? ""} · {fmtDay(o.deliveryDate)}{o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}</Text><Badge variant="info" label={busy === o.id ? "…" : cta} /></HStack>
-      </VStack>
-    </Card>
-  );
-  const loading = l1.loading || l2.loading || l3.loading;
-  const reload = () => { l1.reload(); l2.reload(); l3.reload(); };
-  const total = COLS.reduce((a, c) => a + (lists[c.v].data?.length ?? 0), 0);
+  const pickMany = async () => {
+    if (!ask) return;
+    setMaking(true);
+    try {
+      const r: any = await post("/b2b/orders/pick-batch", { orderIds: ask.ids, requestId: ask.requestId });
+      toast(`Đã tạo ${r.items.length} phiếu soạn`, "ok");
+      setAsk(null); setPicked(new Set()); reload();
+    } catch { reload(); } finally { setMaking(false); }
+  };
+  const card = (o: any, col: Col3, cta: string) => {
+    const sel = col === "confirmed" && canPick;
+    return (
+      <Card key={o.id} padding={3} variant={sel && picked.has(o.id) ? "blue" : undefined} onClick={(e: any) => { if (e?.target?.closest?.("input,label")) return; open(o, col); }}>
+        <HStack gap={2} align="start">
+          {sel && <CheckboxInput label={`Chọn đơn ${o.code}`} isLabelHidden value={picked.has(o.id)} onChange={() => toggle(o.id)} />}
+          <StackItem size="fill">
+            <VStack gap={1}>
+              <HStack justify="between" gap={2}><Text weight="semibold" maxLines={1}>{o.code}</Text><Text hasTabularNumbers maxLines={1}>{vnd(o.total)}</Text></HStack>
+              <Text maxLines={1}>{o.customerName}</Text>
+              <HStack justify="between" align="center" gap={2}><Text type="supporting" size="xsm" maxLines={1}>{[o.addressLabel, date ? null : fmtDay(o.deliveryDate), o.deliveryWindow].filter(Boolean).join(" · ")}</Text><Badge variant="info" label={busy === o.id ? "…" : cta} /></HStack>
+            </VStack>
+          </StackItem>
+        </HStack>
+      </Card>
+    );
+  };
+  const firstLoad = !l1.ready || !l2.ready || !l3.ready;
+  const refreshing = !firstLoad && (l1.loading || l2.loading || l3.loading);
+  const total = COLS.reduce((a, c) => a + lists[c.v].count, 0);
+  const filtered = !!(date || win || dq);
 
   const loc = (
     <VStack gap={5}>
+      <Nhom tieuDe="Ngày giao"><DateInput label="Ngày giao" isLabelHidden hasClear value={(date || undefined) as any} onChange={(v: any) => setDate(v ?? "")} format="date_weekday" /></Nhom>
       <Nhom tieuDe="Khung giờ giao"><Selector label="Khung giờ" isLabelHidden value={win} onChange={setWin} options={[{ value: "", label: "Mọi khung giờ" }, ...(wins.data ?? []).map((w) => ({ value: w, label: w }))]} /></Nhom>
       <Nhom tieuDe="Tìm phiếu"><TextInput label="Tìm phiếu" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} placeholder="Mã đơn, khách, chi nhánh" /></Nhom>
     </VStack>
   );
+  const pickBar = canPick && pickable.length > 0 && (
+    <HStack gap={2} align="center" justify="between" wrap="wrap">
+      <CheckboxInput label={chosen.length ? `Đã chọn ${chosen.length}` : "Chọn tất cả"} size="sm" value={allOn ? true : chosen.length ? "indeterminate" : false} onChange={() => setPicked(allOn ? new Set() : new Set(pickable.map((o) => o.id)))} />
+      <Button label={`Soạn các đơn đã chọn${chosen.length ? ` (${chosen.length})` : ""}`} size="sm" variant="primary" isDisabled={!chosen.length} onClick={() => setAsk({ ids: chosen.map((o) => o.id), requestId: reqId() })} />
+    </HStack>
+  );
   return (
     <Trang title="Soạn & giao" hint="Việc của thủ kho: soạn hàng theo lô rồi giao, nhóm theo khung giờ và chi nhánh." loc={loc} actions={<HStack gap={2}><SegmentedControl label="Cách xem" value={view} onChange={(v) => { setView(v); setQuery({ tab: v === "gop" ? "gop" : undefined }); }} size="sm"><SegmentedControlItem value="bang" label="Bảng việc" /><SegmentedControlItem value="gop" label="Soạn gộp" /></SegmentedControl><Button label="Tải lại" variant="ghost" onClick={reload} /></HStack>}>
-      {view === "gop" ? <PickList date={date} setDate={setDate} win={win} /> : (
-        <Gate loading={loading} empty={total === 0} emptyTitle="Không có đơn nào cần soạn hoặc giao" emptyHint="Đơn sỉ đã giữ hàng sẽ hiện ở đây." emptyAction={<Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} />}>
+      {view === "gop" ? <PickList date={date || todayVN(1)} setDate={setDate} win={win} /> : (
+        <Gate loading={firstLoad} empty={total === 0 && !refreshing} emptyTitle={filtered ? "Không có đơn khớp bộ lọc" : "Không có đơn nào cần soạn hoặc giao"} emptyHint={filtered ? "Thử chọn ngày giao khác hoặc bỏ bớt bộ lọc." : "Đơn sỉ đã giữ hàng sẽ hiện ở đây."} emptyAction={filtered ? <Button label="Bỏ lọc" onClick={() => { setDate(""); setWin(""); setQ(""); }} /> : <Button label="Mở đơn sỉ" onClick={() => navigate("/b2b-orders")} />}>
           <VStack gap={3}>
-            {nho && <SegmentedControl label="Cột" value={tab} onChange={(v) => setTab(v as Col3)} size="sm" layout="fill">{COLS.map((c) => <SegmentedControlItem key={c.v} value={c.v} label={`${c.label.replace("Cần soạn", "Chờ soạn")}${lists[c.v].data ? ` ${lists[c.v].data!.length}` : ""}`} />)}</SegmentedControl>}
+            {refreshing && <LoadingBar />}
+            {date && <HStack gap={2} align="center" wrap="wrap"><Text type="supporting" size="sm">Ngày giao {fmtDay(date)}</Text><Button label="Mọi ngày" size="sm" variant="ghost" onClick={() => setDate("")} /></HStack>}
+            {nho && <SegmentedControl label="Cột" value={tab} onChange={(v) => setTab(v as Col3)} size="sm" layout="fill">{COLS.map((c) => <SegmentedControlItem key={c.v} value={c.v} label={`${c.label.replace("Cần soạn", "Chờ soạn")} ${lists[c.v].count}`} />)}</SegmentedControl>}
             <Grid columns={nho ? 1 : 3} gap={4}>
-              {COLS.filter((c) => !nho || c.v === tab).map((c) => (
-                <VStack key={c.v} gap={2}>
-                  <HStack justify="between" align="center"><Heading level={5}>{c.label}</Heading><Badge variant={c.v === "confirmed" && data(c.v).length ? "warning" : "neutral"} label={String(data(c.v).length)} /></HStack>
-                  {data(c.v).length ? data(c.v).map((o) => card(o, c.v, c.cta)) : <Text type="supporting" size="sm">{c.hint}</Text>}
-                </VStack>
-              ))}
+              {COLS.filter((c) => !nho || c.v === tab).map((c) => {
+                const l = lists[c.v];
+                return (
+                  <VStack key={c.v} gap={2}>
+                    <HStack justify="between" align="center"><Heading level={5}>{c.label}</Heading><Badge variant={c.v === "confirmed" && l.count ? "warning" : "neutral"} label={String(l.count)} /></HStack>
+                    {c.v === "confirmed" && pickBar}
+                    {l.rows.length ? l.rows.map((o) => card(o, c.v, c.cta)) : <Text type="supporting" size="sm">{c.hint}</Text>}
+                    {l.hasMore && <Button label={`Tải thêm (còn ${Math.max(0, l.count - l.rows.length)})`} variant="ghost" size="sm" isDisabled={l.loadingMore} onClick={l.loadMore} />}
+                  </VStack>
+                );
+              })}
             </Grid>
           </VStack>
         </Gate>
       )}
+      <Modal open={!!ask} onClose={() => !making && setAsk(null)} width={520}>
+        {ask && (
+          <VStack gap={3}>
+            <Heading level={4}>Soạn {ask.ids.length} đơn đã chọn?</Heading>
+            <Text type="supporting" size="sm">Mỗi đơn được tạo một phiếu soạn và chuyển sang “Đang soạn”. Hàng đã giữ theo lô giữ nguyên, thủ kho quét lô trên từng phiếu.</Text>
+            <VStack gap={1}>
+              {pickable.filter((o) => ask.ids.includes(o.id)).slice(0, 8).map((o) => (
+                <HStack key={o.id} justify="between" align="center" gap={3}>
+                  <VStack gap={0}><Text size="sm" weight="semibold">{o.code}</Text><Text size="xsm" type="supporting" maxLines={1}>{[o.customerName, o.addressLabel].filter(Boolean).join(" · ")}</Text></VStack>
+                  <VStack gap={0} align="end"><Text size="sm">{fmtDay(o.deliveryDate)}</Text>{o.deliveryWindow ? <Text size="xsm" type="supporting">{o.deliveryWindow}</Text> : null}</VStack>
+                </HStack>
+              ))}
+              {ask.ids.length > 8 && <Text type="supporting" size="xsm">… và {ask.ids.length - 8} đơn khác</Text>}
+            </VStack>
+            <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" isDisabled={making} onClick={() => setAsk(null)} /><Button label={making ? "Đang tạo phiếu…" : `Tạo ${ask.ids.length} phiếu soạn`} variant="primary" isDisabled={making} onClick={pickMany} /></HStack>
+          </VStack>
+        )}
+      </Modal>
     </Trang>
   );
 }

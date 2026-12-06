@@ -10,7 +10,7 @@ import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Icon } from "@astryxdesign/core/Icon";
 import { ClipboardCheck, ClipboardList, Plus, PackageCheck, Trash2, Truck } from "lucide-react";
 import { useCan } from "../store";
-import { useSearch } from "../router";
+import { useSearch, useSearchChange } from "../router";
 import { ExpiryTab, WasteReport } from "./hh/InventoryExt";
 import { Alerts, Trace } from "./hh/InvAlerts";
 import { Docs } from "./hh/InvDocs";
@@ -28,6 +28,13 @@ export default function Inventory() {
   const sp = new URLSearchParams(useSearch());
   const [tab, setTab] = useState<Tab>(sp.get("trace") ? "trace" : sp.get("tab") === "expiry" ? "expiry" : "alerts");
   const [editor, setEditor] = useState<{ type?: string; id?: number } | null>(sp.get("doc") ? { type: sp.get("doc")! } : sp.get("open") ? { id: Number(sp.get("open")) } : null);
+  // Link sâu khi màn đang mở (?trace=, ?tab=expiry, ?doc=, ?open=)
+  useSearchChange((p, changed) => {
+    if (changed("trace") && p.get("trace")) setTab("trace");
+    else if (changed("tab") && p.get("tab") === "expiry") setTab("expiry");
+    if (changed("doc") && p.get("doc")) setEditor({ type: p.get("doc")! });
+    else if (changed("open") && p.get("open")) setEditor({ id: Number(p.get("open")) });
+  });
   const [rev, setRev] = useState(0);
   const [recvPo, setRecvPo] = useState(false);
   const open = (type: string) => setEditor({ type });
@@ -65,7 +72,7 @@ export default function Inventory() {
             {tab === "docs" ? <Docs key={rev} onOpen={(id) => setEditor({ id })} onCreate={() => open("receipt")} onCopied={(id) => setEditor({ id })} /> : null}
             {tab === "expiry" ? <ExpiryTab key={rev} onOpenDoc={(id) => setEditor({ id })} /> : null}
             {tab === "waste" ? <WasteReport key={rev} /> : null}
-            {tab === "trace" ? <Trace initial={sp.get("trace") ?? ""} /> : null}
+            {tab === "trace" ? <Trace key={sp.get("trace") ?? ""} initial={sp.get("trace") ?? ""} /> : null}
           </VStack>
         </LayoutContent>
       </Layout>

@@ -4,7 +4,7 @@ import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, 
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SearchInput, SplitLayout, rangeOf, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
 import { METHODS, downloadHref, fmtDateTime, money, num, todayVN } from "../../format";
-import { navigate } from "../../router";
+import { navigate, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { MessageSheet } from "../../components/MessageSheet";
 import { debtReminderMessage } from "../../lib/message-templates";
@@ -27,6 +27,7 @@ export default function Debts() {
   const pre = qparam("statement");
   const [stmt, setStmt] = useState<{ pt: PT; id: number; name?: string } | null>(pre && /^(customer|supplier):\d+$/.test(pre) ? { pt: pre.split(":")[0] as PT, id: Number(pre.split(":")[1]) } : null);
   const [pay, setPay] = useState<{ pt: PT } | null>(null);
+  useSearchChange((p, changed) => { const v = p.get("statement"); if (changed("statement") && v && /^(customer|supplier):\d+$/.test(v)) setStmt({ pt: v.split(":")[0] as PT, id: Number(v.split(":")[1]) }); });
   const subtitle: Record<string, string> = { recv: "Công nợ khách hàng theo tuổi nợ — bấm một khách để xem sao kê", pay: "Công nợ nhà cung cấp theo tuổi nợ", pays: "Sổ phiếu thu / chi công nợ", remind: "Khách sắp đến hạn hoặc quá hạn", adj: "Chiết khấu, xoá nợ, cấn trừ", open: "Số dư công nợ đầu kỳ" };
   return (
     <div className="stack">

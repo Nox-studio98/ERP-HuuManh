@@ -19,6 +19,7 @@ import { ApiError, get, items, post } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
+import { useSearchChange } from "../../router";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SupplierPicker } from "../../components/pickers";
 
@@ -89,6 +90,7 @@ export default function MuaDichVu() {
   const list = usePagedList<Row>("/service-purchases", { q, hasDebt: hasDebt ? 1 : undefined, limit: 50 }, [q, hasDebt]);
   const kpi = list.extra?.kpi;
   useEffect(() => { const m = /[?&]invoice=(\d+)/.exec(location.search); if (m) setForm({ invoiceId: Number(m[1]) }); }, []);
+  useSearchChange((p, changed) => { if (changed("invoice") && Number(p.get("invoice"))) setForm({ invoiceId: Number(p.get("invoice")) }); });
   const cols: Col<Row>[] = [
     { key: "code", header: "Mã MDV · ngày", width: 176, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
     { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },

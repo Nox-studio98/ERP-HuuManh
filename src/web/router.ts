@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 window.addEventListener("popstate", notify);
@@ -20,4 +20,23 @@ export function setQuery(params: Record<string, string | undefined>) {
   for (const [k, v] of Object.entries(params)) { if (v) q.set(k, v); else q.delete(k); }
   const s = q.toString();
   history.replaceState({}, "", location.pathname + (s ? "?" + s : ""));
+}
+
+/**
+ * Màn KHÔNG còn bị dựng lại khi chỉ đổi query string (App.tsx đặt key theo path). Màn nào đọc query lúc mở thì dùng hook này
+ * để cập nhật state khi query đổi trong lúc màn vẫn mở (link sâu, thông báo, Ctrl+K, nút Back).
+ * `apply(q, changed)` chạy khi query khác lần trước (không chạy lần đầu); `changed(k)` = tham số k đổi giá trị —
+ * chỉ cập nhật phần đổi để không đè lựa chọn người dùng vừa làm (vd. dòng đang mở) bằng giá trị cũ còn trên URL.
+ */
+export function useSearchChange(apply: (q: URLSearchParams, changed: (k: string) => boolean) => void) {
+  const search = useSearch();
+  const prev = useRef(search);
+  const fn = useRef(apply);
+  fn.current = apply;
+  useEffect(() => {
+    if (prev.current === search) return;
+    const a = new URLSearchParams(prev.current), b = new URLSearchParams(search);
+    prev.current = search;
+    fn.current(b, (k) => a.get(k) !== b.get(k));
+  }, [search]);
 }

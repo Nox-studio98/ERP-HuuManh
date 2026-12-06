@@ -17,7 +17,7 @@ import { Plus, X, Check } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { usePagedList } from "../../components/list";
 import { toast } from "../../components/toast";
-import { navigate, useSearch } from "../../router";
+import { navigate, useSearch, useSearchChange } from "../../router";
 import { useCan } from "../../store";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
@@ -74,6 +74,7 @@ export default function TraHangNhap() {
     return m ? { receiptId: Number(m[1]) } : null;
   });
   const [tab, setTab] = useState("tra");
+  useSearchChange((p, changed) => { const r = Number(p.get("receipt")); if (changed("receipt") && r) setCreating({ receiptId: r }); });
   const list = usePagedList<Row>("/purchase-returns", { q, settleMode: mode || undefined, pendingExchange: pendingEx ? 1 : undefined, limit: 50 }, [q, mode, pendingEx]);
   useEffect(() => { if (tab === "ct") navigate("/nhap-hang"); }, [tab]);
   const rows = list.rows.filter((r) => stat[r.status] ?? true);

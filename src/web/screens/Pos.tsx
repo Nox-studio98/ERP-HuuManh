@@ -6,7 +6,7 @@ import { Receipt } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { METHODS, fmtDate, fmtDateTime, fmtTime, money, qtyText, unitLabel, uuid, withShown } from "../format";
 import { enqueue, useQueue, syncQueue } from "../offline";
-import { navigate, setQuery } from "../router";
+import { navigate, setQuery, useSearchChange } from "../router";
 import { createScanDetector, loadScannerSettings, saveScannerSettings, type ScannerSettings } from "../scanner";
 import { CheckoutDialog, type Charge, type Cust, type Preview } from "./ban-le/Checkout";
 import { QuickAddDialog } from "./ban-le/QuickAdd";
@@ -399,7 +399,10 @@ function Sell({ shift }: { shift: any }) {
   }, [scanCfg.on]);
   const changeScanCfg = (c: ScannerSettings) => { setScanCfg(c); saveScannerSettings(c); };
 
-  // A5: sao chép hoá đơn — màn Đơn hàng ghi sessionStorage["hm_pos_copy"] rồi mở /pos?copy=1 → mở TAB MỚI với đúng hàng đó
+  // A5: sao chép hoá đơn — màn Đơn hàng ghi sessionStorage["hm_pos_copy"] rồi mở /pos?copy=1 → mở TAB MỚI với đúng hàng đó.
+  // Đang ở /pos mà có ?copy=1 mới (màn không còn dựng lại khi chỉ đổi query) → chạy lại.
+  const [copyTick, setCopyTick] = useState(0);
+  useSearchChange((p, changed) => { if (changed("copy") && p.get("copy") === "1") setCopyTick((x) => x + 1); });
   useEffect(() => {
     if (new URLSearchParams(location.search).get("copy") !== "1") return;
     let req: any = null;
@@ -431,7 +434,7 @@ function Sell({ shift }: { shift: any }) {
       toast(skipped.length ? `Đã sao chép. Bỏ qua ${skipped.length} hàng không còn bán: ${skipped.join(", ")}` : "Đã sao chép hoá đơn sang hoá đơn mới", skipped.length ? "info" : "ok");
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [copyTick]);
 
   const reset = () => { patch(() => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [], priceListId: null })); setView("products"); };
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
