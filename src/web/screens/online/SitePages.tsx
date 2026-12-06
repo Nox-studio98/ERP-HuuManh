@@ -6,6 +6,7 @@ import { fmtDateTime } from "../../format";
 import { Markdown } from "../../../shop/web/lib/md";
 import { Handle, MoveButtons, move, siteUrl, useDragSort } from "./cms-kit";
 import { SkeletonDetail, SkeletonTable } from "../../components/skeleton";
+import { confirmDialog } from "../../components/confirm";
 
 type PageRow = { id: number; slug: string; title: string; status: "draft" | "published"; inFooter: boolean; sort: number; updatedAt: string | null; updatedBy: string | null; bodyMd?: string };
 
@@ -81,7 +82,7 @@ function PageEditor({ page, onSaved, onDeleted, onClose }: { page: PageRow | nul
     } catch { /* toast */ } finally { setBusy(false); }
   };
   const remove = async () => {
-    if (!page || !confirm(`Xoá trang “${page.title}”? Đường dẫn /trang/${page.slug} sẽ không còn truy cập được.`)) return;
+    if (!page || !(await confirmDialog({ title: `Xoá trang “${page.title}”?`, message: `Đường dẫn /trang/${page.slug} sẽ không còn truy cập được.`, confirmLabel: "Xoá trang", danger: true }))) return;
     try { await del(`/cms/pages/${page.id}`); toast("Đã xoá trang", "ok"); onDeleted?.(); } catch { /* */ }
   };
   // thanh công cụ: bọc/đặt tiền tố cho đoạn đang chọn

@@ -50,3 +50,16 @@ export function onError(err: Error, c: Context) {
   console.error(JSON.stringify({ level: "error", requestId, msg, stack: err?.stack }));
   return c.json({ error: { code: "internal_error", message: "Lỗi hệ thống" }, requestId }, 500);
 }
+
+/** Lỗi một mục trong thao tác hàng loạt → mã + câu báo (giống onError), không làm hỏng các mục còn lại. */
+export function bulkErr(e: unknown): { code: string; message: string } {
+  if (e instanceof AppError) return { code: e.code, message: e.message };
+  if (e instanceof ZodError) return { code: "validation_error", message: "Dữ liệu không hợp lệ" };
+  const m = String((e as Error)?.message ?? "");
+  if (m.includes("state_changed")) return { code: "state_changed", message: "Yêu cầu vừa được người khác xử lý" };
+  if (m.includes("period_locked")) return { code: "period_locked", message: "Kỳ đã khoá sổ" };
+  if (m.includes("UNIQUE constraint failed: once_keys")) return { code: "already_done", message: "Thao tác này đã được thực hiện" };
+  if (m.includes("CHECK constraint failed")) return { code: "constraint_violation", message: "Vi phạm ràng buộc dữ liệu (tồn kho có thể vừa thay đổi)" };
+  console.error(JSON.stringify({ level: "error", msg: "bulk item failed", err: m }));
+  return { code: "internal_error", message: "Lỗi hệ thống" };
+}

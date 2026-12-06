@@ -286,8 +286,9 @@ try {
   await o.page.waitForTimeout(500);
   assert((await apiGet(o.ctx, "/products/1/online")).images[nImg].key === firstKey, "sắp xếp ảnh: ảnh cuối lên trước");
   assert(await po.getByTestId("image-list").locator("img").first().evaluate((i) => i.complete && i.naturalWidth > 0), "ERP phục vụ ảnh /img/… (ảnh hiển thị được)");
-  o.page.once("dialog", (d) => d.accept());
   await po.getByRole("button", { name: `Xoá ảnh ${nImg + 2}` }).click();
+  // hộp xác nhận trong app (thay window.confirm)
+  await o.page.getByTestId("confirm-dialog").getByRole("button", { name: "Xoá ảnh" }).click();
   await o.page.waitForTimeout(500);
   assert((await apiGet(o.ctx, "/products/1/online")).images.length === nImg + 1, "xoá 1 ảnh");
   await o.page.keyboard.press("Escape");

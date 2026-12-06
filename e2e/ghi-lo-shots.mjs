@@ -146,9 +146,12 @@ try {
     await page.getByPlaceholder("Tìm hàng hoặc quét mã vạch").waitFor();
     ok("F3 mở ô tìm / quét hàng");
     // Ctrl+Enter: hỏi xác nhận (bấm Huỷ thì không ghi sổ)
-    let asked = "";
-    page.once("dialog", async (d) => { asked = d.message(); await d.dismiss(); });
+    // hộp xác nhận trong app (thay window.confirm): đọc tiêu đề rồi bấm Huỷ
     await page.keyboard.press("Control+Enter");
+    const cd = page.getByTestId("confirm-dialog");
+    await cd.waitFor();
+    const asked = await cd.innerText();
+    await cd.getByRole("button", { name: "Huỷ" }).click();
     await page.waitForTimeout(800);
     assert(/Ghi sổ phiếu KK-/.test(asked), "Ctrl+Enter hỏi xác nhận ghi sổ");
     assert((await must("GET", `/stock-docs/${kk.id}`)).status === "draft", "bấm Huỷ ở hộp xác nhận thì phiếu vẫn nháp");

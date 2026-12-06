@@ -177,7 +177,7 @@ function DeliveryList() {
           </VStack>
         </Gate>
       )}
-      <Modal open={!!ask} onClose={() => !making && setAsk(null)} width={520}>
+      <Modal open={!!ask} onClose={() => !making && setAsk(null)} width={520} height="hug">
         {ask && (
           <VStack gap={3}>
             <Heading level={4}>Soạn {ask.ids.length} đơn đã chọn?</Heading>

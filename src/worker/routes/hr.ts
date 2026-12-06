@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
-import { AppError, conflict, forbidden, notFound, onError } from "../lib/errors";
+import { AppError, bulkErr, conflict, forbidden, notFound, onError } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { assertStmt } from "../services/guard";
 import { hashPassword, randomToken } from "../lib/crypto";
@@ -934,9 +934,7 @@ hrRoutes.get("/attendance/corrections", requirePerm("hr.schedule"), async (c) =>
 
 const decideBody = z.object({ decision: z.enum(["approved", "rejected"]), note: z.string().trim().max(300).optional() });
 
-hrRoutes.post("/attendance/corrections/:id/decide", requirePerm("hr.schedule"), async (c) => {
-  const id = idOf(c);
-  const b = await parseBody(c, decideBody);
+async function decideCorrection(c: Ctx, id: number, b: z.infer<typeof decideBody>) {
   const db = c.env.DB;
   const uid = c.get("user").id;
   const r = await db.prepare(`SELECT * FROM attendance_corrections WHERE id=?`).bind(id).first<any>();
@@ -956,8 +954,9 @@ hrRoutes.post("/attendance/corrections/:id/decide", requirePerm("hr.schedule"), 
   }
   stmts.push(auditStmt(c, { action: `hr.correction.${b.decision}`, entity: "attendance_correction", entityId: id, before: { status: "pending" }, after: { status: b.decision, kind: r.kind, requestedAt: r.requested_at }, reason: b.note }));
   await db.batch(stmts);
-  return c.json({ id, status: b.decision });
-});
+  return { id, status: b.decision as string };
+}
+hrRoutes.post("/attendance/corrections/:id/decide", requirePerm("hr.schedule"), async (c) => c.json(await decideCorrection(c, idOf(c), await parseBody(c, decideBody))));
 
 // ----- Nhật ký chấm công (M9-20) -----
 hrRoutes.get("/attendance/punches", requirePerm("hr.view"), async (c) => {
@@ -986,9 +985,8 @@ hrRoutes.get("/attendance/punches", requirePerm("hr.view"), async (c) => {
   });
 });
 
-hrRoutes.post("/attendance/punches/:id/decide", requirePerm("hr.schedule"), async (c) => {
-  const id = idOf(c);
-  const b = await parseBody(c, z.object({ decision: z.enum(["approved", "accepted", "rejected"]), note: z.string().trim().max(300).optional() }));
+const punchDecideBody = z.object({ decision: z.enum(["approved", "accepted", "rejected"]), note: z.string().trim().max(300).optional() });
+async function decidePunch(c: Ctx, id: number, b: z.infer<typeof punchDecideBody>) {
   const db = c.env.DB;
   const p = await db.prepare(`SELECT * FROM attendance_punches WHERE id=?`).bind(id).first<any>();
   if (!p) throw notFound("punch_not_found", "Không tìm thấy lần chấm công");
@@ -1009,8 +1007,9 @@ hrRoutes.post("/attendance/punches/:id/decide", requirePerm("hr.schedule"), asyn
     db.prepare(`UPDATE attendance_punches SET status=?, review_flag=0, decided_by=?, decided_at=? WHERE id=? AND status=? AND review_flag=?`).bind(status, c.get("user").id, nowIso(), id, fromStatus, flagged ? 1 : 0),
     auditStmt(c, { action: `hr.punch.${status}`, entity: "attendance_punch", entityId: id, before: { status: fromStatus, reviewFlag: flagged }, after: { status }, reason: b.note }),
   ]);
-  return c.json({ id, status });
-});
+  return { id, status: status as string };
+}
+hrRoutes.post("/attendance/punches/:id/decide", requirePerm("hr.schedule"), async (c) => c.json(await decidePunch(c, idOf(c), await parseBody(c, punchDecideBody))));
 
 // ----- Cảnh báo chấm công (M9-23, C-11) -----
 // Cron ghi audit_log action='hr.alert' (bất biến); "đã xem" lưu riêng ở hr_alert_acks.
@@ -1215,9 +1214,8 @@ hrRoutes.get("/leave-requests", requirePerm("hr.view"), async (c) => {
   return c.json({ items: rows.map(mapLeave), nextCursor: results.length > limit ? String(rows[rows.length - 1].id) : null });
 });
 
-hrRoutes.post("/leave-requests/:id/decide", requirePerm("hr.schedule"), async (c) => {
-  const id = idOf(c);
-  const b = await parseBody(c, decideBody.extend({ allowOverBalance: z.boolean().optional(), exceptionReason: z.string().trim().min(3).max(300).optional() }));
+const leaveBody = decideBody.extend({ allowOverBalance: z.boolean().optional(), exceptionReason: z.string().trim().min(3).max(300).optional() });
+async function decideLeave(c: Ctx, id: number, b: z.infer<typeof leaveBody>) {
   const db = c.env.DB;
   const r = await db.prepare(`SELECT * FROM leave_requests WHERE id=?`).bind(id).first<any>();
   if (!r) throw notFound("leave_not_found", "Không tìm thấy đơn nghỉ");
@@ -1248,8 +1246,9 @@ hrRoutes.post("/leave-requests/:id/decide", requirePerm("hr.schedule"), async (c
     db.prepare(`UPDATE leave_requests SET status=?, decided_by=?, decided_at=?, over_balance=?, exception_reason=? WHERE id=? AND status='pending'`).bind(b.decision, c.get("user").id, nowIso(), b.decision === "approved" ? over : r.over_balance, over ? b.exceptionReason ?? null : null, id),
     auditStmt(c, { action: `hr.leave.${b.decision}`, entity: "leave_request", entityId: id, before: { status: "pending" }, after: { status: b.decision, overBalanceException: !!over, exceptionReason: over ? b.exceptionReason : undefined }, reason: b.note }),
   ]);
-  return c.json({ id, status: b.decision });
-});
+  return { id, status: b.decision as string };
+}
+hrRoutes.post("/leave-requests/:id/decide", requirePerm("hr.schedule"), async (c) => c.json(await decideLeave(c, idOf(c), await parseBody(c, leaveBody))));
 
 const mapOt = (r: any) => ({ id: r.id, employeeId: r.employee_id, employeeName: r.full_name, workDate: r.work_date, minutes: r.minutes, multiplierBp: r.multiplier_bp, reason: r.reason, status: r.status, decidedBy: r.decided_by, decidedAt: r.decided_at, createdAt: r.created_at });
 const OT_SELECT = `SELECT o.*, e.full_name FROM overtime_requests o JOIN employees e ON e.id = o.employee_id`;
@@ -1284,9 +1283,8 @@ hrRoutes.get("/overtime-requests", requirePerm("hr.view"), async (c) => {
   return c.json({ items: results.map(mapOt) });
 });
 
-hrRoutes.post("/overtime-requests/:id/decide", requirePerm("hr.schedule"), async (c) => {
-  const id = idOf(c);
-  const b = await parseBody(c, decideBody.extend({ multiplierBp: z.number().int().min(10000).max(50000).optional() }));
+const otBody = decideBody.extend({ multiplierBp: z.number().int().min(10000).max(50000).optional() });
+async function decideOvertime(c: Ctx, id: number, b: z.infer<typeof otBody>) {
   const db = c.env.DB;
   const r = await db.prepare(`SELECT * FROM overtime_requests WHERE id=?`).bind(id).first<any>();
   if (!r) throw notFound("overtime_not_found", "Không tìm thấy yêu cầu tăng ca");
@@ -1298,7 +1296,40 @@ hrRoutes.post("/overtime-requests/:id/decide", requirePerm("hr.schedule"), async
     db.prepare(`UPDATE overtime_requests SET status=?, decided_by=?, decided_at=?, multiplier_bp=COALESCE(?, multiplier_bp) WHERE id=? AND status='pending'`).bind(b.decision, c.get("user").id, nowIso(), b.multiplierBp ?? null, id),
     auditStmt(c, { action: `hr.overtime.${b.decision}`, entity: "overtime_request", entityId: id, before: { status: "pending" }, after: { status: b.decision, minutes: r.minutes }, reason: b.note }),
   ]);
-  return c.json({ id, status: b.decision });
+  return { id, status: b.decision as string };
+}
+hrRoutes.post("/overtime-requests/:id/decide", requirePerm("hr.schedule"), async (c) => c.json(await decideOvertime(c, idOf(c), await parseBody(c, otBody))));
+
+/**
+ * Duyệt / từ chối nhiều mục chấm công một lần (màn Duyệt chấm công, chọn nhiều): lần chấm, bổ sung công, nghỉ phép, tăng ca.
+ * Mỗi mục đi đúng hàm duyệt lẻ ở trên (batch riêng có assert + audit; attendance_punches chỉ thêm dòng / đổi trạng thái chờ),
+ * nên một mục lỗi (đã xử lý, kỳ đã chốt, vượt số dư phép, tự duyệt mình…) không kéo các mục khác. Không có ngoại lệ vượt phép
+ * khi duyệt hàng loạt: đơn vượt số dư trả `over_balance`, phải duyệt riêng kèm lý do.
+ */
+const BULK_KINDS = ["punch", "correction", "leave", "overtime"] as const;
+hrRoutes.post("/attendance/bulk-decide", requirePerm("hr.schedule"), async (c) => {
+  const b = await parseBody(c, z.object({
+    items: z.array(z.object({ kind: z.enum(BULK_KINDS), id: z.number().int().positive() })).min(1).max(50),
+    decision: z.enum(["approved", "rejected"]), note: z.string().trim().max(300).optional(),
+  }));
+  const seen = new Set<string>();
+  const results: { kind: string; id: number; ok: boolean; status?: string; code?: string; message?: string }[] = [];
+  for (const it of b.items) {
+    const k = `${it.kind}:${it.id}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    try {
+      const d = { decision: b.decision, note: b.note };
+      const r = it.kind === "punch" ? await decidePunch(c, it.id, d)
+        : it.kind === "correction" ? await decideCorrection(c, it.id, d)
+        : it.kind === "leave" ? await decideLeave(c, it.id, d)
+        : await decideOvertime(c, it.id, d);
+      results.push({ kind: it.kind, id: it.id, ok: true, status: r.status });
+    } catch (e) {
+      results.push({ kind: it.kind, id: it.id, ok: false, ...bulkErr(e) });
+    }
+  }
+  return c.json({ results, done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
 });
 
 hrRoutes.get("/holidays", requirePerm("hr.view"), async (c) => {

@@ -1333,3 +1333,24 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 .only-entered { display: inline-flex; flex: none; }
 .only-entered button { border: 1px solid var(--color-border-emphasized); }
 .only-entered button[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent-muted) 55%, var(--color-background-surface)); color: var(--color-text-accent); }
+
+/* Khung bọc không tạo hộp riêng (EnterToSave quanh lưới ô nhập) */
+.contents { display: contents; }
+
+/* Duyệt hàng loạt (màn Duyệt): dấu chọn, dòng không chọn được, thanh thao tác */
+tr.dim td, .dt-card.dim { opacity: .5; }
+.dt-card.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.ap-tick { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--border-strong, var(--border)); border-radius: 5px; font-size: 13px; font-weight: 700; line-height: 1; background: var(--surface); color: var(--on-accent); }
+.ap-tick.on { background: var(--accent); border-color: var(--accent); }
+.ap-tick.off { border-style: dashed; opacity: .6; }
+.ap-bulk { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; position: sticky; top: calc(var(--topbar-h, 56px) + var(--s-2)); z-index: 3; border-color: var(--accent); }
+.ap-bulk .grow { min-width: 220px; }
+.ap-foot { display: flex; flex-wrap: wrap; gap: var(--s-2); width: 100%; }
+.ap-foot .grow { flex: 1 1 200px; }
+@media (max-width: 767px) { .ap-bulk { top: auto; bottom: calc(var(--s-2) + env(safe-area-inset-bottom)); position: sticky; } .ap-bulk .row .btn { flex: 1 1 auto; } }
+
+/* Duyệt chấm công: chọn nhiều */
+.att-bulk { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r, 10px); background: var(--surface); }
+.att-bulk input[type="checkbox"], .att-pick input { width: 18px; height: 18px; accent-color: var(--accent); }
+.att-pick { display: inline-flex; align-items: center; padding: 2px; cursor: pointer; }
+@media (max-width: 767px) { .att-bulk { position: sticky; bottom: calc(var(--s-2) + env(safe-area-inset-bottom)); z-index: 3; box-shadow: 0 4px 16px rgb(0 0 0 / .12); } .att-bulk .btn { flex: 1 1 auto; } }

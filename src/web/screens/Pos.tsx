@@ -32,6 +32,7 @@ import { PosQuickReturnSheet } from "../components/PosQuickReturnSheet";
 import { useAuth, useCan } from "../store";
 import { reasonText } from "./d4/voucher-text";
 import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../components/skeleton";
+import { confirmDialog } from "../components/confirm";
 
 export type Unit = { unit: string; factorMilli: number; barcode?: string };
 export type Product = { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean | number; barcode?: string; units?: Unit[]; availableMilli?: number; price?: number | { unitPrice: number } | null; avgCost?: number; [k: string]: any };
@@ -199,10 +200,12 @@ function Sell({ shift }: { shift: any }) {
     const c = newCart(); setTabs((ts) => [...ts, c]); setActiveId(c.id); setView("products");
   };
   const gotoTab = (i: number) => { const t = live.current.tabs[i]; if (t) { setActiveId(t.id); setView("products"); } };
-  const closeTab = (id: string) => {
-    const ts = live.current.tabs, t = ts.find((x) => x.id === id);
+  const closeTab = async (id: string) => {
+    const t = live.current.tabs.find((x) => x.id === id);
     if (!t) return;
-    if (t.lines.length && !confirm("Hoá đơn này còn hàng trong giỏ. Đóng và bỏ giỏ?")) return;
+    if (t.lines.length && !(await confirmDialog({ title: "Đóng hoá đơn còn hàng?", message: "Hoá đơn này còn hàng trong giỏ. Đóng tab sẽ bỏ giỏ hàng.", confirmLabel: "Đóng và bỏ giỏ", cancelLabel: "Giữ lại", danger: true }))) return;
+    const ts = live.current.tabs; // đọc lại sau khi hỏi: giỏ có thể đã đổi trong lúc hộp xác nhận mở
+    if (!ts.some((x) => x.id === id)) return;
     if (ts.length <= 1) { const c = newCart(); setTabs([c]); setActiveId(c.id); return; }
     const i = ts.findIndex((x) => x.id === id), rest = ts.filter((x) => x.id !== id);
     setTabs(rest);

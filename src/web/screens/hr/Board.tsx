@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { get, items } from "../../api";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { ApiError, get, items } from "../../api";
 import { Banner, Button, EmptyState, Segmented, Sheet, useAsync } from "../../components/ui";
 import { SearchInput, useMedia } from "../../components/list";
 import { downloadCsv } from "../../csv";
@@ -9,7 +9,7 @@ import { useCan } from "../../store";
 import Attendance from "./Attendance";
 import { AddToShiftSheet, BulkEditSheet, CellSheet, ScheduleSheet } from "./BoardSheets";
 import { TplForm } from "./Schedule";
-import { LEGEND, STATUS, type BoardCellT, type BoardResp, type BoardShift, type CellStatus } from "./board-types";
+import { LEGEND, STATUS, type BoardCellT, type BoardResp, type BoardShift, type CellDetail, type CellStatus } from "./board-types";
 import { WD_SHORT, addDaysS, dm, mondayOf, moneyFmt, shiftPeriod, vnTime, wdOf } from "./kit";
 import { SkeletonTable } from "../../components/skeleton";
 
@@ -45,13 +45,14 @@ const timeLine = (c: BoardCellT) => {
   return "-- --";
 };
 
-function Card({ c, b, as, onPick, selMode, on, off }: { c: BoardCellT; b: BoardResp; as: View; onPick: (c: BoardCellT) => void; selMode: boolean; on: boolean; off: boolean }) {
-  const emp = b.employees.find((e) => e.id === c.employeeId);
-  const shift = b.shifts.find((s) => s.id === (c.shiftId ?? 0));
-  const empName = emp?.name ?? `NV #${c.employeeId}`;
-  const name = as === "shift" ? empName : shift?.name ?? "Ngoài lịch";
+/**
+ * Một ô (thẻ ca) của bảng. `memo` + props nguyên thuỷ (tên đã tra sẵn, handler ổn định): sửa một ô chỉ vẽ lại đúng ô đó.
+ * Ô là nút thật: Tab / phím mũi tên để di chuyển (xem `moveFocus`), Enter / Space để mở sửa.
+ */
+const Card = memo(function Card({ c, as, empName, shiftName, subName, onPick, selMode, on, off }: { c: BoardCellT; as: View; empName: string; shiftName: string; subName: string; onPick: (c: BoardCellT) => void; selMode: boolean; on: boolean; off: boolean }) {
+  const name = as === "shift" ? empName : shiftName;
   const line = statusLine(c);
-  const sub = c.substituteForId ? `Làm thay ${b.employees.find((e) => e.id === c.substituteForId)?.name ?? ""}` : "";
+  const sub = c.substituteForId ? `Làm thay ${subName}` : "";
   const inc = c.incidents;
   return (
     <button type="button" data-cell={c.key} data-status={c.status} aria-pressed={selMode ? on : undefined} disabled={off}
@@ -74,6 +75,31 @@ function Card({ c, b, as, onPick, selMode, on, off }: { c: BoardCellT; b: BoardR
       )}
     </button>
   );
+});
+
+/** Chấm tròn của lưới tháng (memo như thẻ ca). */
+const Dot = memo(function Dot({ c, empName, onOpen }: { c: BoardCellT; empName: string; onOpen: (key: string) => void }) {
+  return <button type="button" data-cell={c.key} className={`bd-dot st-${c.status}${c.pending ? " pend" : ""}`} aria-label={`${empName} ${dm(c.workDate)}: ${STATUS[c.status].label}`} title={`${empName} · ${dm(c.workDate)} · ${STATUS[c.status].label}`} onClick={() => onOpen(c.key)} />;
+});
+
+/** Phím mũi tên trên bảng: chuyển con trỏ sang ô gần nhất theo hướng (theo vị trí trên màn hình, dùng chung cho lưới tuần / tháng / danh sách điện thoại). */
+function moveFocus(e: KeyboardEvent<HTMLElement>) {
+  const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+  if (!d || e.altKey || e.ctrlKey || e.metaKey) return;
+  const cur = (e.target as HTMLElement).closest<HTMLElement>("button[data-cell]");
+  if (!cur) return;
+  const r0 = cur.getBoundingClientRect(), cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+  let best: HTMLElement | null = null, bs = Infinity;
+  for (const el of e.currentTarget.querySelectorAll<HTMLElement>("button[data-cell]:not(:disabled)")) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy;
+    const along = d[0] ? x * d[0] : y * d[1], across = d[0] ? Math.abs(y) : Math.abs(x);
+    if (along <= 2) continue;
+    const sc = along + across * 3;
+    if (sc < bs) { bs = sc; best = el; }
+  }
+  e.preventDefault();
+  if (best) { best.focus(); best.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
 
 /** Xuất file. `compact` (PC 1024–1599px): gom thành nút "⋯" kèm "Xếp lịch" để thanh công cụ nằm trên một dòng. */
@@ -126,7 +152,17 @@ export default function Board() {
   const [q, setQ] = useState("");
   const { from, to } = rangeOf(range, anchor);
   const data = useAsync(() => get<BoardResp>("/attendance/board", { from, to, ...(q ? { q } : {}) }), [from, to, q]);
-  const b = data.data;
+  const raw = data.data;
+  /** Ô vừa sửa: thay riêng ô đó (tải /attendance/cell) thay vì tải lại cả bảng. Áp lên đúng bản bảng đã tải (`base`). null = ô đã mất (huỷ ca). */
+  const [over, setOver] = useState<{ base?: BoardResp; m: Map<string, BoardCellT | null> }>(() => ({ m: new Map() }));
+  const b = useMemo(() => {
+    const m = raw && over.base === raw ? over.m : null;
+    if (!raw || !m?.size) return raw;
+    let dp = 0;
+    const cells = raw.cells.flatMap((c) => { if (!m.has(c.key)) return [c]; const n = m.get(c.key); dp += (n?.pending ?? 0) - c.pending; return n ? [n] : []; });
+    return { ...raw, cells, pendingTotal: Math.max(0, raw.pendingTotal + dp) };
+  }, [raw, over]);
+  const rawRef = useRef(raw); rawRef.current = raw;
   const today = b?.today ?? todayVN();
   const [selMode, setSelMode] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
@@ -161,8 +197,28 @@ export default function Board() {
     if (closedOf(c.workDate) || !b) return;
     setSel((s) => (s.includes(c.key) ? s.filter((x) => x !== c.key) : selRow != null && rowKeyOf(c, b) !== selRow && s.length ? s : [...s, c.key]));
   };
-  const cardProps = (c: BoardCellT) => ({ b: b!, onPick: pick, selMode, on: sel.includes(c.key), off: selMode && (closedOf(c.workDate) || (selRow != null && rowKeyOf(c, b!) !== selRow)) });
+  // handler ổn định cho các ô memo (gọi bản mới nhất của `pick`)
+  const pickRef = useRef(pick); pickRef.current = pick;
+  const onPick = useCallback((c: BoardCellT) => pickRef.current(c), []);
+  const onOpenKey = useCallback((k: string) => setOpen(k), []);
+  const names = useMemo(() => ({ emp: new Map((b?.employees ?? []).map((e) => [e.id, e.name])), shift: new Map((b?.shifts ?? []).map((s) => [s.id, s.name])) }), [b?.employees, b?.shifts]); // eslint-disable-line
+  const empNameOf = (id: number) => names.emp.get(id) ?? `NV #${id}`;
+  const cardProps = (c: BoardCellT) => ({
+    empName: empNameOf(c.employeeId), shiftName: names.shift.get(c.shiftId ?? 0) ?? "Ngoài lịch", subName: c.substituteForId ? names.emp.get(c.substituteForId) ?? "" : "",
+    onPick, selMode, on: sel.includes(c.key), off: selMode && (closedOf(c.workDate) || (selRow != null && rowKeyOf(c, b!) !== selRow)),
+  });
   const reload = () => data.reload();
+  /** Sau khi sửa một ô: chỉ tải lại ô đó. Ô không còn (ca bị huỷ) → bỏ khỏi bảng; lỗi khác → tải lại cả bảng. */
+  const refreshCell = async (c: BoardCellT) => {
+    const base = rawRef.current;
+    const put = (v: BoardCellT | null) => setOver((o) => { const m = new Map(o.base === base ? o.m : []); m.set(c.key, v); return { base, m }; });
+    try {
+      const r = await get<CellDetail>("/attendance/cell", c.assignmentId ? { assignmentId: c.assignmentId } : { employeeId: c.employeeId, workDate: c.workDate }, { silent: true });
+      put(r.cell);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "cell_not_found") put(null); else reload();
+    }
+  };
   const setR = (r: Range) => { setRange(r); lsSet("hm_bd_range", r); };
   const setV = (v: View) => { setView(v); lsSet("hm_bd_view", v); };
   const nav = (n: number) => setAnchor(range === "week" ? addDaysS(anchor, 7 * n) : shiftPeriod(anchor.slice(0, 7), n) + "-01");
@@ -197,7 +253,7 @@ export default function Board() {
   );
 
   const legend = pc ? (
-    <div className="bd-legend-pc" aria-label="Chú thích màu">{LEGEND.map((s) => <span key={s} className={"st-" + s}><i />{STATUS[s].label}</span>)}<span className="bd-legend-hint">Bấm ô để xem lượt chấm{canWrite ? ", sửa hoặc duyệt" : ""}</span></div>
+    <div className="bd-legend-pc" aria-label="Chú thích màu">{LEGEND.map((s) => <span key={s} className={"st-" + s}><i />{STATUS[s].label}</span>)}<span className="bd-legend-hint">Bấm ô (hoặc phím mũi tên rồi Enter) để xem lượt chấm{canWrite ? ", sửa hoặc duyệt" : ""}</span></div>
   ) : null;
   /** Tổng giờ làm + số ca của mỗi nhân viên trong khoảng đang xem (không có tiền). */
   const totals = useMemo(() => { const m = new Map<number, { min: number; n: number }>(); for (const c of b?.cells ?? []) { const t = m.get(c.employeeId) ?? { min: 0, n: 0 }; t.min += c.workedMinutes; if (c.workedMinutes > 0) t.n++; m.set(c.employeeId, t); } return m; }, [b]);
@@ -247,9 +303,7 @@ export default function Board() {
           <div className="bd-side"><b>{e.name}</b><span>{e.code}</span></div>
           {days.map((d) => (
             <div key={d} className={"bd-slot" + (d === today ? " today" : "")}>
-              {(byEmpDay.get(`${e.id}|${d}`) ?? []).map((c) => (
-                <button key={c.key} type="button" data-cell={c.key} className={`bd-dot st-${c.status}${c.pending ? " pend" : ""}`} aria-label={`${e.name} ${dm(d)}: ${STATUS[c.status].label}`} title={`${e.name} · ${dm(d)} · ${STATUS[c.status].label}`} onClick={() => setOpen(c.key)} />
-              ))}
+              {(byEmpDay.get(`${e.id}|${d}`) ?? []).map((c) => <Dot key={c.key} c={c} empName={e.name} onOpen={onOpenKey} />)}
             </div>
           ))}
         </Fragment>
@@ -289,7 +343,7 @@ export default function Board() {
   );
 
   return (
-    <div className="bd" data-testid="board">
+    <div className="bd" data-testid="board" onKeyDown={moveFocus}>
       {toolbar}
       {data.err && !b ? <Banner>Không tải được bảng chấm công. <Button size="sm" variant="ghost" onClick={reload}>Thử lại</Button></Banner> : null}
       {!b && !data.err && <SkeletonTable cols={9} rows={6} label="Đang tải bảng chấm công" />}
@@ -318,7 +372,7 @@ export default function Board() {
         {!pc && canWrite && pendingTotal > 0 && !selMode && <div className="bd-approve-m">{approveBtn(undefined, true)}</div>}
       </div>
 
-      {openCell && b && <CellSheet key={openCell.key} cell={openCell} board={b} canWrite={canWrite} onClose={() => setOpen(null)} onChanged={reload} />}
+      {openCell && b && <CellSheet key={openCell.key} cell={openCell} board={b} canWrite={canWrite} onClose={() => setOpen(null)} onChanged={(scope) => (scope === "all" ? reload() : void refreshCell(openCell))} />}
       {bulk && b && selCells.length > 0 && <BulkEditSheet cells={selCells} board={b} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); setSelMode(false); reload(); }} />}
       {approvals && <Sheet open wide title="Duyệt chấm công" onClose={() => { setApprovals(false); reload(); }}><Attendance onChange={reload} /></Sheet>}
       {sched && <ScheduleSheet anchor={range === "week" ? from : selDay} onClose={() => setSched(false)} onDone={() => { setSched(false); reload(); }} />}

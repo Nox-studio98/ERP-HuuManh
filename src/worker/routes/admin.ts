@@ -4,8 +4,10 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings, Role } from "../env";
 import { requirePerm, can, type Permission } from "../lib/rbac";
-import { AppError, conflict, notFound } from "../lib/errors";
+import { AppError, bulkErr, conflict, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
+import { assertStmt } from "../services/guard";
+import { bulkBlockReason } from "../services/approval-bulk";
 import { hashPassword, randomToken } from "../lib/crypto";
 import { approveVoucher } from "../services/vouchers";
 import { applyStockDocPost } from "./inventory";
@@ -44,7 +46,8 @@ adminRoutes.get("/approvals", requirePerm("approvals.decide"), async (c) => {
   const items = rows.slice(0, limit).map(({ payload_json, ...a }) => {
     let payload: unknown = null;
     try { payload = payload_json ? JSON.parse(payload_json) : null; } catch { /* bỏ qua */ }
-    return { ...a, payload };
+    // bulkOk: được chọn để duyệt hàng loạt (rủi ro thấp) — cùng luật với POST /approvals/bulk-decide
+    return { ...a, payload, bulkOk: a.status === "pending" && bulkBlockReason({ ...a, payload_json }) == null };
   });
   return c.json({ items, nextCursor: rows.length > limit ? String(items[items.length - 1].id) : null });
 });
@@ -55,9 +58,14 @@ const NEEDS: Record<string, Permission> = {
   "price.activate": "prices.approve",
 };
 
-adminRoutes.post("/approvals/:id/decide", requirePerm("approvals.decide"), async (c) => {
-  const id = Number(c.req.param("id"));
-  const body = await parseBody(c, z.object({ decision: z.enum(["approved", "rejected"]), note: z.string().max(500).optional() }));
+const decideBody = z.object({ decision: z.enum(["approved", "rejected"]), note: z.string().max(500).optional() });
+
+/**
+ * Duyệt / từ chối MỘT yêu cầu — dùng chung cho duyệt lẻ và duyệt hàng loạt (không đổi luật duyệt).
+ * Câu lệnh đầu batch là assert "yêu cầu vẫn đang chờ": hai người bấm cùng lúc thì người sau nhận 409 state_changed
+ * thay vì UPDATE khớp 0 dòng mà các câu lệnh tác động vẫn chạy.
+ */
+async function decideApproval(c: Ctx, id: number, body: z.infer<typeof decideBody>) {
   const db = c.env.DB;
   const user = c.get("user");
   const a = await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(id).first<any>();
@@ -68,6 +76,7 @@ adminRoutes.post("/approvals/:id/decide", requirePerm("approvals.decide"), async
   if (need && !can(user.role, need)) throw new AppError(403, "forbidden", "Bạn không có quyền duyệt loại yêu cầu này");
   if (user.role !== "owner" && a.requested_by === user.id) throw new AppError(403, "self_approval", "Không được tự duyệt yêu cầu của chính mình");
   const refId = Number(a.ref_id);
+  const guard = assertStmt(db, "approval.decide", `SELECT status = 'pending' FROM approvals WHERE id = ?`, [id]);
   const finish = [
     db
       .prepare(`UPDATE approvals SET status=?, decided_by=?, decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), decision_note=? WHERE id=? AND status='pending'`)
@@ -79,26 +88,58 @@ adminRoutes.post("/approvals/:id/decide", requirePerm("approvals.decide"), async
     // Loại duyệt do module Đợt 2+ đăng ký (services/approval-registry.ts)
     const fn = body.decision === "approved" ? handler.onApprove : handler.onReject;
     const extra = (await fn?.(c, a, body.note)) ?? [];
-    await db.batch([...extra, ...finish]);
+    await db.batch([guard, ...extra, ...finish]);
   } else if (body.decision === "rejected") {
     const extra: D1PreparedStatement[] = [];
     if (a.type === "cash_voucher.post") extra.push(db.prepare(`UPDATE cash_vouchers SET status='cancelled' WHERE id=? AND status='pending_approval'`).bind(refId));
     if (a.type === "stock_doc.post") extra.push(db.prepare(`UPDATE stock_docs SET status='cancelled' WHERE id=? AND status='pending_approval'`).bind(refId));
     if (a.type === "price.activate") extra.push(db.prepare(`UPDATE prices SET status='rejected' WHERE id=? AND status='pending'`).bind(refId));
-    await db.batch([...extra, ...finish]);
+    await db.batch([guard, ...extra, ...finish]);
   } else if (a.type === "cash_voucher.post") {
     await approveVoucher(c, refId, body.note); // đồng thời đánh dấu approval = approved
   } else if (a.type === "stock_doc.post") {
     await applyStockDocPost(c, refId);
-    await db.batch(finish);
+    await db.batch([guard, ...finish]);
   } else if (a.type === "price.activate") {
     await activatePrice(c, refId, user.id);
-    await db.batch(finish);
+    await db.batch([guard, ...finish]);
   } else {
     // order.below_cost / order.discount và loại khác: chỉ đánh dấu đã duyệt (thu ngân gửi lại checkout kèm approvalId)
-    await db.batch(finish);
+    await db.batch([guard, ...finish]);
   }
-  return c.json(await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(id).first());
+  return db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(id).first();
+}
+
+adminRoutes.post("/approvals/:id/decide", requirePerm("approvals.decide"), async (c) => {
+  const id = Number(c.req.param("id"));
+  const body = await parseBody(c, decideBody);
+  return c.json(await decideApproval(c, id, body));
+});
+
+/**
+ * Duyệt / từ chối nhiều yêu cầu một lần (màn Duyệt, chọn nhiều). Mỗi mục đi đúng đường duyệt lẻ ở trên (batch riêng có assert + audit),
+ * nên một mục lỗi không kéo các mục khác; kết quả trả theo từng mục.
+ * Duyệt hàng loạt chỉ nhận loại rủi ro thấp (bulkBlockReason); mục khác bị từ chối xử lý với mã `bulk_not_allowed` — duyệt từng mục.
+ */
+adminRoutes.post("/approvals/bulk-decide", requirePerm("approvals.decide"), async (c) => {
+  const body = await parseBody(c, decideBody.extend({ ids: z.array(z.number().int().positive()).min(1).max(50) }));
+  const db = c.env.DB;
+  const ids = [...new Set(body.ids)];
+  const results: { id: number; ok: boolean; status?: string; code?: string; message?: string }[] = [];
+  for (const id of ids) {
+    try {
+      if (body.decision === "approved") {
+        const a = await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(id).first<any>();
+        const why = a && a.status === "pending" ? bulkBlockReason(a) : null;
+        if (why) throw new AppError(422, "bulk_not_allowed", why);
+      }
+      const r: any = await decideApproval(c, id, { decision: body.decision, note: body.note });
+      results.push({ id, ok: true, status: r?.status });
+    } catch (e) {
+      results.push({ id, ok: false, ...bulkErr(e) });
+    }
+  }
+  return c.json({ results, done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
 });
 
 // ===================== Người dùng =====================

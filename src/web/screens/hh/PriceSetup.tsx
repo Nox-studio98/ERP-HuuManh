@@ -35,6 +35,7 @@ import { Dot, Num, nf, useNarrow, vnd, type Group } from "./kit";
 import { groupOptions } from "./ProductForm";
 import { PriceListDialog, type PriceList } from "./PriceListDialog";
 import { CellFormula, FormulaDialog, GroupAddDialog, ImportDialog } from "./PriceTools";
+import { confirmDialog } from "../../components/confirm";
 
 type Cell = { price: number; priceId: number } | null;
 type Row = { productId: number; sku: string; name: string; baseUnit: string; groupName?: string | null; basePrice: number | null; prices: Record<string, Cell>; avgCost?: number | null; lastCost?: number | null };
@@ -133,11 +134,11 @@ export default function PriceSetup() {
     const q2 = queue.current; queue.current = new Map();
     for (const [listId, m] of q2) void send(listId, [...m].map(([productId, unitPrice]) => ({ productId, unitPrice })));
   };
-  const commit = (listId: number, productId: number, price: number) => {
+  const commit = async (listId: number, productId: number, price: number) => {
     // giá lớn bất thường (> 100 triệu hoặc > 100 lần giá hiện tại): hỏi lại, tránh gõ nhầm / gõ nối vào số cũ
     const row = data?.items.find((x) => x.productId === productId);
     const old = row ? (listId === common?.id ? row.basePrice : row.prices[String(listId)]?.price) ?? 0 : 0;
-    if ((price > 100_000_000 || (old > 0 && price > old * 100)) && !window.confirm(`Giá ${vnd(price)} lớn bất thường${old ? ` (giá cũ ${vnd(old)})` : ""}. Vẫn lưu?`)) { reload(); return; }
+    if ((price > 100_000_000 || (old > 0 && price > old * 100)) && !(await confirmDialog({ title: `Giá ${vnd(price)} lớn bất thường`, message: old ? `Giá cũ ${vnd(old)}. Kiểm tra lại số 0 trước khi lưu.` : "Kiểm tra lại số 0 trước khi lưu.", confirmLabel: "Vẫn lưu", cancelLabel: "Sửa lại" }))) { reload(); return; }
     patch(listId, productId, price);
     let m = queue.current.get(listId);
     if (!m) queue.current.set(listId, (m = new Map()));
@@ -167,7 +168,7 @@ export default function PriceSetup() {
     } catch (e) { toast(e instanceof ApiError ? e.message : "Không thêm được", "error"); }
   };
   const removeAll = async (list: Meta) => {
-    if (!window.confirm(`Bỏ tất cả hàng khỏi bảng giá "${list.name}"? Lịch sử giá vẫn được giữ.`)) return;
+    if (!(await confirmDialog({ title: `Bỏ tất cả hàng khỏi bảng giá "${list.name}"?`, message: "Lịch sử giá vẫn được giữ.", confirmLabel: "Bỏ tất cả", danger: true }))) return;
     try { const x: any = await post(`/price-lists/${list.id}/remove-products`, { all: true }, { silent: true }); toast(`Đã bỏ ${x.removed} hàng khỏi bảng giá`, "ok"); reload(); }
     catch (e) { toast(e instanceof ApiError ? e.message : "Không bỏ được", "error"); }
   };

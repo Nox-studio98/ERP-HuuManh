@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode }
 import { useAuth, loadMe, logout, useCan } from "./store";
 import { navigate, onLink, usePath, useSearch } from "./router";
 import { Toaster } from "./components/toast";
+import { ConfirmHost } from "./components/confirm";
 import { Badge, Button, EmptyState, Sheet, Spinner } from "./components/ui";
 import { useQueue, syncQueue } from "./offline";
 import { get } from "./api";
@@ -363,6 +364,7 @@ export function App() {
     <>
       {a.status === "loading" ? <div className="auth"><Spinner /></div> : a.status === "out" ? <Login /> : a.mustChange ? <ChangePassword /> : <Shell />}
       <Toaster />
+      <ConfirmHost />
     </>
   );
 }

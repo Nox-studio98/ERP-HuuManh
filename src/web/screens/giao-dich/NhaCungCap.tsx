@@ -24,6 +24,7 @@ import { QrImage } from "../../components/QrImage";
 import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
+import { EnterToSave } from "../../components/quick-form";
 
 type Row = Record<string, any>;
 
@@ -192,22 +193,24 @@ export default function NhaCungCap() {
         card={(r) => ({ title: r.name, desc: `${r.groupName ?? "Chưa phân nhóm"}${debtView ? " · cần trả " + vnd(r.balance) : ""}`, end: <HStack gap={1}>{r.phone ? <Icon icon={Phone} /> : null}<StatusBadge s={r.active ? "active" : "inactive"} /></HStack> })}
         fabLabel="+ Thêm NCC" onFab={() => setForm("new")}
         empty={{ title: "Chưa có nhà cung cấp", description: "Nhà cung cấp dùng khi nhập hàng và theo dõi công nợ phải trả.", action: can("inventory.write") ? "Thêm NCC" : undefined, onAction: () => setForm("new") }} />
-      {form ? <SupplierForm s={form === "new" ? null : form} groups={groups} onClose={(c) => { setForm(null); if (c) list.reload(); }} /> : null}
+      {form ? <SupplierForm s={form === "new" ? null : form} groups={groups} onClose={(c) => { setForm(null); if (c) list.reload(); }} onSavedMore={list.reload} /> : null}
     </>
   );
 }
 
-function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; onClose: (changed: boolean) => void }) {
+function SupplierForm({ s, groups, onClose, onSavedMore }: { s: Row | null; groups: Row[]; onClose: (changed: boolean) => void; /** "Lưu và thêm tiếp" (chỉ khi thêm mới) */ onSavedMore?: () => void }) {
   const [f, setF] = useState<Row>({ code: "", name: "", phone: "", address: "", taxCode: "", terms: 0, active: true, groupId: "", kind: "goods", contactName: "", zalo: "", email: "", bankCode: "", bankAccount: "", bankHolder: "", note: "", earlyPayDays: 0, earlyPayBp: 0 });
   const [dup, setDup] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0); // tăng sau mỗi lần "Lưu và thêm tiếp" → con trỏ về ô đầu
   useEffect(() => {
     if (!s) return;
     get(`/suppliers/${s.id}/overview`).then((o) => setF({ code: o.code ?? "", name: o.name, phone: o.phone ?? "", address: o.address ?? "", taxCode: o.taxCode ?? "", terms: o.paymentTermsDays ?? 0, active: o.active, groupId: o.groupId ? String(o.groupId) : "", kind: o.kind ?? "goods", contactName: o.contactName ?? "", zalo: o.zalo ?? "", email: o.email ?? "", bankCode: o.bankCode ?? "", bankAccount: o.bankAccount ?? "", bankHolder: o.bankHolder ?? "", note: o.note ?? "", earlyPayDays: o.earlyPayDays ?? 0, earlyPayBp: o.earlyPayDiscountBp ?? 0 })).catch(() => {});
   }, [s?.id]); // eslint-disable-line
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
-  const save = async (allowDuplicate = false) => {
+  const save = async (allowDuplicate = false, more = false) => {
+    if (busy || !f.name.trim()) return;
     setBusy(true); setErr(null); setDup(null);
     const n = (v: string) => (v.trim() ? v.trim() : null);
     const body = { name: f.name.trim(), phone: n(f.phone), address: n(f.address), taxCode: n(f.taxCode), paymentTermsDays: Math.max(0, Math.round(f.terms)), active: f.active, groupId: f.groupId ? Number(f.groupId) : null, kind: f.kind,
@@ -215,14 +218,20 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
       earlyPayDays: f.earlyPayDays > 0 ? f.earlyPayDays : null, earlyPayDiscountBp: f.earlyPayBp > 0 ? f.earlyPayBp : null, ...(!s && f.code.trim() ? { code: f.code.trim() } : {}), ...(allowDuplicate ? { allowDuplicate: true } : {}) };
     try {
       if (s) await put(`/suppliers/${s.id}`, body); else await post("/suppliers", body);
-      toast(s ? "Đã cập nhật nhà cung cấp" : "Đã thêm nhà cung cấp", "ok"); onClose(true);
+      toast(s ? "Đã cập nhật nhà cung cấp" : `Đã thêm nhà cung cấp “${body.name}”`, "ok");
+      if (more && !s) {
+        // giữ nhóm, loại, hạn thanh toán, chiết khấu trả sớm; xoá thông tin riêng của từng NCC
+        setF((x) => ({ ...x, code: "", name: "", phone: "", address: "", taxCode: "", contactName: "", zalo: "", email: "", bankCode: "", bankAccount: "", bankHolder: "", note: "" }));
+        setRound((n) => n + 1); onSavedMore?.();
+      } else onClose(true);
     } catch (e) {
       if (e instanceof ApiError && e.code === "duplicate_supplier_contact") setDup((e.details as any)?.duplicates?.map((d: Row) => `${d.name} (${d.field === "phone" ? "SĐT" : "MST"})`).join(", ") ?? e.message);
       else setErr(e instanceof ApiError ? e.message : "Lỗi không xác định");
     } finally { setBusy(false); }
   };
   return (
-    <FormDialog onClose={() => onClose(false)} width={640} title={s ? `Sửa ${s.name}` : "Thêm nhà cung cấp"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></>}>
+    <FormDialog onClose={() => onClose(false)} width={640} title={s ? `Sửa ${s.name}` : "Thêm nhà cung cấp"} actions={<><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} />{!s && onSavedMore ? <Button label="Lưu và thêm tiếp" variant="secondary" isDisabled={busy || !f.name.trim()} onClick={() => void save(false, true)} /> : null}<Button label="Lưu nhà cung cấp" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={() => void save()} /></>}>
+      <EnterToSave onEnter={() => void save()} focusKey={round} className="contents">
         {err ? <Banner status="error" title="Chưa lưu được" description={err} /> : null}
         {dup ? <Banner status="warning" title="Có thể đã tồn tại nhà cung cấp này" description={`Trùng với: ${dup}`} endContent={<Button label="Vẫn lưu" size="sm" variant="secondary" onClick={() => void save(true)} />} /> : null}
         <HStack gap={2} wrap="wrap">
@@ -246,6 +255,7 @@ function SupplierForm({ s, groups, onClose }: { s: Row | null; groups: Row[]; on
         <TextInput label="Chủ tài khoản" value={f.bankHolder} onChange={(v) => set("bankHolder", v)} />
         <TextArea label="Ghi chú" value={f.note} onChange={(v) => set("note", v)} rows={2} />
         {s ? <Switch label="Đang giao dịch" value={f.active} onChange={(v) => set("active", v)} size="sm" /> : null}
+      </EnterToSave>
     </FormDialog>
   );
 }

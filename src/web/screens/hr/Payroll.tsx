@@ -9,6 +9,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { Confirm, ENTRY_KIND, MonthSelect, moneyFmt, PAY_TYPE, PERIOD_STATUS, days10, dmy, hm, periodLabel, periodTone, shiftPeriod, thisPeriod } from "./kit";
 import { SkeletonField, SkeletonPage, SkeletonTable } from "../../components/skeleton";
+import { EnterToSave } from "../../components/quick-form";
 
 type Tab = "periods" | "entries" | "advances" | "cost";
 export default function Payroll() {
@@ -241,7 +242,7 @@ function Entries() {
       </FilterBar>
       {<KpiRow loading={l.loading} items={[{ label: "Số khoản", value: all.length }, { label: "Thưởng & phụ cấp", value: money(tot(["bonus", "allowance"])), tone: "ok" }, { label: "Phạt", value: money(tot(["penalty"])), tone: tot(["penalty"]) ? "danger" : undefined }, { label: "Điều chỉnh", value: money(tot(["adjustment"])) }]} />}
       {(
-        <DataTable<any> loading={l.loading} rows={rows} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản thưởng/phạt nào trong kỳ" action={<Button onClick={() => setAdd(true)}>+ Thêm khoản</Button>} />}
+        <DataTable<any> loading={l.loading} rows={rows} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản thưởng/phạt nào trong kỳ" hint="Bấm “+ Thêm khoản” ở trên để ghi khoản đầu tiên." />}
           cols={[
             { key: "e", label: "Nhân viên", title: true, sort: (r) => r.employeeName, render: (r) => <b>{r.employeeName}</b> },
             { key: "k", label: "Loại", sort: (r) => r.kind, render: (r) => <Badge tone={r.kind === "penalty" ? "danger" : r.kind === "adjustment" ? "info" : "ok"}>{ENTRY_KIND[r.kind]}</Badge> },
@@ -249,27 +250,40 @@ function Entries() {
             { key: "r", label: "Lý do", render: (r) => r.reason },
           ]} />
       )}
-      {add && <EntryForm period={period} emps={emps.data ?? []} onClose={() => setAdd(false)} onSaved={() => { setAdd(false); l.reload(); }} />}
+      {add && <EntryForm period={period} emps={emps.data ?? []} onClose={() => setAdd(false)} onSaved={(more) => { if (!more) setAdd(false); l.reload(); }} />}
     </div>
   );
 }
-function EntryForm({ period, emps, onClose, onSaved }: { period: string; emps: any[]; onClose: () => void; onSaved: () => void }) {
+function EntryForm({ period, emps, onClose, onSaved }: { period: string; emps: any[]; onClose: () => void; onSaved: (more?: boolean) => void }) {
   const [f, setF] = useState({ employeeId: emps[0]?.id ?? 0, kind: "bonus", amount: 0, reason: "", taxable: true, negative: false }), [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);
   useEffect(() => { setF((p) => (p.employeeId || !emps.length ? p : { ...p, employeeId: emps[0].id })); }, [emps]); // danh sách NV tải sau khi mở form
+  const invalid = !f.employeeId || !f.amount || !f.reason.trim();
+  /** more = "Lưu và thêm tiếp": giữ loại khoản, chịu thuế; xoá số tiền + lý do, con trỏ về ô Nhân viên. */
+  const save = async (more: boolean) => {
+    if (invalid || busy) return;
+    setBusy(true);
+    try {
+      await post("/payroll/entries", { employeeId: Number(f.employeeId), period, kind: f.kind, amount: f.kind === "adjustment" && f.negative ? -f.amount : f.amount, reason: f.reason.trim(), taxable: f.taxable });
+      const name = emps.find((e) => e.id === Number(f.employeeId))?.fullName;
+      toast(`Đã thêm khoản ${(ENTRY_KIND[f.kind] ?? "").toLowerCase()}${name ? " cho " + name : ""}`, "ok");
+      if (more) { setF((x) => ({ ...x, amount: 0, reason: "", negative: false })); setRound((n) => n + 1); onSaved(true); } else onSaved();
+    } catch { /* toast */ } finally { setBusy(false); }
+  };
   return (
-    <Sheet open onClose={onClose} title={`Thêm khoản · ${periodLabel(period)}`} footer={<Button block loading={busy} disabled={!f.employeeId || !f.amount || !f.reason.trim()} onClick={async () => {
-      setBusy(true);
-      try { await post("/payroll/entries", { employeeId: Number(f.employeeId), period, kind: f.kind, amount: f.kind === "adjustment" && f.negative ? -f.amount : f.amount, reason: f.reason.trim(), taxable: f.taxable }); toast("Đã thêm khoản", "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
-    }}>Lưu</Button>}>
-      <div className="stack">
+    <Sheet open onClose={onClose} title={`Thêm khoản · ${periodLabel(period)}`} footer={<div className="row" style={{ width: "100%" }}>
+      <Button variant="soft" disabled={invalid || busy} onClick={() => save(true)}>Lưu và thêm tiếp</Button>
+      <Button className="grow" loading={busy} disabled={invalid} onClick={() => save(false)}>Lưu</Button>
+    </div>}>
+      <EnterToSave onEnter={() => save(false)} focusKey={round}>
         <Select label="Nhân viên" value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: Number(e.target.value) })}>{emps.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
         <Select label="Loại" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{Object.entries(ENTRY_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
         <MoneyInput label="Số tiền (₫)" value={f.amount} onChange={(n) => setF({ ...f, amount: n })} />
         {f.kind === "adjustment" && <label className="row"><input type="checkbox" checked={f.negative} onChange={(e) => setF({ ...f, negative: e.target.checked })} /> Điều chỉnh giảm (trừ)</label>}
         <Input label="Lý do" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />
         {f.kind !== "penalty" && <label className="row"><input type="checkbox" checked={f.taxable} onChange={(e) => setF({ ...f, taxable: e.target.checked })} /> Chịu thuế TNCN</label>}
-        <div className="hint">Kỳ lương đã duyệt/đã chi không nhận thêm khoản; hãy ghi điều chỉnh vào kỳ sau.</div>
-      </div>
+        <div className="hint">Kỳ lương đã duyệt/đã chi không nhận thêm khoản; hãy ghi điều chỉnh vào kỳ sau. Enter để lưu.</div>
+      </EnterToSave>
     </Sheet>
   );
 }
@@ -285,7 +299,7 @@ function Advances() {
     <div className="stack">
       <div className="row between wrap"><span className="muted">{(l.data ?? []).length} khoản · chưa khấu trừ {money((l.data ?? []).filter((r: any) => r.status === "paid").reduce((a: number, r: any) => a + r.amount, 0))}</span><span className="row"><ExportButton filename="tam-ung-luong" rows={l.data ?? []} columns={[{ label: "Nhân viên", value: (r: any) => r.employeeName }, { label: "Số tiền", value: (r: any) => r.amount }, { label: "Ngày ứng", value: (r: any) => r.advanceDate }, { label: "Khấu trừ kỳ", value: (r: any) => r.deductPeriod }, { label: "Trạng thái", value: (r: any) => ADV_STATUS[r.status] ?? r.status }]} /><Button size="sm" onClick={() => setAdd(true)}>+ Tạm ứng lương</Button></span></div>
       {(
-        <DataTable<any> loading={l.loading} rows={l.data ?? []} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản tạm ứng" action={<Button onClick={() => setAdd(true)}>+ Tạm ứng lương</Button>} />}
+        <DataTable<any> loading={l.loading} rows={l.data ?? []} rowKey={(r) => r.id} pageSize={50} emptyState={<EmptyState title="Chưa có khoản tạm ứng" hint="Bấm “+ Tạm ứng lương” ở trên để chi khoản đầu tiên." />}
           cols={[
             { key: "e", label: "Nhân viên", title: true, sort: (r) => r.employeeName, render: (r) => <b>{r.employeeName}</b> },
             { key: "a", label: "Số tiền", num: true, sort: (r) => r.amount, render: (r) => money(r.amount) },
@@ -295,25 +309,37 @@ function Advances() {
             { key: "s", label: "Trạng thái", render: (r) => <Badge tone={r.status === "deducted" ? "ok" : "warn"}>{ADV_STATUS[r.status] ?? r.status}</Badge> },
           ]} />
       )}
-      {add && <AdvForm emps={emps.data ?? []} funds={funds.data ?? []} onClose={() => setAdd(false)} onSaved={() => { setAdd(false); l.reload(); }} />}
+      {add && <AdvForm emps={emps.data ?? []} funds={funds.data ?? []} onClose={() => setAdd(false)} onSaved={(more) => { if (!more) setAdd(false); l.reload(); }} />}
     </div>
   );
 }
-function AdvForm({ emps, funds, onClose, onSaved }: { emps: any[]; funds: any[]; onClose: () => void; onSaved: () => void }) {
+function AdvForm({ emps, funds, onClose, onSaved }: { emps: any[]; funds: any[]; onClose: () => void; onSaved: (more?: boolean) => void }) {
   const [f, setF] = useState({ employeeId: emps[0]?.id ?? 0, amount: 0, fundId: funds[0]?.id ?? 0, reason: "" }), [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);
   useEffect(() => { setF((p) => ({ ...p, employeeId: p.employeeId || emps[0]?.id || 0, fundId: p.fundId || funds[0]?.id || 0 })); }, [emps, funds]); // NV/quỹ tải sau khi mở form
+  const invalid = !f.employeeId || !f.amount || !f.fundId;
+  /** more = "Chi và thêm tiếp": giữ quỹ chi; xoá số tiền + lý do, con trỏ về ô Nhân viên. */
+  const save = async (more: boolean) => {
+    if (invalid || busy) return;
+    setBusy(true);
+    try {
+      const r = await post("/payroll/advances", { employeeId: Number(f.employeeId), amount: f.amount, fundId: Number(f.fundId), reason: f.reason.trim() || undefined });
+      toast(`Đã chi tạm ứng, khấu trừ kỳ ${r.deductPeriod}`, "ok");
+      if (more) { setF((x) => ({ ...x, amount: 0, reason: "" })); setRound((n) => n + 1); onSaved(true); } else onSaved();
+    } catch { /* toast */ } finally { setBusy(false); }
+  };
   return (
-    <Sheet open onClose={onClose} title="Tạm ứng lương" footer={<Button block loading={busy} disabled={!f.employeeId || !f.amount || !f.fundId} onClick={async () => {
-      setBusy(true);
-      try { const r = await post("/payroll/advances", { employeeId: Number(f.employeeId), amount: f.amount, fundId: Number(f.fundId), reason: f.reason.trim() || undefined }); toast(`Đã chi tạm ứng, khấu trừ kỳ ${r.deductPeriod}`, "ok"); onSaved(); } catch { /* toast */ } finally { setBusy(false); }
-    }}>Chi tạm ứng</Button>}>
-      <div className="stack">
+    <Sheet open onClose={onClose} title="Tạm ứng lương" footer={<div className="row" style={{ width: "100%" }}>
+      <Button variant="soft" disabled={invalid || busy} onClick={() => save(true)}>Chi và thêm tiếp</Button>
+      <Button className="grow" loading={busy} disabled={invalid} onClick={() => save(false)}>Chi tạm ứng</Button>
+    </div>}>
+      <EnterToSave onEnter={() => save(false)} focusKey={round}>
         <Select label="Nhân viên" value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: Number(e.target.value) })}>{emps.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
         <MoneyInput label="Số tiền (₫)" value={f.amount} onChange={(n) => setF({ ...f, amount: n })} />
         <Select label="Chi từ quỹ" value={f.fundId} onChange={(e) => setF({ ...f, fundId: Number(e.target.value) })}>{funds.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Input label="Lý do" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />
-        <div className="hint">Tạo phiếu chi và tự khấu trừ vào kỳ lương kế tiếp chưa tính.</div>
-      </div>
+        <div className="hint">Tạo phiếu chi và tự khấu trừ vào kỳ lương kế tiếp chưa tính. Enter để chi.</div>
+      </EnterToSave>
     </Sheet>
   );
 }

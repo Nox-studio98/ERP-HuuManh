@@ -11,6 +11,8 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Pagination } from "@astryxdesign/core/Pagination";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { ArrowLeftRight, Download, Minus, Plus, Printer } from "lucide-react";
 import { get, items, post } from "../api";
 import { Banner, Button, Input, MoneyInput, Select, Sheet, TextArea, useAsync } from "../components/ui";
@@ -18,11 +20,12 @@ import { DateRangeFilter, rangeOf, usePagedList, type DateRange, type Preset } f
 import { PrintDoc, usePrintDoc } from "../components/report-print";
 import { downloadCsv } from "../csv";
 import { toast } from "../components/toast";
+import { EnterToSave } from "../components/quick-form";
 import { fmtDateTime, fmtTime, money, todayVN, uuid } from "../format";
 import { navigate, setQuery, useSearchChange } from "../router";
 import { useCan } from "../store";
 import { Ledger } from "./ban-le/Ledger";
-import { Check, Col, FilterGroup, KpiRow, ListScreen, Meta, Note, Pager, Pick, RowTable, StatusBadge, Tone, useCompact } from "./giao-dich/kit";
+import { Check, Col, FilterGroup, KpiRow, ListScreen, Meta, Note, Pick, RowTable, StatusBadge, Tone, useCompact } from "./giao-dich/kit";
 
 const CLEARING = ["cod_clearing", "marketplace_clearing", "card_clearing"];
 /** Các view của Sổ quỹ, đổi qua `?view=` (URL /finance cũ = danh sách phiếu thu chi).
@@ -76,7 +79,7 @@ export default function Finance() {
           {view === "doi-soat" && <Recon />}
         </ViewShell>}
       {xfer && <TransferForm funds={funds.data ?? []} onClose={() => setXfer(false)} onSaved={() => { setXfer(false); funds.reload(); setTick((x) => x + 1); if (view !== "tong-quy") setView("chuyen-quy"); }} />}
-      {add && <VoucherForm dir={add} funds={funds.data ?? []} cats={cats.data ?? []} onClose={() => setAdd(null)} onSaved={() => { setAdd(null); funds.reload(); setTick((x) => x + 1); }} />}
+      {add && <VoucherForm dir={add} funds={funds.data ?? []} cats={cats.data ?? []} onClose={() => setAdd(null)} onSaved={(more) => { if (!more) setAdd(null); funds.reload(); setTick((x) => x + 1); }} />}
     </>
   );
 }
@@ -228,11 +231,11 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
   const all = kind.in && kind.out && kind.xfer && !catId;
   const categoryIds = all || !cats.length ? "" : picked.length ? picked.map((c) => c.id).join(",") : "0";
   const direction = !kind.xfer && kind.in !== kind.out ? (kind.in ? "in" : "out") : "";
-  // Phân trang đánh số trên nền con trỏ: nhớ con trỏ đầu mỗi trang đã đi qua, đổi bộ lọc thì về trang 1
+  // Phân trang số (concept Sổ quỹ): máy chủ nhận offset nên nhảy thẳng tới trang bất kỳ; đổi bộ lọc thì về trang 1
   const fk = [range.from, range.to, fundId, direction, categoryIds, status, q, reloadKey, tick].join("|");
-  const [pg, setPg] = useState({ fk, i: 0, cur: [""] });
-  const page = pg.fk === fk ? pg : { fk, i: 0, cur: [""] };
-  const list = usePagedList<any>("/vouchers", { from: range.from, to: range.to, fundId, direction, categoryIds, status, q, limit: PAGE, cursor: page.cur[page.i] || undefined }, [fk, page.cur[page.i]]);
+  const [pg, setPg] = useState({ fk, i: 0 });
+  const page = { fk, i: pg.fk === fk ? pg.i : 0 };
+  const list = usePagedList<any>("/vouchers", { from: range.from, to: range.to, fundId, direction, categoryIds, status, q, limit: PAGE, offset: page.i ? page.i * PAGE : undefined }, [fk, page.i]);
   const tot = useFundTotals(funds, fundId, range.from, range.to, reloadKey + tick);
   const sum = list.extra?.summary;
   const t = tot.data;
@@ -244,14 +247,20 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
     list.rows.map((x) => [x.code, x.direction === "in" ? "Thu" : "Chi", fmtDateTime(x.createdAt), x.fundName, x.categoryName, x.counterparty, x.note, x.createdByName, vLabel(x.status), sgn(x)]));
   const doPrint = (x: any) => { setPrinting(x); print("a4"); };
   const cols: Col<any>[] = [
-    { key: "c", header: "Mã phiếu", width: 158, render: (x) => <Text weight="semibold">{x.code}</Text> },
-    { key: "t", header: "Thời gian", width: 112, render: (x) => <Text hasTabularNumbers>{fmtShort(x.createdAt)}</Text> },
-    { key: "k", header: "Loại thu chi", fill: 1, min: 110, render: (x) => <Text maxLines={1}>{x.categoryName}</Text> },
-    { key: "n", header: "Người nộp / nhận · ghi chú", fill: 2, min: 140, render: (x) => <Text maxLines={1}>{[x.counterparty, x.note].filter(Boolean).join(" · ") || "—"}</Text> },
+    { key: "c", header: "Mã phiếu", width: 160, render: (x) => <Text weight="semibold">{x.code}</Text> },
+    { key: "t", header: "Thời gian", width: 100, render: (x) => <Text hasTabularNumbers>{fmtShort(x.createdAt)}</Text> },
+    { key: "k", header: "Loại thu chi", fill: 1, min: 84, render: (x) => <Text maxLines={1}>{x.categoryName}</Text> },
+    { key: "n", header: "Người nộp / nhận · ghi chú", fill: 2, min: 104, render: (x) => <Text maxLines={1}>{[x.counterparty, x.note].filter(Boolean).join(" · ") || "—"}</Text> },
     { key: "f", header: "Quỹ", fill: 1, min: 110, off: true, render: (x) => <Text maxLines={1}>{x.fundName}</Text> },
-    { key: "u", header: "Người lập", fill: 1, min: 110, off: true, render: (x) => <Text maxLines={1}>{x.createdByName || "Hệ thống"}</Text> },
-    { key: "a", header: "Giá trị", width: 122, align: "end", render: (x) => <Tone bold tone={x.direction === "in" ? "green" : "red"} strike={x.status === "cancelled"}>{signed(x)}</Tone> },
-    { key: "s", header: "Trạng thái", width: 124, render: (x) => x.reversesId ? <AxBadge variant="neutral" label="Phiếu đảo" /> : x.refType === "fund_transfer" && x.status === "posted" ? <AxBadge variant="info" label="Chuyển quỹ" /> : <StatusBadge s={x.status} /> },
+    { key: "u", header: "Người lập", fill: 1, min: 84, render: (x) => <Text maxLines={1}>{x.createdByName || "Hệ thống"}</Text> },
+    { key: "a", header: "Giá trị", width: 118, align: "end", render: (x) => <Tone bold tone={x.direction === "in" ? "green" : "red"} strike={x.status === "cancelled"}>{signed(x)}</Tone> },
+    // Trạng thái + nút In phiếu chung một cột (tách riêng thì bảng tràn ngang ở 1440)
+    { key: "s", header: "Trạng thái", width: 148, render: (x) => (
+      <HStack gap={1} vAlign="center" justify="between">
+        {x.reversesId ? <AxBadge variant="neutral" label="Phiếu đảo" /> : x.refType === "fund_transfer" && x.status === "posted" ? <AxBadge variant="info" label="Chuyển quỹ" /> : <StatusBadge s={x.status} />}
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><IconButton label={`In phiếu ${x.code}`} tooltip="In phiếu" icon={<Icon icon={Printer} />} variant="ghost" size="sm" onClick={() => doPrint(x)} /></span>
+      </HStack>
+    ) },
   ];
   const kpis = [
     { label: "Quỹ đầu kỳ", value: t ? money(t.opening) : "—" },
@@ -301,9 +310,8 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const a = total ? page.i * PAGE + 1 : 0, b = page.i * PAGE + list.rows.length;
   const foot = sum ? <Note>Hiển thị {a}–{b} / {total} phiếu{sum.pending ? ` · ${sum.pending} phiếu chờ duyệt` : ""}</Note> : undefined;
-  const pager = total > PAGE ? <Pager page={page.i + 1} pages={pages} busy={list.loading}
-    onPrev={() => setPg({ ...page, i: page.i - 1 })}
-    onNext={() => list.nextCursor && setPg({ ...page, i: page.i + 1, cur: [...page.cur.slice(0, page.i + 1), list.nextCursor] })} /> : undefined;
+  const pager = total > PAGE ? <Pagination page={page.i + 1} totalPages={pages} onChange={(n) => setPg({ fk, i: Math.min(Math.max(n, 1), pages) - 1 })}
+    variant={compact ? "compact" : "pages"} size="sm" isDisabled={list.loading} label="Trang phiếu thu chi" /> : undefined;
   return (
     <>
       <ListScreen<any>
@@ -415,23 +423,37 @@ function TransferForm({ funds, onClose, onSaved }: { funds: any[]; onClose: () =
   );
 }
 
-function VoucherForm({ dir, funds, cats, onClose, onSaved }: { dir: "in" | "out"; funds: any[]; cats: any[]; onClose: () => void; onSaved: () => void }) {
+function VoucherForm({ dir, funds, cats, onClose, onSaved }: { dir: "in" | "out"; funds: any[]; cats: any[]; onClose: () => void; onSaved: (more?: boolean) => void }) {
   const [f, setF] = useState({ direction: dir as string, fundId: "", categoryId: "", amount: 0, counterparty: "", note: "" });
   const [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);
   const fc = cats.filter((c) => !c.direction || c.direction === f.direction);
+  const invalid = !(f.fundId || funds[0]) || !(f.categoryId || fc[0]) || f.amount <= 0;
+  /** more = "Lưu và thêm tiếp": form trống lại, giữ loại phiếu, quỹ, hạng mục đã chọn; con trỏ về ô Số tiền. */
+  const save = async (more: boolean) => {
+    if (invalid || busy) return;
+    setBusy(true);
+    try {
+      const r = await post("/vouchers", { direction: f.direction, fundId: Number(f.fundId || funds[0]?.id), categoryId: Number(f.categoryId || fc[0]?.id), amount: f.amount, ...(f.counterparty ? { counterparty: f.counterparty } : {}), ...(f.note ? { note: f.note } : {}) });
+      const kind = f.direction === "in" ? "phiếu thu" : "phiếu chi";
+      toast(r?.status === "pending_approval" ? "Phiếu chi lớn — đã gửi duyệt" : `Đã lưu ${kind}${r?.code ? " " + r.code : ""}`, "ok");
+      if (more) { setF((x) => ({ ...x, amount: 0, counterparty: "", note: "" })); setRound((n) => n + 1); onSaved(true); } else onSaved();
+    } catch {} finally { setBusy(false); }
+  };
   return (
-    <Sheet open onClose={onClose} title="Lập phiếu thu / chi" footer={<Button block size="lg" loading={busy} disabled={!(f.fundId || funds[0]) || !(f.categoryId || fc[0]) || f.amount <= 0} onClick={async () => {
-      setBusy(true);
-      try { const r = await post("/vouchers", { direction: f.direction, fundId: Number(f.fundId || funds[0]?.id), categoryId: Number(f.categoryId || fc[0]?.id), amount: f.amount, ...(f.counterparty ? { counterparty: f.counterparty } : {}), ...(f.note ? { note: f.note } : {}) }); toast(r?.status === "pending_approval" ? "Phiếu chi lớn — đã gửi duyệt" : "Đã lập phiếu", "ok"); onSaved(); } catch {} finally { setBusy(false); }
-    }}>Lưu phiếu</Button>}>
-      <div className="stack">
+    <Sheet open onClose={onClose} title="Lập phiếu thu / chi" footer={<div className="row" style={{ width: "100%" }}>
+      <Button variant="soft" size="lg" disabled={invalid || busy} onClick={() => save(true)}>Lưu và thêm tiếp</Button>
+      <Button className="grow" size="lg" loading={busy} disabled={invalid} onClick={() => save(false)}>Lưu phiếu</Button>
+    </div>}>
+      <EnterToSave onEnter={() => save(false)} focusKey={round}>
         <div className="seg">{[["out", "Phiếu chi"], ["in", "Phiếu thu"]].map(([k, l]) => <button key={k} aria-pressed={f.direction === k} onClick={() => setF({ ...f, direction: k, categoryId: "" })}>{l}</button>)}</div>
+        <MoneyInput label="Số tiền (₫)" value={f.amount} onChange={(n) => setF({ ...f, amount: n })} />
         <Select label="Quỹ" value={f.fundId || funds[0]?.id || ""} onChange={(e) => setF({ ...f, fundId: e.target.value })}>{funds.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Select label="Hạng mục" value={f.categoryId || fc[0]?.id || ""} onChange={(e) => setF({ ...f, categoryId: e.target.value })}>{fc.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
-        <MoneyInput label="Số tiền (₫)" value={f.amount} onChange={(n) => setF({ ...f, amount: n })} />
         <Input label="Đối tượng (người nhận / nộp)" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} />
         <TextArea label="Ghi chú" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
-      </div>
+        <div className="hint">Enter để lưu · “Lưu và thêm tiếp” giữ quỹ và hạng mục cho phiếu sau.</div>
+      </EnterToSave>
     </Sheet>
   );
 }

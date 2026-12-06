@@ -30,6 +30,7 @@ import { ProductPicker, SupplierPicker, type ProductLite } from "../../component
 import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
+import { confirmDialog } from "../../components/confirm";
 
 type Row = Record<string, any>;
 
@@ -99,7 +100,7 @@ function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy
         {r.status === "posted" && can("debt.write") && bill?.outstanding > 0 ? <Button label="Thanh toán NCC" variant="secondary" size="sm" onClick={() => navigate(`/debts?supplier=${r.supplierId}`)} /> : null}
         {r.status === "posted" && can("inventory.write") ? <Button label="Trả hàng NCC" icon={<Icon icon={Undo2} />} variant="secondary" size="sm" onClick={() => navigate(`/tra-hang-nhap?receipt=${r.id}`)} /> : null}
         {can("inventory.write") ? <Button label="Sao chép" icon={<Icon icon={Copy} />} variant="ghost" size="sm" onClick={() => onCopy(r.id)} /> : null}
-        {r.status === "draft" && can("inventory.write") ? <Button label="Huỷ phiếu nháp" icon={<Icon icon={X} />} variant="destructive" size="sm" onClick={async () => { if (!confirm(`Huỷ phiếu nháp ${r.code}?`)) return; await post(`/stock-docs/${r.id}/cancel`); toast("Đã huỷ phiếu nháp", "ok"); reload(); }} /> : null}
+        {r.status === "draft" && can("inventory.write") ? <Button label="Huỷ phiếu nháp" icon={<Icon icon={X} />} variant="destructive" size="sm" onClick={async () => { if (!(await confirmDialog({ title: `Huỷ phiếu nháp ${r.code}?`, message: "Phiếu nháp chưa ghi kho; huỷ xong không khôi phục được.", confirmLabel: "Huỷ phiếu", cancelLabel: "Giữ phiếu", danger: true }))) return; await post(`/stock-docs/${r.id}/cancel`); toast("Đã huỷ phiếu nháp", "ok"); reload(); }} /> : null}
       </HStack>
     </VStack>
   );

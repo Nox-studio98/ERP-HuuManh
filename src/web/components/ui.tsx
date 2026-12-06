@@ -247,7 +247,7 @@ export function DataTable<T>({ cols, rows, rowKey, onRowClick, empty, rowClass, 
             </>
           );
           return onRowClick
-            ? <button key={rowKey(r)} className={"dt-card " + (rowClass?.(r) === "bad" ? "warn-card" : "")} onClick={() => onRowClick(r)} style={rowClass?.(r) === "bad" ? { background: "var(--warn-soft)" } : undefined}>{inner}</button>
+            ? <button key={rowKey(r)} className={"dt-card " + (rowClass?.(r) === "bad" ? "warn-card" : rowClass?.(r) === "sel" || rowClass?.(r) === "dim" ? rowClass(r) : "")} aria-pressed={rowClass?.(r) === "sel" ? true : undefined} onClick={() => onRowClick(r)} style={rowClass?.(r) === "bad" ? { background: "var(--warn-soft)" } : undefined}>{inner}</button>
             : <div key={rowKey(r)} className="dt-card" style={rowClass?.(r) === "bad" ? { background: "var(--warn-soft)" } : undefined}>{inner}</div>;
         })}
         {totalRow && !more && (

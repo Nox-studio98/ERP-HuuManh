@@ -75,7 +75,7 @@ const manualInvalid = (f: ManualForm) => f.note.trim().length < 3 || (f.type ===
 
 /* ---------------- Sheet chi tiết ô ---------------- */
 type Tab = "punch" | "hist" | "penalty" | "bonus";
-export function CellSheet({ cell, board, canWrite, onClose, onChanged }: { cell: BoardCellT; board: BoardResp; canWrite: boolean; onClose: () => void; onChanged: () => void }) {
+export function CellSheet({ cell, board, canWrite, onClose, onChanged }: { cell: BoardCellT; board: BoardResp; canWrite: boolean; onClose: () => void; /** "all": đổi cấu trúc bảng (huỷ / đổi ca) → tải lại cả bảng; mặc định chỉ tải lại ô này */ onChanged: (scope?: "all") => void }) {
   const emp = board.employees.find((e) => e.id === cell.employeeId);
   const shift = shiftOf(board, cell);
   const closed = board.periodsClosed.includes(cell.workDate.slice(0, 7));
@@ -137,14 +137,14 @@ export function CellSheet({ cell, board, canWrite, onClose, onChanged }: { cell:
       </Sheet>
       {dlg === "cancel" && (
         <Confirm title="Huỷ ca làm" danger confirmLabel="Huỷ ca" onClose={() => setDlg(null)}
-          onConfirm={async () => { try { await del("/schedule/" + cell.assignmentId); toast("Đã huỷ ca", "ok"); onChanged(); onClose(); } catch { /* toast */ } }}>
+          onConfirm={async () => { try { await del("/schedule/" + cell.assignmentId); toast("Đã huỷ ca", "ok"); onChanged("all"); onClose(); } catch { /* toast */ } }}>
           <div><b>{emp?.name}</b> · {shiftText(shift)} · {dm(cell.workDate)}</div>
           <div className="muted small">Ca bị huỷ vẫn được lưu vết, không xoá khỏi lịch sử.</div>
         </Confirm>
       )}
       {dlg === "swap" && (
         <Confirm title="Đổi ca sang nhân viên khác" confirmLabel="Đổi ca" disabled={!swap.employeeId || swap.reason.trim().length < 3} onClose={() => setDlg(null)}
-          onConfirm={async () => { try { await post(`/schedule/${cell.assignmentId}/reassign`, { employeeId: swap.employeeId, reason: swap.reason.trim() }); toast("Đã đổi ca", "ok"); onChanged(); onClose(); } catch { /* toast */ } }}>
+          onConfirm={async () => { try { await post(`/schedule/${cell.assignmentId}/reassign`, { employeeId: swap.employeeId, reason: swap.reason.trim() }); toast("Đã đổi ca", "ok"); onChanged("all"); onClose(); } catch { /* toast */ } }}>
           <div className="muted small">{shiftText(shift)} · {dayLabel(cell.workDate)} · chỉ đổi được khi ca chưa có lần chấm hợp lệ.</div>
           <Select label="Nhân viên nhận ca" value={swap.employeeId || ""} onChange={(e) => setSwap({ ...swap, employeeId: Number(e.target.value) })}>
             <option value="">Chọn nhân viên…</option>
