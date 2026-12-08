@@ -19,6 +19,7 @@ import { downloadFile } from "../../download";
 import { Modal, vnd, type Group } from "./kit";
 import { groupOptions } from "./ProductForm";
 import type { PriceList } from "./PriceListDialog";
+import { MoneyBox } from "../../components/money-box";
 
 const ROUND = [{ value: "0", label: "Không làm tròn" }, { value: "10", label: "Chục" }, { value: "100", label: "Trăm" }, { value: "1000", label: "Nghìn" }, { value: "5000", label: "5 nghìn" }, { value: "10000", label: "Chục nghìn" }];
 
@@ -52,7 +53,9 @@ export function FormulaDialog({ list, lists, canCost, pageProductIds, onlyProduc
         <Text>Giá mới {first ? <Text weight="semibold" as="span">{`[${vnd(first.unitPrice)}]`}</Text> : null} =</Text>
         <Selector label="Nền công thức" isLabelHidden value={base} onChange={(v: string) => setBase(v)} options={opts} />
         <SegmentedControl label="Cộng hay trừ" value={sign} onChange={setSign}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
-        <NumberInput label="Số cộng trừ" isLabelHidden width={130} min={0} value={amount} onChange={(v: number) => setAmount(v)} />
+        {unit === "pct"
+          ? <NumberInput label="Số cộng trừ" isLabelHidden width={130} min={0} value={amount} onChange={(v: number) => setAmount(v)} />
+          : <MoneyBox label="Số cộng trừ" isLabelHidden width={130} min={0} value={amount} onChange={setAmount} />}
         <SegmentedControl label="Đơn vị" value={unit} onChange={setUnit}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
       </HStack>
       <Selector label="Làm tròn đến hàng" value={round} onChange={(v: string) => setRound(v)} options={ROUND} />
@@ -155,7 +158,9 @@ export function CellFormula({ list, lists, canCost, productId, name, onDone }: {
           <Text>Giá mới {first ? <Text weight="semibold" as="span">{`[${vnd(first.unitPrice)}]`}</Text> : null} =</Text>
           <Selector label="Nền công thức" isLabelHidden value={base} onChange={(v: string) => setBase(v)} options={opts} />
           <SegmentedControl label="Cộng hay trừ" value={sign} onChange={setSign}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
-          <NumberInput label="Số cộng trừ" isLabelHidden width={100} min={0} value={amount} onChange={(v: number) => setAmount(v)} />
+          {unit === "pct"
+            ? <NumberInput label="Số cộng trừ" isLabelHidden width={100} min={0} value={amount} onChange={(v: number) => setAmount(v)} />
+            : <MoneyBox label="Số cộng trừ" isLabelHidden width={100} min={0} value={amount} onChange={setAmount} />}
           <SegmentedControl label="Đơn vị" value={unit} onChange={setUnit}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
         </HStack>
         {err ? <Text size="sm" type="supporting">{err}</Text> : first ? <Text type="supporting" size="sm">{`${name}: ${vnd(first.basePrice)} → ${vnd(first.unitPrice)}. Giá thấp hơn biên lãi tối thiểu sẽ không được áp dụng.`}</Text> : null}

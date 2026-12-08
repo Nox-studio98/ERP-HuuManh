@@ -83,7 +83,7 @@ export function QuoteAddGoods({ onClose, onAdd, have, customer, groups, initialT
   const footer = tab === "nhom" ? (
     <HStack gap={2} justify="between" align="center" wrap="wrap">
       <Text type="supporting" size="sm">{gsel.length ? `${gsel.length} nhóm · khoảng ${est} hàng` : "Chưa chọn nhóm"}</Text>
-      <HStack gap={2}><Button label="Đóng" variant="ghost" onClick={onClose} /><Button label={gsel.length ? `Thêm ${est} hàng của ${gsel.length} nhóm` : "Thêm hàng của nhóm"} variant="primary" isLoading={busy} isDisabled={busy || !gsel.length} onClick={() => void addGroups()} /></HStack>
+      <HStack gap={2}><Button label="Đóng" variant="ghost" onClick={onClose} /><Button label={gsel.length ? (est === 0 ? "Nhóm đã chọn chưa có hàng" : `Thêm ${est} hàng của ${gsel.length} nhóm`) : "Thêm hàng của nhóm"} variant="primary" isLoading={busy} isDisabled={busy || !gsel.length || est === 0} onClick={() => void addGroups()} /></HStack>
     </HStack>
   ) : (
     <HStack gap={2} justify="between" align="center" wrap="wrap">

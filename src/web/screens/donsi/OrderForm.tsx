@@ -35,6 +35,7 @@ import { SaveAsTemplate } from "./order/TemplateManager";
 import { setCellQty, skipNote, splitEmpty } from "./order/templates";
 import "./order/order.css";
 import "./order/mau.css";
+import { MoneyBox } from "../../components/money-box";
 
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
 type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
@@ -515,7 +516,7 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
       </>}
       <span className="ds-spacer" />
       {xemLuoi ? null : <div className="ds-foot">
-        <NumberInput label="Chiết khấu cả đơn (₫)" hasClear value={t.discount || undefined} min={0} step={1000} onChange={(v: number | null) => set({ discount: Math.round(v || 0) })} width={170} />
+        <MoneyBox label="Chiết khấu cả đơn (₫)" hasClear value={t.discount || undefined} min={0} onChange={(v: number | null) => set({ discount: Math.round(v || 0) })} width={170} />
         {(t.discount > 0 || t.lines.some((l) => l.disc > 0)) && <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" width={230} />}
         <span className="grow"><TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} placeholder="Ghi chú đơn / ghi chú in phiếu giao" width="100%" /></span>
         <span className="sum">{linesToSave(t).length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>

@@ -18,6 +18,7 @@ import { VAT_OPTIONS, gridAmount, gridPrice, lineFor, type GridLine } from "../b
 import type { ProductLite } from "../b2b/kit";
 import type { Group } from "../hh/kit";
 import { HStack, VStack, Tien, useNarrow, vnd } from "./kit";
+import { MoneyBox } from "../../components/money-box";
 
 /** Tên nhóm hàng của một dòng ("Gốc › Con") và thứ hạng nhóm trong cây nhóm (để xếp dòng theo nhóm). */
 function groupInfo(groups: Group[] | undefined) {
@@ -60,7 +61,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
   );
   const priceInput = (l: GridLine) => canEditPrice ? (
     <VStack gap={0} align="end">
-      <NumberInput label={`Đơn giá ${l.product.name}`} isLabelHidden size="sm" formatValue={num} value={gridPrice(l) || undefined} min={0} step={1000} onChange={(v: number | null) => dat(l.key, { unitPrice: Math.max(0, Math.round(v || 0)) })} width={112} />
+      <MoneyBox label={`Đơn giá ${l.product.name}`} isLabelHidden size="sm" value={gridPrice(l) || undefined} min={0} onChange={(v: number | null) => dat(l.key, { unitPrice: Math.max(0, Math.round(v || 0)) })} width={112} />
       {l.listPrice != null && gridPrice(l) !== l.listPrice ? <Text type="supporting" size="xsm">bảng giá {vnd(l.listPrice)}</Text> : null}
     </VStack>
   ) : <VStack gap={0} align="end"><Text hasTabularNumbers>{vnd(gridPrice(l))}</Text>{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</VStack>;

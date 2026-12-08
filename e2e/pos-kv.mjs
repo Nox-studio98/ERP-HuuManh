@@ -327,7 +327,7 @@ try {
       const cart = page.getByTestId("m-cart-lines");
       const mline = async (name) => { const card = cart.locator(".pm-line").filter({ has: page.getByRole("textbox", { name: `Số lượng ${name}` }) }); return `${await card.getByRole("textbox", { name: `Số lượng ${name}` }).inputValue()} ${(await card.locator(".pm-up").innerText()).split(" × ")[0]}`; };
       const got = [await mline("Lê Hàn Quốc"), await mline("Táo Envy"), await mline("Dưa lưới Đài Loan")];
-      assert(got[0] === "2 thùng" && got[1] === "1,25 kg" && got[2] === "3 trái", `giỏ sao chép (ĐT): ${got.join(" | ")}`);
+      assert(got[0] === "2 thùng" && got[1] === "1.25 kg" && got[2] === "3 trái", `giỏ sao chép (ĐT): ${got.join(" | ")}`);
       assert(digits(await page.getByTestId("m-cart-total").innerText()) === fullA.total, `tổng giỏ sao chép = tổng đơn gốc (${fullA.total})`);
       await shot(page, `pos-kv-e2e-${tag}-sao-chep.png`); await noOverflow(page, "POS giỏ sau sao chép");
       return;
@@ -335,7 +335,7 @@ try {
     assert((await page.locator(".pk-row").count()) === 3, "tab mới có 3 dòng");
     const le = page.locator(".pk-row", { hasText: "Lê Hàn Quốc" }), tao = page.locator(".pk-row", { hasText: "Táo Envy" }), dua = page.locator(".pk-row", { hasText: "Dưa lưới" });
     assert((await le.locator('select[aria-label="Đơn vị"]').inputValue()) === "thung" && (await le.getByLabel("Số lượng Lê Hàn Quốc").last().inputValue()) === "2", "Lê: 2 thùng (đúng đơn vị quy đổi và SỐ LƯỢNG = 2, không phải 20)");
-    assert((await tao.locator('select[aria-label="Đơn vị"]').inputValue()) === "kg" && (await tao.getByLabel("Số lượng Táo Envy").last().inputValue()) === "1,25", "Táo: 1,25 kg (bán theo cân)");
+    assert((await tao.locator('select[aria-label="Đơn vị"]').inputValue()) === "kg" && (await tao.getByLabel("Số lượng Táo Envy").last().inputValue()) === "1.25", "Táo: 1,25 kg (bán theo cân)");
     assert((await dua.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "3", "Dưa lưới: 3 trái");
     assert(digits(await page.locator(".grand").innerText()) === fullA.total, `tổng giỏ sao chép = tổng đơn gốc (${fullA.total})`);
     await shot(page, `pos-kv-e2e-${tag}-sao-chep.png`);

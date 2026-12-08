@@ -22,6 +22,7 @@ import { ApiError, api, get, post } from "../../api";
 import { downloadHref, NUM_LOCALE } from "../../format";
 import { FormDialog, Note, Pick, useCompact, vnd } from "./kit";
 import { ProductPicker } from "../../components/pickers";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 const SelectorAny = Selector as any;
@@ -229,8 +230,8 @@ export default function NhapDongDialog({ supplierId, onAdd, onClose }: { supplie
   const hang = (r: Ed) => <HangCell r={r} compact={compact} onPickProduct={(id) => void changeProduct(r, id)} onToggleSearch={() => patch(r.id, { searching: !r.searching })} />;
   const qtyIn = (r: Ed) => <NumberInput label="Số lượng" isLabelHidden={!compact} size="sm" value={r.qty ?? 0} step={0.5} onChange={(v) => patch(r.id, { qty: v })} />;
   const unitIn = (r: Ed) => <SelectorAny label="Đơn vị" isLabelHidden={!compact} size="sm" value={r.unit} options={unitOpts(r)} onChange={(v: string | null) => patch(r.id, { unit: v || null })} />;
-  const costIn = (r: Ed) => <NumberInput label="Đơn giá nhập" isLabelHidden={!compact} size="sm" isIntegerOnly value={r.unitCost ?? 0} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => patch(r.id, { unitCost: v, costSource: "file" })} />;
-  const discIn = (r: Ed) => <NumberInput label="Chiết khấu" isLabelHidden={!compact} size="sm" isIntegerOnly value={r.discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => patch(r.id, { discount: v })} />;
+  const costIn = (r: Ed) => <MoneyBox label="Đơn giá nhập" isLabelHidden={!compact} size="sm" value={r.unitCost ?? 0} onChange={(v) => patch(r.id, { unitCost: v, costSource: "file" })} />;
+  const discIn = (r: Ed) => <MoneyBox label="Chiết khấu" isLabelHidden={!compact} size="sm" value={r.discount} onChange={(v) => patch(r.id, { discount: v })} />;
   const hsdIn = (r: Ed) => <DateInput label="HSD" isLabelHidden={!compact} size="sm" value={(r.expiresAt ?? undefined) as any} hasClear onChange={(v: any) => patch(r.id, { expiresAt: v ?? null })} />;
   const rm = (r: Ed) => <IconButton label={`Bỏ dòng ${r.line}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setRows((rs) => (rs ?? []).filter((x) => x.id !== r.id))} />;
 

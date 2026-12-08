@@ -2,7 +2,7 @@
 // giỏ dạng thẻ (−/ô khối lượng/+, "kg × giá"), dải khuyến mãi, chân cố định (Tổng tiền hàng, Giảm giá · KM, Khách cần trả,
 // Giao hàng + THANH TOÁN). Chỉ khác phần hiển thị so với giỏ máy tính: dữ liệu, tính tiền và hành động (sửa dòng, gắn khách,
 // thu khác, thanh toán, giao hàng) đều do màn Pos truyền xuống — không nhân đôi nghiệp vụ. Kiểu dáng: lớp `pm-*` trong pos-desk.css.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Scale } from "lucide-react";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
@@ -16,6 +16,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { QtyStepper } from "../../components/ui";
+import { MoneyBox } from "../../components/money-box";
 import { money, unitLabel, NUM_LOCALE } from "../../format";
 import { MoneyField } from "./kit";
 import { numVi } from "./mobile-kit";
@@ -206,8 +207,11 @@ function LineEditor({ l, up, gross, tare, patch, price, onRemove, onWeigh, onClo
           : price?.canEdit ? null : <TextInput label="Đơn giá" value={`${money(up)}/${unitLabel(l.unit)}`} onChange={() => {}} isReadOnly />}
       </Grid>
       <HStack gap={2} vAlign="end">
-        <NumberInput label={mode === "pct" ? "Giảm giá (%)" : "Giảm giá (₫)"} min={0} max={mode === "pct" ? 100 : gross} isIntegerOnly value={val} units={mode === "pct" ? "%" : "₫"} formatValue={mode === "vnd" ? (n) => n.toLocaleString("vi-VN") : undefined}
-          onChange={(n) => { const v = n || 0; setVal(v); setDisc(mode, v); }} width={160} />
+        {mode === "pct"
+          ? <NumberInput label="Giảm giá (%)" min={0} max={100} isIntegerOnly value={val} units="%"
+              onChange={(n) => { const v = n || 0; setVal(v); setDisc(mode, v); }} width={160} />
+          : <MoneyBox label="Giảm giá (₫)" min={0} max={gross} value={val}
+              onChange={(v) => { setVal(v); setDisc(mode, v); }} width={160} />}
         <SegmentedControl label="Kiểu giảm" value={mode} onChange={(v) => { const m = v as "vnd" | "pct"; setMode(m); setVal(0); setDisc(m, 0); }}>
           <SegmentedControlItem value="vnd" label="₫" />
           <SegmentedControlItem value="pct" label="%" />
@@ -235,14 +239,20 @@ function LineEditor({ l, up, gross, tare, patch, price, onRemove, onWeigh, onClo
 
 /** Đơn giá trong thẻ sửa dòng: ô sửa giá (người có sales.price_edit) + dòng gợi ý "Bảng giá · Lần trước · Gợi ý từ giá nhập". */
 function PriceRow({ l, up, price }: { l: MCartLine; up: number; price: PriceCtl }) {
+  // Gõ giá giữ ở ô nháp, chốt khi rời ô (ô trống = về bảng giá) để không đổi giá giữa chừng khi đang gõ.
+  const [draft, setDraft] = useState(up);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(up); }, [up]);
   const items = hintItems((l.product.listPrice as number | undefined) ?? up, price.hints[String(l.product.id)], price.factor(l));
   const edited = l.priceOverride != null;
   return (
     <VStack gap={1} data-testid="m-price-row">
       {price.canEdit
-        ? <NumberInput label={`Đơn giá (₫/${unitLabel(l.unit)})`} value={up} min={0} max={10_000_000_000} isIntegerOnly units="₫" formatValue={(n) => vnd0(n)}
+        ? <MoneyBox label={`Đơn giá (₫/${unitLabel(l.unit)})`} value={draft} max={10_000_000_000}
             description={edited ? "Đã sửa tay — chọn “Bảng giá” để về giá cũ" : undefined}
-            status={edited ? { type: "warning" } : undefined} onChange={(n) => price.onSet(l.key, Number.isFinite(n) && n > 0 ? Math.round(n) : null)} />
+            status={edited ? { type: "warning" } : undefined} onChange={setDraft}
+            onFocus={() => { focused.current = true; }}
+            onBlur={() => { focused.current = false; if (draft !== up) price.onSet(l.key, draft > 0 ? Math.round(draft) : null); }} />
         : null}
       <PriceHintLine items={items} current={up} canEdit={price.canEdit} onUse={(n) => price.onSet(l.key, n)} className="pm-hint" testId="pos-price-hint" />
     </VStack>

@@ -6,6 +6,7 @@ import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
 import { fallbackVatBp } from "./vat-default";
 import { SkeletonRows } from "../../components/skeleton";
+import { MoneyRawInput } from "../../components/money-box";
 
 /** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT); -2 = Không kê khai thuế (KKK): tiền thuế 0, gửi HĐĐT mã KKKNT. */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
@@ -160,9 +161,9 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
 
 /* ---------------- ô số lượng ---------------- */
 function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number; onChange: (n: number) => void; idx: number; big?: boolean; label: string; onEnter: () => void }) {
-  const [txt, setTxt] = useState(value ? String(value).replace(".", ",") : "");
+  const [txt, setTxt] = useState(value ? String(value) : "");
   const last = useRef(value);
-  useEffect(() => { if (value !== last.current) { setTxt(value ? String(value).replace(".", ",") : ""); last.current = value; } }, [value]);
+  useEffect(() => { if (value !== last.current) { setTxt(value ? String(value) : ""); last.current = value; } }, [value]);
   return (
     <input className={"input num og-qty" + (big ? " big" : "")} inputMode="decimal" data-og-qty={idx} aria-label={label} placeholder="Nhập SL" value={txt}
       onChange={(e) => { setTxt(e.target.value); const n = parseDec(e.target.value); last.current = n; onChange(n); }}
@@ -213,8 +214,8 @@ function PriceCell({ l, upd, canPrice, canCost }: { l: GridLine; upd: (p: Partia
   return (
     <div className="og-price">
       {canPrice && (manual || l.source === "none") ? (
-        <input className="input num og-priceinp" inputMode="numeric" aria-label={`Đơn giá ${l.product.name}`} placeholder="Nhập giá" value={l.unitPrice ? new Intl.NumberFormat("vi-VN").format(l.unitPrice) : ""}
-          onChange={(e) => upd({ unitPrice: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) })} />
+        <MoneyRawInput className="input num og-priceinp" aria-label={`Đơn giá ${l.product.name}`} placeholder="Nhập giá" value={l.unitPrice}
+          onValue={(n) => upd({ unitPrice: n })} />
       ) : (
         <b className={"money" + (l.source === "none" ? " muted" : "")}>{eff ? money(eff) : "—"}</b>
       )}

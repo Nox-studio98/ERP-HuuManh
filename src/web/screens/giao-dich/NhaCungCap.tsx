@@ -25,6 +25,7 @@ import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 import { EnterToSave } from "../../components/quick-form";
+import { MoneyBox } from "../../components/money-box";
 import { NUM_LOCALE } from "../../format";
 
 type Row = Record<string, any>;
@@ -277,7 +278,7 @@ function VietQrDialog({ s, outstanding, onClose }: { s: Row; outstanding: number
       <VStack gap={3} padding={4} hAlign="center">
         {err ? <Banner status="warning" title={err} description="Cập nhật ngân hàng của NCC ở Sửa thông tin." /> : data ? <QrImage value={data.payload} size={240} label={`Mã VietQR trả ${s.name}`} /> : <Note>Đang tạo mã…</Note>}
         {data ? <Text size="sm" color="secondary">{data.accountHolder ?? ""} · {data.accountNo}</Text> : null}
-        <NumberInput label="Số tiền" isIntegerOnly min={0} value={amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setAmount} units="₫" />
+        <MoneyBox label="Số tiền" min={0} value={amount} onChange={setAmount} />
         <TextInput label="Nội dung chuyển khoản" value={content} onChange={(v) => setContent(v.slice(0, 25))} />
         <Button label="Đóng" variant="secondary" onClick={onClose} />
       </VStack>

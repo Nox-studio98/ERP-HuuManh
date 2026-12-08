@@ -12,6 +12,7 @@ import { toast } from "../../components/toast";
 import { money } from "../../format";
 import { Dlg } from "./kit";
 import { usePinApprovers } from "./PinApproval";
+import { MoneyBox } from "../../components/money-box";
 
 export function CashMoveDialog({ shiftId, isOpen, setOpen, onDone }: { shiftId: number; isOpen: boolean; setOpen: (v: boolean) => void; onDone?: () => void }) {
   const list = useAsync(() => (isOpen ? get(`/shifts/${shiftId}/cash-moves`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [isOpen, shiftId]);
@@ -34,7 +35,7 @@ export function CashMoveDialog({ shiftId, isOpen, setOpen, onDone }: { shiftId: 
   return (
     <Dlg isOpen={isOpen} setOpen={setOpen} title="Thu / chi két trong ca" subtitle={`Ca #${shiftId}`} footer={<><Button label="Đóng" onClick={() => setOpen(false)} /><Button label="Ghi phiếu" variant="primary" isLoading={busy} isDisabled={amount <= 0 || reason.trim().length < 3 || (needApproval && (!approver || pin.length < 4))} onClick={submit} /></>}>
       <Selector label="Loại" value={kind} onChange={(v) => setKind(String(v ?? "petty"))} options={kinds.map((k) => ({ value: k.kind, label: `${k.direction === "in" ? "Thu" : "Chi"} · ${k.label}` }))} />
-      <NumberInput label="Số tiền (₫)" min={0} isIntegerOnly value={amount} onChange={(n) => setAmount(n || 0)} />
+      <MoneyBox label="Số tiền (₫)" min={0} value={amount} onChange={(n) => setAmount(n || 0)} />
       <TextInput label="Lý do" value={reason} onChange={setReason} />
       {err ? <Banner status={needApproval ? "warning" : "error"} title={err} /> : null}
       {needApproval ? (

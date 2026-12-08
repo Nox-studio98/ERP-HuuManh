@@ -174,7 +174,7 @@ try {
   assert(await o.page.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "chưa nhập số lượng → khoá Lưu báo giá");
   await fillNum(o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "10");
   // chủ được sửa giá tại chỗ: giá bảng sỉ nằm trong ô "Đơn giá" (người không có quyền duyệt thì chỉ thấy chữ)
-  const giaIn = o.page.getByRole("spinbutton", { name: "Đơn giá Táo Envy" });
+  const giaIn = o.page.getByRole("textbox", { name: "Đơn giá Táo Envy" });
   await giaIn.waitFor();
   for (let k = 0; k < 40 && !/143[.,]?000/.test(await giaIn.inputValue()); k++) await o.page.waitForTimeout(250);
   assert(/143[.,]?000/.test(await giaIn.inputValue()), "ô Đơn giá hiện 143.000");

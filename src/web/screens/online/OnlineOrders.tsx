@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, get, items, post } from "../../api";
-import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, Select, Sheet, TextArea, useAsync, useAutoRefresh, useDebounced } from "../../components/ui";
+import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Select, Sheet, TextArea, useAsync, useAutoRefresh, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
 import { fmtDateTime, money, todayVN, unitLabel, uuid } from "../../format";
 import { navigate, usePath, useSearchChange } from "../../router";
@@ -469,7 +469,7 @@ function NewSocialOrder() {
             <Input label="Ngày giao" type="date" min={todayVN()} value={f.slotDate} onChange={(e) => set("slotDate", e.target.value)} />
             <Select label="Khung giờ" value={f.slotId} onChange={(e) => set("slotId", Number(e.target.value) || "")}><option value="">Chưa hẹn</option>{(slots.data ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select>
           </div>
-          <Input label="Phí giao (để trống: theo khu vực)" inputMode="numeric" value={f.shippingFee === "" ? "" : String(f.shippingFee)} onChange={(e) => set("shippingFee", e.target.value.replace(/\D/g, "") === "" ? "" : Number(e.target.value.replace(/\D/g, "")))} />
+          <MoneyInput label="Phí giao (để trống: theo khu vực)" allowEmpty value={f.shippingFee === "" ? null : f.shippingFee} onChange={(n: number | null) => set("shippingFee", n == null ? "" : n)} />
           <TextArea label="Ghi chú" value={f.note} onChange={(e) => set("note", e.target.value)} />
         </div>
       </Card>

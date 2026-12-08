@@ -72,7 +72,8 @@ function Editor({ it, value, onChange }: { it: Item; value: string; onChange: (v
   switch (it.type) {
     case "vnd": return <MoneyInput label={lbl} value={Number.isFinite(n) ? n : 0} onChange={(x) => onChange(String(x))} hint={it.min != null && it.max != null ? `Từ ${money(it.min)} đến ${money(it.max)}` : undefined} />;
     case "bp": return <DecInput label={`${lbl} (%)`} value={Number.isFinite(n) ? n / 100 : 0} onChange={(p) => onChange(String(Math.round(p * 100)))} />;
-    case "int": return <Input label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} type="number" inputMode="numeric" min={it.min ?? undefined} max={it.max ?? undefined} value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "int": if (/vnd|₫/i.test(it.unit ?? "") && (it.min == null || it.min >= 0)) return <MoneyInput label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} value={Number.isFinite(n) ? n : 0} onChange={(x) => onChange(String(it.max != null ? Math.min(x, it.max) : x))} />;
+      return <Input label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} type="number" inputMode="numeric" min={it.min ?? undefined} max={it.max ?? undefined} value={value} onChange={(e) => onChange(e.target.value)} />;
     case "bool": return <label className="row" style={{ minHeight: 44 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={value === "1"} onChange={(e) => onChange(e.target.checked ? "1" : "0")} /> {lbl}: {value === "1" ? "Bật" : "Tắt"}</label>;
     case "enum": return <Select label={lbl} value={value} onChange={(e) => onChange(e.target.value)}>{it.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>;
     case "multi": {

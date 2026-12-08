@@ -22,6 +22,7 @@ import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-ed
 import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
 import { allowNegativeNow, overStockText } from "../../store";
+import { MoneyRawInput } from "../../components/money-box";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
@@ -193,8 +194,8 @@ function TopBar({ a }: { a: DeskApi }) {
 /* ============================================================== bảng giỏ */
 /** Ô số lượng: gõ số (cân: thập phân), ↑/↓ chỉnh theo bước, Enter xuống ô số lượng dòng dưới (dòng cuối: quay về ô tìm). */
 function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; label: string; step: number; decimal: boolean; onChange: (n: number) => void; onEnter?: () => void }) {
-  const [txt, setTxt] = useState(String(l.qty).replace(".", ","));
-  useEffect(() => { if (parseDec(txt) !== l.qty) setTxt(String(l.qty).replace(".", ",")); }, [l.qty]); // eslint-disable-line
+  const [txt, setTxt] = useState(String(l.qty));
+  useEffect(() => { if (parseDec(txt) !== l.qty) setTxt(String(l.qty)); }, [l.qty]); // eslint-disable-line
   const round = (n: number) => Math.round(n * 1000) / 1000;
   return (
     <input className="pk-qty" aria-label={label} data-qty-key={l.key} inputMode={decimal ? "decimal" : "numeric"} value={txt}
@@ -280,9 +281,8 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                 {edited ? <small className="pk-edited">sửa tay</small> : null}
               </span>
               <span className="pk-disc">
-                <input className={"pk-discin" + (l.discount ? " has" : "")} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
-                  value={l.discount ? new Intl.NumberFormat(NUM_LOCALE).format(l.discount) : ""}
-                  onChange={(e) => patch({ discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) })} />
+                <MoneyRawInput className={"pk-discin" + (l.discount ? " has" : "")} aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
+                  value={l.discount} onValue={(n) => patch({ discount: n })} />
                 <button type="button" className="pk-pct" aria-label={`Giảm % ${l.product.name}`} title="Giảm theo % + lý do" onClick={() => a.onDiscountPct(l.key)}>%</button>
               </span>
               <b className="pk-total money">{money(net - l.discount).replace(/\s?₫$/, "")}</b>
@@ -405,7 +405,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
       <div className="pk-sums">
         <div className="pk-line"><span>Tổng tiền hàng <span className="pk-dim">({a.lines.length})</span></span><b className="num" data-testid="pos-subtotal">{vnd(a.subtotal)}</b></div>
         <div className="pk-line"><label htmlFor="pk-disc">Giảm giá (F8)</label>
-          <input id="pk-disc" data-pos-discount className="pk-uline" inputMode="numeric" aria-label="Giảm giá cả đơn (₫)" placeholder="0" value={a.discount ? new Intl.NumberFormat("vi-VN").format(a.discount) : ""} onChange={(e) => a.onDiscount(parseInt(e.target.value.replace(/\D/g, "") || "0", 10))} /></div>
+          <MoneyRawInput id="pk-disc" data-pos-discount className="pk-uline" aria-label="Giảm giá cả đơn (₫)" placeholder="0" value={a.discount} onValue={a.onDiscount} /></div>
         {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
         {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
         {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
@@ -445,7 +445,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
           <div className="pk-credit" data-testid="pos-credit">
             <div className="pk-hint">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}{debts.data.outstanding > 0 ? ` · đang nợ ${money(debts.data.outstanding)}` : ""}</div>
             <div className="pk-line"><span>Ghi nợ (₫)</span>
-              <input className="pk-uline" inputMode="numeric" aria-label="Ghi nợ (₫)" placeholder="0" value={credit ? new Intl.NumberFormat("vi-VN").format(credit) : ""} onChange={(e) => setCredit(Math.max(0, Math.min(total, parseInt(e.target.value.replace(/\D/g, "") || "0", 10))))} /></div>
+              <MoneyRawInput className="pk-uline" aria-label="Ghi nợ (₫)" placeholder="0" value={credit} max={total} onValue={setCredit} /></div>
             <div className="pk-btnrow">
               <span data-testid="pos-credit-all"><button type="button" className="pk-mini" onClick={() => setCredit(total)}>Nợ toàn bộ</button></span>
               <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>

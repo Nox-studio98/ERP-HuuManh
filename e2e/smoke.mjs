@@ -138,7 +138,7 @@ try {
     await dlg.getByLabel("Số chứng từ NCC").fill("NCC-" + RUN);
     await dlg.getByRole("button", { name: "Tạo phiếu nháp" }).click();
     const exp = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }); await f.fill(String(v).replace(".", ",")); await f.blur(); };
+    const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }).or(dlg.getByRole("textbox", { name, exact: true })); await f.fill((String(name).includes("Giá nhập") ? String(v) : String(v).replace(".", ","))); await f.blur(); };
     const addLine = async (search, pick, qty, unitLabel, cost, docQty) => {
       const open = dlg.getByRole("button", { name: "Thêm dòng (quét / tìm)" });
       const find = dlg.getByRole("textbox", { name: "Tìm hàng" });
@@ -186,7 +186,7 @@ try {
   assert(cur > 0, `Dưa lưới đã có giá bán hiện hành (${vnd(cur)})`);
   const newPrice = (cur / 1000) % 2 ? cur + 1000 : cur - 1000; // dao động để chạy lại nhiều lần không trôi giá
   await priceBtn.click();
-  const priceInput = o.page.getByRole("spinbutton", { name: "Giá bán (₫)" });
+  const priceInput = o.page.getByRole("textbox", { name: "Giá bán (₫)" });
   await priceInput.fill(String(newPrice));
   await priceInput.blur(); // ô số Astryx ghi nhận giá trị khi rời ô
   const saved = o.page.waitForResponse((r) => r.url().includes("/api/v1/price-setup/cells") && r.request().method() === "POST");

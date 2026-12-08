@@ -32,6 +32,7 @@ import { useCan } from "../../store";
 import { fmtDateTime, NUM_LOCALE } from "../../format";
 import { Modal, PageTitle, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { getGroups, type Group, type Rule } from "./data";
+import { MoneyBox } from "../../components/money-box";
 
 const FIELD: Record<string, { label: string; kind: "money" | "int" | "month" | "enum" | "text" }> = {
   spend: { label: "Tổng bán (trừ trả)", kind: "money" }, orders_count: { label: "Số lần mua", kind: "int" }, debt: { label: "Công nợ hiện tại", kind: "money" },
@@ -120,7 +121,8 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
               <Selector label="So sánh" isLabelHidden size="sm" value={c.op} onChange={(v) => upd({ op: v })} options={(k === "enum" || k === "text" ? ["eq", "neq"] : Object.keys(OPS)).map((v) => ({ value: v, label: OPS[v] }))} />
               {k === "enum" ? <Selector label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Chọn" options={Object.entries(GENDER).map(([v, l]) => ({ value: v, label: l }))} />
                 : k === "text" ? <TextInput label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-                : <NumberInput label="Giá trị" isLabelHidden size="sm" hasClear value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} units={k === "money" ? "₫" : undefined} min={k === "money" ? undefined : 0} formatValue={(v) => v.toLocaleString("vi-VN")} />}
+                : k === "money" ? <MoneyBox label="Giá trị (₫)" isLabelHidden size="sm" hasClear allowNegative value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: String(v) })} />
+                : <NumberInput label="Giá trị" isLabelHidden size="sm" hasClear value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} min={0} />}
               <HStack><IconButton label="Bỏ điều kiện" tooltip="Bỏ điều kiện" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => set({ conds: d.conds.filter((_, j) => j !== i) })} /></HStack>
             </Grid>
           );
