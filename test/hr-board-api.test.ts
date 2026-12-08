@@ -58,7 +58,9 @@ describe("GET /attendance/board: trạng thái ô", () => {
 
   it("upcoming, working", async () => {
     const today = vnDate();
-    const future = await addShift(D_(), "2026-12-20");
+    // ngày ở tương lai so với lúc chạy test (ca "sắp tới")
+    const fday = new Date(Date.now() + 7 * 3600_000 + 12 * 86400_000).toISOString().slice(0, 10);
+    const future = await addShift(D_(), fday);
     const now = Date.now();
     const id = ++nextAsg;
     await db().prepare(`INSERT INTO shift_assignments(id, employee_id, work_date, shift_template_id, start_at, end_at, break_minutes) VALUES (?,?,?,?,?,?,0)`)
@@ -66,7 +68,7 @@ describe("GET /attendance/board: trạng thái ô", () => {
     await addPunch(B, "in", new Date(now - 3000_000).toISOString(), id);
     const b = await board(today, today);
     expect(cellOf(b, id).status).toBe("working");
-    const f = await board("2026-12-20", "2026-12-20");
+    const f = await board(fday, fday);
     expect(cellOf(f, future).status).toBe("upcoming");
   });
 
