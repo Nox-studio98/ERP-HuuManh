@@ -26,3 +26,11 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Chế độ Đơn sỉ trong màn Bán hàng: lưu đơn xong vẫn mở chi tiết đơn (`/b2b-orders/:id`) như màn cũ; muốn tạo đơn tiếp thì quay lại Bán hàng. Người chỉ có quyền sỉ (`b2b.write`, không `pos.sell`) vào "Bán hàng" là thẳng chế độ Đơn sỉ (hiện chưa có vai trò nào như vậy).
 - Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
+
+## Bổ sung 9/12/2026: định dạng số giống KiotViet
+
+- Cả ERP dùng **phẩy chia nghìn, chấm thập phân**: tiền `1,300,000 ₫`, số lẻ `1.5 kg`, áp dụng cho màn hình, PDF hoá đơn / phiếu giao / báo giá và tin nhắn. Helper chung: `src/web/format.ts` (`grp`, `money`, `num`, `fmtNum`, `NUM_LOCALE`) và `src/worker/lib/num.ts`. Ngày giờ vẫn theo `dd/mm/yyyy`.
+- Mọi ô nhập tiền tự thêm dấu phẩy ngay khi gõ, giữ đúng vị trí con trỏ: `MoneyBox` (`src/web/components/money-box.tsx`), `MoneyInput`, `MoneyField`. Ô số lượng nhận cả `1,5` lẫn `1.5`.
+- Website bán hàng (`src/shop`) **vẫn dùng dấu chấm**, đổi sau nếu chủ muốn.
+- Phần đọc file Excel / ảnh nhập không đổi, vẫn nhận cả hai kiểu dấu.
+- Đã sửa thêm: gợi ý tiền khách đưa ở POS tự xuống dòng khi số lớn; báo giá khoá nút khi nhóm đã chọn không có hàng.
