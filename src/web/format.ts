@@ -28,8 +28,10 @@ export const parseDec = (s: string) => {
   return Number.isFinite(v) ? v : 0;
 };
 const UNITS: Record<string, string> = { kg: "kg", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", g: "g", bo: "bó", tui: "túi", mo: "mớ", bia: "bìa", goi: "gói", vi: "vỉ", chai: "chai", lon: "lon", cai: "cái", qua: "quả" };
-export const unitLabel = (u: string) => UNITS[u] ?? u;
-export const UNIT_OPTIONS = ["kg", "trai", "khay", "hop", "thung", "tui", "bo"];
+/** Tên đơn vị lấy từ danh mục /units (units.ts nạp vào đây); bảng UNITS chỉ là dự phòng trước khi tải xong. */
+let unitNames: Map<string, string> | null = null;
+export const setUnitNames = (m: Map<string, string>) => { unitNames = m; };
+export const unitLabel = (u: string) => unitNames?.get(u) ?? UNITS[u] ?? u;
 export const METHODS: Record<string, string> = { cash: "Tiền mặt", transfer: "Chuyển khoản", qr: "QR", card: "Thẻ", ewallet: "Ví điện tử", cod: "COD", marketplace: "Sàn", credit: "Công nợ" };
 export const CHANNELS: Record<string, string> = { pos: "Tại quầy", online: "Website", b2b: "Sỉ", fresco: "Fresco", social: "Mạng xã hội" };
 export const ROLES: Record<string, string> = { owner: "Chủ", manager: "Quản lý", cashier: "Thu ngân", warehouse: "Thủ kho", accountant: "Kế toán", online_staff: "NV online", staff: "Nhân viên" };

@@ -1,5 +1,5 @@
 // Báo giá sỉ (Astryx): danh sách có lọc, tạo báo giá, chi tiết, gửi tin, gia hạn, huỷ, chuyển thành đơn (so giá báo với giá hiện tại).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { pixel, proportional } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -13,7 +13,8 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Grid } from "@astryxdesign/core/Grid";
-import { Plus, FileDown, Send, Copy } from "lucide-react";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Plus, FileDown, Send, Copy, Layers, ListChecks, CopyPlus, ExternalLink } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { downloadHref, fmtDay, todayVN, unitLabel, num } from "../../format";
 import { navigate, useSearchChange } from "../../router";
@@ -24,9 +25,11 @@ import { useAsync, useDebounced } from "../../components/ui";
 import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
 import { quoteMessage, type ShopInfo } from "../../lib/message-templates";
 import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
-import { gridPayload, gridPrice, gridTotals, linesFor, vatLabel, type GridLine } from "../b2b/OrderLines";
+import { gridPayload, gridPrice, gridTotals, linesFor, productsByIds, vatLabel, type GridLine } from "../b2b/OrderLines";
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
+import { QuoteAddGoods } from "./QuoteAddGoods";
+import type { Group } from "../hh/kit";
 import { SkeletonRows } from "../../components/skeleton";
 import { CustomerPicker } from "../../components/pickers";
 
@@ -34,6 +37,18 @@ const TT: Record<string, "neutral" | "info" | "success" | "warning" | "error"> =
 export const QuoteBadge = ({ s }: { s: string }) => <Badge variant={TT[s] ?? "neutral"} label={QUOTE_STATUS[s] ?? s} />;
 const PERIODS: Record<string, () => { from?: string; to?: string }> = {
   month: () => ({ from: todayVN().slice(0, 8) + "01", to: todayVN() }), week: () => ({ from: todayVN(-6), to: todayVN() }), today: () => ({ from: todayVN(), to: todayVN() }), all: () => ({}),
+};
+/** Dòng gợi ý bước tiếp theo dưới nhãn trạng thái ở danh sách. */
+const daysLeft = (until: string) => Math.round((Date.parse(until.slice(0, 10)) - Date.parse(todayVN())) / 86400000);
+export const nextHint = (r: any) => {
+  switch (r.status) {
+    case "draft": return "Chưa gửi khách";
+    case "pending_approval": return "Chờ chủ duyệt";
+    case "sent": { const d = daysLeft(r.validUntil); return d <= 0 ? "Hết hạn hôm nay" : `Chờ khách · còn ${d} ngày`; }
+    case "accepted": return r.orderCode ? `Đã lên đơn ${r.orderCode}` : "Đã chốt đơn";
+    case "expired": return "Hết hạn — gia hạn hoặc sao chép";
+    default: return "";
+  }
 };
 const quoteVat = (lines: any[]) => {
   const m = new Map<number, number>();
@@ -43,6 +58,9 @@ const quoteVat = (lines: any[]) => {
 
 export default function Quotes() {
   const can = useCan();
+  const nho = useNarrow();
+  const [copyOf, setCopyOf] = useState<any>(null); // báo giá nguồn khi "Sao chép báo giá"
+  const [autoMsg, setAutoMsg] = useState(false);
   const [pre, setPre] = useState(() => qparam("new"));
   const [period, setPeriod] = useState("month");
   const [status, setStatus] = useState("");
@@ -51,6 +69,7 @@ export default function Quotes() {
   const dq = useDebounced(q, 300); // gõ xong 300 ms mới tải lại danh sách
   const [sel, setSel] = useState<number | null>(() => Number(qparam("id")) || null);
   const [creating, setCreating] = useState<boolean>(!!pre);
+  const closeForm = () => { setCreating(false); setCopyOf(null); };
   // ?new= / ?customerId= / ?id= mới trong lúc màn đang mở (màn không còn dựng lại khi chỉ đổi query)
   useSearchChange((p, changed) => {
     if (changed("new") && p.get("new")) { setPre(p.get("new")); setCreating(true); }
@@ -73,10 +92,10 @@ export default function Quotes() {
     </VStack>
   );
   const cols = [
-    { key: "code", header: "Mã", width: pixel(190), renderCell: (r: any) => <Button label={r.code} variant="ghost" size="sm" onClick={() => setSel(r.id)} /> },
+    { key: "code", header: "Mã", width: pixel(200), renderCell: (r: any) => <Button label={r.code} variant="ghost" size="sm" onClick={() => setSel(r.id)} /> },
     { key: "customerName", header: "Khách hàng", width: proportional(2, { minWidth: 150 }), renderCell: (r: any) => <Text maxLines={1}>{r.customerName}</Text> },
-    { key: "status", header: "Trạng thái", width: pixel(120), renderCell: (r: any) => <QuoteBadge s={r.status} /> },
-    { key: "createdAt", header: "Ngày tạo", width: pixel(96), renderCell: (r: any) => <Text>{fmtDay(r.createdAt)}</Text> },
+    { key: "status", header: "Trạng thái", width: pixel(175), renderCell: (r: any) => <VStack gap={0.5} align="start"><QuoteBadge s={r.status} /><Text type="supporting" size="xsm">{nextHint(r)}</Text></VStack> },
+    { key: "createdAt", header: "Ngày tạo", width: pixel(106), renderCell: (r: any) => <Text>{fmtDay(r.createdAt)}</Text> },
     { key: "validUntil", header: "Hiệu lực đến", width: pixel(110), renderCell: (r: any) => <Text>{fmtDay(r.validUntil)}</Text> },
     { key: "total", header: "Tổng có thuế", align: "end", width: pixel(120), renderCell: (r: any) => <Tien v={vnd(r.total ?? r.subtotal)} bold /> },
   ];
@@ -91,6 +110,12 @@ export default function Quotes() {
             <Kpi nhan="Đang chờ khách" gia={sum ? String(by("sent").count) : "—"} ghi={sum ? vnd(by("sent").total) : undefined} />
             <Kpi nhan="Đã chốt đơn" gia={sum ? String(by("accepted").count) : "—"} ghi={sum ? vnd(by("accepted").total) : undefined} />
           </KpiRow>
+          {!nho ? (
+            <SegmentedControl label="Lọc theo trạng thái" size="sm" value={status} onChange={setStatus}>
+              <SegmentedControlItem value="" label={`Tất cả${sum ? ` (${sum.count})` : ""}`} />
+              {(["draft", "pending_approval", "sent", "accepted", "expired"] as const).map((k) => <SegmentedControlItem key={k} value={k} label={`${QUOTE_STATUS[k]}${sum ? ` (${by(k).count})` : ""}`} />)}
+            </SegmentedControl>
+          ) : null}
           <TextInput label="Tìm báo giá" isLabelHidden startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Mã báo giá, tên khách…" />
           <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!list.rows.length}
             emptyTitle={dirty ? "Không có báo giá nào khớp bộ lọc" : "Chưa có báo giá trong khoảng này"} emptyHint="Báo giá gửi khách sỉ, sau đó chuyển thành đơn giữ hàng."
@@ -100,62 +125,93 @@ export default function Quotes() {
           </Gate>
         </VStack>
       </Trang>
-      {creating && <QuoteForm key={pre ?? ""} presetCustomerId={pre ? Number(pre) : undefined} onClose={() => { setCreating(false); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } }}
-        onSaved={(x) => { setCreating(false); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } list.reload(); setSel(x.id); }} />}
-      {sel != null && <QuoteDetail id={sel} onClose={() => setSel(null)} onChanged={list.reload} />}
+      {creating && <QuoteForm key={pre ?? ""} presetCustomerId={pre ? Number(pre) : copyOf?.customerId ?? undefined} copyOf={copyOf} onClose={() => { closeForm(); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } }}
+        onSaved={(x, opts) => { closeForm(); if (pre) { history.replaceState({}, "", "/quotes"); setPre(null); } list.reload(); setAutoMsg(!!opts?.openMsg); setSel(x.id); }} />}
+      {sel != null && <QuoteDetail id={sel} autoMsg={autoMsg} onClose={() => { setSel(null); setAutoMsg(false); }} onChanged={list.reload} onCopy={(q) => { setSel(null); setAutoMsg(false); setCopyOf(q); setCreating(true); }} />}
     </>
   );
 }
 
-function QuoteForm({ presetCustomerId, onClose, onSaved }: { presetCustomerId?: number; onClose: () => void; onSaved: (q: any) => void }) {
+function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCustomerId?: number; copyOf?: any; onClose: () => void; onSaved: (q: any, opts?: { openMsg?: boolean }) => void }) {
   const can = useCan();
   const [cid, setCid] = useState(presetCustomerId ? String(presetCustomerId) : "");
   // khách mở sẵn từ hồ sơ (?new=1&customerId=) → tải hồ sơ theo id; chọn trong ô tìm → dùng ngay bản ghi tìm được
   const [picked, setPicked] = useState<any>(null);
   const preset = useAsync(() => (presetCustomerId ? get(`/customers/${presetCustomerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [presetCustomerId]);
+  const groupsQ = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<Group>(r)).catch(() => [] as Group[]), []);
   const [lines, setLines] = useState<GridLine[]>([]);
-  const [days, setDays] = useState(7), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
+  const [days, setDays] = useState(7), [note, setNote] = useState(copyOf?.note ?? ""), [busy, setBusy] = useState(""), [adding, setAdding] = useState<false | "nhom" | "hang">(false);
   const cust: any = picked && String(picked.id) === cid ? picked : (preset.data as any)?.id && String((preset.data as any).id) === cid ? preset.data : null;
   const tong = useMemo(() => gridTotals(lines), [lines]);
   const thieu = lines.filter((l) => !(l.qty > 0)).length;
-  const submit = async () => {
+  const canPrice = can("b2b.approve");
+  // Sao chép báo giá: dựng lại dòng theo bảng giá hiện tại của khách (giữ số lượng, đơn vị, thuế); hàng ngừng bán bị bỏ
+  const [copyNote, setCopyNote] = useState("");
+  useEffect(() => {
+    if (!copyOf || !cust) return;
+    let live = true;
+    (async () => {
+      const src: any[] = copyOf.lines ?? [];
+      const pm = await productsByIds(src.map((l) => l.productId));
+      const rows = src.filter((l) => pm.get(l.productId)?.active !== false && pm.has(l.productId));
+      const built = await linesFor(rows.map((l) => pm.get(l.productId)!), { groupId: cust.customerGroupId, customerId: cust.id }, rows.map((l) => ({ qty: l.qty ?? undefined, unit: l.unit, vat: l.vatRateBp })));
+      for (const g of built) if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+      if (!live) return;
+      setLines(built);
+      const skipped = src.length - rows.length, noPrice = built.filter((g) => gridPrice(g) <= 0).length;
+      setCopyNote([skipped ? `${skipped} hàng đã ngừng bán nên không chép` : "", noPrice ? `${noPrice} hàng chưa có giá — xoá hoặc đặt giá` : ""].filter(Boolean).join("; "));
+    })();
+    return () => { live = false; };
+  }, [copyOf, cust?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = async (send: boolean) => {
     if (!cust) return;
-    setBusy(true);
+    setBusy(send ? "send" : "save");
     try {
-      const q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: gridPayload(lines, can("b2b.approve")) });
+      let q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: gridPayload(lines, canPrice) });
       toast(q.status === "pending_approval" ? "Báo giá giảm sâu / dưới giá vốn — đã gửi chủ duyệt" : `Đã tạo báo giá ${q.code}`, q.status === "pending_approval" ? "info" : "ok");
-      onSaved(q);
-    } catch { /* đã báo lỗi */ } finally { setBusy(false); }
+      let sent = false;
+      if (send && q.status === "draft") { try { await post(`/quotes/${q.id}/send`); sent = true; } catch { /* đã báo lỗi; vẫn mở báo giá nháp */ } }
+      onSaved(q, { openMsg: sent });
+    } catch { /* đã báo lỗi */ } finally { setBusy(""); }
   };
+  const invalid = !cust || !lines.length || lines.some((l) => !(l.qty > 0) || gridPrice(l) <= 0);
   const footer = (
     <HStack justify="between" align="center" gap={3} wrap="wrap">
       <VStack gap={0}>
         {thieu ? <Text size="sm" data-testid="missing-count">Còn {thieu} dòng chưa có số lượng</Text> : <Text type="supporting" size="xsm">{lines.length} hàng</Text>}
         <Text weight="semibold">Tổng có thuế {vnd(tong.total)}</Text>
       </VStack>
-      <HStack gap={2}><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Lưu báo giá" variant="primary" isLoading={busy} isDisabled={busy || !cust || !lines.length || lines.some((l) => !(l.qty > 0) || gridPrice(l) <= 0)} onClick={submit} /></HStack>
+      <HStack gap={2} wrap="wrap"><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Lưu báo giá" isLoading={busy === "save"} isDisabled={!!busy || invalid} onClick={() => void submit(false)} /><Button label="Lưu & gửi khách" variant="primary" isLoading={busy === "send"} isDisabled={!!busy || invalid} onClick={() => void submit(true)} /></HStack>
     </HStack>
   );
+  const tools = (
+    <>
+      <Button label="Chọn nhiều hàng" size="sm" icon={<ListChecks size={14} />} onClick={() => setAdding("hang")} />
+      <Button label="Thêm theo nhóm hàng" size="sm" icon={<Layers size={14} />} onClick={() => setAdding("nhom")} />
+    </>
+  );
   return (
-    <FormDialog title="Tạo báo giá" subtitle={cust?.name} onClose={onClose} footer={footer} width={860} tall>
+    <FormDialog title={copyOf ? `Sao chép ${copyOf.code}` : "Tạo báo giá"} subtitle={cust?.name} onClose={onClose} footer={footer} width={copyOf || lines.length > 0 ? 980 : 860} tall>
       <VStack gap={3}>
         <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
-          <CustomerPicker label="Khách hàng" value={cid} onChange={(v, c) => { setCid(v); setPicked(c); setLines([]); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" />
+          <CustomerPicker label="Khách hàng" value={cid} onChange={(v, c) => { setCid(v); setPicked(c); if (!copyOf) setLines([]); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" />
           <NumberInput label="Hiệu lực (ngày)" value={days} min={1} max={365} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(365, Math.round(v || 1))))} />
         </Grid>
+        {copyOf ? <Banner status="info" title={`Chép từ ${copyOf.code}`} description={`Giá được lấy lại theo bảng giá hiện tại của khách${copyNote ? ` — ${copyNote}` : ""}. Đổi khách ở trên để chép cho khách khác.`} /> : null}
         {cust ? (
           <>
-            <LinesEditor lines={lines} setLines={(f) => setLines(f)} customer={cust} />
+            <LinesEditor lines={lines} setLines={(f) => setLines(f)} customer={cust} canEditPrice={canPrice} groups={groupsQ.data ?? []} tools={tools} />
             <TextArea label="Ghi chú" value={note} onChange={setNote} rows={2} />
             <Text type="supporting" size="xsm">Giảm giá sâu so với bảng giá hoặc bán dưới giá vốn sẽ cần chủ duyệt trước khi gửi khách.</Text>
           </>
         ) : <Text type="supporting" size="sm">Chọn khách để thêm hàng và lấy giá bảng đúng nhóm khách.</Text>}
       </VStack>
+      {adding && cust ? <QuoteAddGoods initialTab={adding} customer={cust} groups={groupsQ.data ?? []} have={new Set(lines.map((l) => l.product.id))} onClose={() => setAdding(false)} onAdd={(ls) => setLines((a) => [...a, ...ls])} /> : null}
     </FormDialog>
   );
 }
 
-function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
+function QuoteDetail({ id, autoMsg, onClose, onChanged, onCopy }: { id: number; autoMsg?: boolean; onClose: () => void; onChanged: () => void; onCopy: (q: any) => void }) {
   const can = useCan();
   const nho = useNarrow();
   const qd = useAsync(() => get(`/quotes/${id}`), [id]);
@@ -163,27 +219,35 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
   const [busy, setBusy] = useState(false);
   const q: any = qd.data;
   const reload = () => { qd.reload(); onChanged(); };
+  // vừa "Lưu & gửi khách" xong: mở luôn khung tin nhắn / Zalo (một lần)
+  const [auto, setAuto] = useState(!!autoMsg);
+  useEffect(() => { if (auto && q?.status === "sent") { setAuto(false); setMode("msg"); } }, [auto, q?.status]);
   const send = async () => {
     setBusy(true);
     try { const r: any = await post(`/quotes/${id}/send`); toast(r.pdf === false ? "Đã gửi — PDF chưa tạo được, thử mở lại sau" : "Đã gửi báo giá", "ok"); reload(); } catch { /* đã báo */ } finally { setBusy(false); }
   };
   const showCost = q?.lines?.some((l: any) => l.marginBp != null);
   const cols = q ? [
-    { key: "n", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: any) => <Text weight="semibold">{l.productName}</Text> },
+    { key: "n", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: any) => <VStack gap={0}><Text weight="semibold">{l.productName}</Text>{l.groupName ? <Text type="supporting" size="xsm">{l.groupName}</Text> : null}</VStack> },
     { key: "q", header: "SL", align: "end", width: pixel(100), renderCell: (l: any) => (l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : <Text type="supporting">chưa có</Text>) },
     ...(q.lines.every((l: any) => l.unitPrice >= l.listPrice) ? [] : [{ key: "lp", header: "Giá bảng", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.listPrice)} /> }]),
     { key: "up", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} bold /> },
     ...(q.vatByLine ? [{ key: "v", header: "Thuế", width: pixel(70), renderCell: (l: any) => <Text>{vatLabel(l.vatRateBp)}</Text> }] : []),
     ...(showCost ? [{ key: "m", header: "Biên", align: "end", width: pixel(110), renderCell: (l: any) => (l.marginBp == null ? <Text>—</Text> : <Badge variant={l.marginBp < 0 ? "error" : l.marginBp < 1000 ? "warning" : "success"} label={`${l.marginBp < 0 ? "Dưới vốn " : ""}${(l.marginBp / 100).toFixed(1)}%`} />) }] : []),
   ] : [];
+  const st = q?.status as string | undefined;
+  const canConvert = ["draft", "sent"].includes(st ?? "") && can("b2b.write");
   const footer = q ? (
     <HStack gap={2} wrap="wrap" justify={nho ? "start" : "end"}>
       <Button label="Mở PDF báo giá" icon={<FileDown size={16} />} href={downloadHref(`/quotes/${q.id}/pdf`)} target="_blank" rel="noreferrer" />
       {q.status !== "cancelled" && <Button label="Gửi tin nhắn" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("msg")} />}
-      {q.status === "draft" && can("b2b.write") && <Button label="Gửi khách" variant="primary" isLoading={busy} onClick={send} />}
-      {["draft", "sent"].includes(q.status) && can("b2b.write") && <Button label="Chuyển thành đơn" onClick={() => setMode("convert")} />}
+      {can("b2b.write") && <Button label="Sao chép" icon={<CopyPlus size={16} />} onClick={() => onCopy(q)} />}
       {["draft", "sent", "expired"].includes(q.status) && can("b2b.approve") && <Button label="Gia hạn" variant="ghost" onClick={() => setMode("extend")} />}
       {["draft", "pending_approval", "sent"].includes(q.status) && can("b2b.write") && <Button label="Huỷ báo giá" variant="ghost" onClick={() => setMode("cancel")} />}
+      {q.status === "draft" && can("b2b.write") && <Button label="Chuyển thành đơn" onClick={() => setMode("convert")} />}
+      {q.status === "draft" && can("b2b.write") && <Button label="Gửi khách" variant="primary" isLoading={busy} onClick={send} />}
+      {q.status === "sent" && canConvert && <Button label="Chuyển thành đơn" variant="primary" onClick={() => setMode("convert")} />}
+      {q.status === "accepted" && q.orderId && <Button label={`Mở đơn ${q.orderCode}`} variant="primary" icon={<ExternalLink size={16} />} onClick={() => navigate(`/b2b-orders/${q.orderId}`)} />}
     </HStack>
   ) : <Button label="Đóng" onClick={onClose} />;
   return (
@@ -192,7 +256,9 @@ function QuoteDetail({ id, onClose, onChanged }: { id: number; onClose: () => vo
         <Gate loading={qd.loading && !q} error={!!qd.err && !q} onRetry={qd.reload}>
           {q && (
             <VStack gap={3}>
-              <HStack gap={2} align="center"><QuoteBadge s={q.status} /></HStack>
+              <HStack gap={2} align="center"><QuoteBadge s={q.status} /><Text type="supporting" size="sm">{nextHint(q)}</Text></HStack>
+              {q.status === "draft" && <Banner status="info" title="Bước tiếp theo: gửi khách" description="Bấm “Gửi khách” để chốt báo giá và tạo PDF, rồi gửi tin nhắn / Zalo cho khách." />}
+              {q.status === "sent" && <Banner status="info" title="Đã gửi — chờ khách phản hồi" description="Khách đồng ý thì bấm “Chuyển thành đơn”. Cần gửi lại tin thì bấm “Gửi tin nhắn”." />}
               {q.status === "pending_approval" && <Banner status="warning" title="Báo giá đang chờ chủ duyệt" description={`Yêu cầu${q.approvalId ? " #" + q.approvalId : ""}: chưa gửi khách được.`} />}
               {q.status === "expired" && <Banner status="warning" title="Báo giá đã hết hạn" description={can("b2b.approve") ? "Gia hạn để tiếp tục dùng." : "Nhờ chủ hoặc quản lý gia hạn."} />}
               {q.extendedReason && <Text type="supporting" size="sm">Đã gia hạn: {q.extendedReason}</Text>}

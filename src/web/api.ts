@@ -86,6 +86,7 @@ export const onMutate = (h: (path: string) => void) => { mutateHooks.push(h); };
 export const get = <T = any>(p: string, query?: Opt["query"], o: Opt = {}) => api<T>(p, { ...o, query });
 export const post = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "POST", body });
 export const put = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "PUT", body });
+export const patch = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "PATCH", body });
 export const del = <T = any>(p: string, body?: unknown, o: Opt = {}) => api<T>(p, { ...o, method: "DELETE", body });
 /** Tải ảnh lên (multipart, trường "file") */
 export const upload = <T = any>(p: string, file: File) => { const f = new FormData(); f.append("file", file); return api<T>(p, { method: "POST", body: f }); };
