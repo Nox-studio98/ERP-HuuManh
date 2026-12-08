@@ -400,7 +400,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Thu tiền công nợ" subtitle={`${c.name} · ${c.code} · còn nợ ${vnd(totalOut)}`}
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu phiếu thu" variant="primary" isLoading={busy} isDisabled={!(amount && amount > 0) || !fid || bad} onClick={submit} /></>}>
-      {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Thu chi." collapsible={false} /> : null}
+      {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Tiền mặt." collapsible={false} /> : null}
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <NumberInput label="Số tiền thu" value={amount} onChange={setAmount} units="₫" min={0} step={10000} formatValue={(v) => v.toLocaleString("vi-VN")} isRequired />
         <Selector label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />

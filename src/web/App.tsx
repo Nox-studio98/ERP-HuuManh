@@ -104,7 +104,7 @@ const NAV: Nav[] = [
   { path: "/website", label: "Website", group: G.online, perms: ["products.write"], icon: <Globe size={20} />, el: <Website /> },
   { path: "/delivery-zones", label: "Khu vực giao", group: G.online, perms: ["orders.online.manage"], icon: <MapPin size={20} />, el: <Zones /> },
   { path: "/shop-accounts", label: "Tài khoản khách", group: G.online, perms: ["customers.view_pii"], icon: <UserCog size={20} />, el: <ShopAccounts /> },
-  { path: "/finance", label: "Thu chi", group: G.fin, perms: ["finance.view", "finance.shift_reconcile"], icon: <Wallet size={20} />, el: <Finance /> },
+  { path: "/finance", label: "Tiền mặt", group: G.fin, perms: ["finance.view", "finance.shift_reconcile"], icon: <Wallet size={20} />, el: <Finance /> },
   { path: "/debts", label: "Công nợ", group: G.fin, perms: ["debt.view"], icon: <HandCoins size={20} />, el: <Debts /> },
   { path: "/invoices", label: "Hoá đơn bán sỉ", group: G.fin, perms: ["debt.view"], icon: <FileSpreadsheet size={20} />, el: <Invoices /> },
   { path: "/bank", label: "Ngân hàng", group: G.fin, perms: ["debt.view", "finance.write"], icon: <Landmark size={20} />, el: <Bank /> },
@@ -150,15 +150,15 @@ export function SyncBadge() {
  * Mục sidebar trỏ tới tab đầu tiên người dùng được xem.
  */
 /** Tab có thể kèm `?view=` (một view của cùng route, vd. Tổng quỹ của /finance) và quyền riêng của view đó.
- *  `inHeader`: trên PC, thanh tab nằm ngay trong thanh trên cạnh tiêu đề (theo concept nhóm Ca bán hàng / Khách hàng); điện thoại vẫn để dưới thanh trên. */
-type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; perms?: string[] }[]; inHeader?: boolean };
+ *  Trên PC (≥1024px) thanh tab của mọi bộ nằm trong thanh trên cạnh tiêu đề; điện thoại / máy tính bảng hẹp để dưới thanh trên. */
+type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; perms?: string[] }[] };
 const SETS: TabSet[] = [
-  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, inHeader: true, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
-  { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, inHeader: true, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
+  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
+  { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng" }, { path: "/purchase-orders", label: "Đơn đặt NCC" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp" }] },
   { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Dịch vụ mua ngoài" }] },
   { label: "Website", group: G.online, icon: <Globe size={20} />, tabs: [{ path: "/website", label: "Nội dung website" }, { path: "/delivery-zones", label: "Khu vực giao" }] },
-  { label: "Sổ quỹ", group: G.fin, icon: <Wallet size={20} />, tabs: [{ path: "/finance", label: "Thu chi" }, { path: "/bank", label: "Ngân hàng" }, { path: "/sepay", label: "Giao dịch SePay" }, { path: "/finance?view=tong-quy", label: "Tổng quỹ", perms: ["finance.view"] }] },
+  { label: "Sổ quỹ", group: G.fin, icon: <Wallet size={20} />, tabs: [{ path: "/finance", label: "Tiền mặt" }, { path: "/bank", label: "Ngân hàng" }, { path: "/sepay", label: "Giao dịch SePay" }, { path: "/finance?view=tong-quy", label: "Tổng quỹ", perms: ["finance.view"] }] },
   { label: "Báo cáo", group: G.report, icon: <BarChart3 size={20} />, tabs: [{ path: "/reports", label: "Tổng hợp" }, { path: "/reports/daily", label: "Cuối ngày" }, { path: "/sales-reports", label: "Bán hàng" }, { path: "/fin-reports", label: "Tài chính" }, { path: "/exports", label: "Xuất Excel" }] },
   { label: "Chấm công", group: G.hr, icon: <CalendarDays size={20} />, tabs: [{ path: "/hr/attendance", label: "Bảng chấm công" }, { path: "/hr/timesheets", label: "Bảng công" }, { path: "/hr/schedule", label: "Lịch ca" }] }, // Duyệt chấm công nằm trong Bảng chấm công (nút Duyệt)
   { label: "Lương", group: G.hr, icon: <Coins size={20} />, tabs: [{ path: "/payroll", label: "Bảng lương" }, { path: "/hr/commission", label: "Hoa hồng" }] },
@@ -183,14 +183,16 @@ function sideEntries(nav: Nav[]): Entry[] {
 function SetTabs({ set, nav, cur, search, header }: { set: TabSet; nav: Nav[]; cur: Nav; search: string; header?: boolean }) {
   const can = useCan();
   const tabs = set.tabs.filter((t) => nav.some((n) => n.path === t.path.split("?")[0]) && (!t.perms || can(...t.perms)));
-  if (tabs.length < 2) return null;
   const value = tabs.find((t) => t.path === cur.path + search)?.path ?? cur.path;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView({ inline: "center", block: "nearest" }); }, [value]);
+  if (tabs.length < 2) return null;
   return (
-    <div className={header ? "tb-tabs" : "set-tabs"}>
+    <div ref={box} className={header ? "tb-tabs" : "set-tabs"}>
       <TabList value={value} onChange={(v) => navigate(v)} hasDivider={!header} overflow="scroll" aria-label={set.label}>
         {tabs.map((t) => <Tab key={t.path} value={t.path} label={t.label} href={t.path} />)}
       </TabList>
-      <div id="tabbar-slot" className="tabbar-slot" />
+      {!header && <div id="tabbar-slot" className="tabbar-slot" />}
     </div>
   );
 }
@@ -203,15 +205,17 @@ const GROUP_ICON: Record<string, ReactNode> = {
   [G.b2b]: <Package size={20} />, [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.report]: <BarChart3 size={20} />, [G.admin]: <SettingsIc size={20} />,
 };
 const DESKTOP_Q = "(min-width: 768px)";
-function useDesktop() {
-  const [v, setV] = useState(() => typeof matchMedia === "function" && matchMedia(DESKTOP_Q).matches);
+const WIDE_Q = "(min-width: 1024px)";
+function useDesktop() { return useMedia(DESKTOP_Q); }
+function useMedia(q: string) {
+  const [v, setV] = useState(() => typeof matchMedia === "function" && matchMedia(q).matches);
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
-    const m = matchMedia(DESKTOP_Q);
+    const m = matchMedia(q);
     const f = () => setV(m.matches);
     m.addEventListener("change", f);
     return () => m.removeEventListener("change", f);
-  }, []);
+  }, [q]);
   return v;
 }
 const CHEV = "M6 9l6 6 6-6";
@@ -238,6 +242,7 @@ function Shell() {
   const [pending, setPending] = useState(0);
   const k = useCommandK();
   const desktop = useDesktop();
+  const wide = useMedia(WIDE_Q);
   const uid = user?.id ?? 0;
   // Thu sidebar về dải icon module (chế độ collapsed của Astryx SideNav, cùng trạng thái với nút "<" ở chân sidebar).
   // Chỉ ở màn rộng; điện thoại luôn dùng ngăn kéo. Phím tắt Ctrl+B.
@@ -326,7 +331,7 @@ function Shell() {
       })}
     </SideNav>
   );
-  const tabsInHeader = !!(desktop && cur && curSet?.inHeader);
+  const tabsInHeader = !!(wide && cur && curSet);
   const screens: CmdScreen[] = nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon }));
   return (
     <AppShell
@@ -349,7 +354,7 @@ function Shell() {
         </div>
       </header>
       <div className={"main" + (desktop && rail ? " main-full" : "")} id="main">
-        <Suspense fallback={<SkeletonPage />}>{cur ? <Fragment key={cur.path}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} search={search} />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <SkeletonPage /> : <NoAccess path={path} />}</Suspense>
+        <Suspense fallback={<SkeletonPage />}>{cur ? <Fragment key={cur.path}>{curSet && !tabsInHeader && <SetTabs set={curSet} nav={nav} cur={cur} search={search} />}{curSet && tabsInHeader && <div id="tabbar-slot" className="tabbar-slot tabbar-slot-main" />}{cur.el}</Fragment> : !nav.length ? <div className="empty">Tài khoản chưa được cấp quyền truy cập.</div> : path === "/" || path === "" ? <SkeletonPage /> : <NoAccess path={path} />}</Suspense>
       </div>
       {k.open && <CommandPalette screens={screens} onClose={() => k.setOpen(false)} />}
       {pw && <ChangePasswordSheet onClose={() => setPw(false)} />}

@@ -173,7 +173,7 @@ try {
   await page.waitForURL(/view=tong-quy/);
   await page.getByText("Số dư từng quỹ và thu chi tháng này").first().waitFor();
   ok("tab Tổng quỹ đổi đúng màn khi chỉ đổi query");
-  await page.locator(".tb-tabs, .set-tabs").getByText("Thu chi", { exact: true }).first().click();
+  await page.locator(".tb-tabs, .set-tabs").getByText("Tiền mặt", { exact: true }).first().click();
   await page.getByText("Quỹ đầu kỳ").first().waitFor();
   ok("quay lại Thu chi đúng màn");
 } catch (e) {

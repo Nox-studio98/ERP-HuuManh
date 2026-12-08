@@ -34,6 +34,8 @@ a:not([class*="astryx-"]) { color: var(--accent); }
 .main { padding: var(--s-4); padding-bottom: calc(var(--tab-h) + var(--s-5) + env(safe-area-inset-bottom)); max-width: 1200px; margin: 0 auto; }
 /* Thanh tab của màn gom (Sổ quỹ, Báo cáo, Chấm công…): sát dưới thanh trên, cách nội dung một nhịp */
 .set-tabs { margin: calc(-1 * var(--s-2)) 0 var(--s-4); }
+/* Điện thoại: tab cuộn ngang, mép mờ bên phải gợi ý còn tab; tab đang chọn tự cuộn vào khung (App.tsx SetTabs) */
+@media (max-width: 767px) { .set-tabs > :first-child { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); } .set-tabs [role="tablist"] { padding-inline-end: 28px; } }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar a, .tabbar button { flex: 1; min-height: var(--tab-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .72rem; color: var(--muted); text-decoration: none; background: none; border: 0; cursor: pointer; position: relative; }
 .tabbar .active { color: var(--accent); font-weight: 600; }
@@ -1295,7 +1297,9 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 @media (min-width: 1400px) { .bd-bar { flex-wrap: nowrap; } .bd-bar .searchbox { flex: 1 1 160px; min-width: 140px; } }
 
 /* Nhóm Ca bán hàng / Khách hàng: thanh tab nằm trong thanh trên (PC), huy hiệu ca gọn trên điện thoại */
-.tb-tabs { align-self: stretch; display: flex; align-items: flex-end; flex: none; }
+.tb-tabs { align-self: stretch; display: flex; align-items: flex-end; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.topbar.has-tabs h1 { flex: none; }
+.tabbar-slot-main { flex: none; margin: 0 0 var(--s-3); justify-content: flex-end; }
 .topbar.has-tabs .tb-store { display: none; }
 .tb-shift-m { flex: none; white-space: nowrap; font-size: .78rem; }
 .tb-shift { white-space: nowrap; }
@@ -1306,7 +1310,11 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
 /* Header có nhóm tab: ô tìm kiếm và tên người dùng giữ một dòng, không xuống hàng */
 .topbar.has-tabs .tb-search-wide { min-width: 0; flex-shrink: 1; overflow: hidden; }
 .topbar.has-tabs .tb-search-wide span, .topbar.has-tabs .tb-search-wide kbd, .topbar.has-tabs .tb-user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1599px) { .topbar.has-tabs .tb-user-name { display: none; } }
+@media (max-width: 1599px) {
+  .topbar.has-tabs .tb-user-name { display: none; }
+  .topbar.has-tabs .tb-search-wide { display: none; }
+  .topbar.has-tabs .tb-search-narrow { display: inline-flex; }
+}
 
 /* Điện thoại: nút ≡ mở điều hướng nằm bên trái (trước logo), cùng phía với ngăn kéo (side="start" trong App.tsx) và với nút ≡ của màn Bán hàng. */
 .astryx-app-shell-header [aria-label="Điều hướng di động"] > button[aria-label="Mở điều hướng"] { order: -1; margin-inline-end: var(--spacing-1); }
