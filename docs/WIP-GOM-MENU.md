@@ -5,6 +5,14 @@
 > - Khung chung `App.tsx`: tab con lên hàng tiêu đề trên PC cho mọi bộ tab; nhãn tab không bị cắt trên điện thoại.
 > - Lệch concept: tab "Thu chi" → "Tiền mặt"; gộp "Khung giờ giao" vào màn Website trên điện thoại; áp khung chung cho các màn chưa có concept.
 > - Kiểm tra: sửa `e2e/gaps2.mjs` bước "Thiết lập giá"; chạy đủ E2E trên `main`; in thử báo cáo thật.
+>
+> **Đối chiếu trước khi sửa (8/12/2026, `main` = v1.3.1, ảnh 1440/390 với dữ liệu mẫu của `scripts/shots-nhom1/3/5.mjs`):**
+> - ✅ Đã xong, không cần sửa: Chi phí đầu vào — tên người bán xuống 2 dòng, không còn cắt; Website điện thoại — "Khung giờ giao" đã nằm cùng một màn với khu vực (`Zones.tsx`); `gaps2` — chạy trên DB mới đạt toàn bộ, bước "Thiết lập giá" qua.
+> - ❌ Còn lỗi: Dịch vụ mua ngoài — mã phiếu cắt "MDV-20261208-0…", cột "Đã trả" vẫn ẩn; Gợi ý đặt hàng — cột NCC cắt "Công ty …", hai nút "Tạo phiếu nhập nháp" / "Tạo đơn đặt NCC" khi khoá rất nhạt; Cài đặt — chữ gợi ý ô tìm cắt "…duyệt, th"; tab con lên hàng tiêu đề PC — mới có Ca bán hàng và Khách hàng (`inHeader`), 8 bộ tab còn lại vẫn nằm dưới; nhãn tab điện thoại — "Từ nhà c…" bị cắt; tab "Thu chi" chưa đổi "Tiền mặt".
+> - ⚠️ Mới thấy: Chi phí đầu vào 1440 — số tiền dài ("12.800.000 ₫", "36.500.000 ₫") rớt ký hiệu ₫ xuống dòng ở cột Tiền hàng / VAT.
+> - ⚠️ In báo cáo (bấm nút "In" → PDF A4 thật): ra được nội dung, nhưng thiếu tiêu đề báo cáo, tên cửa hàng và ngày in; không có lề trang (chữ dòng đầu sát mép, bị cắt); vẫn in nút "Xuất CSV" và mũi tên sắp xếp; nhãn biểu đồ cắt "Chủ cửa …".
+> - Chưa rõ phạm vi: "áp khung chung cho các màn chưa có concept" — các màn này đã dùng `SetTabs`/`PageHeader` chung; cần chủ chỉ màn cụ thể nếu muốn đổi thêm.
+> - Chưa chạy: E2E đủ các bộ (để chạy sau khi sửa xong).
 
 > **Cập nhật 3/12/2026 (tối):**
 > - Chủ quyết **bỏ đợt audit UX/UI theo nhóm** (Hàng hoá, Khách hàng, Giao dịch & NCC, Website). PR nháp #59, #60, #61 đã đóng, không gộp; không làm lại các sửa trong đó.
