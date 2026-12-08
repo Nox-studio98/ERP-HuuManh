@@ -1316,6 +1316,8 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
   body.rpt-printing #main .chart .lbl-s { display: none; }
   body.rpt-printing #main .chart .lbl-full { display: block; }
   body.rpt-printing #main .chart text { fill: #000; }
+  /* SVG biểu đồ cao theo tỷ lệ viewBox: Chrome chia trang theo chiều cao khác lúc vẽ → khi nội dung vượt trang < ~100px thì dòng cuối bị mất. Cố định chiều cao khi in. */
+  body.rpt-printing #main svg.chart { width: 100%; height: 220px; max-height: none; }
 }
 
 /* Sửa concept nhóm 4: hàng tổng cuối bảng lương, nút dính đáy (điện thoại) */
