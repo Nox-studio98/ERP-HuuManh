@@ -9,7 +9,7 @@ import { assertStmt } from "../services/guard";
 import { assertPeriodOpen } from "../services/period";
 import { resolvePrice } from "../services/pricing";
 import { unitFactor } from "../services/http";
-import { allocateFefo, allocationCost } from "../services/stock";
+import { allocateForSale, allocationCost } from "../services/stock";
 import { getSettingInt } from "../services/settings";
 import { cartHashOf, requireDiscountApproval } from "../services/discount-approval";
 import { cancelOrder, confirmOrder, createSocialOrder, packOrder, prepareOrder, shipOrder, splitAlloc } from "../services/online-ops";
@@ -157,7 +157,7 @@ posDeliveryRoutes.post("/pos/delivery-orders", requirePerm("pos.sell"), async (c
     b.lines.forEach((l, i) => byProduct.set(l.productId, [...(byProduct.get(l.productId) ?? []), i]));
     const costs: number[] = new Array(b.lines.length).fill(0);
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + q.items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + q.items[i].qtyMilli, 0), storeId);
       splitAlloc(alloc, idxs.map((i) => q.items[i].qtyMilli)).forEach((a, k) => (costs[idxs[k]] = allocationCost(a)));
     }
     if (q.items.some((it, i) => it.discount > 0 && it.gross - it.discount < costs[i])) (reasons.push("below_cost"), (belowCost = true));

@@ -188,7 +188,7 @@ async function suggestedCosts(db: D1Database, ids: number[], supplierId: number 
   const rest = ids.filter((i) => !m.has(i));
   if (rest.length) {
     const { results } = await db
-      .prepare(`SELECT l.product_id AS id, l.unit_cost AS v FROM lots l WHERE l.id IN (SELECT MAX(id) FROM lots WHERE product_id ${IN_J} AND unit_cost > 0 GROUP BY product_id)`)
+      .prepare(`SELECT l.product_id AS id, l.unit_cost AS v FROM lots l WHERE l.id IN (SELECT MAX(id) FROM lots WHERE product_id ${IN_J} AND unit_cost > 0 AND is_deficit = 0 GROUP BY product_id)`)
       .bind(jarr(rest))
       .all<{ id: number; v: number }>();
     for (const r of results) m.set(r.id, { cost: r.v, source: "last" });

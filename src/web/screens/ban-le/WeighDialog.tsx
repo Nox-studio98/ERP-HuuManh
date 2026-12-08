@@ -12,6 +12,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Delete } from "lucide-react";
 import { money } from "../../format";
 import { Dlg } from "./kit";
+import { allowNegativeNow } from "../../store";
 
 export type TareType = { id: number; name: string; tareMilli: number };
 const kgText = (n: number) => n.toLocaleString("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
@@ -36,7 +37,7 @@ export function WeighDialog({ name, unitPrice, stock, initial, tareId, tares, is
   return (
     <Dlg isOpen={isOpen} setOpen={setOpen} title="Cân ký" subtitle={`${name} · ${money(unitPrice)}/kg`} width={680}
       footer={<><Button label="Huỷ" onClick={() => setOpen(false)} /><Button label="Thêm vào giỏ (Enter)" variant="primary" isDisabled={net <= 0} onClick={() => { onApply(gross, tid ? Number(tid) : undefined); setOpen(false); }} /></>}>
-      {over ? <Banner status="warning" title="Vượt tồn kho" description={`Tồn chỉ còn ${kgText(stock!)} kg. Hệ thống sẽ từ chối nếu không đủ lô.`} /> : null}
+      {over ? <Banner status="warning" title="Vượt tồn kho" description={allowNegativeNow() ? `Tồn chỉ còn ${kgText(stock!)} kg. Vẫn bán được: phần vượt sẽ ghi tồn âm và tự bù khi nhập hàng.` : `Tồn chỉ còn ${kgText(stock!)} kg. Hệ thống sẽ từ chối nếu không đủ lô.`} /> : null}
       <Grid columns={{ minWidth: 280, max: 2 }} gap={5}>
         <VStack gap={3}>
           <Card variant="muted" padding={4}>

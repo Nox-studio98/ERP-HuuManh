@@ -198,7 +198,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
     for (const u of us) (units.get(u.product_id) ?? units.set(u.product_id, []).get(u.product_id)!).push({ unit: u.unit, factorMilli: u.factor_milli });
     // cùng định nghĩa tồn khả dụng với danh sách hàng (coverFor)
     const { results: st } = await db
-      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
+      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND (qty_on_hand_milli > 0 OR is_deficit = 1) AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
       .bind(jarr(pids), now)
       .all<{ product_id: number; q: number }>();
     for (const r of st) stock.set(r.product_id, r.q);

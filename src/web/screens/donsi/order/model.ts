@@ -41,7 +41,8 @@ export function tong(lines: FLine[], orderDiscount: number) {
 /** Phần thiếu tồn của dòng (đơn vị gốc, milli); 0 nếu đủ / dịch vụ / chưa biết tồn. */
 export function shortMilli(l: FLine): number {
   if (l.product.kind === "service" || l.product.availableMilli == null || !(l.qty > 0)) return 0;
-  return Math.max(0, Math.round(l.qty * factor(l)) - l.product.availableMilli);
+  const q = Math.round(l.qty * factor(l));
+  return Math.max(0, q - Math.max(0, l.product.availableMilli)); // tồn âm: thiếu tối đa bằng số đặt
 }
 
 /** Tổng khối lượng (kg) các dòng tính theo kg. */

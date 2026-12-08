@@ -3,6 +3,9 @@ import { api, seedBase, testEnv } from "./helpers";
 import { lotQty, seedSales } from "./seed-sales";
 import { vnPeriod } from "../src/worker/lib/time";
 
+// File này kiểm chế độ chặn bán vượt tồn (stock.allow_negative = 0); chế độ mặc định (bật) ở test/ban-am.test.ts.
+beforeAll(async () => { await testEnv.DB.prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run(); });
+
 // POS-KV đợt B3: bán giao hàng tại quầy (docs/POS-KV-B.md)
 const V = "/api/v1";
 const db = () => testEnv.DB;

@@ -144,7 +144,7 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
     .bind(code, b.bundleProductId, qtyMilli, extraCost, null, b.note ?? null, user.id)
     .first<{ id: number }>();
   const id = row!.id;
-  const build = () => {
+  const build = async () => {
     checkExpiry();
     const total = plan.componentCost + extraCost;
     const unitCost = Math.round((total * 1000) / qtyMilli);
@@ -154,18 +154,18 @@ bundleRoutes.post("/assembly-orders", requirePerm("inventory.write"), async (c) 
       unitCost,
       stmts: [
         db.prepare(`UPDATE assembly_orders SET expires_at = ? WHERE id = ?`).bind(expiresAt, id),
-        ...assemblyStatements(db, { assemblyId: id, bundleProductId: b.bundleProductId, locationId: loc.id, qtyMilli, unitCost, expiresAt, plan, userId: user.id }),
+        ...(await assemblyStatements(db, { assemblyId: id, bundleProductId: b.bundleProductId, locationId: loc.id, qtyMilli, unitCost, expiresAt, plan, userId: user.id })),
         auditStmt(c, { action: "assembly.post", entity: "assembly_order", entityId: id, after: { code, bundleProductId: b.bundleProductId, qtyMilli, componentCost: plan.componentCost, extraCost, unitCost } }),
       ],
     };
   };
   try {
     try {
-      await db.batch(build().stmts);
+      await db.batch((await build()).stmts);
     } catch (e) {
       if (!isCheckFail(e)) throw e;
       plan = await planAssembly(db, b.bundleProductId, qtyMilli, storeId); // tồn vừa đổi: tính lại 1 lần
-      await db.batch(build().stmts);
+      await db.batch((await build()).stmts);
     }
   } catch (e) {
     await db.prepare(`UPDATE assembly_orders SET note = COALESCE(note,'') || ' [không ghi sổ được]' WHERE id = ? AND status='cancelled'`).bind(id).run();

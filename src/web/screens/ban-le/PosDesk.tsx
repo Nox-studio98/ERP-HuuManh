@@ -21,6 +21,7 @@ import type { Product, Line, Unit } from "../Pos";
 import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-edit";
 import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
+import { allowNegativeNow, overStockText } from "../../store";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
@@ -259,7 +260,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                 <span className="pk-sub">
                   <span className="c-sku-in">{l.product.sku}</span>
                   <span className="pk-subprice">{money(up).replace(/\s?₫$/, "")}/{unitLabel(l.unit)}</span>
-                  {over && <span className="pk-warn">vượt tồn</span>}
+                  {over && <span className="pk-warn">{overStockText(allowNegativeNow())}</span>}
                   {w && a.tareOf(l) > 0 && <span className="pk-warn soft">trừ bì {a.tareOf(l)}g</span>}
                   <input className="pk-note" maxLength={200} aria-label={`Ghi chú dòng ${l.product.name}`} placeholder="+ ghi chú" value={l.note ?? ""} onChange={(e) => patch({ note: e.target.value })} />
                 </span>

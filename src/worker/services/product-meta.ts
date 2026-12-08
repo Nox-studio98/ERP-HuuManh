@@ -67,7 +67,7 @@ export async function coverFor(db: D1Database, ids: number[], windowDays: number
   const { results: stock } = await db
     .prepare(
       `SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q, MIN(expires_at) exp FROM lots
-        WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`,
+        WHERE product_id ${IN_J} AND status = 'active' AND (qty_on_hand_milli > 0 OR is_deficit = 1) AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`,
     )
     .bind(jarr(ids), nowIso)
     .all<{ product_id: number; q: number; exp: string | null }>();

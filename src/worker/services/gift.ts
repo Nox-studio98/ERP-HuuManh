@@ -132,7 +132,7 @@ export async function componentStock(db: D1Database, productId: number, storeId:
       `SELECT COALESCE(SUM(l.qty_on_hand_milli - l.qty_reserved_milli), 0) AS q, MIN(l.expires_at) AS e
          FROM lots l JOIN locations loc ON loc.id = l.location_id
         WHERE l.product_id = ? AND loc.store_id = ? AND loc.sellable = 1 AND l.status = 'active'
-          AND (l.expires_at IS NULL OR l.expires_at > ?) AND l.qty_on_hand_milli - l.qty_reserved_milli > 0 AND ${LOT_NOT_LOCKED_SQL}`,
+          AND (l.expires_at IS NULL OR l.expires_at > ?) AND l.is_deficit = 0 AND l.qty_on_hand_milli - l.qty_reserved_milli > 0 AND ${LOT_NOT_LOCKED_SQL}`,
     )
     .bind(productId, storeId, at)
     .first<{ q: number; e: string | null }>();

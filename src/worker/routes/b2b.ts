@@ -13,7 +13,8 @@ import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { categoryId, createPayment, voucherStmt } from "../services/debt-ledger";
 import { bankFundId } from "../services/online-payments";
 import { releaseOrderStmts, consumeForDeliveryStmts } from "../services/reservations";
-import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, allowNegativeStock, moveStatements, type LotAllocation } from "../services/stock";
+import { IN_J, jarr } from "../lib/sql-in";
 import { kickJobs } from "../services/outbox";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { getSettingInt } from "../services/settings";
@@ -560,6 +561,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   // K-PO1b: nếu kho đã có tồn tự do phủ phần thiếu (nhập thường, đơn khác huỷ...) thì giữ luôn cho đơn trước khi kiểm
   await fillShortagesFromStock(db, { orderId: order.id, actorUserId: user.id });
   const awaiting = await openShortByLine(db, order.id);
+  // Bán khi hết tồn (stock.allow_negative): phần chờ hàng vẫn giao được — xuất từ lô âm, tự bù khi hàng về (docs/BAN-AM.md)
+  const allowNegative = await allowNegativeStock(db);
+  const filledByDeficit: number[] = [];
 
   const per = olines.map((l) => {
     const e = b.lines.find((x) => x.orderLineId === l.id);
@@ -567,7 +571,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
     const rejected = e?.rejectedQty ? Math.round(e.rejectedQty * l.factor) : 0;
     if (delivered + rejected > l.qty_milli) throw new AppError(422, "over_delivery", "Số giao + từ chối vượt số đặt", { orderLineId: l.id });
     const awaitingMilli = awaiting.get(l.id) ?? 0;
-    if (awaitingMilli > 0 && delivered + rejected > l.qty_milli - awaitingMilli)
+    if (allowNegative) {
+      if (awaitingMilli > 0 && delivered > l.qty_milli - awaitingMilli) filledByDeficit.push(l.id);
+    } else if (awaitingMilli > 0 && delivered + rejected > l.qty_milli - awaitingMilli)
       throw conflict("awaiting_stock", "Phần chưa có hàng (chờ hàng về) không giao được, chỉ giao phần đã giữ", { orderLineId: l.id, awaitingMilli, deliverableMilli: l.qty_milli - awaitingMilli });
     if (rejected > 0 && !e?.rejectReason) throw new AppError(422, "reject_reason_required", "Hàng bị từ chối cần ghi lý do", { orderLineId: l.id });
     return { line: l, delivered, rejected, reason: e?.rejectReason ?? null };
@@ -600,7 +606,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   }
   const storeId = order.store_id ?? (await storeIdOf(c));
   for (const [productId, parts] of shortByProduct) {
-    const alloc = await allocateFefo(db, productId, parts.reduce((s, x) => s + x.qty, 0), storeId);
+    const alloc = await allocateForSale(db, productId, parts.reduce((s, x) => s + x.qty, 0), storeId);
     stmts.push(...moveStatements(db, productId, alloc, -1, "sale", "delivery", did, user.id));
     const pool = alloc.map((a) => ({ ...a }));
     for (const part of parts) {
@@ -661,6 +667,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
       ...bl.map((l) => orderLineInsert(db, backorderCode!, l)),
     );
   }
+  // phần chờ hàng đã giao bằng tồn âm: đóng là "đã đủ" (không phải huỷ) — hàng về vẫn cần để bù lô âm
+  if (filledByDeficit.length)
+    stmts.push(db.prepare(`UPDATE so_shortages SET status = 'filled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE order_id = ? AND status = 'open' AND order_line_id ${IN_J}`).bind(order.id, jarr(filledByDeficit)));
   stmts.push(
     closeOrderShortagesStmt(db, order.id), // đơn hoàn tất: phần chưa giao (nếu có) thành đơn bổ sung, không còn chờ hàng
     db.prepare(`UPDATE deliveries SET status='delivered', delivered_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), receiver_name=? WHERE id=? AND status IN ('ready','shipping')`).bind(b.receiverName, did),

@@ -10,7 +10,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
-import { allocateFefo, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
 import { IN_J, jarr } from "../lib/sql-in";
 import { getSettingInt } from "../services/settings";
@@ -583,7 +583,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }
@@ -1262,7 +1262,7 @@ posRoutes.post("/orders/:id/exchange", requirePerm("pos.return", "pos.sell"), as
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }

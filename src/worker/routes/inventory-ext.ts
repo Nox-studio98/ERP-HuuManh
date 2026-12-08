@@ -171,7 +171,7 @@ inventoryExtRoutes.post("/stock-docs/:id/lines/bulk-count", requirePerm("invento
   if (doc.type !== "count") throw new AppError(422, "not_count_doc", "Chỉ áp dụng cho phiếu kiểm kê");
   const b = await parseBody(c, z.object({ groupId: z.number().int().positive().optional(), productIds: z.array(z.number().int().positive()).max(500).optional(), fill: z.enum(["system", "zero"]).default("system") }));
   if (!b.groupId && !b.productIds?.length) throw new AppError(422, "validation_error", "Chọn nhóm hàng hoặc danh sách hàng");
-  const where = [`l.location_id = ?`, `l.qty_on_hand_milli > 0`, `l.status <> 'closed'`, `p.kind = 'goods'`, `l.id NOT IN (SELECT lot_id FROM stock_doc_lines WHERE doc_id = ? AND lot_id IS NOT NULL)`];
+  const where = [`l.location_id = ?`, `l.qty_on_hand_milli > 0`, `l.is_deficit = 0`, `l.status <> 'closed'`, `p.kind = 'goods'`, `l.id NOT IN (SELECT lot_id FROM stock_doc_lines WHERE doc_id = ? AND lot_id IS NOT NULL)`];
   const binds: unknown[] = [doc.location_id, doc.id];
   if (b.groupId) { const g = await groupIdsWithChildren(db, b.groupId); where.push(`p.group_id ${IN_J}`); binds.push(jarr(g)); }
   if (b.productIds?.length) { where.push(`p.id ${IN_J}`); binds.push(jarr(b.productIds)); }

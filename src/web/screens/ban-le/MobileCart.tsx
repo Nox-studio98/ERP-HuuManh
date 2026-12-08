@@ -21,6 +21,7 @@ import { MoneyField } from "./kit";
 import { numVi } from "./mobile-kit";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
 import { PriceHintLine, hintItems, vnd0, type PriceHint } from "./price-edit";
+import { allowNegativeNow } from "../../store";
 
 export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; priceOverride?: number };
 /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá. onSet nhận giá theo đơn vị đang chọn (null = về giá bảng giá). */
@@ -114,7 +115,7 @@ export function MobileCart(p: MobileCartProps) {
                 <div key={l.key} className={"pm-line" + (l.key === p.activeKey ? " on" : "")}>
                   <div className="pm-line-top">
                     <button type="button" className="pm-name" aria-label={`Sửa ${l.product.name}`} onClick={() => setEditKey(l.key)}>
-                      <b>{l.product.name}</b>{p.overStock(l) ? <span className="pm-warn">Vượt tồn</span> : null}
+                      <b>{l.product.name}</b>{p.overStock(l) ? <span className="pm-warn">{allowNegativeNow() ? "Vượt tồn · ghi âm" : "Vượt tồn"}</span> : null}
                     </button>
                     <b className="num">{vnd(lineTotal(l))}</b>
                   </div>
