@@ -1271,15 +1271,45 @@ dialog.astryx-dialog[data-variant="fullscreen"] { height: 100dvh; max-height: 10
   .rpt-day .rpt-quick button { padding: 0 10px; }
 }
 
-/* In báo cáo (nút "In"): chỉ in vùng nội dung #main, ẩn thanh bên/thanh trên/bộ lọc */
+/* In báo cáo (nút "In"): chỉ in vùng nội dung #main, ẩn thanh bên/thanh trên/bộ lọc/nút; có đầu trang, lề, ngắt trang gọn */
+.rpt-printhead { display: none; }
+.chart .lbl-full { display: none; }
 @media print {
-  html body.rpt-printing * { visibility: hidden !important; }
-  html body.rpt-printing #main, html body.rpt-printing #main * { visibility: visible !important; }
-  body.rpt-printing #main { position: absolute; left: 0; top: 0; width: 100%; max-width: none; margin: 0; padding: 0; }
+  html:has(body.rpt-printing), html body.rpt-printing { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  html body.rpt-printing { background: #fff !important; color: #000; }
+  html body.rpt-printing .rpt-print-hide { display: none !important; }
+  html body.rpt-printing #main, html body.rpt-printing #main * { visibility: visible !important; } /* quy tắc in tem/phiếu ở trên ẩn mọi thứ trong body */
+  /* khung ứng dụng cao đúng 1 màn hình và cắt phần tràn: bỏ để nội dung dài tự ngắt sang trang sau */
+  body.rpt-printing .rpt-print-anc { position: static !important; display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; width: auto !important; }
+  body.rpt-printing #main { position: static; width: 100%; max-width: none; margin: 0; padding: 0; background: #fff; overflow: visible; }
   body.rpt-printing #main .set-tabs, body.rpt-printing #main .rpt-side, body.rpt-printing #main .ph-actions,
-  body.rpt-printing #main .print-area, body.rpt-printing #main .rpt-doc { display: none !important; }
+  body.rpt-printing #main .print-area, body.rpt-printing #main .rpt-doc,
+  body.rpt-printing #main button:not(.kpi):not(.th-sort), body.rpt-printing #main .btn, body.rpt-printing #main input, body.rpt-printing #main select,
+  body.rpt-printing #main .seg, body.rpt-printing #main .searchbox, body.rpt-printing #main .th-sort .arrow { display: none !important; }
+  body.rpt-printing #main .th-sort { font: inherit; color: inherit; padding: 0; border: 0; background: none; }
   body.rpt-printing #main .rpt-shell { display: block; }
-  body.rpt-printing #main .card { box-shadow: none; break-inside: avoid; }
+  /* khung flex/relative làm Chrome mất phần bảng rơi sang trang sau: chuyển hết thành khối thường, khoảng cách thay bằng margin */
+  body.rpt-printing #main .stack, body.rpt-printing #main .rpt-main, body.rpt-printing #main .rpt-mainstack, body.rpt-printing #main .stacksk-host, body.rpt-printing #main .dt-wrap { display: block !important; position: static !important; height: auto !important; }
+  body.rpt-printing #main .stack > * + *, body.rpt-printing #main .rpt-main > * + * { margin-top: 10px; }
+  body.rpt-printing #main .rpt-main { width: 100%; }
+  body.rpt-printing #main .card { box-shadow: none; background: #fff; break-inside: avoid; }
+  body.rpt-printing #main .ph-sub, body.rpt-printing #main .page-header { display: none !important; } /* kỳ báo cáo đã nằm ở đầu trang in */
+  body.rpt-printing #main .kpi .v { font-size: 12pt; white-space: nowrap; }
+  body.rpt-printing #main .kpi.click { background: #fff; border: 1px solid var(--border); }
+  body.rpt-printing #main .rpt-printhead { display: block; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1.5px solid #000; color: #000; text-align: center; font-family: "Be Vietnam Pro", system-ui, sans-serif; }
+  body.rpt-printing .rph-store { font-size: 11pt; font-weight: 700; text-transform: uppercase; }
+  body.rpt-printing .rph-title { font-size: 15pt; font-weight: 700; margin-top: 2px; }
+  body.rpt-printing .rph-period, body.rpt-printing .rph-time { font-size: 9.5pt; }
+  body.rpt-printing #main .dt-table, body.rpt-printing #main table { width: 100%; table-layout: auto; font-size: 9.5pt; }
+  body.rpt-printing #main .dt-table th, body.rpt-printing #main .dt-table td { position: static; padding: 4px 6px; overflow-wrap: anywhere; }
+  body.rpt-printing #main table th, body.rpt-printing #main table td { white-space: normal; }
+  body.rpt-printing #main table td.right, body.rpt-printing #main table th.right, body.rpt-printing #main table td.r, body.rpt-printing #main table th.r { white-space: nowrap; }
+  body.rpt-printing #main thead { display: table-row-group; } /* table-header-group (lặp đầu bảng) làm Chrome mất cả bảng khi nó rơi sang trang sau */
+  body.rpt-printing #main tr, body.rpt-printing #main .kpi, body.rpt-printing #main .chart { break-inside: avoid; }
+  body.rpt-printing #main .table-wrap, body.rpt-printing #main .dt-wrap, body.rpt-printing #main [class*="scroll"] { overflow: visible !important; max-width: none; }
+  body.rpt-printing #main .chart .lbl-s { display: none; }
+  body.rpt-printing #main .chart .lbl-full { display: block; }
+  body.rpt-printing #main .chart text { fill: #000; }
 }
 
 /* Sửa concept nhóm 4: hàng tổng cuối bảng lương, nút dính đáy (điện thoại) */

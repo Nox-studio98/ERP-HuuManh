@@ -18,7 +18,14 @@ export function BarChart({ data, height = 180, format = money, maxBar, width, la
         return (
           <g key={i}>
             <rect className="bar" x={x} y={height - padB - h} width={w} height={h} rx={3}><title>{`${d.label}: ${format(d.value)}`}</title></rect>
-            {data.length <= 12 && <text x={x + w / 2} y={height - 6} textAnchor="middle">{labelMax ? (d.label.length > Math.min(labelMax, fit) ? d.label.slice(0, Math.max(2, Math.min(labelMax, fit) - 1)) + "…" : d.label) : d.label.length > 8 ? d.label.slice(-5) : d.label}</text>}
+            {data.length <= 12 && (() => {
+              const cut = !!labelMax && d.label.length > Math.min(labelMax, fit);
+              return (<>
+                <text className={cut ? "lbl-s" : undefined} x={x + w / 2} y={height - 6} textAnchor="middle">{labelMax ? (cut ? d.label.slice(0, Math.max(2, Math.min(labelMax, fit) - 1)) + "…" : d.label) : d.label.length > 8 ? d.label.slice(-5) : d.label}</text>
+                {/* nhãn đủ chữ: chỉ hiện khi in báo cáo (xem app.css), trên màn hình ẩn */}
+                {cut && <text className="lbl-full" x={x + w / 2} y={height - 6} textAnchor="middle">{d.label}</text>}
+              </>);
+            })()}
             {data.length <= 7 && d.value > 0 && <text x={x + w / 2} y={height - padB - h - 4} textAnchor="middle">{num(Math.round(d.value / 1000))}k</text>}
           </g>
         );

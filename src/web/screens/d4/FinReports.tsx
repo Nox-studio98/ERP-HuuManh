@@ -3,7 +3,7 @@ import { ApiError, get, items, put } from "../../api";
 import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { DateRangeFilter, FilterBar, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
-import { CHANNELS, money, todayVN } from "../../format";
+import { CHANNELS, fmtDay, money, todayVN } from "../../format";
 import { useCan } from "../../store";
 import { Tile, bpPct, downloadCsv } from "./shared";
 import { SkeletonPage, SkeletonRows } from "../../components/skeleton";
@@ -20,7 +20,7 @@ export default function FinReports() {
   const ranged = tab === "cash" || tab === "pnl";
   return (
     <div className="stack d4">
-      <PageHeader subtitle={TAB_SUB[tab]} actions={<PrintReportButton />} />
+      <PageHeader subtitle={TAB_SUB[tab]} actions={<PrintReportButton title="Báo cáo tài chính" period={ranged ? `Kỳ báo cáo: ${from === to ? fmtDay(from) : `${fmtDay(from)} → ${fmtDay(to)}`}` : `Kỳ báo cáo: tháng ${period.slice(5)}/${period.slice(0, 4)}`} />} />
       <ReportShell views={ranged} side={<>
         <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={[{ v: "cash", label: "Dòng tiền" }, { v: "pnl", label: "Lãi lỗ theo kênh" }, { v: "vat", label: "Thuế GTGT" }, { v: "budget", label: "Ngân sách & thực tế" }]} /></ReportSec>
         <ReportSec title={ranged ? "Thời gian" : "Kỳ"}>{ranged ? <DateRangeFilter value={range} onChange={setRange} /> : <Input label="Kỳ (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />}</ReportSec>

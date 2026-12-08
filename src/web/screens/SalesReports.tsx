@@ -3,7 +3,7 @@ import { get, items } from "../api";
 import { Badge, Button, Card, DataTable, EmptyState, Segmented, useAsync } from "../components/ui";
 import { DateRangeFilter, ExportButton, FilterSelect, KpiRow, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../components/list";
 import { BarChart } from "../components/charts";
-import { CHANNELS, fmtDate, money, qtyText } from "../format";
+import { CHANNELS, fmtDate, fmtDay, money, qtyText } from "../format";
 import { useCan } from "../store";
 import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
@@ -28,7 +28,7 @@ export default function SalesReports() {
   const sales = tab !== "suppliers";
   return (
     <div className="stack" data-testid="sales-reports">
-      <PageHeader subtitle={`${range.from === range.to ? range.from : `${range.from} → ${range.to}`} · ${SUB[tab]}`} actions={<PrintReportButton />} />
+      <PageHeader subtitle={`${range.from === range.to ? range.from : `${range.from} → ${range.to}`} · ${SUB[tab]}`} actions={<PrintReportButton title="Báo cáo bán hàng" period={`Kỳ báo cáo: ${range.from === range.to ? fmtDay(range.from) : `${fmtDay(range.from)} → ${fmtDay(range.to)}`}`} />} />
       <ReportShell views={tab === "sellers"} side={<>
         <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={tabs} /></ReportSec>
         <ReportSec title="Thời gian"><DateRangeFilter value={range} onChange={setRange} /></ReportSec>
