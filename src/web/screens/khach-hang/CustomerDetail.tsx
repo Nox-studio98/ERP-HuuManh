@@ -1,5 +1,5 @@
 // Hồ sơ khách hàng — MỘT màn cho mọi khách (PR 4a "Bỏ phân biệt lẻ/sỉ"): trang /khach-hang/:id và bản trong ngăn kéo điện thoại.
-// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Công nợ & hạn mức, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
+// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Đơn mẫu (quyền b2b.view), Công nợ & hạn mức, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
 // Thao tác mà máy chủ còn chặn theo loại đã lưu (tạo đơn sỉ / báo giá, gộp, ẩn danh) chỉ hiện khi máy chủ cho phép, kèm ghi chú (gỡ ở PR 4b).
 import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
@@ -33,6 +33,7 @@ import { getCustomer } from "./data";
 import { PhanTich } from "./analysis";
 import { ThuTienDialog, DieuChinhDialog, DieuChinhDiemDialog, QrDialog, SuaKhachDialog, HanMucDialog, LyDoDialog, XoaKhachDialog } from "./dialogs";
 import { ChiNhanhDialog, LienHeDialog, GiaRiengDialog } from "./si-dialogs";
+import { TemplateList } from "../donsi/order/TemplateManager";
 
 const KIND: Record<string, string> = { earn: "Tích điểm", redeem: "Đổi điểm", reverse: "Hoàn / thu hồi", adjust: "Điều chỉnh", expire: "Hết hạn" };
 const GENDER: Record<string, string> = { male: "Nam", female: "Nữ", other: "Khác" };
@@ -182,7 +183,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
     ...(can("b2b.approve") && !anon ? [{ label: "Xoá khách hàng", icon: Trash2, ghost: true, danger: true, run: () => open("xoa") }] : []),
   ] as { label: string; icon: any; disabled?: boolean; ghost?: boolean; danger?: boolean; run: () => void }[];
   const tabs = [
-    ["info", "Thông tin"], ["branches", "Chi nhánh"], ["prices", "Bảng giá"], ...(canDebt ? [["debt", "Công nợ"]] : []), ["points", "Điểm"], ["orders", "Lịch sử đơn"], ["analysis", "Phân tích"], ...(accounts.length ? [["web", "Web"]] : []),
+    ["info", "Thông tin"], ["branches", "Chi nhánh"], ["prices", "Bảng giá"], ...(can("b2b.view") ? [["templates", "Đơn mẫu"]] : []), ...(canDebt ? [["debt", "Công nợ"]] : []), ["points", "Điểm"], ["orders", "Lịch sử đơn"], ["analysis", "Phân tích"], ...(accounts.length ? [["web", "Web"]] : []),
   ] as [string, string][];
 
   const brCols: TableColumn<any>[] = dense ? [
@@ -327,6 +328,8 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           )}
         </VStack>
       ) : null}
+
+      {tab === "templates" && can("b2b.view") ? <TemplateList customerId={String(id)} /> : null}
 
       {tab === "debt" && canDebt ? (
         <VStack gap={4}>

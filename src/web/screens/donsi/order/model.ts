@@ -18,6 +18,8 @@ export type Tab = {
   modePicked?: boolean;
   /** Mã khách đã trộn bảng hàng vào tab (tránh trộn lại khi tải lại). */
   sheetFor?: string;
+  /** Tab mở từ "Đặt theo mẫu" (mỗi chi nhánh một tab): dòng số lượng trống/0 tự bỏ khi lưu ở mọi cách nhập; tab không có dòng nào thì bỏ qua khi lưu tất cả. */
+  tplTab?: boolean;
 };
 export const newTab = (over: Partial<Tab> = {}): Tab => ({ key: Math.random().toString(36).slice(2, 8), customerId: "", addressId: "", date: todayVN(1), window: "", note: "", discount: 0, discountReason: "", lines: [], uuid: uuid(), ...over });
 
@@ -47,15 +49,15 @@ export const totalKg = (lines: FLine[]) => lines.reduce((s, l) => s + (l.product
 
 export const modeOf = (t: Tab): Mode => t.mode ?? "tim";
 
-/** Dòng sẽ gửi khi lưu: chế độ "Nhập theo bảng" bỏ mọi dòng số lượng 0; chế độ tìm từng món giữ nguyên (dòng 0 bị chặn ở hopLeTab). */
-export const linesToSave = (t: Tab): FLine[] => (modeOf(t) === "bang" ? t.lines.filter((l) => l.qty > 0) : t.lines);
+/** Dòng sẽ gửi khi lưu: chế độ "Nhập theo bảng" và tab đặt theo mẫu bỏ mọi dòng số lượng 0; chế độ tìm từng món giữ nguyên (dòng 0 bị chặn ở hopLeTab). */
+export const linesToSave = (t: Tab): FLine[] => (modeOf(t) === "bang" || t.tplTab ? t.lines.filter((l) => l.qty > 0) : t.lines);
 
 /** Ghi chú đơn đã gửi kèm body khi tạo / sửa; dùng chung cho lưu lẻ và lưu cả lô. */
 export const hopLeTab = (t: Tab): string => {
   if (!t.customerId) return "Chọn khách hàng";
   if (!t.addressId) return "Chọn chi nhánh giao";
   const ls = linesToSave(t);
-  if (!ls.length) return modeOf(t) === "bang" && t.lines.length ? "Chưa nhập số lượng cho mặt hàng nào — gõ số lượng vào bảng hàng" : "Chưa có hàng trong đơn";
+  if (!ls.length) return t.tplTab ? "Chưa nhập số lượng cho chi nhánh này" : modeOf(t) === "bang" && t.lines.length ? "Chưa nhập số lượng cho mặt hàng nào — gõ số lượng vào bảng hàng" : "Chưa có hàng trong đơn";
   if (ls.some((l) => !(l.qty > 0))) return "Có dòng chưa nhập số lượng";
   if ((ls.some((l) => l.disc > 0) || t.discount > 0) && t.discountReason.trim().length < 3) return "Chiết khấu cần ghi lý do";
   return "";
