@@ -197,7 +197,7 @@ try {
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("cải bắp 3 kí");
   await o.page.getByTestId("try-result").getByText(/Chưa nhận ra|Cần chọn|Bắp/).first().waitFor();
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("xả 3 lạng");
-  await o.page.getByTestId("try-result").getByText(/Sả cây · 0,3 kg/).waitFor();
+  await o.page.getByTestId("try-result").getByText(/Sả cây · 0\.3 kg/).waitFor();
   ok("Thử nhận dạng: \"xả 3 lạng\" → Sả cây · 0,3 kg, kèm lý do khớp");
   const sw = o.page.getByRole("switch", { name: "Đảo thứ tự từ" });
   assert(await sw.isChecked(), "4 công tắc quy tắc tự hiểu, đang bật");

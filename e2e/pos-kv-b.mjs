@@ -241,7 +241,7 @@ try {
   await r2.getByTestId("receipt-credit-qr").waitFor();
   const code2 = await receiptCode(r2);
   const credTxt = await r2.getByTestId("receipt-credit").innerText();
-  assert(/CÒN NỢ/.test(credTxt) && digits(credTxt.match(/CÒN NỢ\s*([\d.]+)/)?.[1]) === total2, `phiếu in: CÒN NỢ ${total2}`);
+  assert(/CÒN NỢ/.test(credTxt) && digits(credTxt.match(/CÒN NỢ\s*([\d.,]+)/)?.[1]) === total2, `phiếu in: CÒN NỢ ${total2}`);
   assert(/HDS\d{8}/.test(credTxt), "phiếu in: mã thanh toán HDS…");
   assert(/Công nợ/.test(await r2.locator(".receipt").innerText()), "phiếu in: dòng thanh toán 'Công nợ'");
   await shot(o.page, "pos-kv-b-1440-phieu-no-qr.png");
@@ -369,7 +369,7 @@ try {
   const mr = m.page.getByRole("dialog", { name: "Hoá đơn" });
   await mr.getByTestId("receipt-credit-qr").waitFor();
   const mcode = await receiptCode(mr);
-  assert(digits((await mr.getByTestId("receipt-credit").innerText()).match(/CÒN NỢ\s*([\d.]+)/)?.[1]) === mtotal, `390: phiếu in CÒN NỢ ${mtotal} + QR`);
+  assert(digits((await mr.getByTestId("receipt-credit").innerText()).match(/CÒN NỢ\s*([\d.,]+)/)?.[1]) === mtotal, `390: phiếu in CÒN NỢ ${mtotal} + QR`);
   await noOverflow(m.page, "phiếu in có QR");
   await shot(m.page, "pos-kv-b-390-phieu-no-qr.png");
   await mr.getByRole("button", { name: "Đơn mới" }).click();

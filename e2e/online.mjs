@@ -143,7 +143,7 @@ try {
   await o.page.locator(".badge", { hasText: "Cân trong dung sai" }).waitFor();
   dA = await apiGet(o.ctx, `/online-orders/${idA}`);
   assert(dA.weightAdjustStatus === "auto_accepted" && dA.lines[0].qtyMilli === 2050, "API: auto_accepted, cân thực 2,05");
-  await o.page.getByText("cân thực 2,05 kg").waitFor();
+  await o.page.getByText("cân thực 2.05 kg").waitFor();
   await act(o.page, "Giao cho shipper").click();
   await o.page.getByLabel("Đơn vị vận chuyển / shipper").fill("Ahamove");
   await o.page.getByLabel("Mã vận đơn").fill("AHA" + RUN);
