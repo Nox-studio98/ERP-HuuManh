@@ -277,7 +277,7 @@ try {
   const inv = o.page.getByTestId("invoice-result");
   await inv.waitFor();
   const invCode = (await inv.innerText()).match(/HDB-\d+-\d+/)[0];
-  assert(parseVnd((await inv.innerText()).match(/Tổng tiền\s*([\d.]+)/)[1]) === 1144000, "hoá đơn = 8 kg × 143.000 = 1.144.000 (không tính 2 kg từ chối)");
+  assert(parseVnd((await inv.innerText()).match(/Tổng tiền\s*([\d.,]+)/)[1]) === 1144000, "hoá đơn = 8 kg × 143.000 = 1.144.000 (không tính 2 kg từ chối)");
   const orderAfter = await apiGet(o.ctx, `/b2b/orders/${orderId}`);
   const invoiceId = orderAfter.invoiceId;
   assert(orderAfter.status === "completed" && invoiceId, `đơn hoàn tất, có hoá đơn #${invoiceId} (${invCode})`);
@@ -320,10 +320,10 @@ try {
     await typeNum(o.page, d.getByLabel("Số tiền thu"), 1500000);
     await d.getByText("Chọn tay", { exact: true }).click();
     await typeNum(o.page, d.getByLabel("Gạch").first(), 1144000);
-    await d.getByText(/Dư 356\.000/).waitFor();
+    await d.getByText(/Dư 356,000/).waitFor();
     assert(true, "UI báo phần dư 356.000 ₫");
     await d.getByRole("button", { name: "Lưu phiếu thu" }).click();
-    await d.getByText(/Phần dư chưa gạch: 356\.000/).waitFor();
+    await d.getByText(/Phần dư chưa gạch: 356,000/).waitFor();
     assert(true, "kết quả: dư chưa gạch 356.000 ₫");
     await d.getByRole("button", { name: "Xong" }).click();
   }
@@ -514,7 +514,7 @@ try {
     await qd.getByRole("button", { name: "Lưu báo giá" }).click();
     await pg.getByTestId("quote-totals").waitFor();
     const qtext = await pg.getByTestId("quote-totals").innerText();
-    assert(qtext.includes("Thuế GTGT 8%") && qtext.includes("45.760"), "chi tiết báo giá hiện thuế 8% = 45.760 và tổng có thuế");
+    assert(qtext.includes("Thuế GTGT 8%") && qtext.includes("45,760"), "chi tiết báo giá hiện thuế 8% = 45.760 và tổng có thuế");
     await dsShot(pg, "bao-gia-chi-tiet-1440.png");
     const qs = (await apiGet(dx.ctx, `/quotes?customerId=${cid}`)).items[0];
     const qfull = await apiGet(dx.ctx, `/quotes/${qs.id}`);

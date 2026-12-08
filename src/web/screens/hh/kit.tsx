@@ -14,14 +14,14 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Divider } from "@astryxdesign/core/Divider";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { unitLabel } from "../../format";
+import { unitLabel, NUM_LOCALE } from "../../format";
 
 export const useNarrow = () => useMediaQuery("(max-width: 767px)");
 
-export const vnd = (n: number | null | undefined) => (n == null ? "—" : `${new Intl.NumberFormat("vi-VN").format(Math.round(n))} ₫`);
-export const nf = (n: number | null | undefined, d = 3) => (n == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: d }).format(n));
+export const vnd = (n: number | null | undefined) => (n == null ? "—" : `${new Intl.NumberFormat(NUM_LOCALE).format(Math.round(n))} ₫`);
+export const nf = (n: number | null | undefined, d = 3) => (n == null ? "—" : new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: d }).format(n));
 export const qty = (milli: number | null | undefined, unit?: string) => (milli == null ? "—" : `${nf(milli / 1000)}${unit ? " " + unitLabel(unit) : ""}`);
-export const pctBp = (bp: number | null | undefined) => (bp == null ? "—" : `${(bp / 100).toFixed(1).replace(".", ",")}%`);
+export const pctBp = (bp: number | null | undefined) => (bp == null ? "—" : `${(bp / 100).toFixed(1)}%`);
 
 export function Dot({ variant, label }: { variant: "success" | "warning" | "error" | "accent" | "neutral"; label: string }) {
   return <HStack gap={1.5} vAlign="center"><StatusDot variant={variant} label={label} /><Text size="sm">{label}</Text></HStack>;

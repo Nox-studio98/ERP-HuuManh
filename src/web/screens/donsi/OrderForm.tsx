@@ -12,7 +12,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { ClipboardList, ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
 import { openPdf } from "../../download";
-import { todayVN, fmtDay, uuid } from "../../format";
+import { todayVN, fmtDay, uuid, NUM_LOCALE } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
@@ -39,7 +39,7 @@ import "./order/mau.css";
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
 type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
 
-const tr = (n: number) => `${(n / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}tr`;
+const tr = (n: number) => `${(n / 1_000_000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })}tr`;
 
 /** Dựng trong màn Bán hàng (chế độ Đơn sỉ, ban-le/PosSi.tsx): Huỷ thì mở đơn trống mới tại chỗ thay vì về danh sách;
  *  `modeSwitch` = ô chọn chế độ hiện trên thanh xanh ở điện thoại. */

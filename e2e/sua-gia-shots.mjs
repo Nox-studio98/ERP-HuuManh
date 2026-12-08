@@ -84,13 +84,13 @@ try {
   await pd.page.keyboard.type("149000");
   await pd.page.keyboard.press("Enter");
   await pd.page.waitForTimeout(400);
-  assert(/149\.000/.test(await inp.inputValue()), "ô đơn giá giữ giá sửa tay 149.000");
+  assert(/149[.,]000/.test(await inp.inputValue()), "ô đơn giá giữ giá sửa tay 149.000");
   assert(await pd.page.getByText("sửa tay").first().isVisible(), "hiện nhãn 'sửa tay'");
   await shot(pd.page, "sua-gia-pos-1440.png");
   // bấm "Bảng giá" ở dòng gợi ý → về giá cũ
   await pd.page.getByRole("button", { name: /^Dùng giá bảng giá/ }).first().click();
   await pd.page.waitForTimeout(300);
-  assert(/159\.000/.test(await inp.inputValue()), "bấm 'Bảng giá' → về 159.000");
+  assert(/159[.,]000/.test(await inp.inputValue()), "bấm 'Bảng giá' → về 159.000");
   await inp.click(); await pd.page.keyboard.type("149000"); await pd.page.keyboard.press("Enter");
 
   // ---- Bán lẻ 390: thẻ sửa dòng (ô đơn giá + gợi ý) ----
@@ -129,7 +129,7 @@ try {
     await page.getByLabel("Số lượng", { exact: true }).first().waitFor();
     await page.getByLabel("Số lượng", { exact: true }).first().fill("6");
     if (before) { await page.getByLabel("Số lượng", { exact: true }).first().blur(); await shot(page, before); }
-    await page.getByRole("button", { name: "145.000" }).first().click();
+    await page.getByRole("button", { name: "145,000" }).first().click();
     await page.getByRole("button", { name: /^Dùng giá 14\d\.000/ }).waitFor();
   };
   await openPop(d.page);

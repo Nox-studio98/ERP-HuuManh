@@ -25,6 +25,7 @@ import { FinalizeSheet, PortalBox } from "../b2b/Suppliers";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, Pick, StatusBadge, useCompact, vnd } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 import { EnterToSave } from "../../components/quick-form";
+import { NUM_LOCALE } from "../../format";
 
 type Row = Record<string, any>;
 
@@ -66,7 +67,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
               <MetadataListItem label="Địa chỉ">{ov.address ?? "—"}</MetadataListItem>
               {canDebt ? <MetadataListItem label="Ngân hàng">{ov.bankAccount ? `${ov.bankCode ?? ""} ${ov.bankAccount} · ${ov.bankHolder ?? ""}` : "—"}</MetadataListItem> : null}
               <MetadataListItem label="Tổng mua / số phiếu">{vnd(ov.stats.purchased)} · {ov.stats.receipts} phiếu</MetadataListItem>
-              {ov.earlyPayDays ? <MetadataListItem label="Chiết khấu trả sớm">{(ov.earlyPayDiscountBp / 100).toLocaleString("vi-VN")}% nếu trả trong {ov.earlyPayDays} ngày</MetadataListItem> : null}
+              {ov.earlyPayDays ? <MetadataListItem label="Chiết khấu trả sớm">{(ov.earlyPayDiscountBp / 100).toLocaleString(NUM_LOCALE)}% nếu trả trong {ov.earlyPayDays} ngày</MetadataListItem> : null}
               {ov.note ? <MetadataListItem label="Ghi chú">{ov.note}</MetadataListItem> : null}
             </Meta>
           ) : <SkeletonDetail pairs={6} />}
@@ -78,7 +79,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
             {data.items.length === 0 ? <Text color="secondary">Chưa có hàng nào nhập từ NCC này.</Text> : data.items.map((r: Row) => (
               <VStack key={r.productId} gap={0}>
                 <HStack vAlign="center" gap={2}><StackItem size="fill"><Text weight="semibold">{r.name}</Text></StackItem><Money n={r.lastCost} bold /></HStack>
-                <Note>Thấp nhất {vnd(r.minCost)} · TB 30 ngày {vnd(r.avg30)}{r.quotePrice != null ? ` · báo giá ${vnd(r.quotePrice)}` : ""}{r.vsOtherPct != null ? ` · ${r.vsOtherPct > 0 ? "+" : ""}${String(r.vsOtherPct).replace(".", ",")}% so NCC khác` : ""}</Note>
+                <Note>Thấp nhất {vnd(r.minCost)} · TB 30 ngày {vnd(r.avg30)}{r.quotePrice != null ? ` · báo giá ${vnd(r.quotePrice)}` : ""}{r.vsOtherPct != null ? ` · ${r.vsOtherPct > 0 ? "+" : ""}${r.vsOtherPct}% so NCC khác` : ""}</Note>
               </VStack>
             ))}
           </VStack>
@@ -89,7 +90,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
           { key: "m", header: "Thấp nhất", width: pixel(110), align: "end", renderCell: (r) => <Money n={r.minCost} /> },
           { key: "a", header: "TB 30 ngày", width: pixel(110), align: "end", renderCell: (r) => <Money n={r.avg30} /> },
           { key: "q", header: "Báo giá hôm nay", width: pixel(130), align: "end", renderCell: (r) => <Money n={r.quotePrice} /> },
-          { key: "v", header: "So NCC khác", width: pixel(130), renderCell: (r) => r.vsOtherPct == null ? <Text color="secondary">—</Text> : <Badge variant={r.vsOtherPct > 0 ? "warning" : "success"} label={`${r.vsOtherPct > 0 ? "+" : ""}${String(r.vsOtherPct).replace(".", ",")}% vs ${r.otherSupplier}`} /> },
+          { key: "v", header: "So NCC khác", width: pixel(130), renderCell: (r) => r.vsOtherPct == null ? <Text color="secondary">—</Text> : <Badge variant={r.vsOtherPct > 0 ? "warning" : "success"} label={`${r.vsOtherPct > 0 ? "+" : ""}${r.vsOtherPct}% vs ${r.otherSupplier}`} /> },
         ]} />
         )
       ) : t === "history" ? (
@@ -107,7 +108,7 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
             <Button label="Mã VietQR trả NCC" icon={<Icon icon={QrCode} />} variant="secondary" size="sm" onClick={() => setQr(true)} />
             {ov?.debt ? <Note>Còn nợ {vnd(ov.debt.outstanding)}{ov.debt.overdueAmount ? ` · quá hạn ${vnd(ov.debt.overdueAmount)}` : ""}</Note> : null}
           </HStack>
-          {early?.enabled && early.items.length ? <Banner status="info" title={`Chiết khấu thanh toán sớm ${vnd(early.totalDiscount)}`} description={`Trả đủ trong ${early.earlyPayDays} ngày kể từ ngày hoá đơn được giảm ${(early.discountBp / 100).toLocaleString("vi-VN")}%: ${early.items.map((x: Row) => `${x.code} (hạn ${dmy(x.deadline)})`).join(", ")}.`}
+          {early?.enabled && early.items.length ? <Banner status="info" title={`Chiết khấu thanh toán sớm ${vnd(early.totalDiscount)}`} description={`Trả đủ trong ${early.earlyPayDays} ngày kể từ ngày hoá đơn được giảm ${(early.discountBp / 100).toLocaleString(NUM_LOCALE)}%: ${early.items.map((x: Row) => `${x.code} (hạn ${dmy(x.deadline)})`).join(", ")}.`}
             endContent={can("debt.write") ? <Button label="Ghi chiết khấu" size="sm" variant="secondary" onClick={async () => { try { const its = early.items.filter((x: Row) => x.discount > 0); if (!its.length) return; const r = await post("/debts/adjustments/bulk", { type: "discount", partnerType: "supplier", partnerId: s.id, reason: "Chiết khấu thanh toán sớm", items: its.map((x: Row) => ({ billId: x.billId, amount: x.discount })) }); toast(r.pending ? `Đã ghi chiết khấu ${its.length} hoá đơn (${r.pending} khoản chờ duyệt)` : "Đã ghi chiết khấu thanh toán", "ok"); reload(); setT("info"); } catch { /* toast */ } }} /> : undefined} /> : null}
           {compact ? (
             <VStack gap={2}>
@@ -132,10 +133,10 @@ function SupplierDetail({ s, onEdit, reload }: { s: Row; onEdit: () => void; rel
       ) : (
         <VStack gap={2}>
           <Meta>
-            <MetadataListItem label={`Giao đúng hẹn (${data.days} ngày)`}>{data.onTime.ratePct == null ? "Chưa đủ dữ liệu" : `${String(data.onTime.ratePct).replace(".", ",")}% (${data.onTime.onTime}/${data.onTime.measured} đơn)`}</MetadataListItem>
-            <MetadataListItem label="Tỉ lệ hàng trả">{data.returns.ratePct == null ? "—" : `${String(data.returns.ratePct).replace(".", ",")}% (${data.returns.count} phiếu)`}</MetadataListItem>
-            <MetadataListItem label="Hao cân">{data.shrink.lossPct == null ? "—" : `${String(data.shrink.lossPct).replace(".", ",")}%`}</MetadataListItem>
-            <MetadataListItem label="Biến động giá">{data.priceVolatilityPct == null ? "—" : `${String(data.priceVolatilityPct).replace(".", ",")}% giữa các lần nhập`}</MetadataListItem>
+            <MetadataListItem label={`Giao đúng hẹn (${data.days} ngày)`}>{data.onTime.ratePct == null ? "Chưa đủ dữ liệu" : `${data.onTime.ratePct}% (${data.onTime.onTime}/${data.onTime.measured} đơn)`}</MetadataListItem>
+            <MetadataListItem label="Tỉ lệ hàng trả">{data.returns.ratePct == null ? "—" : `${data.returns.ratePct}% (${data.returns.count} phiếu)`}</MetadataListItem>
+            <MetadataListItem label="Hao cân">{data.shrink.lossPct == null ? "—" : `${data.shrink.lossPct}%`}</MetadataListItem>
+            <MetadataListItem label="Biến động giá">{data.priceVolatilityPct == null ? "—" : `${data.priceVolatilityPct}% giữa các lần nhập`}</MetadataListItem>
           </Meta>
           <Note>Điểm chất lượng chỉ chủ và quản lý xem, không hiện trên cổng NCC.</Note>
         </VStack>

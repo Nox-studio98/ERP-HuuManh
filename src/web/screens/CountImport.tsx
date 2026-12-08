@@ -12,13 +12,13 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Download, FileSpreadsheet } from "lucide-react";
 import { api } from "../api";
 import { toast } from "../components/toast";
-import { downloadHref, unitLabel } from "../format";
+import { downloadHref, unitLabel, NUM_LOCALE } from "../format";
 import { Dot, Modal, Num, Stat, StatRow, useNarrow } from "./hh/kit";
 
 type Row = { line: number; status: "ok" | "error" | "skip"; lotCode: string; productName: string; sku: string; unit: string; systemQty: number | null; countedQty: number | null; diffQty: number | null; errors: string[]; warnings: string[] };
 type Preview = { filename: string; summary: { lines: number; ok: number; skip: number; error: number; withDiff: number; warned: number }; ignoredColumns: string[]; rows: Row[] };
 const STATUS = { ok: { label: "Ghi được", v: "success" as const }, error: { label: "Lỗi", v: "error" as const }, skip: { label: "Bỏ qua", v: "neutral" as const } };
-const num = (n: number | null) => (n == null ? "—" : n.toLocaleString("vi-VN", { maximumFractionDigits: 3 }));
+const num = (n: number | null) => (n == null ? "—" : n.toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 }));
 
 /** Tải mẫu (danh sách lô) → chọn file → xem trước → xác nhận ghi dòng đếm. Không ghi sổ. */
 export default function CountImportSheet({ docId, docCode, onClose, onDone }: { docId: number; docCode: string; onClose: () => void; onDone: () => void }) {

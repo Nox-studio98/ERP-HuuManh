@@ -26,7 +26,7 @@ import { get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { fmtDateTime, CHANNELS, ORDER_STATUS } from "../../format";
+import { fmtDateTime, CHANNELS, ORDER_STATUS, NUM_LOCALE } from "../../format";
 import { downloadFile } from "../../download";
 import { Kpi, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd, ymd } from "./kit";
 import { getCustomer } from "./data";
@@ -245,7 +245,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           <Grid columns={{ minWidth: 150, max: 4 }} gap={3}>
             <Kpi label="Tổng bán" value={vnd(c.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
             <Kpi label="Công nợ" value={vnd(used)} sub={d.overdueAmount ? `Quá hạn ${vnd(d.overdueAmount)}` : limit ? `Hạn mức ${vnd(limit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt hạn mức"} tone={d.overdueAmount ? "error" : owes ? "warning" : undefined} />
-            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString("vi-VN")} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
+            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
             {dense ? null : <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} sub={c.lastPurchaseAt ? undefined : "Chưa có đơn"} />}
           </Grid>
           {limit > 0 && used > 0 ? <ProgressBar label={`Hạn mức đã dùng: ${vnd(used)} / ${vnd(limit)}`} value={Math.min(used, limit)} max={limit} variant={used / limit > 0.8 ? "warning" : "accent"} /> : null}
@@ -254,7 +254,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         <VStack gap={3}>
           <Grid columns={{ minWidth: 150, max: 4 }} gap={3}>
             <Kpi label="Tổng bán" value={vnd(c.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
-            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString("vi-VN")} />
+            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} />
             <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} />
           </Grid>
           <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Công nợ, hạn mức và tab Công nợ được ẩn." collapsible={false} />

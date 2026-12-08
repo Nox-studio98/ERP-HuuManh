@@ -22,13 +22,14 @@ import { useCan } from "../../store";
 import { FormDialog, LoadingBody, Note, Pick, useCompact, vnd } from "./kit";
 import { SkeletonRows } from "../../components/skeleton";
 import { ProductPicker, SupplierPicker, type ProductLite } from "../../components/pickers";
+import { NUM_LOCALE } from "../../format";
 
 type Sug = {
   productId: number; name: string; baseUnit: string; onHandMilli: number; reservedMilli: number; expiringMilli: number; incomingMilli: number; shortageMilli: number;
   avgDailySalesMilli: number; daysCover: number | null; leadTimeDays: number; orderUnit: string; orderQty: number; suggestedMilli: number; supplierId: number; supplierName: string; lastCost: number | null;
 };
 type Cfg = { supplierId: string; needOnly: boolean; stockCond: string; method: string; days: number };
-const q3 = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+const q3 = (m: number) => (m / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 });
 
 export default function GoiYDatHang() {
   const can = useCan();
@@ -166,7 +167,7 @@ export default function GoiYDatHang() {
           {g.rows.map((r) => (
             <Card key={r.productId} padding={3}><VStack gap={2}>
               <CheckboxInput label={r.name} value={sel.has(r.productId)} onChange={() => toggle(r.productId)} />
-              <Note>Tồn {q3(r.onHandMilli)}{isLow(r) ? " (sắp hết)" : ""} · bán {q3(r.avgDailySalesMilli)}/ngày · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""} · đề xuất {proposedOf(r).toLocaleString("vi-VN")} {r.orderUnit}</Note>
+              <Note>Tồn {q3(r.onHandMilli)}{isLow(r) ? " (sắp hết)" : ""} · bán {q3(r.avgDailySalesMilli)}/ngày · chờ về {q3(r.incomingMilli)}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""} · đề xuất {proposedOf(r).toLocaleString(NUM_LOCALE)} {r.orderUnit}</Note>
               <NumberInput label={`Số lượng đặt (${r.orderUnit})`} size="sm" min={0} step={0.5} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} />
             </VStack></Card>))}
         </VStack>))}
@@ -177,11 +178,11 @@ export default function GoiYDatHang() {
       <Card padding={0}>
         <Table<Sug> data={shown} idKey="productId" density="compact" dividers="rows" verticalAlign="middle" hasHover columns={[
           { key: "c", header: "", width: pixel(44), renderCell: (r) => <CheckboxInput label={`Chọn ${r.name}`} isLabelHidden value={sel.has(r.productId)} onChange={() => toggle(r.productId)} /> },
-          { key: "n", header: "Hàng hoá", width: proportional(2, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>{r.daysCover != null ? `Còn đủ ${r.daysCover.toLocaleString("vi-VN")} ngày · ` : ""}về sau {r.leadTimeDays} ngày{r.incomingMilli ? ` · chờ về ${q3(r.incomingMilli)}` : ""}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
+          { key: "n", header: "Hàng hoá", width: proportional(2, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.name}</Text><Note>{r.daysCover != null ? `Còn đủ ${r.daysCover.toLocaleString(NUM_LOCALE)} ngày · ` : ""}về sau {r.leadTimeDays} ngày{r.incomingMilli ? ` · chờ về ${q3(r.incomingMilli)}` : ""}{r.shortageMilli ? ` · SO thiếu ${q3(r.shortageMilli)}` : ""}{r.expiringMilli > 0 ? ` · ${q3(r.expiringMilli)} sắp hết hạn` : ""}</Note></VStack> },
           { key: "ncc", header: "NCC", width: proportional(1.5, { minWidth: 140 }), renderCell: (r) => <Text maxLines={3}>{r.supplierName}</Text> },
           { key: "t", header: "Tồn", width: pixel(64), align: "end", renderCell: (r) => isLow(r) ? <Badge variant="error" label={q3(r.onHandMilli)} /> : <Text hasTabularNumbers>{q3(r.onHandMilli)}</Text> },
           { key: "b", header: "Bán/ngày", width: pixel(88), align: "end", renderCell: (r) => <Text hasTabularNumbers>{q3(r.avgDailySalesMilli)}</Text> },
-          { key: "p", header: "Đề xuất", width: pixel(96), align: "end", renderCell: (r) => <Text hasTabularNumbers color="secondary">{proposedOf(r).toLocaleString("vi-VN")} {r.orderUnit}</Text> },
+          { key: "p", header: "Đề xuất", width: pixel(96), align: "end", renderCell: (r) => <Text hasTabularNumbers color="secondary">{proposedOf(r).toLocaleString(NUM_LOCALE)} {r.orderUnit}</Text> },
           { key: "q", header: "SL đặt", width: pixel(128), align: "end", renderCell: (r) => <NumberInput label={`Số lượng đặt ${r.name}`} isLabelHidden size="sm" min={0} step={0.5} units={r.orderUnit} value={orderQtyOf(r)} onChange={(v) => setQty((x) => ({ ...x, [r.productId]: v }))} /> },
           ...(seeCost ? [{ key: "g", header: "Giá nhập gần nhất", width: pixel(124), align: "end" as const, renderCell: (r: Sug) => <Text hasTabularNumbers color={r.lastCost ? undefined : "secondary"}>{r.lastCost ? vnd(r.lastCost) : "—"}</Text> }] : []),
         ]} />

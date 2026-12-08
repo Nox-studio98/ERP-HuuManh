@@ -29,16 +29,16 @@ export async function loadFonts(env: Env, doc: PDFDocument) {
   return { regular, bold };
 }
 
-/** 1234567 → "1.234.567" */
+/** 1234567 → "1,234,567" */
 export const fmtVnd = (n: number) => {
-  const s = String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const s = String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return (n < 0 ? "-" : "") + s;
 };
 const fmtQty = (milli: number) => {
   const neg = milli < 0 ? "-" : "";
   const m = Math.abs(Math.round(milli));
   const frac = String(m % 1000).padStart(3, "0").replace(/0+$/, "");
-  return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "," + frac : "");
+  return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 

@@ -298,14 +298,14 @@ function PackSheet({ o, busy, onClose, onSubmit }: { o: any; busy: boolean; onCl
             <div key={l.id} className="card flat" style={{ padding: 12 }} data-testid="pack-line">
               <div className="row between"><b>{l.name}</b><span className="small muted">Đặt {q3(ord)} {unitLabel(l.baseUnit)}</span></div>
               <DecInput label={`Thực cân (${unitLabel(l.baseUnit)})`} value={act[l.id]} onChange={(n) => setAct((x) => ({ ...x, [l.id]: n }))} />
-              <div className="small" style={{ marginTop: 6, color: Math.abs(dv) * 100 > tolBp ? "var(--warn)" : "var(--muted)" }}>Lệch {dv >= 0 ? "+" : ""}{dv.toFixed(1).replace(".", ",")}%</div>
+              <div className="small" style={{ marginTop: 6, color: Math.abs(dv) * 100 > tolBp ? "var(--warn)" : "var(--muted)" }}>Lệch {dv >= 0 ? "+" : ""}{dv.toFixed(1)}%</div>
             </div>
           );
         })}
         <div className="card flat" data-testid="pack-total">
           <div className="row between"><span className="muted">Giá trị theo đặt</span><span className="money">{money(calc.base)}</span></div>
           <div className="row between"><span className="muted">Giá trị theo cân</span><b className="money">{money(calc.sub)}</b></div>
-          <div className="row between"><span className="muted">Lệch tổng (dung sai {(tolBp / 100).toFixed(0)}%)</span><b style={{ color: over ? "var(--warn)" : "var(--accent)" }}>{calc.signed >= 0 ? "+" : ""}{calc.signed.toFixed(1).replace(".", ",")}%</b></div>
+          <div className="row between"><span className="muted">Lệch tổng (dung sai {(tolBp / 100).toFixed(0)}%)</span><b style={{ color: over ? "var(--warn)" : "var(--accent)" }}>{calc.signed >= 0 ? "+" : ""}{calc.signed.toFixed(1)}%</b></div>
         </div>
         {over ? <Banner>Lệch vượt dung sai: khách sẽ phải xác nhận lại khối lượng. Chưa giao được cho tới khi khách đồng ý.</Banner> : <Banner tone="info">Trong dung sai — tự chấp nhận, có thể giao ngay.</Banner>}
         <TextArea label="Ghi chú nội bộ (tuỳ chọn)" value={note} onChange={(e) => setNote(e.target.value)} />

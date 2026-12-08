@@ -16,7 +16,7 @@ import { Maximize2, HandCoins, ShoppingCart } from "lucide-react";
 import { get, items } from "../../api";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { ORDER_STATUS, CHANNELS } from "../../format";
+import { ORDER_STATUS, CHANNELS, NUM_LOCALE } from "../../format";
 import { ErrorBanner, LoadingRows, useLoad, vnd, ymd } from "./kit";
 import { getCustomer } from "./data";
 
@@ -68,7 +68,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
           <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>
           <MetadataListItem label={c.billingAddress ? "Địa chỉ xuất hoá đơn" : "Địa chỉ"}>{anon ? "Đã ẩn" : c.billingAddress ?? c.address ?? "—"}</MetadataListItem>
           <MetadataListItem label="Tổng bán">{`${vnd(c.spend ?? 0)} · ${c.ordersCount ?? 0} đơn`}</MetadataListItem>
-          {canDebt ? <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? `${vnd(c.creditLimit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt"}</MetadataListItem> : <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString("vi-VN")}</MetadataListItem>}
+          {canDebt ? <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? `${vnd(c.creditLimit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt"}</MetadataListItem> : <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>}
         </MetadataList>
       ) : null}
 

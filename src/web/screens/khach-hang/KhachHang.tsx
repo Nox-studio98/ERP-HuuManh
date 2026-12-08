@@ -27,7 +27,7 @@ import { post } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
-import { fmtDay } from "../../format";
+import { fmtDay, NUM_LOCALE } from "../../format";
 import { Modal, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { EMPTY_FILTERS, getAreas, getGroups, getUsers, listCustomers, type Cust, type Filters } from "./data";
 import { CustomerDetail } from "./CustomerDetail";
@@ -171,7 +171,7 @@ export default function KhachHang() {
     ...(f.spend ? [{ k: "s", label: `Tổng bán từ ${f.spend} triệu`, rm: () => setFilters({ ...f, spend: "" }) }] : []),
     ...(f.birthdayMonth ? [{ k: "b", label: `Sinh nhật tháng ${f.birthdayMonth}`, rm: () => setFilters({ ...f, birthdayMonth: "" }) }] : []),
   ];
-  const count = (t: string) => (t === "all" ? sum?.byType.all : t === "tax" ? sum?.withTaxCode : sum?.withBranch)?.toLocaleString("vi-VN") ?? "…";
+  const count = (t: string) => (t === "all" ? sum?.byType.all : t === "tax" ? sum?.withTaxCode : sum?.withBranch)?.toLocaleString(NUM_LOCALE) ?? "…";
   const addBtn = can("b2b.write") ? <Button label="Khách hàng" aria-label="Thêm khách hàng" variant="primary" size="sm" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} /> : null;
   const actions = (
     <>
@@ -217,7 +217,7 @@ export default function KhachHang() {
         ) : null}
         <Table<Cust> data={rows} columns={columns} idKey="id" density="compact" hasHover plugins={{ selection, sortable, expansion }} />
         <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-          <Text type="supporting">{(page - 1) * PAGE + 1}–{(page - 1) * PAGE + rows.length} / {(sum?.count ?? 0).toLocaleString("vi-VN")} khách{canDebt ? ` · tổng nợ ${vnd(sum?.totalDebt ?? 0)}` : ""}</Text>
+          <Text type="supporting">{(page - 1) * PAGE + 1}–{(page - 1) * PAGE + rows.length} / {(sum?.count ?? 0).toLocaleString(NUM_LOCALE)} khách{canDebt ? ` · tổng nợ ${vnd(sum?.totalDebt ?? 0)}` : ""}</Text>
           <Text type="supporting">Trang {page} / {totalPages}</Text>
           {totalPages > 1 ? <Pagination label="Trang" variant="compact" size="sm" page={page} totalPages={totalPages} onChange={setPage} /> : null}
         </HStack>
@@ -256,7 +256,7 @@ export default function KhachHang() {
       </HStack>
       {compact && addBtn ? <div className="sh-sticky"><Button label="Khách hàng" aria-label="Thêm khách hàng" variant="primary" size="lg" icon={<Icon icon={Plus} />} onClick={() => setDlg("add")} width="100%" /></div> : null}
       <BottomSheet isOpen={sheet} onOpenChange={setSheet} label="Bộ lọc khách" height="tall" padding={4}>
-        <VStack gap={4}>{filterPanel}<Button label={`Xem ${(sum?.count ?? 0).toLocaleString("vi-VN")} khách`} variant="primary" onClick={() => setSheet(false)} /></VStack>
+        <VStack gap={4}>{filterPanel}<Button label={`Xem ${(sum?.count ?? 0).toLocaleString(NUM_LOCALE)} khách`} variant="primary" onClick={() => setSheet(false)} /></VStack>
       </BottomSheet>
       {compact && open !== null ? (
         <BottomSheet isOpen onOpenChange={() => setOpen(null)} label="Chi tiết khách" height="tall" padding={4}>

@@ -7,6 +7,7 @@
 import { VN_BANKS, bankOptionLabel } from "../lib/vn-banks";
 import { parseWorkdayTiers } from "./hr-common";
 import { unknownVars } from "./message-templates";
+import { NUM_LOCALE } from "../lib/num";
 
 export type SettingType = "vnd" | "bp" | "int" | "bool" | "enum" | "multi" | "intlist" | "text" | "pit";
 
@@ -245,8 +246,8 @@ export type PitBracket = [number | null, number];
 export function validateSetting(def: SettingDef, raw: unknown): { value: string } | { error: string } {
   const s = typeof raw === "boolean" ? (raw ? "1" : "0") : String(raw ?? "").trim();
   const range = (n: number) => {
-    if (def.min !== undefined && n < def.min) return `Phải từ ${def.min.toLocaleString("vi-VN")} trở lên`;
-    if (def.max !== undefined && n > def.max) return `Không được vượt ${def.max.toLocaleString("vi-VN")}`;
+    if (def.min !== undefined && n < def.min) return `Phải từ ${def.min.toLocaleString(NUM_LOCALE)} trở lên`;
+    if (def.max !== undefined && n > def.max) return `Không được vượt ${def.max.toLocaleString(NUM_LOCALE)}`;
     return null;
   };
   switch (def.type) {

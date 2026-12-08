@@ -4,7 +4,7 @@ import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, N
 import { Scanner } from "../components/Scanner";
 import { Receipt } from "../components/Receipt";
 import { toast } from "../components/toast";
-import { METHODS, fmtDate, fmtDateTime, fmtTime, money, qtyText, unitLabel, uuid, withShown } from "../format";
+import { METHODS, fmtDate, fmtDateTime, fmtTime, money, qtyText, unitLabel, uuid, withShown, NUM_LOCALE } from "../format";
 import { enqueue, useQueue, syncQueue } from "../offline";
 import { navigate, setQuery, useSearch, useSearchChange } from "../router";
 import { createScanDetector, loadScannerSettings, saveScannerSettings, type ScannerSettings } from "../scanner";
@@ -360,7 +360,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
       const r = await get("/products/lookup", { code });
       const p = r.product as Product;
       if (r.lot?.status === "expired") toast("Lô này đã hết hạn — không bán", "error");
-      else if (r.weight?.qtyMilli > 0) { add(p, p.baseUnit, r.weight.qtyMilli / 1000); toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString("vi-VN")} ${unitLabel(p.baseUnit)}`, "ok"); } // tem cân: khối lượng tịnh, không trừ bì
+      else if (r.weight?.qtyMilli > 0) { add(p, p.baseUnit, r.weight.qtyMilli / 1000); toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString(NUM_LOCALE)} ${unitLabel(p.baseUnit)}`, "ok"); } // tem cân: khối lượng tịnh, không trừ bì
       else { add(p, r.unit?.unit ?? undefined); toast(`Đã thêm: ${p.name}`, "ok"); }
     } catch { /* toast từ api */ }
   };
@@ -382,7 +382,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
     // Khối lượng trên tem đã là KHỐI LƯỢNG TỊNH → dòng không gắn loại bì (tareId trống), không trừ bì lần nữa dù "pos.tare_enabled" đang bật.
     if (r.weight && typeof r.weight.qtyMilli === "number" && r.weight.qtyMilli > 0) {
       add(p, p.baseUnit, r.weight.qtyMilli / 1000);
-      toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString("vi-VN")} ${unitLabel(p.baseUnit)}`, "ok");
+      toast(`Đã thêm: ${p.name} · ${(r.weight.qtyMilli / 1000).toLocaleString(NUM_LOCALE)} ${unitLabel(p.baseUnit)}`, "ok");
       return;
     }
     const unit: string | undefined = r.unit?.unit ?? undefined;
@@ -817,7 +817,7 @@ function AskQtySheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; on
   const [n, setN] = useState<number | "">(1);
   const v = typeof n === "number" ? n : 0;
   return (
-    <Sheet open onClose={onClose} title={p.name} footer={<Button block size="lg" disabled={v <= 0} onClick={() => onAdd(p.sellByWeight ? v : Math.round(v))}>Thêm {v > 0 ? `${v.toString().replace(".", ",")} ${unitLabel(unit)}` : ""}</Button>}>
+    <Sheet open onClose={onClose} title={p.name} footer={<Button block size="lg" disabled={v <= 0} onClick={() => onAdd(p.sellByWeight ? v : Math.round(v))}>Thêm {v > 0 ? `${v.toString()} ${unitLabel(unit)}` : ""}</Button>}>
       <div className="stack">
         <DecInput label={`Số lượng (${unitLabel(unit)})`} value={n} onChange={setN} autoFocus />
         <div className="chips">{[1, 2, 5, 10].map((x) => <button key={x} className="chip" onClick={() => setN(x)}>{x}</button>)}</div>

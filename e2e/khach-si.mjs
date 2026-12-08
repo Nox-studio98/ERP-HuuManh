@@ -119,7 +119,7 @@ const findOrder = async (ctx, code) => {
 
 const dlg = (page) => page.getByRole("dialog").last();
 const fillNum = async (loc, v) => { await loc.fill(v); await loc.press("Tab"); };
-const vnd = (n) => n.toLocaleString("vi-VN");
+const vnd = (n) => n.toLocaleString("en-US");
 
 try {
   step("Chuẩn bị (API): kho Táo Envy, hàng Dịch vụ + giá, khách sỉ 2 chi nhánh, bật SePay + tài khoản nhận tiền");

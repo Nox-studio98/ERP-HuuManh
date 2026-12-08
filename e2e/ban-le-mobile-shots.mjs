@@ -54,7 +54,7 @@ if (ONLY.includes("pay1440")) {
   await tryDo("thanh toán 1440", async () => {
     await w.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
     await w.locator(`button.ptile[aria-label="Thêm ${WEIGH}"]`).click();
-    await w.getByRole("button", { name: "1,5 kg" }).first().click(); await w.getByRole("button", { name: /^Thêm 1,5 kg/ }).click();
+    await w.getByRole("button", { name: "1.5 kg" }).first().click(); await w.getByRole("button", { name: /^Thêm 1[.,]5 kg/ }).click();
     await w.getByRole("button", { name: /^Thanh toán/ }).click();
     const d = w.getByRole("dialog", { name: "Thanh toán" }); await d.waitFor();
     await d.getByLabel("Số tiền (Tiền mặt)").fill("217500"); await d.getByLabel("Số tiền (Ví điện tử)").fill("150000");
@@ -76,8 +76,8 @@ if (ONLY.includes("p2")) {
     await p.getByLabel("Tìm sản phẩm").waitFor();
     await p.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
     await p.locator(`button.ptile[aria-label="Thêm ${WEIGH}"]`).click();
-    await p.getByRole("button", { name: "1,5 kg" }).first().click();
-    await p.getByRole("button", { name: /^Thêm 1,5 kg/ }).click();
+    await p.getByRole("button", { name: "1.5 kg" }).first().click();
+    await p.getByRole("button", { name: /^Thêm 1[.,]5 kg/ }).click();
     await p.getByRole("button", { name: /^Xem giỏ/ }).click();
     await p.getByTestId("m-cart").waitFor();
     await snap(p, "p2-gio-hang-390");
@@ -140,7 +140,7 @@ if (ONLY.includes("p6")) {
   await tryDo("P6 mở ca", async () => {
     await q.getByTestId("m-open-shift").waitFor();
     await snap(q, "p6-mo-ca-390");
-    for (const [d, n] of [[500000, 1], [200000, 1], [100000, 2], [50000, 1], [20000, 2]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("vi-VN")}` }).click();
+    for (const [d, n] of [[500000, 1], [200000, 1], [100000, 2], [50000, 1], [20000, 2]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("en-US")}` }).click();
     await snap(q, "p6-mo-ca-dem-390");
     await q.getByRole("button", { name: "Mở ca", exact: true }).click();
     await q.getByLabel("Tìm sản phẩm").waitFor();
@@ -150,7 +150,7 @@ if (ONLY.includes("p6")) {
   await tryDo("P6 đóng ca", async () => {
     await q.getByTestId("m-shift-close").waitFor();
     await q.getByTestId("m-shift-total").waitFor();
-    for (const [d, n] of [[500000, 2], [200000, 1], [100000, 2], [50000, 1], [20000, 2], [10000, 1]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("vi-VN")}` }).click();
+    for (const [d, n] of [[500000, 2], [200000, 1], [100000, 2], [50000, 1], [20000, 2], [10000, 1]]) for (let i = 0; i < n; i++) await q.getByRole("button", { name: `Thêm một tờ ${d.toLocaleString("en-US")}` }).click();
     await q.evaluate(() => window.scrollTo(0, 0)); await snap(q, "p6-dong-ca-390");
     await q.getByLabel(/Lý do chênh lệch/).fill("Trả nhầm tiền thừa 30.000 ₫").catch(() => {});
     await q.getByLabel(/Giữ lại trong két/).fill("500000").catch(() => {});

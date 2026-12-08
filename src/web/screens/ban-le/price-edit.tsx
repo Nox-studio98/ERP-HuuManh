@@ -1,13 +1,14 @@
 // Sửa giá bán tay tại quầy (quyền sales.price_edit: chủ, quản lý) và dòng gợi ý giá dưới ô đơn giá:
-// "Bảng giá 35.000 · Lần trước 33.000 · Gợi ý từ giá nhập 38.000". Gợi ý từ giá nhập chỉ có khi máy chủ trả (người có prices.view_cost).
+// "Bảng giá 35,000 · Lần trước 33,000 · Gợi ý từ giá nhập 38,000". Gợi ý từ giá nhập chỉ có khi máy chủ trả (người có prices.view_cost).
 // Dùng chung cho giỏ máy tính (PosDesk) và thẻ sửa dòng trên điện thoại (MobileCart). Giá ở đây theo ĐƠN VỊ ĐANG CHỌN của dòng.
 import { useEffect, useRef, useState } from "react";
+import { NUM_LOCALE } from "../../format";
 
 /** Gợi ý từ POST /prices/quote-batch { hints: true } — giá theo đơn vị chính. */
 export type PriceHint = { lastPrice?: number; lastDate?: string; costSuggested?: number };
 export type HintItem = { key: "list" | "last" | "cost"; label: string; price: number };
 
-const nf = new Intl.NumberFormat("vi-VN");
+const nf = new Intl.NumberFormat(NUM_LOCALE);
 export const vnd0 = (n: number) => nf.format(Math.round(n) || 0);
 
 /** Các mục gợi ý của một dòng, quy theo đơn vị đang chọn (factor = milli đơn vị chính / 1 đơn vị). */

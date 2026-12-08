@@ -3,7 +3,9 @@
  * Quy ước: tiền VND nguyên; số lượng của dòng đã quy đổi theo đơn vị dòng (qty) hoặc milli (qtyMilli).
  * TUYỆT ĐỐI không đưa giá vốn / lãi / lương vào tin gửi khách; tin cho NCC chỉ có giá nhập khi `allowCost` và `withPrice`.
  */
-import { fmtDay, money, num, qtyText, todayVN, unitLabel } from "../format";
+import { fmtDay, money as moneyNb, num, qtyText, todayVN, unitLabel } from "../format";
+/** Tin nhắn gửi Zalo/SMS dùng dấu cách thường trước ₫ (không dùng NBSP) để dán và tìm kiếm không lỗi. */
+const money = (n: number | null | undefined) => moneyNb(n).replace(/\u00a0/g, " ");
 
 export type ShopInfo = { name?: string | null; address?: string | null; hotline?: string | null; bank?: { bankName?: string | null; account: string; accountName?: string | null } | null };
 

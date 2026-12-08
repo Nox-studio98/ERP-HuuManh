@@ -137,9 +137,9 @@ describe("pdf", () => {
     quoteId = (await db.prepare(`SELECT id FROM quotes WHERE code='BG-X-1'`).first<{ id: number }>())!.id;
   });
 
-  it("formats VND with dots", () => {
-    expect(fmtVnd(1234567)).toBe("1.234.567");
-    expect(fmtVnd(-5000)).toBe("-5.000");
+  it("formats VND with comma thousands", () => {
+    expect(fmtVnd(1234567)).toBe("1,234,567");
+    expect(fmtVnd(-5000)).toBe("-5,000");
     expect(fmtVnd(0)).toBe("0");
   });
 

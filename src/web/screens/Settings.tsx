@@ -3,7 +3,7 @@ import { ApiError, api, get, post, put } from "../api";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
-import { fmtDateTime, money, num } from "../format";
+import { fmtDateTime, money, num, NUM_LOCALE } from "../format";
 import { useCan } from "../store";
 import { SkeletonCardGrid, SkeletonRows } from "../components/skeleton";
 
@@ -15,7 +15,7 @@ type Item = {
 type Data = { groups: { group: string; items: Item[] }[]; unknown: { key: string; value: string; note: string | null }[]; pendingCount: number; canWrite: boolean };
 
 const camel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
-const pct = (bp: number) => `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(bp / 100)}%`;
+const pct = (bp: number) => `${new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 2 }).format(bp / 100)}%`;
 const parsePit = (v: string | null): [number | null, number][] => { try { const a = JSON.parse(v ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
 
 /** Hiển thị giá trị theo kiểu: ₫, %, ngày/giờ/phút, Bật/Tắt... */

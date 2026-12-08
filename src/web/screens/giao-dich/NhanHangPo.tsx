@@ -20,9 +20,10 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { dmy, Note, useCompact, vnd } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
+import { NUM_LOCALE } from "../../format";
 
 type Row = Record<string, any>;
-const qty = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+const qty = (m: number) => (m / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 });
 
 export default function NhanHangPo({ poId, onClose, onDone }: { poId?: number; onClose: () => void; onDone?: () => void }) {
   const [pick, setPick] = useState<number | null>(poId ?? null);

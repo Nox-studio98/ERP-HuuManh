@@ -16,7 +16,7 @@ import { ApiError, get, post } from "../../api";
 import { useAsync } from "../../components/ui";
 import { QrImage } from "../../components/QrImage";
 import { toast } from "../../components/toast";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 import { useCan } from "../../store";
 import { enqueue } from "../../offline";
 import { reasonText } from "../d4/voucher-text";
@@ -339,7 +339,7 @@ export function CheckoutDialog(props: CheckoutProps) {
           {voucherRejected ? <Banner status="error" title={`Voucher ${voucher} không áp dụng: ${reasonText(voucherRejected.reason)}.`} /> : null}
           {customer && loy.data?.enabled ? (
             <VStack gap={2}>
-              <HStack hAlign="between" vAlign="center"><HStack gap={2} vAlign="center"><Icon icon={Gift} color="accent" /><Text>Điểm của {customer.name}</Text></HStack><span data-testid="pos-points"><Text weight="bold">{(loy.data.points ?? 0).toLocaleString("vi-VN")} điểm</Text></span></HStack>
+              <HStack hAlign="between" vAlign="center"><HStack gap={2} vAlign="center"><Icon icon={Gift} color="accent" /><Text>Điểm của {customer.name}</Text></HStack><span data-testid="pos-points"><Text weight="bold">{(loy.data.points ?? 0).toLocaleString(NUM_LOCALE)} điểm</Text></span></HStack>
               {maxByBalance > 0 ? (
                 <HStack gap={2} vAlign="end">
                   <TextInput label={`Đổi điểm (1 điểm = ${money(pointVal)})`} inputMode="numeric" value={redeem ? String(redeem) : ""} onChange={(v) => setRedeem(Math.max(0, Math.min(maxByBalance, Math.floor(Number(v.replace(/\D/g, "")) || 0))))} width="100%" />
