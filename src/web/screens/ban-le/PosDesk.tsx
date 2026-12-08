@@ -354,7 +354,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
   }
   const resetTo = (m: MethodKey) => { setSplit(false); pickMethod(m); };
   const payBlocked = !(valid || (qrPending && paid >= need && (over === 0 || cash >= over) && creditOk)) || total <= 0 || busy;
-  const payLabel = creditAmt > 0 ? "Ghi nợ & thanh toán" : "Thanh toán";
+  const payLabel = creditAmt > 0 ? "Ghi nợ" : "Thanh toán";
   const pay = () => { if (qrPending) setQrOpen(true); else void submit(); };
   const redeemOn = redeem > 0;
   const maxRedeem = Math.min(maxByBalance, Math.floor((Math.max(0, localTotal - chargesTotal - (promoOnly.reduce((s, d) => s + d.amount, 0) + (voucherDiscount?.amount ?? 0))) * 0.5) / (pointVal || 1)));
