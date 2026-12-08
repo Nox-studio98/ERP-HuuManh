@@ -109,7 +109,7 @@ try {
   await attachCustomer(page, SI);
   await page.getByTestId("pos-to-b2b").click();
   await page.getByRole("button", { name: "Chuyển sang đơn sỉ" }).click();
-  await page.waitForURL(/\/b2b-orders\/moi\?from=pos/);
+  await page.waitForURL(/\/pos\?mode=si&from=pos/);
   await page.locator(".ds-lines, [role=table]").first().waitFor();
   await page.waitForTimeout(1500);
   assert((await page.getByText(SI).count()) > 0, "OrderForm điền sẵn khách");
@@ -136,7 +136,7 @@ try {
   if (await mp.getByTestId("pos-to-b2b").count()) {
     await mp.getByTestId("pos-to-b2b").click();
     await mp.getByRole("button", { name: "Chuyển sang đơn sỉ" }).click();
-    await mp.waitForURL(/\/b2b-orders\/moi\?from=pos/);
+    await mp.waitForURL(/\/pos\?mode=si&from=pos/);
     await mp.waitForTimeout(1500);
     await shot(mp, "pos-gop-si-390-orderform.png");
     const w2 = await mp.evaluate(() => document.documentElement.scrollWidth);

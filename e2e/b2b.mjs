@@ -108,12 +108,12 @@ try {
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click(); // điện thoại: AppShell Astryx mở menu dạng ngăn kéo
   ok("điện thoại có nút mở menu (thay thanh dưới cũ)");
   // nhóm trong ngăn kéo là nút thu gọn (Astryx SideNavItem, #69): tìm theo vai trò để không trùng nhãn ẩn của nhóm
-  for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByRole("button", { name: t, exact: true }).waitFor();
+  for (const t of ["Bán hàng", "Tài chính"]) await o.page.getByRole("dialog").getByRole("button", { name: t, exact: true }).waitFor();
   // #69: nhóm mặc định thu gọn (chỉ mở nhóm đang xem) → mở nhóm Tài chính rồi mới thấy Công nợ
   { const tc = o.page.getByRole("dialog").getByRole("button", { name: "Tài chính", exact: true });
     if ((await tc.getAttribute("aria-expanded")) !== "true") await tc.click(); }
   await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).waitFor();
-  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán sỉ / Tài chính, có Công nợ");
+  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán hàng (gộp lẻ + sỉ) / Tài chính, có Công nợ");
   await o.page.keyboard.press("Escape");
 
   // ============ 2. Khách sỉ ============

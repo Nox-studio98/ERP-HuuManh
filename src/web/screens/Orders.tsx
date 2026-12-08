@@ -90,7 +90,7 @@ function OrdersDesktop() {
       action={
         <div className="row wrap" style={{ justifyContent: "center" }}>
           {dirty && <Button variant="soft" onClick={reset}>Xoá lọc</Button>}
-          {can("pos.sell") && <Button onClick={() => navigate("/pos")}>Bán hàng</Button>}
+          {can("pos.sell") && <Button onClick={() => navigate("/pos?mode=le")}>Bán hàng</Button>}
           {!(range.preset === "yesterday") && <Button variant="ghost" onClick={() => setRange(rangeOf("yesterday"))}>Xem hôm qua</Button>}
         </div>
       }

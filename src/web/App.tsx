@@ -74,12 +74,21 @@ const SalesReports = lazy(() => import("./screens/SalesReports"));
 const HrCommission = lazy(() => import("./screens/hr/Commission"));
 
 type Nav = { path: string; label: string; icon: ReactNode; perms: string[]; el: ReactNode; hidden?: boolean; group?: string; pri?: number };
-const G = { buy: "Giao dịch", retail: "Bán lẻ", cust: "Đối tác", stock: "Kho & hàng", b2b: "Bán sỉ", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự", report: "Báo cáo" };
-const GROUP_ORDER = ["", G.retail, G.cust, G.stock, G.buy, G.b2b, G.online, G.fin, G.report, G.hr, G.admin];
+const G = { buy: "Giao dịch", sales: "Bán hàng", cust: "Đối tác", stock: "Kho & hàng", fin: "Tài chính", admin: "Quản trị", online: "Bán online", hr: "Nhân sự", report: "Báo cáo" };
+const GROUP_ORDER = ["", G.sales, G.cust, G.stock, G.buy, G.online, G.fin, G.report, G.hr, G.admin];
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
-  { path: "/pos", label: "Bán hàng", group: G.retail, pri: 1, perms: ["pos.sell"], icon: <ShoppingCart size={20} />, el: <Pos /> },
-  { path: "/orders", label: "Hoá đơn", group: G.retail, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
+  // Nhóm "Bán hàng" (gộp Bán lẻ + Bán sỉ, góp ý khách 8/12): một màn Bán hàng 2 chế độ (bán lẻ tại quầy / Đơn sỉ) + các danh sách của hai luồng.
+  // /pos mở được với quyền bán lẻ HOẶC quyền tạo đơn sỉ (người chỉ có quyền sỉ vào thẳng chế độ Đơn sỉ). Thứ tự dưới đây là thứ tự trong menu.
+  { path: "/pos", label: "Bán hàng", group: G.sales, pri: 1, perms: ["pos.sell", "b2b.write"], icon: <ShoppingCart size={20} />, el: <Pos /> },
+  { path: "/orders", label: "Hoá đơn", group: G.sales, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
+  { path: "/b2b-orders", label: "Đơn sỉ", group: G.sales, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
+  { path: "/quotes", label: "Báo giá", group: G.sales, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
+  { path: "/deliveries", label: "Soạn & giao", group: G.sales, pri: 2, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },
+  { path: "/shift-history", label: "Lịch sử ca", group: G.sales, perms: ["pos.shift", "reports.view"], icon: <History size={20} />, el: <ShiftHistory /> },
+  { path: "/shift-close", label: "Chốt ca", perms: ["pos.shift"], icon: <Clock size={20} />, el: <ShiftClose />, hidden: true },
+  { path: "/promotions", label: "Khuyến mãi", group: G.sales, perms: ["prices.view_sell"], icon: <Tag size={20} />, el: <Promotions /> },
+  { path: "/message-templates", label: "Mẫu tin Zalo", group: G.admin, perms: ["b2b.view"], icon: <FileText size={20} />, el: <MessageTemplates /> },
   { path: "/khach-hang", label: "Khách hàng", group: G.cust, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <KhachHangRouter /> },
   { path: "/customer-groups", label: "Nhóm khách hàng", group: G.cust, perms: ["b2b.view"], icon: <Layers size={20} />, el: <NhomRouter /> },
   // Lối tắt quen thuộc: chuyển về màn gộp /khach-hang
@@ -96,10 +105,6 @@ const NAV: Nav[] = [
   { path: "/purchase-settings", label: "Cài đặt mua hàng", group: G.buy, perms: ["purchasing.approve", "settings.view"], icon: <SlidersHorizontal size={20} />, el: <CaiDatMuaHang /> },
   { path: "/suppliers", label: "Nhà cung cấp", group: G.cust, perms: ["inventory.view"], icon: <Truck size={20} />, el: <Suppliers /> },
   { path: "/customers", label: "Khách sỉ", group: G.cust, hidden: true, perms: ["b2b.view"], icon: <UsersIc size={20} />, el: <Redirect kind="b2b" /> },
-  { path: "/quotes", label: "Báo giá", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
-  { path: "/b2b-orders", label: "Đơn sỉ", group: G.b2b, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
-  { path: "/message-templates", label: "Mẫu tin Zalo", group: G.b2b, perms: ["b2b.view"], icon: <FileText size={20} />, el: <MessageTemplates /> },
-  { path: "/deliveries", label: "Soạn & giao", group: G.b2b, pri: 2, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },
   { path: "/online-orders", label: "Đơn online", group: G.online, perms: ["orders.online.manage"], icon: <ShoppingBag size={20} />, el: <OnlineOrders /> },
   { path: "/website", label: "Website", group: G.online, perms: ["products.write"], icon: <Globe size={20} />, el: <Website /> },
   { path: "/delivery-zones", label: "Khu vực giao", group: G.online, perms: ["orders.online.manage"], icon: <MapPin size={20} />, el: <Zones /> },
@@ -118,7 +123,6 @@ const NAV: Nav[] = [
   { path: "/settings", label: "Cài đặt", group: G.admin, perms: ["settings.view"], icon: <SettingsIc size={20} />, el: <Settings /> },
   { path: "/order-sources", label: "Nguồn đơn", group: G.admin, perms: ["settings.view"], icon: <SettingsIc size={20} />, el: <NguonDon /> },
   // ===== Đợt 4 =====
-  { path: "/promotions", label: "Khuyến mãi", group: G.retail, perms: ["prices.view_sell"], icon: <Tag size={20} />, el: <Promotions /> },
   { path: "/purchasing", label: "Gợi ý đặt hàng", group: G.buy, perms: ["purchasing.view"], icon: <Lightbulb size={20} />, el: <Purchasing /> },
   { path: "/purchase-orders", label: "Đơn đặt NCC", group: G.buy, perms: ["purchasing.view"], icon: <ClipboardList size={20} />, el: <PurchaseOrders /> },
   { path: "/competitors", label: "Giá đối thủ", group: G.stock, perms: ["competitors.view"], icon: <LineChart size={20} />, el: <Competitors /> },
@@ -134,8 +138,6 @@ const NAV: Nav[] = [
   { path: "/hr/commission", label: "Hoa hồng bán hàng", group: G.hr, perms: ["hr.sensitive"], icon: <Percent size={20} />, el: <HrCommission /> },
   { path: "/hr/stores", label: "Cửa hàng", group: G.admin, perms: ["hr.manage", "users.manage"], icon: <Store size={20} />, el: <HrStores /> },
   { path: "/hr/qr", label: "Mã QR chấm công", perms: ["hr.schedule"], hidden: true, icon: <QrCode size={20} />, el: <HrQrDisplay /> },
-  { path: "/shift-history", label: "Lịch sử ca", group: G.retail, perms: ["pos.shift", "reports.view"], icon: <History size={20} />, el: <ShiftHistory /> },
-  { path: "/shift-close", label: "Chốt ca", perms: ["pos.shift"], icon: <Clock size={20} />, el: <ShiftClose />, hidden: true },
 ];
 
 export function SyncBadge() {
@@ -154,7 +156,7 @@ export function SyncBadge() {
  *  Trên PC (≥1024px) thanh tab của mọi bộ nằm trong thanh trên cạnh tiêu đề; điện thoại / máy tính bảng hẹp để dưới thanh trên. */
 type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; short?: string; perms?: string[] }[] };
 const SETS: TabSet[] = [
-  { label: "Ca bán hàng", group: G.retail, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
+  { label: "Ca bán hàng", group: G.sales, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
   { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng", short: "Gợi ý" }, { path: "/purchase-orders", label: "Đơn đặt NCC", short: "Đơn đặt" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp", short: "Từ NCC" }] },
   { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Dịch vụ mua ngoài" }] },
@@ -212,8 +214,8 @@ const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { r
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bộ nhớ bị chặn */ } };
 const lsJson = <T,>(k: string, d: T): T => { try { return JSON.parse(lsGet(k) ?? "") as T; } catch { return d; } };
 const GROUP_ICON: Record<string, ReactNode> = {
-  [G.retail]: <ShoppingCart size={20} />, [G.cust]: <UsersIc size={20} />, [G.stock]: <Boxes size={20} />, [G.buy]: <PackagePlus size={20} />,
-  [G.b2b]: <Package size={20} />, [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.report]: <BarChart3 size={20} />, [G.admin]: <SettingsIc size={20} />,
+  [G.sales]: <ShoppingCart size={20} />, [G.cust]: <UsersIc size={20} />, [G.stock]: <Boxes size={20} />, [G.buy]: <PackagePlus size={20} />,
+  [G.online]: <Globe size={20} />, [G.fin]: <Wallet size={20} />, [G.hr]: <IdCard size={20} />, [G.report]: <BarChart3 size={20} />, [G.admin]: <SettingsIc size={20} />,
 };
 const DESKTOP_Q = "(min-width: 768px)";
 const WIDE_Q = "(min-width: 1024px)";
@@ -343,7 +345,9 @@ function Shell() {
     </SideNav>
   );
   const tabsInHeader = !!(wide && cur && curSet);
-  const screens: CmdScreen[] = nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon }));
+  // Ctrl K: thêm lối tắt "Tạo đơn sỉ" mở thẳng chế độ Đơn sỉ của màn Bán hàng
+  const screens: CmdScreen[] = [...nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon })),
+    ...(can("b2b.write") ? [{ path: "/pos?mode=si", label: "Tạo đơn sỉ", group: G.sales, icon: <Package size={20} /> }] : [])];
   return (
     <AppShell
       height="auto"

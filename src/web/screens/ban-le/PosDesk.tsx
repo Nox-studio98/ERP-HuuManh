@@ -25,15 +25,17 @@ import { allowNegativeNow, overStockText } from "../../store";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
-/** Cách bán: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng). */
-export type PosMode = "list" | "grid";
+/** Chế độ của màn Bán hàng: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng),
+ *  "si" Đơn sỉ (màn tạo đơn sỉ trong cùng khung — xem ban-le/PosSi.tsx). Hai chế độ đầu là bán lẻ tại quầy. */
+export type PosMode = "list" | "grid" | "si";
 type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
 
 export type DeskApi = {
   // đầu trang
   userName: string; shiftId: number; shiftOpenedAt?: string | null;
   tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
-  mode: PosMode; onMode: (m: PosMode) => void;
+  mode: PosMode; onMode: (m: PosMode) => void; /** có quyền tạo đơn sỉ → thanh chế độ có "Đơn sỉ" */ canSi: boolean;
+  /** dải gợi ý "Khách sỉ — tạo đơn sỉ" (null = không hiện) */ siHint: ReactNode;
   q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
@@ -554,6 +556,24 @@ function Thumb({ p }: { p: Product }) {
   return <span className="pk-img ph" aria-hidden style={{ background: `hsl(${hue} 55% 88%)`, color: `hsl(${hue} 45% 28%)` }}><b>{(p.name.trim()[0] ?? "?").toUpperCase()}</b><i>Ảnh minh hoạ</i></span>;
 }
 
+/* ============================================================== thanh chế độ */
+/** Nút chế độ ở thanh dưới (dùng chung cho bán lẻ và chế độ Đơn sỉ — PosSi.tsx), để chuyển qua lại thấy cùng một thanh. */
+export function ModeButtons({ mode, onMode, canSi, canRetail, onDelivery, deliveryOff }: { mode: PosMode; onMode: (m: PosMode) => void; canSi: boolean; canRetail: boolean; onDelivery?: () => void; deliveryOff?: boolean }) {
+  const r = (m: PosMode, label: string, title?: string, testId?: string) => (
+    <button type="button" role="radio" aria-checked={mode === m} className={"pk-mode" + (mode === m ? " on" : "") + (m === "si" && canRetail ? " si" : "")} title={title} data-testid={testId} onClick={() => onMode(m)}>{label}</button>
+  );
+  return (
+    <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
+      {canRetail && <>
+        {r("list", "⚡ Bán nhanh")}
+        {r("grid", "Bán thường")}
+        <button type="button" className="pk-mode" disabled={!onDelivery || deliveryOff} title={onDelivery ? "Bán giao hàng (F10)" : "Chỉ dùng khi bán lẻ có hàng trong giỏ"} onClick={onDelivery}>Bán giao hàng</button>
+      </>}
+      {canSi && r("si", "Đơn sỉ", "Tạo đơn sỉ: giữ hàng, giao sau, nhiều chi nhánh, theo mẫu (Alt+S)", "pos-mode-si")}
+    </div>
+  );
+}
+
 /* ============================================================== khung chính */
 export function PosDesk({ a }: { a: DeskApi }) {
   useEffect(() => {
@@ -564,6 +584,7 @@ export function PosDesk({ a }: { a: DeskApi }) {
   return (
     <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "")}>
       <TopBar a={a} />
+      {a.siHint}
       {a.queueCount > 0 && <div className="pk-banner">Có {a.queueCount} đơn chờ đồng bộ. <button type="button" className="pk-link" onClick={a.onSync}>Đồng bộ ngay</button></div>}
       <div className="pk-body">
         {grid ? (
@@ -579,13 +600,9 @@ export function PosDesk({ a }: { a: DeskApi }) {
         )}
       </div>
       <footer className="pk-bottom">
-        <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
-          <button type="button" role="radio" aria-checked={a.mode === "list"} className={"pk-mode" + (a.mode === "list" ? " on" : "")} onClick={() => a.onMode("list")}>⚡ Bán nhanh</button>
-          <button type="button" role="radio" aria-checked={grid} className={"pk-mode" + (grid ? " on" : "")} onClick={() => a.onMode("grid")}>Bán thường</button>
-          <button type="button" className="pk-mode" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Bán giao hàng</button>
-        </div>
+        <ModeButtons mode={a.mode} onMode={a.onMode} canSi={a.canSi} canRetail onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0} />
         <span className="pk-grow" />
-        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> Thanh toán</span><span><b>F10</b> Giao hàng</span></span>
+        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> Thanh toán</span><span><b>F10</b> Giao hàng</span>{a.canSi && <span><b>Alt+S</b> Đơn sỉ</span>}</span>
       </footer>
     </div></div>
   );
