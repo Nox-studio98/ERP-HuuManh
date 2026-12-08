@@ -16,6 +16,7 @@ import { convertQty, loadProducts, type ProductInfo } from "./bulk-lines";
 import { chatUnitOf } from "./chat-parse";
 
 import { IN_J, jarr } from "../lib/sql-in";
+import { NUM_LOCALE } from "../lib/num";
 export const RECEIPT_IMPORT_MAX_LINES = 300;
 
 export const RECEIPT_IMPORT_COLS: ColDef[] = [
@@ -285,7 +286,7 @@ export function applyProduct(
   // thành tiền in trên chứng từ khác qty × giá − chiết khấu → báo (không chặn)
   if (out.declaredAmount != null && out.qty != null && out.unitCost != null) {
     const calc = Math.round(out.qty * out.unitCost) - out.discount;
-    if (Math.abs(calc - out.declaredAmount) > Math.max(1, Math.round(out.declaredAmount * 0.001))) out.notes.push(`Thành tiền trên ảnh ${out.declaredAmount.toLocaleString("vi-VN")} ≠ ${calc.toLocaleString("vi-VN")} (số lượng × đơn giá)`);
+    if (Math.abs(calc - out.declaredAmount) > Math.max(1, Math.round(out.declaredAmount * 0.001))) out.notes.push(`Thành tiền trên ảnh ${out.declaredAmount.toLocaleString(NUM_LOCALE)} ≠ ${calc.toLocaleString(NUM_LOCALE)} (số lượng × đơn giá)`);
   }
   out.ready = !out.issues.length && out.qty != null && !!out.unit && out.unitCost != null;
   return out;

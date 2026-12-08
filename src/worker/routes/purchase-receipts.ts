@@ -511,7 +511,7 @@ purchaseReceiptRoutes.get("/purchase-receipts/:id/pdf", requirePerm("inventory.v
   const lines = await loadLines(db, id, role);
   const sup = d.supplier_id ? await db.prepare(`SELECT name, phone FROM suppliers WHERE id = ?`).bind(d.supplier_id).first<any>() : null;
   const bill = debt ? await db.prepare(`SELECT b.total, ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.stock_doc_id = ?`).bind(id).first<any>() : null;
-  const qty = (m: number) => String(m / 1000).replace(".", ",");
+  const qty = (m: number) => String(m / 1000);
   const rows = lines.map((l: any, i: number) => [String(i + 1), l.productName, `${qty(l.qtyMilli)} ${l.unit === "kg" ? "kg" : "đv chính"}`, ...(cost ? [fmtVnd(l.unitCost ?? 0), fmtVnd(l.discount ?? 0), fmtVnd(l.amount ?? 0)] : [])]);
   const cols = cost
     ? [{ header: "#", w: 0.6 }, { header: "Mặt hàng", w: 4 }, { header: "Thực nhận", w: 2, align: "right" as const }, { header: "Đơn giá", w: 2, align: "right" as const }, { header: "Giảm giá", w: 1.8, align: "right" as const }, { header: "Thành tiền", w: 2.2, align: "right" as const }]

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, get, items } from "../../api";
 import { Badge, Button, DecInput, Input, MoneyInput, Select, Sheet, useDebounced } from "../../components/ui";
-import { money, unitLabel } from "../../format";
+import { money, unitLabel, NUM_LOCALE } from "../../format";
 import { navigate, onLink } from "../../router";
 import { SkeletonRows } from "../../components/skeleton";
 
@@ -24,7 +24,7 @@ export const orderTone = (s: string) => (s === "completed" ? "ok" : s === "cance
 export const ymd = (s?: string | null) => (s ? s.slice(0, 10).split("-").reverse().join("/") : "—");
 export const qparam = (k: string) => { try { return new URLSearchParams(location.search).get(k); } catch { return null; } };
 /** số lượng hiển thị gọn (tối đa 3 số lẻ, dấu phẩy) */
-export const q3 = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(n));
+export const q3 = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 3 }).format(n));
 /** số lượng theo đơn vị của dòng (không phải milli) */
 export const qtyU = (n: number | null | undefined, unit: string) => (n == null ? "—" : `${q3(n)} ${unitLabel(unit)}`);
 export const round3 = (n: number) => Math.round(n * 1000) / 1000;

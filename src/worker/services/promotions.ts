@@ -1,6 +1,7 @@
 import { lineAmount } from "../lib/money";
 import { currentAvgCost } from "./pricing";
 import { getSettingInt } from "./settings";
+import { NUM_LOCALE } from "../lib/num";
 
 import { IN_J, jarr } from "../lib/sql-in";
 /**
@@ -247,7 +248,7 @@ function clip(shares: number[], remaining: number[], floors: number[]) {
 
 const sum = (a: number[]) => a.reduce((s, x) => s + x, 0);
 
-const vnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
+const vnd = (n: number) => `${n.toLocaleString(NUM_LOCALE)}đ`;
 function benefitText(p: PromoRow) {
   if (p.kind === "percent" || p.kind === "end_of_day") return `giảm ${(p.value_bp ?? 0) / 100}%`;
   if (p.kind === "amount") return `giảm ${vnd(p.value_amount ?? 0)}`;

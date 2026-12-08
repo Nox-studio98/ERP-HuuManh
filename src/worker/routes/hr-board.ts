@@ -17,6 +17,7 @@ import { punchFlags } from "../services/hr-timesheet";
 import { getSettingInt } from "../services/settings";
 
 import { IN_J, jarr } from "../lib/sql-in";
+import { NUM_LOCALE } from "../lib/num";
 type Ctx = Context<AppBindings>;
 
 const dateS = z.string().refine(isDate, "Ngày không hợp lệ (YYYY-MM-DD)");
@@ -494,7 +495,7 @@ export function registerBoardRoutes(hrRoutes: Hono<AppBindings>) {
     const amountEach = b.amountEach ?? t.default_amount;
     const amount = amountEach * b.times;
     const maxVnd = await getSettingInt(db, "hr.bonus_max_vnd", DEFAULT_BONUS_MAX_VND);
-    if (maxVnd > 0 && amount > maxVnd && role !== "owner") throw new AppError(403, "incident_over_limit", `Khoản ${t.kind === "bonus" ? "thưởng" : "phạt"} vượt trần ${maxVnd.toLocaleString("vi-VN")} đ — cần chủ cửa hàng ghi`);
+    if (maxVnd > 0 && amount > maxVnd && role !== "owner") throw new AppError(403, "incident_over_limit", `Khoản ${t.kind === "bonus" ? "thưởng" : "phạt"} vượt trần ${maxVnd.toLocaleString(NUM_LOCALE)} đ — cần chủ cửa hàng ghi`);
     const locked = await db.prepare(`SELECT 1 x FROM payroll_periods WHERE period = ? AND status IN ('approved','paid')`).bind(b.workDate.slice(0, 7)).first();
     if (locked) throw conflict("payroll_locked", "Kỳ lương đã duyệt/đã chi: không ghi thêm phạt/thưởng cho kỳ này");
     const res = await db.batch([

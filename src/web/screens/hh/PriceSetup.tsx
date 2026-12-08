@@ -350,7 +350,7 @@ export default function PriceSetup() {
   );
 }
 
-/** Dòng "Bảng giá: 1.700.000" trên thẻ hàng (điện thoại); chạm để sửa. */
+/** Dòng "Bảng giá: 1,700,000" trên thẻ hàng (điện thoại); chạm để sửa. */
 function PriceLine({ label, value, low, locked, onClick }: { label: string; value: number | null; low: boolean; locked?: boolean; onClick?: () => void }) {
   return (
     <HStack gap={2} vAlign="center" hAlign="between">

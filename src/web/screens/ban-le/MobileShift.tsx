@@ -15,13 +15,13 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Heading } from "@astryxdesign/core/Heading";
-import { fmtDate, fmtDateTime, money } from "../../format";
+import { fmtDate, fmtDateTime, money, NUM_LOCALE } from "../../format";
 import { PAY_LABEL, payTotals, type PayRow } from "../../components/pay-breakdown";
 import { DENOMS, MoneyField, denomsTotal, type Denoms } from "./kit";
 import { MScreen } from "./mobile-kit";
 import { SkeletonLine } from "../../components/skeleton";
 
-const nf = new Intl.NumberFormat("vi-VN");
+const nf = new Intl.NumberFormat(NUM_LOCALE);
 
 /** Đếm tiền theo mệnh giá: mỗi mệnh giá một dòng, nút − / + và ô số tờ; thành tiền từng dòng bên dưới nhãn. */
 export function DenomStepper({ value, onChange }: { value: Denoms; onChange: (d: Denoms) => void }) {

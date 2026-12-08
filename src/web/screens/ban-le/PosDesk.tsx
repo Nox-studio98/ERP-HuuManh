@@ -11,7 +11,7 @@ import { TextArea as AxTextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { focusNextField } from "../../components/ui";
-import { fmtDateTime, money, parseDec, qtyText, unitLabel } from "../../format";
+import { fmtDateTime, money, parseDec, qtyText, unitLabel, NUM_LOCALE } from "../../format";
 import { Dlg, MoneyField } from "./kit";
 import { ROWS, QrLine, NoLimitNotice, BranchPick, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
 import { PinApprovalPanel } from "./PinApproval";
@@ -281,7 +281,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
               </span>
               <span className="pk-disc">
                 <input className={"pk-discin" + (l.discount ? " has" : "")} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
-                  value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""}
+                  value={l.discount ? new Intl.NumberFormat(NUM_LOCALE).format(l.discount) : ""}
                   onChange={(e) => patch({ discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) })} />
                 <button type="button" className="pk-pct" aria-label={`Giảm % ${l.product.name}`} title="Giảm theo % + lý do" onClick={() => a.onDiscountPct(l.key)}>%</button>
               </span>
@@ -300,7 +300,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
         <label className="pk-notebox"><IcPencil />
           <input aria-label="Ghi chú đơn hàng" placeholder="Ghi chú đơn hàng" maxLength={300} value={a.note} onChange={(e) => a.onNote(e.target.value)} />
         </label>
-        <span className="pk-count">{count} dòng{kg > 0 ? ` · ${kg.toLocaleString("vi-VN", { maximumFractionDigits: 3 })} kg` : ""}</span>
+        <span className="pk-count">{count} dòng{kg > 0 ? ` · ${kg.toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 })} kg` : ""}</span>
         {count > 0 && a.onToB2b && <button type="button" className="pk-link" data-testid="pos-to-b2b" onClick={a.onToB2b}>Chuyển thành đơn sỉ</button>}
         {count > 0 && <button type="button" className="pk-link" onClick={a.onClear}>Xoá giỏ</button>}
       </div>
@@ -388,7 +388,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
       {cust && (
         <div className="pk-chips">
           {cust.code ? <span className="pk-pill ok">{cust.code}{cust.groupName ? ` · ${cust.groupName}` : ""}</span> : cust.groupName ? <span className="pk-pill ok">{cust.groupName}</span> : null}
-          {loy.data?.enabled && <span className="pk-pill warn" data-testid="pos-points-chip">{(loy.data.points ?? 0).toLocaleString("vi-VN")} điểm</span>}
+          {loy.data?.enabled && <span className="pk-pill warn" data-testid="pos-points-chip">{(loy.data.points ?? 0).toLocaleString(NUM_LOCALE)} điểm</span>}
           {debts.data && <span className="pk-pill">Nợ {money(debts.data.outstanding ?? 0)}{limit > 0 ? ` / hạn mức ${money(limit)}` : ""}</span>}
         </div>
       )}
@@ -421,7 +421,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {voucherRejected && <div className="pk-hint err">{`Voucher ${voucher} không áp dụng: ${reasonText(voucherRejected.reason)}.`}</div>}
         <div className="pk-line big"><b>Khách cần trả</b><b className="grand num" data-testid="pos-total">{vnd(total)}</b></div>
         {cust && loy.data?.enabled && maxRedeem > 0 && (
-          <div className="pk-line" data-testid="pos-points"><span>Điểm <span className="acc">({maxRedeem.toLocaleString("vi-VN")} = {vnd(maxRedeem * pointVal)} ₫)</span></span>
+          <div className="pk-line" data-testid="pos-points"><span>Điểm <span className="acc">({maxRedeem.toLocaleString(NUM_LOCALE)} = {vnd(maxRedeem * pointVal)} ₫)</span></span>
             <Switch label="Dùng điểm" isLabelHidden size="sm" value={redeemOn} onChange={(on) => setRedeem(on ? maxRedeem : 0)} /></div>
         )}
         {cust && loy.data && !loy.data.enabled && <div className="pk-hint">Chương trình tích điểm đang tắt.</div>}

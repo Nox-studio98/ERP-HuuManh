@@ -151,7 +151,7 @@ try {
   await shot(o.page, "pos-kv-b-1440-khach-le-han-muc.png");
   await cs.getByRole("button", { name: "Lưu", exact: true }).click();
   await toastOk(o.page, /Đã lưu hạn mức|gửi chủ duyệt/);
-  await o.page.getByText(/Hạn mức 2\.000\.000/).first().waitFor();
+  await o.page.getByText(/Hạn mức 2,000,000/).first().waitFor();
   assert(true, "chi tiết khách: hạn mức 2.000.000đ hiện trên thẻ Công nợ");
   const dA = await apiGet(o.ctx, "/retail-customers/" + custA.id);
   assert(dA.creditLimit === 2000000 && dA.paymentTermsDays === 10, "API: creditLimit 2.000.000, terms 10");
@@ -230,7 +230,7 @@ try {
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh2.getByTestId("pos-credit").waitFor();
   const total2 = digits(await sh2.getByTestId("pos-total").innerText());
-  assert(/2\.000\.000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
+  assert(/2,000,000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
   await sh2.getByTestId("pos-credit-all").click();
   await sh2.getByTestId("pos-credit-row").waitFor();
   assert(digits(await sh2.getByTestId("pos-credit-row").innerText()) === total2, `Ghi nợ = toàn bộ ${total2}`);
@@ -319,7 +319,7 @@ try {
   await o.page.getByText("Theo hình thức thanh toán").first().waitFor();
   await o.page.getByText(/gồm thu khác/).first().waitFor();
   const dailyText = await o.page.locator("#main").innerText();
-  assert(/Công nợ/.test(dailyText) && /gồm thu khác 27\.000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
+  assert(/Công nợ/.test(dailyText) && /gồm thu khác 27,000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
   const daily = await apiGet(o.ctx, "/reports/daily");
   const credRow = daily.byPayment.find((p) => p.method === "credit");
   assert(credRow.sold === total2 + (total3 - 40000), "byPayment: Công nợ = tổng phần ghi nợ");

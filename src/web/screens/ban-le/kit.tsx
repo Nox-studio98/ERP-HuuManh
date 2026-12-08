@@ -8,7 +8,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 
 /** true khi màn hình hẹp (điện thoại): hộp thoại dài chuyển sang toàn màn hình, chân dính. */
 export function useNarrow(max = 640) {
@@ -46,7 +46,7 @@ export function Dlg({ isOpen, setOpen, title, subtitle, width = 520, children, f
   );
 }
 
-const nf = new Intl.NumberFormat("vi-VN");
+const nf = new Intl.NumberFormat(NUM_LOCALE);
 /** Ô nhập tiền ₫ ghi nhận ngay khi gõ (khác NumberInput: chỉ chốt khi rời ô) — dùng cho quầy thu ngân. */
 export function MoneyField({ label, value, onChange, isLabelHidden, size, description, placeholder = "0 ₫", width, isDisabled, onEnter, status }: { label: string; value: number; onChange: (n: number) => void; isLabelHidden?: boolean; size?: "sm" | "md" | "lg"; description?: string; placeholder?: string; width?: number | string; isDisabled?: boolean; onEnter?: () => void; status?: { type: "error" | "warning" | "success"; message?: string }}) {
   return (

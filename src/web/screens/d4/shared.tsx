@@ -5,7 +5,7 @@ import { Button, Input, Sheet, useAsync, useDebounced } from "../../components/u
 import { toast } from "../../components/toast";
 import { SkeletonRows } from "../../components/skeleton";
 import { PICKER_DEBOUNCE_MS, forgetProducts, searchProducts, useProductsByIds, type ProductLite } from "../../components/pickers";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 import { copyToClipboard } from "../../lib/share-text";
 
 export type Prod = ProductLite;
@@ -26,9 +26,9 @@ export function useCatalog(productIds: number[] = []) {
   return { groups: a.data ?? [], byId, loading: a.loading, reload: () => { reloadCatalog(); a.reload(); } };
 }
 
-export const bpPct = (bp: number | null | undefined) => (bp == null ? "—" : `${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`);
+export const bpPct = (bp: number | null | undefined) => (bp == null ? "—" : `${(bp / 100).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 2 })}%`);
 /** chênh lệch cơ sở bp → "+12,5%" */
-export const diffText = (bp: number | null | undefined) => (bp == null ? "—" : `${bp > 0 ? "+" : ""}${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`);
+export const diffText = (bp: number | null | undefined) => (bp == null ? "—" : `${bp > 0 ? "+" : ""}${(bp / 100).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })}%`);
 
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
   const esc = (v: unknown) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

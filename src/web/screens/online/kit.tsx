@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { upload } from "../../api";
 import { Button } from "../../components/ui";
 import { toast } from "../../components/toast";
+import { NUM_LOCALE } from "../../format";
 
 export const STATUS_LABEL: Record<string, string> = {
   awaiting_payment: "Chờ thanh toán", new: "Chờ xác nhận", confirmed: "Đã xác nhận", preparing: "Đang chuẩn bị", shipping: "Đang giao",
@@ -97,7 +98,7 @@ export const Toggle = ({ label, checked, onChange }: { label: string; checked: b
 export const payText = (o: { source?: string | null; paymentMethod?: string | null; paymentStatus?: string; paidTotal?: number; total?: number }) => {
   if (o.source === "pos" && o.paymentStatus === "paid") return "Đã thanh toán";
   if (o.source === "pos" && (o.paidTotal ?? 0) > 0 && o.paymentStatus === "unpaid") {
-    const f = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " ₫";
+    const f = (n: number) => new Intl.NumberFormat(NUM_LOCALE).format(n) + " ₫";
     return `Trả trước ${f(o.paidTotal!)} · thu hộ ${f(Math.max(0, (o.total ?? 0) - o.paidTotal!))}`;
   }
   return `${PAY_METHOD[o.paymentMethod ?? ""] ?? o.paymentMethod} · ${PAY_STATUS[o.paymentStatus ?? ""] ?? o.paymentStatus}`;

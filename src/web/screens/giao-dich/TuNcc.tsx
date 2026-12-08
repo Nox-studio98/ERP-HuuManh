@@ -45,7 +45,7 @@ export default function TuNcc() {
                 { key: "s", header: "Nhà cung cấp", width: proportional(2, { minWidth: 140 }), renderCell: (r) => <Text maxLines={1}>{r.supplierName}</Text> },
                 { key: "q", header: "Giá báo / " + "đv chính", width: pixel(140), align: "end", renderCell: (r) => <Money n={r.price} bold /> },
                 { key: "l", header: "Giá nhập gần nhất", width: pixel(150), align: "end", renderCell: (r) => <Money n={r.lastCost} /> },
-                { key: "v", header: "So lần nhập", width: pixel(120), renderCell: (r) => r.vsLastPct == null ? <Text color="secondary">—</Text> : <Badge variant={r.vsLastPct > 0 ? "warning" : "success"} label={`${r.vsLastPct > 0 ? "+" : ""}${String(r.vsLastPct).replace(".", ",")}%`} /> },
+                { key: "v", header: "So lần nhập", width: pixel(120), renderCell: (r) => r.vsLastPct == null ? <Text color="secondary">—</Text> : <Badge variant={r.vsLastPct > 0 ? "warning" : "success"} label={`${r.vsLastPct > 0 ? "+" : ""}${r.vsLastPct}%`} /> },
               ]} />
             )}
           </VStack>

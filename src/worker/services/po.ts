@@ -14,6 +14,7 @@ import { enqueueJobStmt } from "./outbox";
 import { unitFactor } from "./http";
 import { allocateReceivedToShortages, fillShortagesFromStock, linkCoveredShortages, sweepDeadShortagesStmt } from "./shortages";
 import { settleDeficitStatements } from "./stock";
+import { NUM_LOCALE } from "../lib/num";
 
 import { IN_J, NOT_IN_J, jarr } from "../lib/sql-in";
 /**
@@ -484,7 +485,7 @@ export async function approvePo(db: D1Database, c: Ctx, poId: number, version?: 
       assertStmt(db, "po.request_approval", `SELECT status = 'draft' AND version = ? FROM purchase_orders WHERE id = ?`, [po.version, poId]),
       db
         .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('purchase_order.approve','purchase_order',?,?,?,?)`)
-        .bind(String(poId), JSON.stringify({ code: po.code, supplierName: po.supplier_name }), unpriced > 0 ? `PO còn ${unpriced} dòng chưa có giá, cần chủ duyệt` : `PO vượt ngưỡng ${threshold.toLocaleString("vi-VN")} đ`, user.id),
+        .bind(String(poId), JSON.stringify({ code: po.code, supplierName: po.supplier_name }), unpriced > 0 ? `PO còn ${unpriced} dòng chưa có giá, cần chủ duyệt` : `PO vượt ngưỡng ${threshold.toLocaleString(NUM_LOCALE)} đ`, user.id),
       db.prepare(`UPDATE purchase_orders SET status = 'pending_approval', approval_id = (SELECT MAX(id) FROM approvals WHERE type = 'purchase_order.approve' AND ref_id = ? AND status = 'pending'), version = version + 1 WHERE id = ? AND status = 'draft'`).bind(String(poId), poId),
       audit(db, a, { action: "po.request_approval", entityId: poId, before: { status: "draft" }, after: { status: "pending_approval", total: po.total, threshold, unpricedLines: unpriced } }),
     ]);

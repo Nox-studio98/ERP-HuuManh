@@ -4,6 +4,7 @@ import { HStack, VStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
+import { NUM_LOCALE } from "../../format";
 
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -38,7 +39,7 @@ function ReturnDetail({ r, reload }: { r: Row; reload: () => void }) {
     <VStack gap={3} padding={3}>
       <Table<Row> data={d.lines} idKey="id" density="compact" dividers="rows" columns={[
         { key: "n", header: "Hàng · lô", width: proportional(2, { minWidth: 140 }), renderCell: (l) => <Text>{l.productName} · {l.lotCode}</Text> },
-        { key: "q", header: "SL trả (kg)", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
+        { key: "q", header: "SL trả (kg)", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString(NUM_LOCALE)}</Text> },
         ...(d.total != null ? [{ key: "a", header: "Giá trị", width: pixel(120), align: "end" as const, renderCell: (l: Row) => <Money n={l.amount} /> }] : []),
         { key: "r", header: "Lý do", width: pixel(160), renderCell: (l) => <Text size="sm">{l.reason ?? "—"}</Text> },
       ]} />
@@ -178,7 +179,7 @@ function ReturnForm({ receiptId, onClose }: { receiptId?: number; onClose: (chan
         {lots.length ? (
           <Table<Row> data={lots} idKey="lotId" density="compact" dividers="rows" verticalAlign="middle" columns={[
             { key: "n", header: "Hàng · lô", width: proportional(2, { minWidth: 140 }), renderCell: (l) => <Text>{l.name} · {l.lot}</Text> },
-            { key: "m", header: "Tối đa (kg)", width: pixel(100), align: "end", renderCell: (l) => <Text hasTabularNumbers>{l.max.toLocaleString("vi-VN")}</Text> },
+            { key: "m", header: "Tối đa (kg)", width: pixel(100), align: "end", renderCell: (l) => <Text hasTabularNumbers>{l.max.toLocaleString(NUM_LOCALE)}</Text> },
             { key: "q", header: "SL trả (kg)", width: pixel(130), align: "end", renderCell: (l) => <NumberInput label="Số lượng trả" isLabelHidden size="sm" min={0} max={l.max} step={0.5} value={qty[l.lotId] ?? 0} onChange={(v) => setQty((x) => ({ ...x, [l.lotId]: v }))} /> },
           ]} />
         ) : <Note>{kind === "receipt" ? "Chọn nhà cung cấp rồi phiếu nhập để thấy các lô." : "Chọn nhà cung cấp để thấy các lô còn tồn."}</Note>}

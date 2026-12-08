@@ -7,13 +7,14 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { useNarrow } from "./kit";
+import { NUM_LOCALE } from "../../format";
 
 /** Điện thoại: bề rộng ≤ 768px. Cùng một ngưỡng cho mọi màn điện thoại của nhóm Bán lẻ. */
 export const MOBILE_MAX = 768;
 export const useMobile = () => useNarrow(MOBILE_MAX);
 
 /** Nhãn "kg", "1,25" dạng Việt: bỏ số 0 thừa. */
-export const numVi = (n: number) => n.toLocaleString("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+export const numVi = (n: number) => n.toLocaleString(NUM_LOCALE, { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 
 /**
  * Màn điện thoại: tiêu đề (quay lại, tên màn, nút phải, phần phụ) dính trên, nội dung, chân dính đáy.

@@ -3,7 +3,7 @@ import { ExportButton, FilterBar, KpiRow, PageHeader, SearchInput, usePagedList 
 import { ApiError, get, items, post, put } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Field, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync, when } from "../../components/ui";
 import { toast } from "../../components/toast";
-import { CHANNELS, fmtDate, money } from "../../format";
+import { CHANNELS, fmtDate, money, NUM_LOCALE } from "../../format";
 import { useCan } from "../../store";
 import { reasonText } from "./voucher-text";
 import { BtnRow, Group, ProductPicker, Tile, bpPct, copyText, downloadCsv, useCatalog, type Prod } from "./shared";
@@ -212,7 +212,7 @@ function VoucherList({ pid, code }: { pid: string; code: string }) {
     } catch {} finally { setExporting(false); }
   };
   return (
-    <Card title={`Danh sách voucher (${total.toLocaleString("vi-VN")})`} actions={total > 0 && <Button size="sm" variant="ghost" loading={exporting} onClick={exportAll}>Xuất CSV</Button>}>
+    <Card title={`Danh sách voucher (${total.toLocaleString(NUM_LOCALE)})`} actions={total > 0 && <Button size="sm" variant="ghost" loading={exporting} onClick={exportAll}>Xuất CSV</Button>}>
       {vs.loading ? <SkeletonRows rows={4} height={40} /> : vs.rows.length === 0 ? <div className="muted">Chưa có voucher.</div> : (
         <div>{vs.rows.map((v) => (
           <div className="li" key={v.id}>
@@ -220,7 +220,7 @@ function VoucherList({ pid, code }: { pid: string; code: string }) {
             {v.maxUses != null && v.usedCount >= v.maxUses ? <Badge tone="warn">Hết lượt</Badge> : v.active ? <Badge tone="ok">Dùng được</Badge> : <Badge tone="danger">Khoá</Badge>}
             <Button size="sm" variant="ghost" aria-label={`Sao chép ${v.code}`} onClick={() => copyText(v.code)}>Chép</Button>
           </div>))}
-          {vs.hasMore ? <div className="row" style={{ justifyContent: "center", marginTop: 8 }}><Button size="sm" variant="soft" loading={vs.loadingMore} onClick={() => void vs.loadMore()}>Tải thêm ({vs.rows.length.toLocaleString("vi-VN")}/{total.toLocaleString("vi-VN")})</Button></div> : null}
+          {vs.hasMore ? <div className="row" style={{ justifyContent: "center", marginTop: 8 }}><Button size="sm" variant="soft" loading={vs.loadingMore} onClick={() => void vs.loadMore()}>Tải thêm ({vs.rows.length.toLocaleString(NUM_LOCALE)}/{total.toLocaleString(NUM_LOCALE)})</Button></div> : null}
         </div>
       )}
     </Card>
@@ -344,7 +344,7 @@ function Loyalty({ canAdjust }: { canAdjust: boolean }) {
       </Card>
       {cu && info && (
         <>
-          <div className="tiles"><Tile label={cu.name} value={`${info.points.toLocaleString("vi-VN")} điểm`} sub={info.enabled ? `1 điểm = ${money(info.pointValueVnd)}` : "Chương trình tích điểm đang tắt"} tone="ok" /></div>
+          <div className="tiles"><Tile label={cu.name} value={`${info.points.toLocaleString(NUM_LOCALE)} điểm`} sub={info.enabled ? `1 điểm = ${money(info.pointValueVnd)}` : "Chương trình tích điểm đang tắt"} tone="ok" /></div>
           {!info.enabled && <Banner>Tích điểm chưa bật (cài đặt <code>loyalty.enabled</code>). Điểm hiện có vẫn xem/điều chỉnh được.</Banner>}
           {canAdjust && (
             <Card title="Điều chỉnh điểm">

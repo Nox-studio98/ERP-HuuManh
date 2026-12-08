@@ -18,6 +18,7 @@ import { IN_J, jarr } from "../lib/sql-in";
 import { listAppliesAt } from "../lib/price-schedule";
 import { resolvePricesFor, suggestFromCostMany } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
+import { NUM_LOCALE } from "../lib/num";
 
 /** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước hạn mức, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
 export const b2bExtraRoutes = new Hono<AppBindings>();
@@ -292,7 +293,7 @@ export const orderSearchSql = (q: string, withPhone: boolean) => ({
 
 // ---------------------------------------------------------------- mẫu tin Zalo (N14)
 
-const vnd = (n: number) => `${Math.round(n).toLocaleString("vi-VN")}đ`;
+const vnd = (n: number) => `${Math.round(n).toLocaleString(NUM_LOCALE)}đ`;
 const dmy = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
 
 async function templateText(db: D1Database, key: string, fallback: string) {

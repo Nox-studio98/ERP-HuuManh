@@ -21,6 +21,7 @@ import { createPayment, openDocs, planOldestFirst, type AllocInput, type OpenDoc
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 import { sysAuditStmt } from "./sysaudit";
 import { holdInStmts, holdOutStmts, NO_LEDGER_REASONS, ignoreCategory, incomeStmt } from "./sepay-ledger";
+import { NUM_LOCALE } from "../lib/num";
 
 type Ctx = Context<AppBindings>;
 
@@ -496,7 +497,7 @@ export async function assignEvent(c: Ctx, eventId: number, target: { kind: "web"
   if (!inv || !inv.customer_id) throw new AppError(422, "unknown_code", MANUAL_MSG.unknown_code);
   if (inv.status !== "open" || inv.kind === "adjustment") throw new AppError(422, "invoice_closed", MANUAL_MSG.invoice_closed);
   if (inv.os <= 0) throw new AppError(422, "already_paid", MANUAL_MSG.already_paid);
-  if (target.kind === "pos" && ev.amount > inv.os) throw new AppError(422, "amount_exceeds_debt", `Số tiền ${ev.amount.toLocaleString("vi-VN")}đ lớn hơn số còn nợ ${inv.os.toLocaleString("vi-VN")}đ của hoá đơn này`, { debt: inv.os });
+  if (target.kind === "pos" && ev.amount > inv.os) throw new AppError(422, "amount_exceeds_debt", `Số tiền ${ev.amount.toLocaleString(NUM_LOCALE)}đ lớn hơn số còn nợ ${inv.os.toLocaleString(NUM_LOCALE)}đ của hoá đơn này`, { debt: inv.os });
   const rel = await holdOutStmts(db, ev, { userId: user.id, note: `Gán giao dịch SePay #${ev.id} vào hoá đơn ${inv.code}`, state: { i: ev.hold_in_voucher_id, o: ev.hold_out_voucher_id } });
   await payInvoice(
     c, ev, inv, ev.amount,

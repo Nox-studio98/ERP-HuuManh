@@ -6,7 +6,7 @@ import { vnDate } from "../lib/time";
 
 const qtyText = (milli: number) => {
   const v = milli / 1000;
-  return (Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")).replace(".", ",");
+  return (Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, "").replace(/\.$/, ""));
 };
 
 /**

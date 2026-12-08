@@ -378,7 +378,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
   };
   /** ĐVT hiển thị: khi quy đổi (lạng → kg) thì giữ ĐVT khách ghi vì số trong ô là theo đơn vị đó. */
   const unitText = (r: SheetRow) => { const p = prod[r.line]; return !p?.unit ? r.unit ?? "" : p.mult !== 1 ? r.unit ?? "" : unitLabel(p.unit); };
-  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <VStack gap={0}><Text>{unitText(r) || "—"}</Text>{p.unit && p.mult !== 1 && <Text type="supporting" size="xsm">→ {unitLabel(p.unit)} (×{String(p.mult).replace(".", ",")})</Text>}</VStack> : <Text>{r.unit ?? "—"}</Text>; };
+  const unitCell = (r: SheetRow) => { const p = prod[r.line]; return p ? <VStack gap={0}><Text>{unitText(r) || "—"}</Text>{p.unit && p.mult !== 1 && <Text type="supporting" size="xsm">→ {unitLabel(p.unit)} (×{p.mult})</Text>}</VStack> : <Text>{r.unit ?? "—"}</Text>; };
   const colMoney = (o?: { amount: number; priced: boolean }) => (o ? (o.priced ? money(o.amount) : `≥ ${money(o.amount)}`) : "—");
   const imgStat = (() => {
     const st = { ok: 0, review: 0 };

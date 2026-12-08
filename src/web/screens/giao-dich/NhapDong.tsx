@@ -19,7 +19,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { Download, FileSpreadsheet, ClipboardPaste, Camera, Trash2 } from "lucide-react";
 import { ApiError, api, get, post } from "../../api";
-import { downloadHref } from "../../format";
+import { downloadHref, NUM_LOCALE } from "../../format";
 import { FormDialog, Note, Pick, useCompact, vnd } from "./kit";
 import { ProductPicker } from "../../components/pickers";
 
@@ -244,7 +244,7 @@ export default function NhapDongDialog({ supplierId, onAdd, onClose }: { supplie
     { key: "cost", header: "Đơn giá nhập", width: pixel(118), renderCell: costIn },
     { key: "disc", header: "Chiết khấu", width: pixel(104), renderCell: discIn },
     { key: "hsd", header: "HSD", width: pixel(190), renderCell: hsdIn },
-    { key: "tt", header: "Thành tiền", width: pixel(104), align: "end" as const, renderCell: (r: Ed) => <Text hasTabularNumbers weight="semibold">{lineTotal(r).toLocaleString("vi-VN")}</Text> },
+    { key: "tt", header: "Thành tiền", width: pixel(104), align: "end" as const, renderCell: (r: Ed) => <Text hasTabularNumbers weight="semibold">{lineTotal(r).toLocaleString(NUM_LOCALE)}</Text> },
     { key: "x", header: "", width: pixel(48), renderCell: rm },
   ];
 

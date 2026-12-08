@@ -24,6 +24,7 @@ import {
 } from "../services/receipt-import";
 import { invoiceToRaw, parseInvoiceJson, receiptPrompt } from "../services/receipt-image";
 import { csvCell, readUpload } from "./imports";
+import { NUM_LOCALE } from "../lib/num";
 
 export const receiptImportRoutes = new Hono<AppBindings>();
 
@@ -126,7 +127,7 @@ receiptImportRoutes.post(`${BASE}/image`, requirePerm("inventory.write"), async 
     const res = await analyzeReceiptRows(db, raws, ctxOf(c, b.supplierId));
     const total = checkTotal(rawTotals(raws), read.read.total);
     const warnings = [...res.warnings];
-    if (total.mismatch) warnings.push(`Tổng các dòng đọc được (${total.computed.toLocaleString("vi-VN")} ₫) lệch tổng in trên ảnh (${total.declared!.toLocaleString("vi-VN")} ₫) ${total.diff > 0 ? "+" : "−"}${Math.abs(total.diff).toLocaleString("vi-VN")} ₫ — kiểm lại số lượng/đơn giá từng dòng`);
+    if (total.mismatch) warnings.push(`Tổng các dòng đọc được (${total.computed.toLocaleString(NUM_LOCALE)} ₫) lệch tổng in trên ảnh (${total.declared!.toLocaleString(NUM_LOCALE)} ₫) ${total.diff > 0 ? "+" : "−"}${Math.abs(total.diff).toLocaleString(NUM_LOCALE)} ₫ — kiểm lại số lượng/đơn giá từng dòng`);
     const ms = Date.now() - t0;
     await db.batch([
       db.prepare(`UPDATE bulk_image_reads SET status = 'done', cells = ?, duration_ms = ? WHERE id = ?`).bind(res.lines.length, ms, readId),

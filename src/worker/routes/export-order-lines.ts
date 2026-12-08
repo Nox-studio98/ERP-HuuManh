@@ -6,6 +6,7 @@ import { audit } from "../lib/audit";
 import { vnDate } from "../lib/time";
 import { buildXlsx, XLSX_MIME, type XlsxColumn } from "../services/xlsx";
 import { buildOrderFilter } from "../services/order-filter";
+import { NUM_LOCALE } from "../lib/num";
 
 /** Xuất Excel chi tiết từng dòng hàng của danh sách đơn đang lọc (POS-KV đợt B, mục 5). */
 export const exportOrderLinesRoutes = new Hono<AppBindings>();
@@ -48,7 +49,7 @@ exportOrderLinesRoutes.get("/exports/order-lines.xlsx", requirePerm("orders.view
     .bind(...params, ORDER_LINES_MAX_ROWS + 1)
     .all<any>();
   if (results.length > ORDER_LINES_MAX_ROWS)
-    throw new AppError(422, "export_too_large", `Kết quả vượt ${ORDER_LINES_MAX_ROWS.toLocaleString("vi-VN")} dòng hàng. Hãy thu hẹp bộ lọc (khoảng ngày, kênh, người bán...) rồi xuất lại.`, { max: ORDER_LINES_MAX_ROWS });
+    throw new AppError(422, "export_too_large", `Kết quả vượt ${ORDER_LINES_MAX_ROWS.toLocaleString(NUM_LOCALE)} dòng hàng. Hãy thu hẹp bộ lọc (khoảng ngày, kênh, người bán...) rồi xuất lại.`, { max: ORDER_LINES_MAX_ROWS });
 
   const columns: XlsxColumn[] = [
     { header: "Mã đơn" }, { header: "Ngày giờ", type: "datetime" }, { header: "Kênh" }, { header: "Nguồn đơn" }, { header: "Loại" }, { header: "Trạng thái" },

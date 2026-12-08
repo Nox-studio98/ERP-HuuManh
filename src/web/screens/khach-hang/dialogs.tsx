@@ -29,7 +29,7 @@ import { QrImage } from "../../components/QrImage";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useAuth, useCan } from "../../store";
-import { uuid } from "../../format";
+import { uuid, NUM_LOCALE } from "../../format";
 import { Modal, errCode, errText, useCompact, vnd, ymd, useLoad } from "./kit";
 import { getGroups, getUsers, filterQuery, type Filters } from "./data";
 import { SkeletonRows } from "../../components/skeleton";
@@ -535,7 +535,7 @@ export function DieuChinhDiemDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg
     try { await post(`/customers/${c.id}/loyalty/adjust`, { points: v, note: why.trim() }); toast("Đã ghi bút toán điểm", "ok"); onDone(); onOpenChange(false); } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={460} title="Điều chỉnh điểm" subtitle={`${c.name} · ${c.code} · hiện có ${c.points.toLocaleString("vi-VN")} điểm`}
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={460} title="Điều chỉnh điểm" subtitle={`${c.name} · ${c.code} · hiện có ${c.points.toLocaleString(NUM_LOCALE)} điểm`}
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Ghi bút toán" variant="primary" isLoading={busy} isDisabled={!v || why.trim().length < 3} onClick={save} /></>}>
       <NumberInput label="Số điểm (âm là trừ)" value={v} onChange={setV} isIntegerOnly />
       <TextArea label="Lý do" isRequired rows={2} value={why} onChange={setWhy} />
@@ -595,7 +595,7 @@ export function XuatDialog({ isOpen, onOpenChange, filters, sort, total, selecte
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={560} title="Xuất danh sách khách" subtitle="Xuất toàn bộ kết quả lọc từ máy chủ, không chỉ các dòng đã tải"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Xuất file" variant="primary" isLoading={busy} icon={<Icon icon={Download} />} onClick={run} /></>}>
       <RadioList label="Phạm vi" value={scope} onChange={setScope}>
-        <RadioListItem value="filter" label="Theo bộ lọc hiện tại" description={`${total.toLocaleString("vi-VN")} khách`} />
+        <RadioListItem value="filter" label="Theo bộ lọc hiện tại" description={`${total.toLocaleString(NUM_LOCALE)} khách`} />
         <RadioListItem value="sel" label="Các dòng đã chọn" description={`${selected.length} khách`} isDisabled={!selected.length} />
         <RadioListItem value="all" label="Toàn bộ khách, kể cả ngừng hoạt động" />
       </RadioList>
@@ -630,7 +630,7 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
   const s = pv?.summary;
   const errors = (pv?.rows ?? []).filter((r: any) => r.errors.length);
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Nhập khách từ file Excel" subtitle="Tối đa 1.000 dòng mỗi lần; dùng lúc go-live để nhập khách và điểm đầu kỳ"
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Nhập khách từ file Excel" subtitle="Tối đa 1,000 dòng mỗi lần; dùng lúc go-live để nhập khách và điểm đầu kỳ"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label={s ? `Nhập ${s.create + (mode === "update" ? s.exists : 0)} dòng hợp lệ` : "Nhập"} variant="primary" isLoading={busy} isDisabled={!s || s.create + (mode === "update" ? s.exists : 0) === 0} onClick={commit} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh, hạn mức" }]} />
@@ -651,7 +651,7 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
           ]} columns={[{ key: "label", header: "Nhóm dòng" }, { key: "n", header: "Số dòng", align: "end", renderCell: (r: any) => <Badge label={String(r.n)} variant={r.v} /> }]} />
           {errors.length ? <Table density="compact" idKey="line" data={errors.slice(0, 8)} columns={[{ key: "line", header: "Dòng" }, { key: "label", header: "Khách" }, { key: "errors", header: "Lỗi", renderCell: (r: any) => <Text type="supporting">{r.errors.join("; ")}</Text> }]} /> : null}
         </VStack>
-      ) : <Text type="supporting">Chưa chọn file. Quá 1.000 dòng hoặc sai định dạng sẽ báo lỗi ở đây.</Text>}
+      ) : <Text type="supporting">Chưa chọn file. Quá 1,000 dòng hoặc sai định dạng sẽ báo lỗi ở đây.</Text>}
     </Modal>
   );
 }

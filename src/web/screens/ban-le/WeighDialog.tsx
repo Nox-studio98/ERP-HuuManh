@@ -10,12 +10,12 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Delete } from "lucide-react";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 import { Dlg } from "./kit";
 import { allowNegativeNow } from "../../store";
 
 export type TareType = { id: number; name: string; tareMilli: number };
-const kgText = (n: number) => n.toLocaleString("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+const kgText = (n: number) => n.toLocaleString(NUM_LOCALE, { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 
 export function WeighDialog({ name, unitPrice, stock, initial, tareId, tares, isOpen, setOpen, onApply }: {
   name: string; unitPrice: number; stock?: number; initial: number; tareId?: number; tares: TareType[] | null; isOpen: boolean; setOpen: (v: boolean) => void; onApply: (grossKg: number, tareId?: number) => void;

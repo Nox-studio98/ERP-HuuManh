@@ -4,6 +4,7 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
+import { NUM_LOCALE } from "../../format";
 
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -43,7 +44,7 @@ function InvoiceDetail({ r, reload }: { r: Row; reload: () => void }) {
         { key: "k", header: "Hàng trong kho", width: proportional(1, { minWidth: 180 }), renderCell: (l) => d.status !== "new" || !handle ? <Text weight="semibold">{l.productName ?? "—"}</Text> :
           <ProductPicker label="Khớp hàng" isLabelHidden size="sm" placeholder="Tìm hàng để khớp" hasClear={false} showPrice={false} value={l.productId ?? null} onChange={(p) => void setProduct(l.id, p ? String(p.id) : null)} /> },
         { key: "p", header: "Điểm", width: pixel(76), align: "end", renderCell: (l) => l.matchScore == null ? <Text color="secondary">—</Text> : <Badge variant={l.matchScore > 80 ? "success" : "warning"} label={`${l.matchScore}%`} /> },
-        { key: "q", header: "SL", width: pixel(80), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
+        { key: "q", header: "SL", width: pixel(80), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString(NUM_LOCALE)}</Text> },
         { key: "t", header: "Thành tiền", width: pixel(120), align: "end", renderCell: (l) => <Money n={l.amount} /> },
       ]} />
       <HStack gap={2} wrap="wrap">

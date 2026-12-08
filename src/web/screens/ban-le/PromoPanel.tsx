@@ -7,13 +7,13 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Text } from "@astryxdesign/core/Text";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 import { Dlg } from "./kit";
 
 export type PromoHint = { promotionId: number; name: string; benefit: string; kind: "amount" | "product" | "combo"; missingAmount?: number; targets?: string[]; missing?: { name: string; qtyMilli: number }[] };
 export type PromoEligible = { promotionId: number; name: string; amount: number; stackable: boolean; applied: boolean };
 
-const qty = (milli: number) => (milli / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+const qty = (milli: number) => (milli / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 });
 
 export function hintText(h: PromoHint): string {
   const tail = `để được ${h.name} (${h.benefit})`;

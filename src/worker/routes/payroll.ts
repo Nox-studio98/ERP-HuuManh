@@ -16,6 +16,7 @@ import { renderPayrollPdf, renderPayslipPdf } from "../services/report-pdf";
 import { periodValue, pick, type HistRow } from "../services/salary-history";
 import { loadCommissionInputs } from "../services/commission";
 import { calculatePayslip, loadPayrollSettings, type PayslipInput, type TimesheetDayInput } from "../services/payroll-calc";
+import { NUM_LOCALE } from "../lib/num";
 
 /** Lương (M9): tính, duyệt, chi, phiếu lương, tạm ứng, báo cáo chi phí. Công thức ở services/payroll-calc.ts. */
 export const payrollRoutes = new Hono<AppBindings>();
@@ -198,7 +199,7 @@ async function calculatePeriod(c: Ctx, period: string) {
         ...entries.filter((x) => x.employee_id === e.id).map((x) => ({ kind: x.kind, amount: x.amount, taxable: !!x.taxable, reason: x.reason, sourcePeriod: x.source_period })),
         ...incidents.filter((i) => i.employee_id === e.id && i.amount > 0).map((i) => ({
           kind: i.kind as "bonus" | "penalty", amount: i.amount as number, taxable: true,
-          reason: `${i.type_name} × ${i.times} = ${(i.amount as number).toLocaleString("en-US").replaceAll(",", ".")} (${i.work_date.slice(8, 10)}/${i.work_date.slice(5, 7)})`,
+          reason: `${i.type_name} × ${i.times} = ${(i.amount as number).toLocaleString("en-US")} (${i.work_date.slice(8, 10)}/${i.work_date.slice(5, 7)})`,
         })),
       ],
       advances: advs.filter((a) => a.employee_id === e.id).map((a) => ({ amount: a.amount, date: a.advance_date })),
@@ -608,7 +609,7 @@ payrollRoutes.post("/payroll/advances", requirePerm("payroll.write"), async (c) 
     if (used + b.amount > cap) {
       throw new AppError(
         422, "advance_limit_exceeded",
-        `Tạm ứng vượt giới hạn: tối đa ${cap.toLocaleString("vi-VN")} đ/kỳ ${deduct} (${maxBp / 100}% lương tháng), đã ứng ${used.toLocaleString("vi-VN")} đ, còn được ứng ${Math.max(0, cap - used).toLocaleString("vi-VN")} đ`,
+        `Tạm ứng vượt giới hạn: tối đa ${cap.toLocaleString(NUM_LOCALE)} đ/kỳ ${deduct} (${maxBp / 100}% lương tháng), đã ứng ${used.toLocaleString(NUM_LOCALE)} đ, còn được ứng ${Math.max(0, cap - used).toLocaleString(NUM_LOCALE)} đ`,
         { cap, used, requested: b.amount, remaining: Math.max(0, cap - used), deductPeriod: deduct },
       );
     }

@@ -16,7 +16,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { QtyStepper } from "../../components/ui";
-import { money, unitLabel } from "../../format";
+import { money, unitLabel, NUM_LOCALE } from "../../format";
 import { MoneyField } from "./kit";
 import { numVi } from "./mobile-kit";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
@@ -50,8 +50,8 @@ export type MobileCartProps = {
   /** dải gợi ý "Khách sỉ — tạo đơn sỉ" dưới ô khách (PosSi.tsx), null = không hiện */ custHint?: ReactNode;
 };
 
-/** Số tiền trong thẻ giỏ và chân: dạng "653.800" như bản thiết kế (không kèm ₫). */
-const vnd = (n: number) => (Math.round(n) || 0).toLocaleString("vi-VN");
+/** Số tiền trong thẻ giỏ và chân: dạng "653,800" như bản thiết kế (không kèm ₫). */
+const vnd = (n: number) => (Math.round(n) || 0).toLocaleString(NUM_LOCALE);
 
 const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 const IcUser = () => <Svg><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;

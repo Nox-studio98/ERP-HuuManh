@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import qrcode from "qrcode-generator";
 import { ApiError, get, items } from "../../api";
 import { Button, Select, Sheet } from "../../components/ui";
-import { todayVN } from "../../format";
+import { todayVN, NUM_LOCALE } from "../../format";
 
 /* ---------- ngày / kỳ (chuỗi YYYY-MM-DD, giờ VN) ---------- */
 export const addDaysS = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
@@ -28,7 +28,7 @@ export const vnIso = (date: string, hhmm: string) => `${date}T${hhmm}:00+07:00`;
 
 /** phút → "7g30" */
 export const hm = (m: number | null | undefined) => { if (!m) return "0"; const h = Math.floor(Math.abs(m) / 60), r = Math.abs(m) % 60; return `${m < 0 ? "-" : ""}${h}g${r ? String(r).padStart(2, "0") : ""}`; };
-export const days10 = (x: number | null | undefined) => ((x ?? 0) / 10).toLocaleString("vi-VN");
+export const days10 = (x: number | null | undefined) => ((x ?? 0) / 10).toLocaleString(NUM_LOCALE);
 
 /* ---------- nhãn ---------- */
 export const PAY_TYPE: Record<string, string> = { monthly: "Theo tháng", hourly: "Theo giờ", shift: "Theo ca" };
@@ -97,6 +97,6 @@ export function QrSvg({ value, size = 260, label }: { value: string; size?: numb
   );
 }
 
-export const moneyFmt = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat("vi-VN").format(Math.round(n)));
+export const moneyFmt = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat(NUM_LOCALE).format(Math.round(n)));
 
 export const cellStyle = { minWidth: 0 } as const;

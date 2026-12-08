@@ -3,7 +3,7 @@ import { ApiError, api, get, items, post } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { FilterBar, KpiRow, PageHeader } from "../../components/list";
 import { toast } from "../../components/toast";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 import { useCan } from "../../store";
 import { useCatalog } from "../d4/shared";
 import { ProductPicker } from "../../components/pickers";
@@ -11,7 +11,7 @@ import { MonthSelect, periodLabel, thisPeriod } from "./kit";
 import { SkeletonPage } from "../../components/skeleton";
 
 const SCOPE: Record<string, string> = { all: "Mọi mặt hàng", group: "Nhóm hàng", product: "Mặt hàng" };
-const pctText = (bp: number) => `${(bp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
+const pctText = (bp: number) => `${(bp / 100).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 2 })}%`;
 const effText = (r: any) => (r.effectiveFrom || r.effectiveTo ? `${r.effectiveFrom ?? "…"} → ${r.effectiveTo ?? "…"}` : "Không giới hạn");
 
 export default function Commission() {

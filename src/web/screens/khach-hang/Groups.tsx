@@ -29,7 +29,7 @@ import { del, get, post, put } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { fmtDateTime } from "../../format";
+import { fmtDateTime, NUM_LOCALE } from "../../format";
 import { Modal, PageTitle, ErrorBanner, LoadingRows, useCompact, useLoad, vnd } from "./kit";
 import { getGroups, type Group, type Rule } from "./data";
 
@@ -126,7 +126,7 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
           );
         })}
         {d.conds.some((c) => c.field === "spend" || c.field === "orders_count") ? <NumberInput label="Khung thời gian (ngày)" size="sm" isOptional hasClear value={d.windowDays ? Number(d.windowDays) : null} onChange={(v) => set({ windowDays: v ? String(v) : "" })} min={1} max={3650} description="Chỉ tính đơn trong khoảng này (Tổng bán, Số lần mua). Trống = từ trước đến nay." /> : null}
-        {complete ? <Banner status="info" title={count.n === null ? (count.err ? "Không đếm được số khách" : "Đang đếm số khách…") : `Có ${count.n.toLocaleString("vi-VN")} khách đủ điều kiện`} description={count.err} collapsible={false} /> : null}
+        {complete ? <Banner status="info" title={count.n === null ? (count.err ? "Không đếm được số khách" : "Đang đếm số khách…") : `Có ${count.n.toLocaleString(NUM_LOCALE)} khách đủ điều kiện`} description={count.err} collapsible={false} /> : null}
       </VStack>
       {conflict ? <Banner status="error" title={conflict} collapsible={false} /> : null}
       <TextArea label="Ghi chú" isOptional rows={2} value={d.note} onChange={(v) => set({ note: v })} />
@@ -150,7 +150,7 @@ export function NhomList() {
     { key: "earn", header: "Điểm", width: pixel(140), renderCell: (g: Group) => <Badge label={EARN(g)} variant={g.loyaltyEarn === false ? "neutral" : "teal"} /> },
     { key: "rule", header: "Điều kiện", width: proportional(3, { minWidth: 260 }), renderCell: (g: Group) => <Text>{ruleText(g.rule)}</Text> },
     { key: "updated", header: "Chạy gần nhất", width: pixel(150), renderCell: (g: Group) => <Text type="supporting">{g.lastAutoRunAt ? fmtDateTime(g.lastAutoRunAt) : "—"}</Text> },
-    { key: "members", header: "Số khách", align: "end", width: pixel(90), renderCell: (g: Group) => <Text hasTabularNumbers>{(g.memberCount ?? 0).toLocaleString("vi-VN")}</Text> },
+    { key: "members", header: "Số khách", align: "end", width: pixel(90), renderCell: (g: Group) => <Text hasTabularNumbers>{(g.memberCount ?? 0).toLocaleString(NUM_LOCALE)}</Text> },
     { key: "price", header: "Giá / giảm giá", width: pixel(150), renderCell: (g: Group) => <Text>{g.discountBp ? `Giảm ${g.discountBp / 100}%` : g.priceListCount ? `${g.priceListCount} bảng giá` : "Giá chung"}</Text> },
     { key: "del", header: "", width: pixel(56), align: "end", renderCell: (g: Group) => can("b2b.approve") ? <IconButton label={`Xoá nhóm ${g.name}`} tooltip={(g.memberCount ?? 0) > 0 || g.priceListCount ? "Không xoá được nhóm còn khách hoặc bảng giá" : "Xoá nhóm"} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" isDisabled={(g.memberCount ?? 0) > 0 || (g.priceListCount ?? 0) > 0} onClick={() => remove(g)} /> : null },
   ];
@@ -172,7 +172,7 @@ export function NhomList() {
       {list.err ? <ErrorBanner err={list.err} onRetry={list.reload} /> : list.loading && !list.data ? <LoadingRows rows={4} /> : (list.data ?? []).every((g) => g.updateMode === "manual") ? <Banner status="info" title="Chưa có nhóm tự động" description="Bắt đầu từ một gợi ý ở trên: hệ thống đếm số khách trước khi tạo." collapsible={false} /> : null}
       {!list.loading && rows.length === 0 ? <EmptyState icon={<Icon icon={Users} size="lg" />} title="Không tìm thấy nhóm" actions={<Button label="Xoá tìm kiếm" onClick={() => setQ("")} />} /> : compact ? (
         <List hasDividers edge="bleed">
-          {rows.map((g) => <Item key={g.id} label={g.name} description={`${EARN(g)} · ${(g.memberCount ?? 0).toLocaleString("vi-VN")} khách${g.discountBp ? ` · giảm ${g.discountBp / 100}%` : ""}`} endContent={g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : undefined} onClick={() => navigate(`/customer-groups/${g.id}`)} />)}
+          {rows.map((g) => <Item key={g.id} label={g.name} description={`${EARN(g)} · ${(g.memberCount ?? 0).toLocaleString(NUM_LOCALE)} khách${g.discountBp ? ` · giảm ${g.discountBp / 100}%` : ""}`} endContent={g.updateMode !== "manual" ? <Badge label="Tự động" variant="info" /> : undefined} onClick={() => navigate(`/customer-groups/${g.id}`)} />)}
         </List>
       ) : rows.length ? <Table<Group> data={rows} columns={cols} idKey="id" density="compact" hasHover /> : null}
       {compact ? <Text type="supporting">Tạo và sửa nhóm làm trên máy tính.</Text> : null}
@@ -236,10 +236,10 @@ export function NhomDetail({ id }: { id: number }) {
           {grp.note ? <MetadataListItem label="Ghi chú">{grp.note}</MetadataListItem> : null}
         </MetadataList>
         <MetadataList columns={2} label={{ position: "top" }}>
-          <MetadataListItem label="Thành viên">{(grp.memberCount ?? 0).toLocaleString("vi-VN")}</MetadataListItem>
-          <MetadataListItem label="Đủ điều kiện">{(grp.eligibleCount ?? 0).toLocaleString("vi-VN")}</MetadataListItem>
-          <MetadataListItem label="Ghim tay">{(grp.lockedCount ?? 0).toLocaleString("vi-VN")}</MetadataListItem>
-          <MetadataListItem label="Đã loại khỏi điều kiện">{(grp.excludedCount ?? 0).toLocaleString("vi-VN")}</MetadataListItem>
+          <MetadataListItem label="Thành viên">{(grp.memberCount ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>
+          <MetadataListItem label="Đủ điều kiện">{(grp.eligibleCount ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>
+          <MetadataListItem label="Ghim tay">{(grp.lockedCount ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>
+          <MetadataListItem label="Đã loại khỏi điều kiện">{(grp.excludedCount ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>
         </MetadataList>
       </Grid>
       {(grp.priceLists ?? []).length ? <HStack gap={2} wrap="wrap" vAlign="center"><Text type="supporting">Bảng giá của nhóm:</Text>{grp.priceLists!.map((p) => <Badge key={p.id} label={p.name} variant={p.active ? "neutral" : "warning"} />)}<Button label="Mở màn Giá" size="sm" variant="ghost" onClick={() => navigate("/prices")} /></HStack> : null}

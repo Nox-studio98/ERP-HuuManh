@@ -55,7 +55,7 @@ function GroupBars({ labels, series, height = 200 }: { labels: string[]; series:
   const Y = (v: number) => p.t + ((max - v) / (max - min)) * (height - p.t - p.b);
   const gw = (W - p.l - p.r) / Math.max(1, labels.length);
   const bw = Math.min(wide ? 44 : 40, (gw * 0.8) / series.length);
-  const fmt = (n: number) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + "tr" : Math.round(n / 1000) + "k");
+  const fmt = (n: number) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "tr" : Math.round(n / 1000) + "k");
   return (
     <div className="stack" style={{ gap: 6 }}>
       <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`Biểu đồ cột theo ${labels.join(", ")}`}>

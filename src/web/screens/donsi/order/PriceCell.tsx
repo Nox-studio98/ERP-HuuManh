@@ -7,10 +7,10 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
-import { unitLabel } from "../../../format";
+import { unitLabel, NUM_LOCALE } from "../../../format";
 import { gridPrice, type GridLine } from "../../b2b/OrderLines";
 
-const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
+const n3 = (n: number) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 0 }).format(Math.round(n));
 
 /** Nguồn giá của dòng: "Nhập tay" khi giá khác bảng giá sỉ / giá gợi ý. */
 export function priceSourceOf(l: GridLine): { label: string; typed: boolean } {
@@ -81,7 +81,7 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
         </VStack>
       ) : null}
       {canCost && s?.lastCost != null ? (
-        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString().replace(".", ",")}%, làm tròn lên nghìn</Text>
+        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString()}%, làm tròn lên nghìn</Text>
       ) : null}
       <Divider />
       <HStack gap={2} vAlign="end" wrap="wrap">

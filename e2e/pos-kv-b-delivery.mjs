@@ -148,7 +148,7 @@ async function deliveryFlow(page, tag, { mode, name, phoneNo, addr, shotName }) 
   await sheet.getByLabel("Số điện thoại").fill(phoneNo);
   await sheet.getByLabel("Địa chỉ giao").fill(addr);
   await pick(page, sheet, "Khu vực giao", /Nội thành gần/);
-  await page.waitForFunction(() => /20\.000/.test(document.querySelector('[data-testid="delivery-totals"]')?.textContent ?? ""));
+  await page.waitForFunction(() => /20,000/.test(document.querySelector('[data-testid="delivery-totals"]')?.textContent ?? ""));
   assert(bigNum(await sheet.getByLabel("Phí giao (₫)").inputValue()) === 20000, `[${tag}] chọn khu vực → gợi ý phí giao 20.000`);
   const totalTxt = await sheet.getByTestId("delivery-total").innerText();
   const total = digits(totalTxt);
@@ -220,7 +220,7 @@ try {
   await row.click();
   await o.page.getByTestId("pos-origin").waitFor();
   assert(/Người giao: Nhân viên:/.test(await o.page.getByTestId("carrier-info").innerText()), "chi tiết đơn hiện người giao");
-  assert(/Trả trước 50\.000 ₫ · thu hộ 100\.000 ₫/.test(await o.page.locator(".badge").filter({ hasText: "Trả trước" }).first().innerText()), "đơn trả trước một phần hiện \"Trả trước 50.000 ₫ · thu hộ 100.000 ₫\"");
+  assert(/Trả trước 50,000 ₫ · thu hộ 100,000 ₫/.test(await o.page.locator(".badge").filter({ hasText: "Trả trước" }).first().innerText()), "đơn trả trước một phần hiện \"Trả trước 50.000 ₫ · thu hộ 100.000 ₫\"");
   await shot(o.page, "pos-kv-b3-1440-online-orders.png");
   await o.page.getByRole("button", { name: "Đã giao", exact: true }).click();
   await toastOk(o.page, /Đã giao hàng/);

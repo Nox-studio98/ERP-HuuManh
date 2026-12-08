@@ -14,6 +14,7 @@ import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, sh
 import { costMaps } from "./price-data";
 import { noPriceError, resolvePricesFor, suggestFromCostMany, type CostSuggestion, type ResolvedPrice } from "./pricing";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
+import { NUM_LOCALE } from "../lib/num";
 
 import { IN_J, jarr } from "../lib/sql-in";
 export type Ctx = Context<AppBindings>;
@@ -165,7 +166,7 @@ export async function priceLines(
             403,
             "price_below_margin",
             showCost
-              ? `Giá ${unitPrice.toLocaleString("vi-VN")} thấp hơn ${unitPrice < cost! ? "giá vốn" : "giá vốn + biên lãi tối thiểu"} (tối thiểu ${floor!.toLocaleString("vi-VN")}) — cần người có quyền duyệt đơn sỉ`
+              ? `Giá ${unitPrice.toLocaleString(NUM_LOCALE)} thấp hơn ${unitPrice < cost! ? "giá vốn" : "giá vốn + biên lãi tối thiểu"} (tối thiểu ${floor!.toLocaleString(NUM_LOCALE)}) — cần người có quyền duyệt đơn sỉ`
               : "Giá nhập tay thấp hơn mức tối thiểu cho phép — cần người có quyền duyệt đơn sỉ",
             { productId: l.productId, ...(showCost ? { cost, minPrice: floor } : {}) },
           );

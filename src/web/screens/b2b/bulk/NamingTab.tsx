@@ -14,7 +14,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { ApiError, del, get, items, post, put } from "../../../api";
 import { useAsync, useDebounced } from "../../../components/ui";
 import { toast } from "../../../components/toast";
-import { fmtDateTime, unitLabel } from "../../../format";
+import { fmtDateTime, unitLabel, NUM_LOCALE } from "../../../format";
 import { useCan } from "../../../store";
 import { Gate, FormDialog, HStack, VStack, useNarrow } from "../../donsi/kit";
 import type { ProductLite } from "../kit";
@@ -232,7 +232,7 @@ function TryRecognize() {
     post("/bulk-import/parse-chat", { text: dq }, { silent: true }).then((r) => live && setRes(r.lines?.[0] ?? null)).catch(() => live && setRes(null));
     return () => { live = false; };
   }, [dq]);
-  const qty = res && res.qtyInput != null ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(res.unit ? res.qty : res.qtyInput)} ${res.unit ? unitLabel(res.unit) : res.unitInputText ?? ""}`.trim() : null;
+  const qty = res && res.qtyInput != null ? `${new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 3 }).format(res.unit ? res.qty : res.qtyInput)} ${res.unit ? unitLabel(res.unit) : res.unitInputText ?? ""}`.trim() : null;
   return (
     <Card padding={3}>
       <VStack gap={3}>

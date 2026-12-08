@@ -175,7 +175,7 @@ function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number;
 function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: { l: GridLine; canCost: boolean; canPrice: boolean; anchor: HTMLElement | null; onUse: (n: number) => void; onManual: () => void; onClose: () => void }) {
   const s = l.sug!;
   const mbp = s.marginBp ?? 0;
-  const pct = (mbp / 100).toString().replace(".", ",");
+  const pct = (mbp / 100).toString();
   // vẽ ra document.body (bảng có overflow nên không cắt được); đóng khi cuộn / đổi cỡ cửa sổ
   useEffect(() => { const f = () => onClose(); window.addEventListener("resize", f); document.addEventListener("scroll", f, true); return () => { window.removeEventListener("resize", f); document.removeEventListener("scroll", f, true); }; }, []); // eslint-disable-line
   const r = anchor?.getBoundingClientRect();
@@ -192,7 +192,7 @@ function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: 
           <div><span className="muted">Giá nhập gần nhất</span><b>{money(s.lastCost)}/{unitLabel(l.product.baseUnit)}</b></div>
           <div><span className="muted">Lô · nhà cung cấp</span><span>{s.lot?.receivedAt ? s.lot.receivedAt.slice(8, 10) + "/" + s.lot.receivedAt.slice(5, 7) : "—"}{s.supplier ? ` · ${s.supplier}` : ""}</span></div>
           <div><span className="muted">Lãi gợi ý</span><span>{pct}% (đổi ở Cài đặt)</span></div>
-          <div className="small muted">{money(s.lastCost)} × {(1 + mbp / 10000).toString().replace(".", ",")} = {money(Math.round(s.lastCost * (1 + mbp / 10000)))} → làm tròn lên nghìn</div>
+          <div className="small muted">{money(s.lastCost)} × {(1 + mbp / 10000).toString()} = {money(Math.round(s.lastCost * (1 + mbp / 10000)))} → làm tròn lên nghìn</div>
         </div>
       )}
       <div className="og-pop-sug"><span className="muted">Gợi ý</span><b>{money(s.suggested)}</b><span className="muted small">/{unitLabel(l.product.baseUnit)}</span></div>
