@@ -33,6 +33,7 @@ import { uuid } from "../../format";
 import { Modal, errCode, errText, useCompact, vnd, ymd, useLoad } from "./kit";
 import { getGroups, getUsers, filterQuery, type Filters } from "./data";
 import { SkeletonRows } from "../../components/skeleton";
+import { MoneyBox } from "../../components/money-box";
 
 type OpenDlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -162,7 +163,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           <VStack gap={3}>
             {sub("Công nợ")}
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <NumberInput label="Hạn mức nợ" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} units="₫" min={0} step={1000000} formatValue={(v) => v.toLocaleString("vi-VN")} description="0 = theo mặc định cửa hàng. Dùng chung cho mọi chi nhánh." />
+              <MoneyBox label="Hạn mức nợ" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} min={0} description="0 = theo mặc định cửa hàng. Dùng chung cho mọi chi nhánh." />
               <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} isDisabled={f.limit <= 0} />
             </Grid>
             {f.limit > 0 ? <TextArea label="Lý do đề nghị hạn mức" isOptional rows={2} value={f.reason} onChange={(v) => set({ reason: v })} description="Bắt buộc khi hạn mức hoặc kỳ hạn vượt ngưỡng của quản lý (gửi chủ duyệt)." /> : null}
@@ -337,7 +338,7 @@ export function HanMucDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c:
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={480} title="Hạn mức nợ và kỳ hạn" subtitle={`${c.name} · ${c.code}`}
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={why.trim().length < 3} onClick={save} /></>}>
       <Grid columns={{ minWidth: 200, max: 2 }} gap={3}>
-        <NumberInput label="Hạn mức nợ" value={limit} onChange={setLimit} units="₫" min={0} step={500000} formatValue={(v) => v.toLocaleString("vi-VN")} />
+        <MoneyBox label="Hạn mức nợ" value={limit} onChange={setLimit} min={0} />
         <NumberInput label="Kỳ hạn thanh toán" value={terms} onChange={setTerms} units="ngày" min={0} />
       </Grid>
       <TextArea label="Lý do" isRequired rows={2} value={why} onChange={setWhy} />
@@ -402,7 +403,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu phiếu thu" variant="primary" isLoading={busy} isDisabled={!(amount && amount > 0) || !fid || bad} onClick={submit} /></>}>
       {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Tiền mặt." collapsible={false} /> : null}
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <NumberInput label="Số tiền thu" value={amount} onChange={setAmount} units="₫" min={0} step={10000} formatValue={(v) => v.toLocaleString("vi-VN")} isRequired />
+        <MoneyBox label="Số tiền thu" value={amount} onChange={setAmount} min={0} isRequired />
         <Selector label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />
         <Selector label="Vào quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
       </Grid>
@@ -419,7 +420,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
             { key: "code", header: "Hoá đơn", renderCell: (r: any) => <VStack gap={0}><Text weight="medium">{r.code}</Text><Text type="supporting">hạn {ymd(r.dueDate)}{r.overdueDays > 0 ? ` · quá ${r.overdueDays} ngày` : ""}</Text></VStack> },
             { key: "left", header: "Còn nợ", align: "end", renderCell: (r: any) => <Text hasTabularNumbers>{vnd(r.outstanding)}</Text> },
             { key: "t", header: "Gạch lần này", align: "end", renderCell: (r: any) => hand
-              ? <NumberInput label="Gạch" isLabelHidden size="sm" width={130} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} formatValue={(v) => v.toLocaleString("vi-VN")} />
+              ? <MoneyBox label="Gạch" isLabelHidden size="sm" width={130} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} />
               : <Text hasTabularNumbers weight="semibold">{vnd(r.t)}</Text> },
           ]} />
         )}
@@ -460,7 +461,7 @@ export function DieuChinhDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & {
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Tạo phiếu điều chỉnh" variant="primary" isLoading={busy} isDisabled={!(amount && amount > 0) || why.trim().length < 3} onClick={submit} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <Selector label="Loại điều chỉnh" value={type} onChange={setType} options={ADJ} />
-        <NumberInput label="Số tiền" value={amount} onChange={setAmount} units="₫" min={0} step={10000} formatValue={(x) => x.toLocaleString("vi-VN")} isRequired />
+        <MoneyBox label="Số tiền" value={amount} onChange={setAmount} min={0} isRequired />
         {type !== "offset" ? <Selector label="Hoá đơn liên quan" value={inv} onChange={setInv} placeholder="Tất cả (cũ nhất trước)" options={[{ value: "", label: "Tất cả (cũ nhất trước)" }, ...(invs.data ?? []).map((i) => ({ value: String(i.id), label: `${i.code} · còn ${vnd(i.outstanding)}` }))]} /> : null}
       </Grid>
       <TextArea label="Lý do" isRequired rows={2} value={why} onChange={setWhy} placeholder="Ví dụ: chiết khấu thanh toán sớm theo thoả thuận" status={why.trim().length >= 3 ? undefined : { type: "error", message: "Bắt buộc nhập lý do" }} />

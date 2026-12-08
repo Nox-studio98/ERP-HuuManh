@@ -25,7 +25,7 @@ rm -rf "$S"
 npx wrangler d1 migrations apply DB --local --persist-to "$S" >/dev/null
 for f in seed/seed.sql seed/seed-dot3.sql seed/seed-dot4.sql seed/seed-rau.sql; do npx wrangler d1 execute DB --local --persist-to "$S" --file "$f" >/dev/null; done
 npx wrangler d1 execute DB --local --persist-to "$S" --command "UPDATE stores SET lat=10.7769,lng=106.7009,geofence_m=150 WHERE id=1" >/dev/null
-F=node_modules/@expo-google-fonts/be-vietnam-pro
+F=${FONT_DIR:-node_modules/@expo-google-fonts/be-vietnam-pro}
 npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Regular.ttf --local --persist-to "$S" --file $F/400Regular/BeVietnamPro_400Regular.ttf >/dev/null 2>&1 || true
 npx wrangler r2 object put huu-manh-erp-files-prod/fonts/BeVietnamPro-Bold.ttf --local --persist-to "$S" --file $F/700Bold/BeVietnamPro_700Bold.ttf >/dev/null 2>&1 || true
 nohup npx wrangler dev -c dist/huu_manh_erp/wrangler.json --port "$P" --inspector-port $((P+1000)) --persist-to "$S" > "$S.log" 2>&1 &

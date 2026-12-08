@@ -14,6 +14,7 @@ import { post, put, get, items } from "../../api";
 import { toast } from "../../components/toast";
 import { useDebounced } from "../../components/ui";
 import { Modal, useLoad, vnd } from "./kit";
+import { MoneyBox } from "../../components/money-box";
 
 type Dlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 
@@ -123,7 +124,7 @@ export function GiaRiengDialog({ isOpen, onOpenChange, d, onDone }: Dlg & { d: a
       {!sel && (found.data ?? []).length ? (
         <Table density="compact" idKey="id" data={found.data ?? []} columns={[{ key: "name", header: "Mặt hàng", renderCell: (p: any) => <Text>{p.name}</Text> }, { key: "pick", header: "", align: "end", renderCell: (p: any) => <Button label="Chọn" size="sm" onClick={() => { setSel(p); setQ(p.name); }} /> }]} />
       ) : null}
-      {sel ? <NumberInput label={`Giá riêng (₫/${sel.baseUnit ?? "kg"})`} value={price} onChange={setPrice} units="₫" min={0} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} description={`Giá tính theo đơn vị chính. Hiện tại: ${vnd(price ?? 0)}`} /> : <Banner status="info" title="Chọn mặt hàng để đặt giá" collapsible={false} />}
+      {sel ? <MoneyBox label={`Giá riêng (₫/${sel.baseUnit ?? "kg"})`} value={price} onChange={setPrice} min={0} description={`Giá tính theo đơn vị chính. Hiện tại: ${vnd(price ?? 0)}`} /> : <Banner status="info" title="Chọn mặt hàng để đặt giá" collapsible={false} />}
     </Modal>
   );
 }

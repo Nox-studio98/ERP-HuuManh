@@ -134,7 +134,7 @@ try {
     await pg.getByPlaceholder(/Tìm hàng theo tên/).fill(pA.name.slice(0, 5));
     await pg.getByRole("option", { name: new RegExp(pA.name) }).first().click();
     await pg.getByText("Chưa có dòng hàng").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
-    const price = pg.getByRole("spinbutton", { name: "Đơn giá nhập" }).first();
+    const price = pg.getByRole("textbox", { name: "Đơn giá nhập" }).first();
     await price.fill("118000"); await price.press("Tab");
     await pg.getByLabel("Số hoá đơn NCC").fill(`HD-UI-${RUN}-${tag}`);
     await shot(pg, `nhap-hang-tao-phieu-${tag}.png`);
@@ -172,7 +172,7 @@ try {
       await pg.getByRole("button", { name: /Bỏ dòng 4/ }).first().click();
       await pg.getByRole("button", { name: /Thêm 2 dòng/ }).click();
       await toastOf(pg, /Đã thêm 2 dòng nháp/);
-      assert(await pg.getByRole("spinbutton", { name: /Đơn giá nhập/ }).count() >= 2, "2 dòng từ CSV nằm trong phiếu");
+      assert(await pg.getByRole("textbox", { name: /Đơn giá nhập/ }).count() >= 2, "2 dòng từ CSV nằm trong phiếu");
       ok("nhập 2 dòng từ CSV (1 dòng không khớp đã bỏ)");
       // 2) ảnh
       await pg.getByTestId("nhap-dong").click();

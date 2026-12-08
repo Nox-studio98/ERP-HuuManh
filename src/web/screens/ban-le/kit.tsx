@@ -9,6 +9,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { money } from "../../format";
+import { MoneyBox } from "../../components/money-box";
 
 /** true khi màn hình hẹp (điện thoại): hộp thoại dài chuyển sang toàn màn hình, chân dính. */
 export function useNarrow(max = 640) {
@@ -46,13 +47,9 @@ export function Dlg({ isOpen, setOpen, title, subtitle, width = 520, children, f
   );
 }
 
-const nf = new Intl.NumberFormat("vi-VN");
-/** Ô nhập tiền ₫ ghi nhận ngay khi gõ (khác NumberInput: chỉ chốt khi rời ô) — dùng cho quầy thu ngân. */
+/** Ô nhập tiền ₫ ghi nhận ngay khi gõ, chia nhóm bằng dấu phẩy — dùng cho quầy thu ngân. */
 export function MoneyField({ label, value, onChange, isLabelHidden, size, description, placeholder = "0 ₫", width, isDisabled, onEnter, status }: { label: string; value: number; onChange: (n: number) => void; isLabelHidden?: boolean; size?: "sm" | "md" | "lg"; description?: string; placeholder?: string; width?: number | string; isDisabled?: boolean; onEnter?: () => void; status?: { type: "error" | "warning" | "success"; message?: string }}) {
-  return (
-    <TextInput label={label} isLabelHidden={isLabelHidden} size={size} description={description} placeholder={placeholder} width={width} isDisabled={isDisabled} onEnter={onEnter} status={status}
-      inputMode="numeric" autoComplete="off" value={value > 0 ? nf.format(value) : ""} onChange={(v) => onChange(parseInt(v.replace(/\D/g, "").slice(0, 12) || "0", 10))} />
-  );
+  return <MoneyBox label={label} value={value} onChange={onChange} isLabelHidden={isLabelHidden} size={size} description={description} placeholder={placeholder} width={width} isDisabled={isDisabled} onEnter={onEnter} status={status} />;
 }
 
 export const DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500] as const;

@@ -9,6 +9,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
 import { unitLabel } from "../../../format";
 import { gridPrice, type GridLine } from "../../b2b/OrderLines";
+import { MoneyBox } from "../../../components/money-box";
 
 const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
 
@@ -85,8 +86,7 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
       ) : null}
       <Divider />
       <HStack gap={2} vAlign="end" wrap="wrap">
-        <NumberInput label={`Nhập giá khác (₫/${unit})`} value={draft} min={0} max={10_000_000_000} isIntegerOnly hasAutoFocus={!nho} formatValue={(n) => n3(n)} width={nho ? "100%" : 196}
-          onChange={(n) => { const v = Number.isFinite(n) ? n : null; draftRef.current = v; setDraft(v); }} onEnter={() => setTimeout(apply, 0)} />
+        <MoneyBox label={`Nhập giá khác (₫/${unit})`} value={draft} min={0} max={10_000_000_000} hasAutoFocus={!nho} width={nho ? "100%" : 196} onChange={(n) => { const v = Number.isFinite(n) ? n : null; draftRef.current = v; setDraft(v); }} onEnter={() => setTimeout(apply, 0)} />
         <Button label="Áp dụng" variant="primary" width={nho ? "100%" : undefined} onClick={() => setTimeout(apply, 0)} />
       </HStack>
       <Text type="supporting" color="secondary">Giá chỉ áp cho đơn này. Thấp hơn giá vốn hoặc biên lãi tối thiểu cần người có quyền duyệt đơn sỉ.</Text>

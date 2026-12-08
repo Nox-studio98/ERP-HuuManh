@@ -28,6 +28,7 @@ import { poMessage } from "../../lib/message-templates";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, Pick, useCompact, vnd } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
 import { ProductPicker, SupplierPicker, productsByIds, type ProductLite } from "../../components/pickers";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 export const PO_STATUS: Record<string, [string, "success" | "warning" | "error" | "neutral" | "info"]> = {
@@ -84,7 +85,7 @@ function RespondDialog({ po, onClose, onDone }: { po: Row; onClose: () => void; 
         {action === "propose" ? po.lines.map((l: Row) => (
           <HStack key={l.id} gap={2} vAlign="end" wrap="wrap"><StackItem size="fill"><Text weight="semibold">{l.productName}</Text><Note>đặt {q3(l.qtyMilli)} {l.baseUnit}</Note></StackItem>
             <NumberInput label="SL NCC giao" size="sm" step={0.5} value={qty[l.id] ?? 0} onChange={(v) => setQty((x) => ({ ...x, [l.id]: v }))} />
-            {costVisible ? <NumberInput label="Giá" size="sm" isIntegerOnly value={cost[l.id] ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> : null}</HStack>
+            {costVisible ? <MoneyBox label="Giá" size="sm" value={cost[l.id] ?? 0} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> : null}</HStack>
         )) : null}
         <TextArea label={action === "reject" ? "Lý do NCC từ chối" : "Ghi chú của NCC"} value={note} onChange={setNote} rows={2} />
     </FormDialog>
@@ -103,7 +104,7 @@ function DepositDialog({ po, deposited, onClose, onDone }: { po: Row; deposited:
       <DialogHeader title={`Đặt cọc ${po.code}`} subtitle={`Giá trị PO ${vnd(po.total)} · đã cọc ${vnd(deposited)}`} onOpenChange={(o) => { if (!o) onClose(); }} />
       <VStack gap={3} padding={4}>
         <Banner status="info" title="Tiền cọc ghi phiếu chi trả trước; khi nhận hàng tự gạch vào hoá đơn mua." />
-        <NumberInput label="Số tiền cọc" isIntegerOnly min={1} value={amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setAmount} units="₫" />
+        <MoneyBox label="Số tiền cọc" min={1} value={amount} onChange={setAmount} />
         <Pick label="Hình thức" value={method} onChange={(v) => setMethod(v || "cash")} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />
         <Pick label="Quỹ" value={fund} onChange={setFund} options={funds.map((f) => ({ value: String(f.id), label: f.name }))} />
         <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={onClose} /><Button label="Ghi phiếu chi cọc" variant="primary" isLoading={busy} isDisabled={!fund || amount <= 0} onClick={async () => {
@@ -150,7 +151,7 @@ export function PoEditor({ po, preset, onClose, onSaved }: { po?: Row; preset?: 
             <StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem>
             <NumberInput label="Số lượng" size="sm" step={0.5} min={0} value={l.qty} onChange={(v) => set(l.key, { qty: v })} />
             <Pick label="Đơn vị" size="sm" value={l.unit} onChange={(v) => set(l.key, { unit: v || l.baseUnit })} options={[l.baseUnit, ...l.units.map((u) => u.unit).filter((u) => u !== l.baseUnit)].map((u) => ({ value: u, label: u }))} />
-            {costVisible ? <NumberInput label={`Giá / ${l.baseUnit}`} size="sm" isIntegerOnly value={l.unitCost ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => set(l.key, { unitCost: v || null })} /> : null}
+            {costVisible ? <MoneyBox label={`Giá / ${l.baseUnit}`} size="sm" value={l.unitCost ?? 0} onChange={(v) => set(l.key, { unitCost: v || null })} /> : null}
             <IconButton label={`Bỏ ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((x) => x.filter((y) => y.key !== l.key))} />
           </HStack>))}
         {costVisible && lines.length ? <HStack><StackItem size="fill"><Text weight="semibold">Tạm tính</Text></StackItem><Text weight="semibold" hasTabularNumbers>{vnd(total)}</Text></HStack> : null}

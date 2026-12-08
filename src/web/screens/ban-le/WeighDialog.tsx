@@ -21,7 +21,7 @@ export function WeighDialog({ name, unitPrice, stock, initial, tareId, tares, is
   name: string; unitPrice: number; stock?: number; initial: number; tareId?: number; tares: TareType[] | null; isOpen: boolean; setOpen: (v: boolean) => void; onApply: (grossKg: number, tareId?: number) => void;
 }) {
   const [txt, setTxt] = useState(""), [tid, setTid] = useState<string>(tareId ? String(tareId) : "");
-  useEffect(() => { if (isOpen) { setTxt(initial ? String(initial).replace(".", ",") : ""); setTid(tareId ? String(tareId) : ""); } }, [isOpen]); // eslint-disable-line
+  useEffect(() => { if (isOpen) { setTxt(initial ? String(initial) : ""); setTid(tareId ? String(tareId) : ""); } }, [isOpen]); // eslint-disable-line
   const gross = parseFloat(txt.replace(",", ".")) || 0;
   const tare = tares?.find((t) => String(t.id) === tid)?.tareMilli ?? 0;
   const net = Math.max(0, gross - tare / 1000);
@@ -47,7 +47,7 @@ export function WeighDialog({ name, unitPrice, stock, initial, tareId, tares, is
               <Text type="supporting" color="secondary">Trừ bì {kgText(tare / 1000)} kg → thực bán {kgText(net)} kg</Text>
             </VStack>
           </Card>
-          <HStack gap={2} wrap="wrap">{[0.2, 0.5, 1, 2, 3].map((v) => <Button key={v} label={`${kgText(v)} kg`} size="sm" onClick={() => setTxt(String(v).replace(".", ","))} />)}</HStack>
+          <HStack gap={2} wrap="wrap">{[0.2, 0.5, 1, 2, 3].map((v) => <Button key={v} label={`${kgText(v)} kg`} size="sm" onClick={() => setTxt(String(v))} />)}</HStack>
           {tares && tares.length ? (
             <Selector label="Trừ bì" size="sm" value={tid} onChange={(v) => setTid(String(v ?? ""))} options={[{ value: "", label: "Không trừ bì" }, ...tares.map((t) => ({ value: String(t.id), label: `${t.name} (−${kgText(t.tareMilli / 1000)} kg)` }))]} />
           ) : null}

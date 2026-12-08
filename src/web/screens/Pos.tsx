@@ -34,6 +34,7 @@ import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../comp
 import { confirmDialog } from "../components/confirm";
 import { putPosCart } from "./donsi/order/from-pos";
 import { PosSi, SiHint, isSiKey, useWholesale } from "./ban-le/PosSi";
+import { MoneyRawInput } from "../components/money-box";
 
 export type Unit = { unit: string; factorMilli: number; barcode?: string };
 export type Product = { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean | number; barcode?: string; units?: Unit[]; availableMilli?: number; price?: number | { unitPrice: number } | null; avgCost?: number; [k: string]: any };
@@ -680,7 +681,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
                         ) : <span className="muted">{unitLabel(l.unit)}</span>}
                       </div>
                       <div className="row cart-ctl">
-                        <input className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} inputMode="numeric" aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount ? new Intl.NumberFormat("vi-VN").format(l.discount) : ""} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) } : x)))} />
+                        <MoneyRawInput className="input num" style={{ width: 96, minHeight: 36, textAlign: "right" }} aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="Giảm ₫" value={l.discount} onValue={(n) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discount: n } : x)))} />
                         <Button size="sm" variant="ghost" aria-label={`Giảm % ${l.product.name}`} data-testid="pos-disc-pct" onClick={() => setDiscKey(l.key)}>%</Button>
                         {l.product.sellByWeight && <Button size="sm" variant="ghost" aria-label={`Cân ${l.product.name}`} data-testid="pos-weigh" onClick={() => setWeighKey(l.key)}>Cân</Button>}
                         <Button size="sm" variant="ghost" aria-label={`Xoá ${l.product.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</Button>
@@ -817,7 +818,7 @@ function AskQtySheet({ p, unit, onAdd, onClose }: { p: Product; unit: string; on
   const [n, setN] = useState<number | "">(1);
   const v = typeof n === "number" ? n : 0;
   return (
-    <Sheet open onClose={onClose} title={p.name} footer={<Button block size="lg" disabled={v <= 0} onClick={() => onAdd(p.sellByWeight ? v : Math.round(v))}>Thêm {v > 0 ? `${v.toString().replace(".", ",")} ${unitLabel(unit)}` : ""}</Button>}>
+    <Sheet open onClose={onClose} title={p.name} footer={<Button block size="lg" disabled={v <= 0} onClick={() => onAdd(p.sellByWeight ? v : Math.round(v))}>Thêm {v > 0 ? `${v} ${unitLabel(unit)}` : ""}</Button>}>
       <div className="stack">
         <DecInput label={`Số lượng (${unitLabel(unit)})`} value={n} onChange={setN} autoFocus />
         <div className="chips">{[1, 2, 5, 10].map((x) => <button key={x} className="chip" onClick={() => setN(x)}>{x}</button>)}</div>

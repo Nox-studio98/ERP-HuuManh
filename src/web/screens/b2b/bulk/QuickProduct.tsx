@@ -10,6 +10,7 @@ import { get, post } from "../../../api";
 import { useAsync } from "../../../components/ui";
 import { toast } from "../../../components/toast";
 import { HStack, VStack } from "../../donsi/kit";
+import { MoneyBox } from "../../../components/money-box";
 
 /** Đơn vị bán có thể chọn khi tạo nhanh (mã lưu trong CSDL → nhãn). */
 export const QUICK_UNITS: [string, string][] = [["kg", "kg"], ["trai", "trái / quả"], ["mo", "mớ"], ["bia", "bìa"], ["bo", "bó"], ["goi", "gói"], ["khay", "khay"], ["hop", "hộp"], ["thung", "thùng"], ["tui", "túi"]];
@@ -56,8 +57,7 @@ export function QuickProduct({ initialName, initialUnit, customerId, onCreated, 
           <Selector label="Nhóm hàng" value={groupId} onChange={setGroupId} options={[{ value: "", label: "— Chưa chọn —" }, ...(ctx.data?.productGroups ?? []).map((g: any) => ({ value: String(g.id), label: g.name }))]} />
           <Selector label="Đơn vị bán" value={unit} onChange={setUnit} options={QUICK_UNITS.map(([v, l]) => ({ value: v, label: l }))} />
         </Grid>
-        <NumberInput label={`Giá sỉ (VND / ${unitText})`} value={price} onChange={(v: number | null) => setPrice(v ?? 0)} units="₫" min={0} step={1000}
-          description={priceList ? `Ghi vào bảng giá “${priceList.name}”` : ctx.loading ? "Đang tải…" : "Chưa có bảng giá sỉ để ghi giá"} />
+        <MoneyBox label={`Giá sỉ (VND / ${unitText})`} value={price} onChange={(v: number | null) => setPrice(v ?? 0)} min={0} description={priceList ? `Ghi vào bảng giá “${priceList.name}”` : ctx.loading ? "Đang tải…" : "Chưa có bảng giá sỉ để ghi giá"} />
         <HStack gap={2} wrap="wrap">
           <Button label={cta} size="sm" variant="primary" isLoading={busy} isDisabled={!ok} onClick={submit} />
           <Button label="Huỷ" size="sm" variant="ghost" onClick={onCancel} />

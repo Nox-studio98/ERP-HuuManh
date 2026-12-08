@@ -28,6 +28,7 @@ import { useCan } from "../../store";
 import { Dot, Modal, Num, pctBp, useNarrow, vnd, type Group, type Product } from "./kit";
 import { groupOptions } from "./ProductForm";
 import PriceSetup from "./PriceSetup";
+import { MoneyBox } from "../../components/money-box";
 
 type PL = { id: number; name: string; active: boolean };
 
@@ -141,7 +142,7 @@ function CellEdit({ p, list, onClose, onDone }: { p: any; list: any; canOverride
   return (
     <Modal onClose={onClose} width={460} title={`Giá ${p.name}`} subtitle={`Bảng giá: ${list.name}`}
       footer={<><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Lưu giá" isLoading={busy} isDisabled={!v || v === p.prices[list.id]} onClick={() => run(false)} />{blocked && can("prices.approve") ? <Button label="Bỏ qua biên tối thiểu" isDisabled={note.trim().length < 3} onClick={() => run(true)} /> : null}</>}>
-      <NumberInput label="Giá mới (₫)" value={v} onChange={setV} />
+      <MoneyBox label="Giá mới (₫)" value={v} onChange={setV} />
       {blocked ? <Banner status="error" title="Giá thấp hơn biên lãi tối thiểu" description={`Tối thiểu ${vnd(blocked.items[0].minPrice)} (vốn ${vnd(blocked.items[0].avgCost)}). Người có quyền duyệt giá được bỏ qua kèm lý do.`} container="section" collapsible={false} /> : null}
       <TextInput label="Lý do (bắt buộc khi bỏ qua biên)" value={note} onChange={setNote} />
       <Text type="supporting">Đổi giá vẫn đi qua luồng duyệt và lưu lịch sử như ở tab Đổi giá.</Text>

@@ -24,6 +24,7 @@ import { unitLabel } from "../../format";
 import { useUnitCatalog } from "../../units";
 import { ProductOnline } from "../online/ProductOnline";
 import { Modal, SideSheet, type Group, type Product } from "./kit";
+import { MoneyBox } from "../../components/money-box";
 
 type UnitRow = { unit: string; factor: number | undefined; barcode: string };
 const VAT = [{ value: "", label: "Theo mặc định" }, { value: "0", label: "0%" }, { value: "500", label: "5%" }, { value: "800", label: "8%" }, { value: "1000", label: "10%" }, { value: "-1", label: "Không chịu thuế (KCT)" }, { value: "-2", label: "Không kê khai thuế" }];
@@ -187,7 +188,7 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
           {!service ? <NumberInput label={`Tồn tối thiểu (${unitLabel(f.baseUnit)})`} hasClear value={f.minStock} onChange={(v: number | null) => set("minStock", v ?? undefined)} /> : null}
           <Selector label="Thuế GTGT" value={f.vat} onChange={(v: string) => set("vat", v)} options={VAT.map((o) => (o.value === "" ? { ...o, label: `Theo mặc định (${defVatBp / 100}%)` } : o))} />
           {!service ? <Selector label="Vị trí mặc định" hasClear value={f.loc || null} onChange={(v: string | null) => set("loc", v ?? "")} options={locations.map((l) => ({ value: String(l.id), label: l.name }))} /> : null}
-          {service && !p ? <NumberInput label="Giá bán (₫)" hasClear value={f.price} onChange={(v: number | null) => set("price", v ?? undefined)} /> : null}
+          {service && !p ? <MoneyBox label="Giá bán (₫)" hasClear allowEmpty value={f.price} onChange={(v: number | null) => set("price", v ?? undefined)} /> : null}
         </Grid>
         </EnterToSave>
         <HStack gap={6} wrap="wrap">

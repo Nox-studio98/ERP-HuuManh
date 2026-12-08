@@ -20,6 +20,7 @@ import { useCan } from "../../store";
 import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
 import { ProductPicker, SupplierPicker, productsByIds } from "../../components/pickers";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -143,8 +144,8 @@ function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: b
         <HStack gap={2} wrap="wrap"><TextInput label="Ký hiệu" value={f.series} onChange={(v) => setF({ ...f, series: v })} /><TextInput label="Số hoá đơn" value={f.invoiceNo} onChange={(v) => setF({ ...f, invoiceNo: v })} /></HStack>
         <DateInput label="Ngày hoá đơn" value={f.invoiceDate as any} onChange={(v) => setF({ ...f, invoiceDate: v })} />
         <HStack gap={2} wrap="wrap">
-          <NumberInput label="Tiền hàng" isIntegerOnly value={f.subtotal} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, subtotal: v })} units="₫" />
-          <NumberInput label="VAT" isIntegerOnly value={f.vat} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, vat: v })} units="₫" />
+          <MoneyBox label="Tiền hàng" value={f.subtotal} onChange={(v) => setF({ ...f, subtotal: v })} />
+          <MoneyBox label="VAT" value={f.vat} onChange={(v) => setF({ ...f, vat: v })} />
         </HStack>
         {initial?.lines?.length ? <Note>{initial.lines.length} dòng hàng từ tệp XML sẽ được khớp tên với danh mục hàng.</Note> : null}
     </FormDialog>

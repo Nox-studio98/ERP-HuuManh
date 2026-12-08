@@ -29,6 +29,7 @@ import { Scanner } from "../../components/Scanner";
 import { DELIVERY_STATUS, REJECT_REASONS, REJECT_LABEL, q3, round3 } from "../b2b/kit";
 import { HStack, VStack, Gate, Tien, Trang, useNarrow, vnd, Nhom } from "./kit";
 import { Modal } from "./OrderDetail";
+import { MoneyBox } from "../../components/money-box";
 
 export default function Delivery() {
   const path = usePath();
@@ -383,7 +384,7 @@ function ConfirmDialog({ del, toU, busy, canPay, onClose, onSubmit }: { del: any
         {canPay && (
           <VStack gap={2}>
             <SegmentedControl label="Khách trả ngay" value={pay} onChange={(v) => setPay(v as any)} size="sm"><SegmentedControlItem value="" label="Ghi nợ" /><SegmentedControlItem value="cash" label="Trả tiền mặt" /><SegmentedControlItem value="transfer" label="Chuyển khoản" /></SegmentedControl>
-            {pay && <NumberInput label="Số tiền thu ngay (₫)" hasClear formatValue={num} value={amount || undefined} min={0} step={10000} onChange={(n: number | null) => setAmount(Math.round(n || 0))} width={220} />}
+            {pay && <MoneyBox label="Số tiền thu ngay (₫)" hasClear value={amount || undefined} min={0} onChange={(n: number | null) => setAmount(Math.round(n || 0))} width={220} />}
           </VStack>
         )}
         <HStack justify="end" gap={2}><Button label="Bỏ qua" variant="ghost" onClick={onClose} />

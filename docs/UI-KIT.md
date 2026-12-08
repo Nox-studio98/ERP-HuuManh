@@ -111,3 +111,6 @@ Máy chủ trả tối đa 200 dòng/lần, nên **không** tải "tất cả" h
 - `SupplierPicker`, `CustomerPicker` — giá trị là id dạng chuỗi (`""` = chưa chọn / tất cả); bấm vào hiện sẵn 20 mục đầu.
 - Giá trị đang chọn luôn hiện đúng tên: thiếu trong đệm thì tải theo `?ids=` (gom lô ≤ 100 id/lệnh). `useProductsByIds(ids)` lấy tên các dòng đã có trên chứng từ.
 - Bản đồ đơn vị (`useUnitMap`) lấy từ `GET /products/units` (mọi hàng, không giá), một promise dùng chung cả phiên, tự xoá khi sửa hàng.
+
+## Ô nhập tiền (`src/web/components/money-box.tsx`)
+Mọi ô nhập TIỀN (₫) dùng `MoneyBox` (bọc Astryx `TextInput`) thay cho `NumberInput`: chia nhóm bằng dấu phẩy ngay khi gõ (1300000 → 1,300,000), giữ đúng vị trí con trỏ (hàm thuần `reformat` ở `src/web/money-caret.ts`, có test `test/money-box.test.ts`), Backspace/Delete cạnh dấu phẩy xoá luôn chữ số. Props chính: `value`, `onChange(n)`, `min`/`max` (max kẹp khi gõ, min kẹp khi rời ô), `allowNegative`, `allowEmpty` (ô trống ↔ `null`). Với `<input>` tự viết trong dòng lặp dùng `MoneyRawInput`; trong form `ui.tsx` dùng `MoneyInput`. `onChange` chạy từng phím: nếu việc chốt giá trị có tác dụng phụ (gọi API, hỏi xác nhận) thì giữ giá trị nháp ở state và chốt trong `onBlur` (xem `hh/PriceSetup.tsx`, `ban-le/MobileCart.tsx`). Ô số lượng, %, ngày, điểm vẫn dùng `NumberInput`.

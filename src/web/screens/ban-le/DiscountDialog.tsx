@@ -8,6 +8,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Banner } from "@astryxdesign/core/Banner";
 import { money } from "../../format";
+import { MoneyBox } from "../../components/money-box";
 import { Dlg } from "./kit";
 
 export function DiscountDialog({ name, gross, discount, reason, isOpen, setOpen, onApply }: { name: string; gross: number; discount: number; reason?: string; isOpen: boolean; setOpen: (v: boolean) => void; onApply: (discount: number, reason: string) => void }) {
@@ -21,7 +22,9 @@ export function DiscountDialog({ name, gross, discount, reason, isOpen, setOpen,
         <SegmentedControlItem value="pct" label="Theo %" />
         <SegmentedControlItem value="vnd" label="Theo ₫" />
       </SegmentedControl>
-      <NumberInput label={mode === "pct" ? "Phần trăm giảm" : "Số tiền giảm (₫)"} min={0} max={mode === "pct" ? 100 : gross} isIntegerOnly value={val} onChange={(n) => setVal(n || 0)} units={mode === "pct" ? "%" : "₫"} />
+      {mode === "pct"
+        ? <NumberInput label="Phần trăm giảm" min={0} max={100} isIntegerOnly value={val} onChange={(n) => setVal(n || 0)} units="%" />
+        : <MoneyBox label="Số tiền giảm (₫)" min={0} max={gross} value={val} onChange={setVal} />}
       <HStack hAlign="between"><Text color="secondary">Quy ra</Text><Text weight="semibold" hasTabularNumbers>−{money(amount)}</Text></HStack>
       <VStack gap={2}>
         <TextInput label="Lý do (lưu cùng hoá đơn)" value={why} onChange={setWhy} placeholder="Khách quen, hàng dập…" />

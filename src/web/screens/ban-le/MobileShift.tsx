@@ -20,6 +20,7 @@ import { PAY_LABEL, payTotals, type PayRow } from "../../components/pay-breakdow
 import { DENOMS, MoneyField, denomsTotal, type Denoms } from "./kit";
 import { MScreen } from "./mobile-kit";
 import { SkeletonLine } from "../../components/skeleton";
+import { MoneyBox } from "../../components/money-box";
 
 const nf = new Intl.NumberFormat("vi-VN");
 
@@ -109,7 +110,7 @@ export function MobileShiftClose(p: MobileShiftCloseProps) {
         : <MoneyField label="Tiền mặt kiểm đếm thực tế (₫)" value={p.counted} onChange={p.onCounted} width="100%" />}
       {diff !== undefined && diff !== 0 || p.needReason ? <TextInput label={p.needReason ? "Lý do chênh lệch (bắt buộc)" : "Lý do chênh lệch"} value={p.reason} onChange={p.onReason} placeholder="vd trả nhầm tiền thừa 30.000 ₫" /> : null}
       <VStack gap={3}>
-        <NumberInput label="Giữ lại trong két cho ca sau (₫)" min={0} max={p.counted} isIntegerOnly value={p.keptCash} onChange={(n) => p.onKeep(Math.max(0, n || 0))} width="100%" />
+        <MoneyBox label="Giữ lại trong két cho ca sau (₫)" min={0} max={p.counted} value={p.keptCash} onChange={(n) => p.onKeep(Math.max(0, n || 0))} width="100%" />
         {p.deposit > 0 ? (
           <VStack gap={2} data-testid="deposit-block">
             <Text type="supporting" color="secondary">Nộp {money(p.deposit)} về quỹ (ghi cùng lúc chốt ca):</Text>

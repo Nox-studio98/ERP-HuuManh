@@ -16,6 +16,7 @@ import { CashMoveDialog } from "./ban-le/CashMoveDialog";
 import { MobileShiftClose } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
 import { SkeletonPage } from "../components/skeleton";
+import { MoneyBox } from "../components/money-box";
 
 /** Báo cáo cuối ca (backend salesSummary): byChannel[{channel,orders,revenue}], byMethod[{method,amount}], topProducts[{productId,name,qtyMilli,revenue}] */
 type Row = { label: string; value: number; extra?: string };
@@ -164,7 +165,7 @@ export default function ShiftClose() {
             </div>
           )}
           <TextArea label={reasonNeeded ? "Lý do chênh lệch (bắt buộc khi lệch)" : "Lý do chênh lệch (nếu có)"} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
-          <NumberInput label="Giữ lại trong két cho ca sau (₫)" min={0} max={counted} isIntegerOnly value={keptCash} onChange={(n) => setKeep(Math.max(0, n || 0))} />
+          <MoneyBox label="Giữ lại trong két cho ca sau (₫)" min={0} max={counted} value={keptCash} onChange={(n) => setKeep(Math.max(0, n || 0))} />
           <div className="sc-line"><span>Nộp về quỹ{deposit > 0 && fundId ? <span className="muted"> ({(funds.data ?? []).find((x) => String(x.id) === fundId)?.name})</span> : null}</span><b className="num sc-in">{money(deposit)}</b></div>
           {deposit > 0 && (
             <div data-testid="deposit-block">

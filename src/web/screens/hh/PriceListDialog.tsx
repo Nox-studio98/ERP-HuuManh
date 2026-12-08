@@ -25,6 +25,7 @@ import { ApiError, del, get, items, post, put } from "../../api";
 import { toast } from "../../components/toast";
 import { CHANNELS } from "../../format";
 import { Modal } from "./kit";
+import { MoneyBox } from "../../components/money-box";
 
 export type PriceList = {
   id: number; name: string; channel: string; kind: string; priority: number; active: boolean; version?: number;
@@ -204,7 +205,9 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
               <Text>Giá mới =</Text>
               <Selector label="Nền công thức" isLabelHidden hasClear value={f.base || null} onChange={(v: string | null) => set({ base: v ?? "", follow: false })} placeholder="Chọn bảng giá / giá vốn" options={baseOpts} />
               <SegmentedControl label="Cộng hay trừ" value={f.sign} onChange={(v: string) => set({ sign: v })}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
-              <NumberInput label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
+              {f.unit === "pct"
+                ? <NumberInput label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
+                : <MoneyBox label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v) => set({ amount: v })} />}
               <SegmentedControl label="Đơn vị" value={f.unit} onChange={(v: string) => set({ unit: v })}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
             </HStack>
             <CheckboxInput label={`Tự động cập nhật giá bán theo bảng giá ${baseName || "gốc"}`} value={f.follow && !costBase && !!f.base} isDisabled={!f.base || costBase} onChange={(v: boolean) => set({ follow: v })} />

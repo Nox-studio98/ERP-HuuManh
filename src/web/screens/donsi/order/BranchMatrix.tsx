@@ -17,7 +17,7 @@ type Props = {
   onOpen: (tabKey: string) => void;
 };
 
-const fmt = (q: number) => (q > 0 ? String(q).replace(".", ",") : "");
+const fmt = (q: number) => (q > 0 ? String(q) : "");
 
 /** Di chuyển con trỏ như bảng tính: Enter / ↓ xuống, Shift+Enter / ↑ lên, ← → khi con trỏ ở đầu / cuối ô. Tab đi ngang (mặc định trình duyệt). */
 function move(e: KeyboardEvent<HTMLInputElement>) {
@@ -102,7 +102,7 @@ export default function BranchMatrix({ tabs, codes, nho, onQty, onOpen }: Props)
                       <Cell qty={qtyOf[c].get(row.productId) ?? 0} r={r} c={c} label={`${row.name} — ${t.branch ?? ""}`} onQty={(q) => onQty(t.key, row, q)} />
                     </td>
                   ))}
-                  {nho ? null : <td className="ds-mx-sum">{sum > 0 ? String(Math.round(sum * 1000) / 1000).replace(".", ",") : "—"}</td>}
+                  {nho ? null : <td className="ds-mx-sum">{sum > 0 ? String(Math.round(sum * 1000) / 1000) : "—"}</td>}
                 </tr>
               );
             })}

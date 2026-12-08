@@ -23,7 +23,7 @@ const step = (t) => console.log(`\n[${String(++stepNo).padStart(2, "0")}] ${t}`)
 const ok = (t) => console.log("  ✓ " + t);
 function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert: " + m); } ok(m); }
 const digits = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
-const vnd = (n) => new Intl.NumberFormat("vi-VN").format(n);
+const vnd = (n) => new Intl.NumberFormat("en-US").format(n);
 
 // ---- phản hồi 4xx/5xx CHỦ ĐÍCH mong đợi (mỗi lần gọi cho phép đúng một phản hồi) ----
 const allowed = [];
