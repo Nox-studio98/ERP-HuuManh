@@ -17,6 +17,7 @@ import { fmtDay, unitLabel } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
+import { openPdf } from "../../download";
 import { useAsync } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, StatusBadge, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
 import { ZaloSheet } from "./Zalo";
@@ -68,6 +69,7 @@ export default function OrderDetail({ id }: { id: number }) {
       else toast((e as Error).message, "error");
     } finally { setBusy(false); }
   };
+  const inPhieu = async (withPrice: boolean) => { setBusy(true); try { await openPdf("/b2b/print/delivery-notes", { orderIds: [id], withPrice }, `phieu-giao-${d?.code ?? id}.pdf`); } finally { setBusy(false); } };
   const pick = async () => { setBusy(true); try { const r: any = await post(`/b2b/orders/${id}/pick`); navigate(`/deliveries/${r.deliveryId}`); } catch { /* đã báo */ } finally { setBusy(false); } };
 
   const cols: TableColumn<any>[] = [
@@ -140,6 +142,8 @@ export default function OrderDetail({ id }: { id: number }) {
             </VStack>
             {d.note && <Text type="supporting" size="sm">Ghi chú: {d.note}</Text>}
             <HStack gap={2} wrap="wrap">
+              {d.status !== "cancelled" && <Button label="In phiếu giao" data-testid="in-phieu-giao" icon={<Printer size={16} />} isDisabled={busy} onClick={() => inPhieu(false)} />}
+              {d.status !== "cancelled" && can("prices.view_sell") && <Button label="In phiếu giao có giá" variant="ghost" isDisabled={busy} onClick={() => inPhieu(true)} />}
               {d.status !== "cancelled" && <Button label="Gửi tin Zalo" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("zalo")} />}
               {!nho && ["draft", "new", "delivery_failed"].includes(d.status) && can("b2b.write") && <Button label={d.status === "draft" ? "Giữ hàng" : "Giữ hàng lại"} variant="primary" isDisabled={busy} onClick={confirm} />}
               {!nho && d.status === "confirmed" && can("b2b.deliver") && <Button label="Soạn hàng" variant="primary" isDisabled={busy} onClick={pick} />}

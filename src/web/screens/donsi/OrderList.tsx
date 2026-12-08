@@ -17,13 +17,14 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge } from "lucide-react";
+import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge, Printer } from "lucide-react";
 import { get, items, post } from "../../api";
 import { downloadCsv } from "../../csv";
 import { fmtDay, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { useAuth, useCan } from "../../store";
 import { toast } from "../../components/toast";
+import { openPdf } from "../../download";
 import { usePagedList } from "../../components/list";
 import { useAsync, useDebounced } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
@@ -169,6 +170,14 @@ export default function OrderList() {
       toast(`Đã gộp ${chon.length} đơn thành ${m.code}`, "ok"); setGopMo(false); setSel(new Set()); navigate(`/b2b-orders/${m.id}`);
     } catch { /* api đã hiện lỗi */ } finally { setGopBusy(false); }
   };
+  const [dangIn, setDangIn] = useState(false);
+  const inPhieu = async (withPrice: boolean) => {
+    setDangIn(true);
+    try {
+      const r = await openPdf("/b2b/print/delivery-notes", { orderIds: chon.map((x) => Number(x.id)), withPrice }, "phieu-giao.pdf");
+      if (r?.skipped) toast(`Đã in ${r.count} phiếu; bỏ qua ${r.skipped} đơn (đã huỷ hoặc không phải đơn sỉ)`, "info");
+    } finally { setDangIn(false); }
+  };
   const xuat = () => downloadCsv("don-si", ["Mã đơn", "Khách", "Chi nhánh", "Ngày giao", "Khung giờ", "Trạng thái", "Tổng tiền", "Đã thu", "Còn nợ"],
     (chon.length ? chon : rows).map((r: any) => [r.code, r.customerName, r.addressLabel, r.deliveryDate, r.deliveryWindow ?? "", ORDER_TT[r.status]?.label ?? r.status, r.total, r.paid ?? "", r.outstanding ?? ""]));
 
@@ -266,6 +275,8 @@ export default function OrderList() {
                 startContent={<HStack gap={1} wrap="wrap">
                   <Button label="Soạn hàng" size="sm" icon={<ListChecks size={16} />} onClick={() => navigate("/deliveries")} />
                   <Button label="Phiếu soạn gộp" size="sm" icon={<ClipboardList size={16} />} onClick={() => navigate(`/deliveries?tab=gop&date=${(chon[0] as any)?.deliveryDate ?? todayVN(1)}`)} />
+                  <Button label={`In phiếu giao (${chon.length})`} size="sm" icon={<Printer size={16} />} isDisabled={dangIn || !chon.length} onClick={() => inPhieu(false)} />
+                  {can("prices.view_sell") && <Button label="In có giá" size="sm" isDisabled={dangIn || !chon.length} onClick={() => inPhieu(true)} />}
                   <Button label="Gửi Zalo" size="sm" icon={<Send size={16} />} onClick={() => chon[0] && setZalo(chon[0].id)} />
                   {can("b2b.write") && <Button label="Gộp đơn" size="sm" icon={<Merge size={16} />} isDisabled={chon.length < 2} onClick={() => setGopMo(true)} />}
                   <Button label="Đổi ngày giao" size="sm" icon={<CalendarClock size={16} />} onClick={() => setNgay(true)} />
