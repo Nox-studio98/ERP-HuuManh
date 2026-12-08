@@ -13,7 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { focusNextField } from "../../components/ui";
 import { fmtDateTime, money, parseDec, qtyText, unitLabel } from "../../format";
 import { Dlg, MoneyField } from "./kit";
-import { ROWS, QrLine, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
+import { ROWS, QrLine, NoLimitNotice, BranchPick, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
 import { PinApprovalPanel } from "./PinApproval";
 import { reasonText } from "../d4/voucher-text";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
@@ -21,12 +21,11 @@ import type { Product, Line, Unit } from "../Pos";
 import { PriceHintLine, PriceInput, hintItems, type PriceHint } from "./price-edit";
 import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
-import { PosSheet, type PosSheetData } from "./PosSheet";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
-/** Cách bán: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng), "table" Nhập theo bảng (bảng mọi hàng + panel). */
-export type PosMode = "list" | "grid" | "table";
+/** Cách bán: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng). */
+export type PosMode = "list" | "grid";
 type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
 
 export type DeskApi = {
@@ -34,8 +33,6 @@ export type DeskApi = {
   userName: string; shiftId: number; shiftOpenedAt?: string | null;
   tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
   mode: PosMode; onMode: (m: PosMode) => void;
-  /** "Nhập theo bảng": dữ liệu GET /pos/price-sheet (chỉ tải ở chế độ bảng) + đặt số lượng một hàng (ổn định, đơn vị chính; 0 = bỏ khỏi giỏ). */
-  sheet: { data: PosSheetData | null | undefined; loading: boolean }; onSheetQty: (p: Product, qty: number) => void;
   q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
@@ -45,7 +42,7 @@ export type DeskApi = {
   tare: { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] } | null; tareOf: (l: Line) => number;
   /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá; onSet nhận giá theo đơn vị đang chọn của dòng (null = về giá bảng giá). */
   price: { canEdit: boolean; hints: Record<string, PriceHint>; onSet: (key: string, perUnit: number | null) => void };
-  onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void;
+  onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void; /** Chuyển giỏ sang đơn sỉ (chỉ khi có quyền b2b.write) */ onToB2b?: () => void;
   note: string; onNote: (v: string) => void;
   // khách, người bán, bảng giá
   customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
@@ -301,6 +298,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           <input aria-label="Ghi chú đơn hàng" placeholder="Ghi chú đơn hàng" maxLength={300} value={a.note} onChange={(e) => a.onNote(e.target.value)} />
         </label>
         <span className="pk-count">{count} dòng{kg > 0 ? ` · ${kg.toLocaleString("vi-VN", { maximumFractionDigits: 3 })} kg` : ""}</span>
+        {count > 0 && a.onToB2b && <button type="button" className="pk-link" data-testid="pos-to-b2b" onClick={a.onToB2b}>Chuyển thành đơn sỉ</button>}
         {count > 0 && <button type="button" className="pk-link" onClick={a.onClear}>Xoá giỏ</button>}
       </div>
     </section>
@@ -335,7 +333,7 @@ type MethodKey = (typeof METHOD_OPTS)[number]["k"];
 
 export function PosPanel({ a }: { a: DeskApi }) {
   const c = useCheckout(a.checkoutProps);
-  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
+  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, branches, addressId, setAddressPick, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
   const clock = useClock();
   const [method, setMethod] = useState<MethodKey>("cash");
   const [split, setSplit] = useState(false);
@@ -450,7 +448,8 @@ export function PosPanel({ a }: { a: DeskApi }) {
               <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>
               {credit > 0 && <button type="button" className="pk-mini ghost" onClick={() => setCredit(0)}>Bỏ ghi nợ</button>}
             </div>
-            {credit > 0 && limit <= 0 && <Banner status="error" title="Khách chưa được đặt hạn mức nợ" description="Nhờ quản lý đặt ở màn Khách lẻ." />}
+            {limit <= 0 && customer && <NoLimitNotice customerId={customer.id} plain />}
+            <BranchPick branches={branches} value={addressId} onChange={setAddressPick} plain />
             {credit > avail && limit > 0 && <Banner status="warning" title={`Vượt hạn mức nợ (còn được nợ ${money(avail)}) — cần quản lý duyệt.`} />}
             {credit > (cc.data?.approvalVnd ?? Infinity) && !cc.data?.canOverride && <div className="pk-hint">Ghi nợ trên {money(cc.data.approvalVnd)} cần quản lý duyệt.</div>}
           </div>
@@ -560,7 +559,7 @@ export function PosDesk({ a }: { a: DeskApi }) {
     document.body.classList.add("pos-desk-on");
     return () => document.body.classList.remove("pos-desk-on");
   }, []);
-  const grid = a.mode === "grid", table = a.mode === "table";
+  const grid = a.mode === "grid";
   return (
     <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "")}>
       <TopBar a={a} />
@@ -570,17 +569,6 @@ export function PosDesk({ a }: { a: DeskApi }) {
           <>
             <div className="pk-left"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
             <GridPick a={a} onPay={a.onPayDialog} />
-          </>
-        ) : table ? (
-          <>
-            <div className="pk-main">
-              <section className="pk-cartbox pk-sheetbox" aria-label="Bảng hàng">
-                <PosSheet data={a.sheet.data} loading={a.sheet.loading} lines={a.lines} unitPrice={a.unitPrice} factor={a.factor} onQty={a.onSheetQty}
-                  price={{ canEdit: a.price.canEdit, onSet: a.price.onSet }} onLast={a.onEnterWeight} />
-                <PromoStrip a={a} />
-              </section>
-            </div>
-            <PosPanel key={a.tabId} a={a} />
           </>
         ) : (
           <>
@@ -593,7 +581,6 @@ export function PosDesk({ a }: { a: DeskApi }) {
         <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
           <button type="button" role="radio" aria-checked={a.mode === "list"} className={"pk-mode" + (a.mode === "list" ? " on" : "")} onClick={() => a.onMode("list")}>⚡ Bán nhanh</button>
           <button type="button" role="radio" aria-checked={grid} className={"pk-mode" + (grid ? " on" : "")} onClick={() => a.onMode("grid")}>Bán thường</button>
-          <button type="button" role="radio" aria-checked={table} className={"pk-mode" + (table ? " on" : "")} data-testid="pos-mode-table" onClick={() => a.onMode("table")}>Nhập theo bảng</button>
           <button type="button" className="pk-mode" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Bán giao hàng</button>
         </div>
         <span className="pk-grow" />

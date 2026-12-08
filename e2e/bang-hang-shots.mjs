@@ -1,9 +1,9 @@
-// "Nhập theo bảng" với TOÀN BỘ hàng đang bán: đơn sỉ (khách mới chưa lịch sử) + POS bán lẻ, ở 1440 và 390 (deviceScaleFactor 1).
+// "Nhập theo bảng" của đơn sỉ với TOÀN BỘ hàng đang bán (khách mới chưa lịch sử), ở 1440 và 390 (deviceScaleFactor 1). POS không còn chế độ bảng.
 // Dựng DB:  npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/e-banghang 8859
 // Chạy:     BASE=http://localhost:8859 CHROME=/usr/bin/google-chrome node e2e/bang-hang-shots.mjs   (SHOTS=0 bỏ ảnh)
 // Kiểm tra: khách mới mặc định "Nhập theo bảng" với đủ mọi hàng đang bán; Enter xuống dòng; nút "Chỉ hiện hàng đã nhập (n)"
-// (aria-pressed, bấm lại hiện tất cả, thông báo trống khi chưa nhập); lọc nhóm; lưu bỏ dòng 0; POS: gõ số lượng → vào giỏ, 0 → ra giỏ,
-// hàng cân nhập số lẻ, thanh toán ra đúng dòng; 390px không tràn ngang.
+// (aria-pressed, bấm lại hiện tất cả, thông báo trống khi chưa nhập); lọc nhóm; lưu bỏ dòng 0;
+// 390px không tràn ngang.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -137,100 +137,6 @@ try {
   await d.page.waitForURL(/\/b2b-orders\/\d+$/);
   const od = await api(d.ctx, "GET", `/b2b/orders/${Number(d.page.url().split("/").pop())}`);
   assert(od.lines.length === 3, `đơn đã lưu có ${od.lines.length} dòng (bỏ dòng số lượng 0)`);
-
-  // ===================== POS =====================
-  await d.page.goto(BASE + "/pos");
-  const open = d.page.getByRole("heading", { name: "Mở ca bán hàng" });
-  await open.or(d.page.getByLabel("Tìm sản phẩm")).first().waitFor();
-  if (await open.isVisible()) {
-    await d.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
-    await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
-  }
-  await d.page.getByLabel("Tìm sản phẩm").waitFor();
-  await d.page.getByTestId("pos-mode-table").click();
-  const ps = await api(d.ctx, "GET", "/pos/price-sheet");
-  assert(ps.items.length === all, `POS price-sheet: ${ps.items.length} hàng (bằng bảng đơn sỉ)`);
-  await d.page.getByTestId("pos-sheet").getByText(`/${all} hàng`).waitFor();
-  const dq = d.page.locator("input[data-sheet-qty]");
-  const priced = ps.items.filter((x) => x.price > 0 && x.kind === "goods");
-  const kg = priced.find((x) => x.sellByWeight), unit = priced.find((x) => !x.sellByWeight);
-  assert(kg && unit, `có hàng cân (${kg?.name}) và hàng chiếc (${unit?.name}) có giá`);
-  // nhập kho cho các hàng sẽ bán (tồn 0 thì quầy chặn thanh toán)
-  const third = priced.find((x) => x.id !== kg.id && x.id !== unit.id);
-  const exp10 = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
-  const doc = await api(d.ctx, "POST", "/stock-docs", { type: "receipt", locationId: 1, supplierId: 1 });
-  for (const x of [kg, unit, third]) await api(d.ctx, "POST", `/stock-docs/${doc.id}/lines`, { productId: x.id, unit: x.baseUnit, qty: 50, unitCost: 10000, expiresAt: exp10 });
-  await api(d.ctx, "POST", `/stock-docs/${doc.id}/post`, {});
-  await d.page.reload();
-  await d.page.getByTestId("pos-sheet").getByText(`/${all} hàng`).waitFor();
-  const qOf = (p, x) => p.getByLabel(`Số lượng ${x.name}`, { exact: true });
-  const filter = async (p, s) => { await p.getByRole("textbox", { name: "Lọc hàng trong bảng" }).fill(s); await p.waitForTimeout(250); };
-  await filter(d.page, kg.sku);
-  await qOf(d.page, kg).fill("1,5");
-  await filter(d.page, unit.sku);
-  await qOf(d.page, unit).fill("3");
-  await filter(d.page, "");
-  await filter(d.page, third.sku);
-  await qOf(d.page, third).fill("2");
-  await filter(d.page, "");
-  const sub = async () => parseInt((await d.page.getByTestId("pos-subtotal").innerText()).replace(/\D/g, ""), 10);
-  const exp = Math.round(1.5 * kg.price) + 3 * unit.price + 2 * third.price;
-  await d.page.waitForTimeout(400);
-  assert((await sub()) === exp, `giỏ cộng đúng: ${await sub()} = ${exp}`);
-  await onlyBtn(d.page).filter({ hasText: "(3)" }).waitFor();
-  assert((await dq.count()) >= Math.min(all, 100), "POS: bảng vẽ dần ≥ 100 dòng");
-  await shot(d.page, "bang-hang-pos-1440.png");
-  await onlyBtn(d.page).click();
-  await d.page.waitForTimeout(300);
-  assert((await dq.count()) === 3, "POS: lọc chỉ còn 3 hàng đã nhập");
-  await shot(d.page, "bang-hang-pos-loc-1440.png");
-  // sửa về 0 → bỏ khỏi giỏ
-  await qOf(d.page, third).fill("0");
-  await d.page.waitForTimeout(300);
-  assert((await sub()) === Math.round(1.5 * kg.price) + 3 * unit.price, "POS: số lượng 0 → dòng ra khỏi giỏ");
-  assert(/\(2\)/.test(await onlyBtn(d.page).innerText()), "POS: nút lọc còn (2)");
-  await onlyBtn(d.page).click();
-  // thanh toán theo luồng panel cũ
-  await d.page.getByTestId("pos-method-cash").click();
-  await d.page.getByRole("button", { name: "Vừa đủ" }).click();
-  await d.page.getByTestId("pos-pay").click();
-  await d.page.getByRole("button", { name: "Đơn mới" }).waitFor();
-  const orders = (await api(d.ctx, "GET", "/orders?limit=5")).items;
-  const last = await api(d.ctx, "GET", `/orders/${orders[0].id}`);
-  const lines = last.lines ?? last.items ?? [];
-  assert(lines.length === 2 && lines.some((l) => (l.productId ?? l.product_id) === kg.id && (l.qtyMilli ?? l.qty_milli) === 1500), `đơn POS ${last.code}: 2 dòng, hàng cân 1,5 kg`);
-  await d.page.getByRole("button", { name: "Đơn mới" }).click();
-  await d.page.getByTestId("pos-mode-table").waitFor();
-  await d.page.reload();
-  await d.page.getByTestId("pos-sheet").waitFor();
-  ok("POS: nhớ chế độ “Nhập theo bảng” sau khi tải lại");
-
-  // ---- POS 390 ----
-  await m.page.goto(BASE + "/pos");
-  await m.page.getByRole("radio", { name: "Nhập theo bảng" }).click();
-  await m.page.getByTestId("pos-sheet").getByText(`/${all} hàng`).waitFor();
-  const mq = m.page.locator("input[data-sheet-qty]");
-  await mq.nth(0).click();
-  await m.page.keyboard.type("2");
-  await m.page.keyboard.press("Enter");
-  await m.page.keyboard.type("1");
-  await m.page.keyboard.press("Enter");
-  await m.page.waitForTimeout(400);
-  await onlyBtn(m.page).filter({ hasText: "(2)" }).waitFor();
-  ok("390 POS: gõ 2 dòng, Enter xuống dòng");
-  await m.page.evaluate(() => window.scrollTo(0, 0));
-  await shot(m.page, "bang-hang-pos-390.png");
-  await noOverflow(m.page, "POS bảng");
-  await onlyBtn(m.page).click();
-  await m.page.waitForTimeout(300);
-  assert((await mq.count()) === 2, "390 POS: lọc còn 2 hàng");
-  await shot(m.page, "bang-hang-pos-loc-390.png");
-  await noOverflow(m.page, "POS bảng đang lọc");
-  // về 0 hết → thông báo trống thân thiện khi đang lọc
-  await mq.nth(0).fill("0"); await mq.nth(0).fill("0");
-  await m.page.waitForTimeout(300);
-  await m.page.getByText("Chưa nhập số lượng cho hàng nào").waitFor();
-  ok("390 POS: đang lọc mà chưa nhập → thông báo trống");
 } catch (e) {
   fail(String(e?.stack ?? e));
 } finally {

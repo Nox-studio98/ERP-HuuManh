@@ -13,7 +13,7 @@ import { getSettingInt } from "./settings";
 
 export async function creditSettings(db: D1Database) {
   return {
-    enabled: (await getSettingInt(db, "pos.retail_credit_enabled", 0)) === 1,
+    enabled: (await getSettingInt(db, "pos.retail_credit_enabled", 1)) === 1,
     approvalVnd: await getSettingInt(db, "approval.pos_credit_vnd", 500_000),
     defaultTermsDays: await getSettingInt(db, "pos.retail_credit_default_terms_days", 7),
   };
@@ -61,14 +61,14 @@ export function creditLimitGuard(customerId: number, amount: number, overApprova
 }
 
 /** INSERT hoá đơn ghi nợ của đơn POS (đơn nhận id sau khi tạo nháp nên truyền orderId). Mã hoá đơn do bên gọi cấp bằng nextCode(db, "HDB"). */
-export function creditInvoiceStmt(db: D1Database, p: { code: string; orderId: number; customerId: number; customerName: string | null; amount: number; termsDays: number; userId: number; soldDate?: string; note?: string }) {
+export function creditInvoiceStmt(db: D1Database, p: { code: string; orderId: number; customerId: number; customerName: string | null; amount: number; termsDays: number; userId: number; soldDate?: string; note?: string; addressId?: number | null }) {
   const issue = p.soldDate ?? vnDate();
   return db
     .prepare(
-      `INSERT INTO invoices(code, kind, customer_id, order_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total, einvoice_status, buyer_name, note, created_by)
-       VALUES (?, 'sale', ?, ?, ?, ?, ?, 0, 0, ?, 'not_required', ?, ?, ?)`,
+      `INSERT INTO invoices(code, kind, customer_id, order_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total, einvoice_status, buyer_name, note, created_by, address_id)
+       VALUES (?, 'sale', ?, ?, ?, ?, ?, 0, 0, ?, 'not_required', ?, ?, ?, ?)`,
     )
-    .bind(p.code, p.customerId, p.orderId, issue, addDays(issue, p.termsDays), p.amount, p.amount, p.customerName, p.note ?? "Bán nợ tại quầy", p.userId);
+    .bind(p.code, p.customerId, p.orderId, issue, addDays(issue, p.termsDays), p.amount, p.amount, p.customerName, p.note ?? "Bán nợ tại quầy", p.userId, p.addressId ?? null);
 }
 
 /** Hoá đơn điều chỉnh GIẢM nợ (total âm) trỏ hoá đơn gốc — trả hàng/huỷ đơn có ghi nợ. Kế thừa hạn của hoá đơn gốc. */

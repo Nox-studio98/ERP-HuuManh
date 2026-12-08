@@ -25,6 +25,7 @@ import SheetGrid, { type SheetMeta } from "./order/SheetGrid";
 import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
 import { hopLeTab, linesToSave, modeOf, newTab, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
 import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
+import { posCartLines, takePosCart } from "./order/from-pos";
 import { applySheet } from "./order/sheet-merge";
 import "./order/order.css";
 
@@ -92,6 +93,19 @@ export default function OrderForm({ editId }: { editId?: number }) {
       // (trước đây làm lệch các dòng đang sao chép); vẫn chuyển sang bảng được bằng nút "Nhập theo bảng".
       setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : { mode: "tim" as Mode, modePicked: true }) })]);
     })().catch(() => toast("Không tải được đơn", "error"));
+  }, []); // eslint-disable-line
+
+  // Từ POS "Chuyển thành đơn sỉ": giỏ quầy điền sẵn tab đầu (khách, chi nhánh, dòng hàng)
+  useEffect(() => {
+    if (loaded.current || search.get("from") !== "pos") return;
+    const c = takePosCart();
+    if (!c) return;
+    loaded.current = true;
+    (async () => {
+      const cu: any = c.customerId ? await get(`/customers/${c.customerId}`, undefined, { silent: true }).catch(() => null) : null;
+      const lines = await posCartLines(c, cu?.customerGroupId);
+      setTabs([newTab({ customerId: c.customerId ? String(c.customerId) : "", ...(c.addressId ? { addressId: String(c.addressId) } : {}), date: todayVN(1), lines, mode: "tim" as Mode, modePicked: true })]);
+    })().catch(() => toast("Không mang được giỏ từ quầy sang đơn sỉ", "error"));
   }, []); // eslint-disable-line
 
   // Từ "Nhập từ ảnh · Excel": mỗi chi nhánh một tab, điền sẵn dòng hàng
