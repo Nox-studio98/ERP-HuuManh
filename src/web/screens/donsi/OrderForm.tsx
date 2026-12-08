@@ -251,7 +251,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const tabName = (x: Tab, i: number) => (x.bulkTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
   const bodyOf = (x: Tab) => ({
     customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
-    lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+    lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
     ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
   });
   const closeTab = (key: string) => { setTabs((a) => { const n = a.filter((x) => x.key !== key); return n.length ? n : [newTab()]; }); setCur(0); setErrs((e) => { const { [key]: _, ...r } = e; return r; }); };
@@ -298,7 +298,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
           addressId: Number(x.addressId),
           // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
           // giá gợi ý từ giá nhập, hoặc giá sửa tay (máy chủ chỉ giữ giá sửa tay của người có sales.price_edit)
-          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
+          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
           ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
           ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
         })),

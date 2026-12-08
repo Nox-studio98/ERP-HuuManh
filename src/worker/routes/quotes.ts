@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
@@ -38,7 +39,7 @@ const lineSchema = z.object({
   unitPrice: z.number().int().min(0).optional(),
   note: z.string().max(200).optional(),
   // thuế GTGT dòng (bp): 0/500/800/1000; null hoặc -1 = KCT; bỏ trống = theo mặt hàng rồi tham số mặc định
-  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
+  vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
 });
 const createSchema = z.object({
   customerId: z.number().int().positive(),
@@ -150,7 +151,7 @@ quoteRoutes.get("/quotes", requirePerm("b2b.view"), async (c) => {
   if (q.status === "expired") where.push(`(q.status = 'expired' OR (q.status = 'sent' AND q.valid_until < '${vnDate()}'))`);
   else if (q.status === "sent") (where.push(`q.status = 'sent' AND q.valid_until >= '${vnDate()}'`));
   else if (q.status) (where.push("q.status = ?"), binds.push(q.status));
-  if (q.q?.trim()) (where.push(`(q.code LIKE ? ESCAPE '\\' OR cu.name LIKE ? ESCAPE '\\')`), binds.push(likeOf(q.q), likeOf(q.q)));
+  if (q.q?.trim()) (where.push(`(q.code LIKE ? ESCAPE '\\' OR cu.name_fold LIKE ? ESCAPE '\\')`), binds.push(likeOf(q.q), foldLike(q.q)));
   addVnRange(q, "q.created_at", where, binds);
   const sumRows = (
     await db

@@ -34,7 +34,8 @@ export function misaConfigFromEnv(env: Env): MisaConfig | null {
 
 const ymd = (d: string) => d; // [Cần xác nhận với tài liệu MISA] định dạng ngày (ở đây yyyy-MM-dd)
 
-const vatName = (bp: number) => (bp < 0 ? "KCT" : `${bp / 100}%`);
+/** -2 = Không kê khai thuế → MISA "KKKNT"; -1 = Không chịu thuế → "KCT". */
+const vatName = (bp: number) => (bp === -2 ? "KKKNT" : bp < 0 ? "KCT" : `${bp / 100}%`);
 /** A11-06: tên thuế suất ở đầu hoá đơn. Hoá đơn thuế theo dòng: một mức chung của mọi dòng thì ghi mức đó, lẫn mức thì "Nhiều mức" (không ghi 0%/5% sai). */
 export function headerVatRateName(inv: EInvoiceDoc) {
   const rates = [...new Set(inv.lines.map((l) => l.vatRateBp).filter((x): x is number => x != null))];
@@ -60,7 +61,7 @@ export function buildMisaPayload(inv: EInvoiceDoc, original?: EInvoiceDoc, reaso
     TotalAmountWithoutVAT: inv.subtotal, // tổng thành tiền SAU chiết khấu, trước thuế (= subtotal của hoá đơn ERP)
     // Chiết khấu (chỉ khi hoá đơn có chiết khấu — hoá đơn không chiết khấu giữ nguyên payload cũ). [Cần xác nhận với tài liệu MISA]
     ...(totalDiscount !== 0 ? { TotalSaleAmount: inv.subtotal + totalDiscount, TotalDiscountAmount: totalDiscount } : {}),
-    VATRateName: headerVatRateName(inv), // [Cần xác nhận với tài liệu MISA] (KCT / 0% / 5% / 8% / 10% / nhiều mức)
+    VATRateName: headerVatRateName(inv), // [Cần xác nhận với tài liệu MISA] (KCT / KKKNT / 0% / 5% / 8% / 10% / nhiều mức)
     TotalVATAmount: inv.vatAmount,
     TotalAmount: inv.total,
     Note: inv.note ?? "",

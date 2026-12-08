@@ -277,7 +277,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
     lines.push({
       name: l.product_name + (l.note ? ` (${l.note})` : ""), unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
-      ...(q.vat_by_line ? { vat: l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+      ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKK" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }
   const qVat: [string, number][] = [];
@@ -344,7 +344,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       const f = factor(l.product_id, l.unit);
       return {
         name: l.description, unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.amount,
-        ...(i.vat_by_line ? { vat: l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+        ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKK" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
       };
     });
     // tính thuế theo dòng: gom tiền thuế theo từng mức; đơn cũ giữ một dòng thuế cấp hoá đơn

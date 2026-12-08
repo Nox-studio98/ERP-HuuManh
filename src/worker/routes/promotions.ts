@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, maskPhone, requirePerm } from "../lib/rbac";
@@ -108,9 +109,9 @@ promotionRoutes.get("/pos/customers", requirePerm("pos.sell"), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT c.id, c.code, c.name, c.type, c.phone, c.points, g.name AS group_name FROM customers c
         LEFT JOIN customer_groups g ON g.id = c.customer_group_id
-      WHERE c.active = 1 AND c.merged_into IS NULL AND (c.name LIKE ?1 OR c.code LIKE ?1 OR (?2 <> '' AND length(?2) >= 4 AND c.phone LIKE ?3))
+      WHERE c.active = 1 AND c.merged_into IS NULL AND (c.name_fold LIKE ?4 OR c.code LIKE ?1 OR (?2 <> '' AND length(?2) >= 4 AND c.phone LIKE ?3))
       ORDER BY c.name LIMIT 10`,
-  ).bind(`%${q}%`, digits, `%${digits}`).all<any>();
+  ).bind(`%${q}%`, digits, `%${digits}`, foldLike(q)).all<any>();
   return c.json({ items: results.map((r) => posCustomerView(r, role)) });
 });
 

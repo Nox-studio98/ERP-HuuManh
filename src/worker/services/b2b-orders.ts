@@ -58,7 +58,8 @@ export function priceOverrideAudit(c: Ctx, orderCode: string, items: PricedLine[
 }
 
 /** Thuế suất hợp lệ của dòng đơn sỉ (bp). -1 = Không chịu thuế (KCT). */
-export const VAT_RATES_BP = [-1, 0, 500, 800, 1000] as const;
+/** Thuế suất GTGT theo dòng (bp): -2 = Không kê khai thuế (KKKNT, tiền thuế 0, không vào báo cáo thuế như một thuế suất), -1 = Không chịu thuế (KCT). */
+export const VAT_RATES_BP = [-2, -1, 0, 500, 800, 1000] as const;
 /** Tiền thuế của một dòng, làm tròn nửa ra xa số 0 (hoá đơn điều chỉnh âm trừ đúng số thuế đã tính lúc bán). */
 export const vatAmountOf = (lineTotal: number, bp: number) => (bp > 0 ? Math.sign(lineTotal) * Math.round((Math.abs(lineTotal) * bp) / 10000) : 0);
 
@@ -173,7 +174,7 @@ export async function priceLines(
       }
     }
     const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
-    if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10% hoặc KCT)", { productId: l.productId });
+    if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10%, KCT hoặc Không kê khai)", { productId: l.productId });
     const gross = lineAmount(unitPrice, qtyMilli);
     if (l.discountBp != null && (!Number.isInteger(l.discountBp) || l.discountBp < 0 || l.discountBp > 10000)) throw new AppError(422, "invalid_discount", "Chiết khấu không hợp lệ (0–100%)");
     const discount = l.discountBp ? Math.round((gross * l.discountBp) / 10000) : 0;

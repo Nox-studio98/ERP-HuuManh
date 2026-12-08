@@ -25,7 +25,7 @@ import { ProductOnline } from "../online/ProductOnline";
 import { Modal, SideSheet, type Group, type Product } from "./kit";
 
 type UnitRow = { unit: string; factor: number | undefined; barcode: string };
-const VAT = [{ value: "", label: "Theo mặc định" }, { value: "0", label: "0%" }, { value: "500", label: "5%" }, { value: "800", label: "8%" }, { value: "1000", label: "10%" }, { value: "-1", label: "Không chịu thuế (KCT)" }];
+const VAT = [{ value: "", label: "Theo mặc định" }, { value: "0", label: "0%" }, { value: "500", label: "5%" }, { value: "800", label: "8%" }, { value: "1000", label: "10%" }, { value: "-1", label: "Không chịu thuế (KCT)" }, { value: "-2", label: "Không kê khai thuế" }];
 
 export const groupOptions = (groups: Group[]) => {
   const roots = groups.filter((g) => !g.parentId);

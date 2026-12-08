@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { foldLike } from "../lib/fold";
 import { AppError } from "../lib/errors";
 import { addVnRange, likeOf } from "./http";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
@@ -121,8 +122,8 @@ export function customerFilter(q: z.infer<typeof listQuery>, dv: boolean, pii: b
   if (q.q) {
     const like = likeOf(q.q);
     // SĐT/email chỉ tìm được khi có customers.view_pii (tránh dò danh bạ qua kết quả lọc)
-    where.push(pii ? "(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.tax_code LIKE ? ESCAPE '\\' OR cu.phone LIKE ? ESCAPE '\\')" : "(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.tax_code LIKE ? ESCAPE '\\')");
-    binds.push(like, like, like);
+    where.push(pii ? "(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.tax_code LIKE ? ESCAPE '\\' OR cu.phone LIKE ? ESCAPE '\\')" : "(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.tax_code LIKE ? ESCAPE '\\')");
+    binds.push(foldLike(q.q), like, like);
     if (pii) binds.push(like);
   }
   if (q.debt === "any") where.push("COALESCE(d.balance, 0) > 0");

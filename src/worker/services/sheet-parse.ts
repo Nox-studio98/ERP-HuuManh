@@ -3,13 +3,15 @@
  * Hàng = nguyên vật liệu, cột = chi nhánh, ô = số lượng; ô trống = không đặt. Cột TỔNG khách ghi chỉ để đối chiếu.
  */
 
+import { foldKey } from "../lib/fold";
+
 export const SHEET_MAX_ROWS = 200;
 export const SHEET_MAX_COLS = 40;
 const EPS = 0.0005;
 
 /** Bỏ dấu + chữ thường + chỉ giữ a-z0-9 (so tên cột / nhãn địa chỉ). */
 export function normName(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return foldKey(s);
 }
 
 /** `30.` → 30, `0,5` / `0.5` → 0.5, `1.` → 1. Ô trống / không phải số → null (ok=false nếu có chữ lạ). Quy ước: dấu `.` hay `,` đơn lẻ luôn là dấu thập phân. */

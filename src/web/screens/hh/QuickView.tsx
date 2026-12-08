@@ -52,7 +52,7 @@ function InfoTab({ p, groupName, canCost, canPrice }: { p: Product; groupName: s
         {p.kind !== "service" ? <MetadataListItem label="Giá vốn bình quân">{canCost ? `${vnd(p.avgCost)}${margin != null ? ` · biên ${pctBp(margin)}` : ""}` : "Ẩn (thiếu quyền xem giá vốn)"}</MetadataListItem> : null}
         {p.kind !== "service" ? <MetadataListItem label="HSD mặc định">{p.shelfLifeDays ? `${p.shelfLifeDays} ngày kể từ ngày nhập` : "Không đặt"}</MetadataListItem> : null}
         {p.kind !== "service" ? <MetadataListItem label="Tồn tối thiểu">{qty(p.minStockMilli ?? 0, p.baseUnit)}</MetadataListItem> : null}
-        <MetadataListItem label="Thuế GTGT">{p.vatRateBp == null ? "Theo mặc định" : p.vatRateBp === -1 ? "Không chịu thuế" : `${p.vatRateBp / 100}%`}</MetadataListItem>
+        <MetadataListItem label="Thuế GTGT">{p.vatRateBp == null ? "Theo mặc định" : p.vatRateBp === -2 ? "Không kê khai thuế" : p.vatRateBp === -1 ? "Không chịu thuế" : `${p.vatRateBp / 100}%`}</MetadataListItem>
         <MetadataListItem label="Mô tả">{d?.description ?? p.description ?? "—"}</MetadataListItem>
       </MetadataList>
     </VStack>
