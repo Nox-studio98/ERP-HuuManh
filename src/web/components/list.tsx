@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { createPortal } from "react-dom";
 import { get, items as asItems } from "../api";
 import { downloadCsv } from "../csv";
-import { todayVN } from "../format";
+import { fmtDateTime, todayVN } from "../format";
 import { Button, Sheet, type Col } from "./ui";
 import { SkeletonDetail, SkeletonKpis } from "./skeleton";
 
@@ -341,16 +341,47 @@ export function ReportShell({ side, children, views }: { side: ReactNode; childr
 export function ReportChart({ children, table }: { children: ReactNode; table?: ReactNode }) {
   return <>{useContext(ReportViewCtx) === "table" ? table ?? null : children}</>;
 }
-/** In trang báo cáo đang xem bằng hộp in của trình duyệt: CSS @media print ẩn sidebar, thanh trên, cột lọc và các nút. */
-export function printReport() {
+/** Tiêu đề bản in báo cáo: tên cửa hàng, tên báo cáo (+ mục đang xem), kỳ báo cáo, giờ in (giờ VN). */
+export type PrintHead = { title: string; period?: string };
+function buildPrintHead({ title, period }: PrintHead): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "rpt-printhead";
+  const add = (cls: string, text: string) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; el.appendChild(d); };
+  const store = document.querySelector(".tb-store")?.textContent?.trim();
+  add("rph-store", store || "Rau Huy Hùng");
+  // mục đang chọn ở cột bộ lọc (vd. "Lãi lỗ", "Theo người bán") nối vào sau tên báo cáo
+  const sel = document.querySelector(".rpt-side .rpt-tabs [aria-selected='true']")?.textContent?.trim();
+  add("rph-title", sel ? `${title} — ${sel}` : title);
+  if (period) add("rph-period", period);
+  add("rph-time", "In lúc " + fmtDateTime(new Date().toISOString()));
+  return el;
+}
+/** In trang báo cáo đang xem bằng hộp in của trình duyệt: CSS @media print ẩn sidebar, thanh trên, cột lọc và các nút; thêm đầu trang (cửa hàng, tên báo cáo, kỳ, giờ in). */
+export function printReport(head?: PrintHead) {
   const b = document.body;
-  const done = () => b.classList.remove("rpt-printing");
+  document.querySelectorAll(".rpt-printhead").forEach((e) => e.remove());
+  const el = buildPrintHead(head ?? { title: document.title.split(" · ")[0] });
+  const main = document.getElementById("main"); main?.insertBefore(el, main.firstChild);
+  // lề trang A4 (khổ giấy để người dùng chọn A4 dọc/ngang; không đặt trong app.css để khỏi ảnh hưởng bản in tem/phiếu 80mm)
+  document.getElementById("rpt-printing-page")?.remove();
+  const pg = document.createElement("style");
+  pg.id = "rpt-printing-page";
+  pg.textContent = "@page { margin: 14mm; }";
+  document.head.appendChild(pg);
+  // ẩn (display:none khi in) mọi khối anh em dọc đường từ #main lên body: thanh bên, thanh trên… để #main chảy tự nhiên và ngắt trang đúng
+  const hidden: Element[] = [];
+  const anc: Element[] = [];
+  for (let n: HTMLElement | null = main; n && n !== b; n = n.parentElement) {
+    if (n !== main) { n.classList.add("rpt-print-anc"); anc.push(n); }
+    n.parentElement && Array.from(n.parentElement.children).forEach((c) => { if (c !== n && !(c instanceof HTMLStyleElement)) { c.classList.add("rpt-print-hide"); hidden.push(c); } });
+  }
+  const done = () => { b.classList.remove("rpt-printing"); el.remove(); pg.remove(); hidden.forEach((c) => c.classList.remove("rpt-print-hide")); anc.forEach((c) => c.classList.remove("rpt-print-anc")); };
   b.classList.add("rpt-printing");
   window.addEventListener("afterprint", done, { once: true });
   window.print(); // lớp rpt-printing chỉ có tác dụng trong @media print nên để lại cũng không ảnh hưởng màn hình nếu afterprint không tới
 }
-export function PrintReportButton({ disabled }: { disabled?: boolean }) {
-  return <Button size="sm" variant="ghost" disabled={disabled} onClick={printReport} data-testid="rpt-print">In</Button>;
+export function PrintReportButton({ disabled, title, period }: { disabled?: boolean; title?: string; period?: string }) {
+  return <Button size="sm" variant="ghost" disabled={disabled} onClick={() => printReport(title ? { title, period } : undefined)} data-testid="rpt-print">In</Button>;
 }
 /** Đưa nội dung lên thanh tab của trang (bên phải các tab, vd. ô tìm của Cài đặt). Trang không có thanh tab thì hiện tại chỗ. */
 export function TabBarSlot({ children }: { children: ReactNode }) {
