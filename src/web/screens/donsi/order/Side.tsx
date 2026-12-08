@@ -125,7 +125,7 @@ export function TotalsCard(p: {
         {p.multi ? (
           <>
             <Button label="Lưu tab này" size="lg" onClick={p.onSave} isDisabled={p.busy} width="100%" />
-            <span className="ds-save"><Button label={p.allLabel} size="lg" variant="primary" onClick={p.onSaveAll} isDisabled={p.busy} width="100%" /></span>
+            <span className="ds-save"><Button label={p.allLabel.replace(/ (chi nhánh|đơn)\)$/, ")")} aria-label={p.allLabel} size="lg" variant="primary" onClick={p.onSaveAll} isDisabled={p.busy} width="100%" /></span>
           </>
         ) : (
           <>
