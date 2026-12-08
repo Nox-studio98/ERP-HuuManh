@@ -1,5 +1,11 @@
 # Màn gom theo menu mới: phần chưa khớp concept (sửa sau)
 
+> **Lựa chọn của chủ (8/12/2026)** — trang duyệt artifact không mở được từ tài khoản hiện tại nên chủ trả lời trực tiếp trong phiên. **Chọn "Sửa" tất cả**, không mục nào bỏ:
+> - Chữ bị cắt ở 1440: Chi phí đầu vào (tên người bán), Dịch vụ mua ngoài (mã phiếu, cột Đã trả), Gợi ý đặt hàng (tên NCC, nút bị khoá tương phản thấp), Cài đặt (gợi ý ô tìm). Sổ quỹ đã xong 6/12.
+> - Khung chung `App.tsx`: tab con lên hàng tiêu đề trên PC cho mọi bộ tab; nhãn tab không bị cắt trên điện thoại.
+> - Lệch concept: tab "Thu chi" → "Tiền mặt"; gộp "Khung giờ giao" vào màn Website trên điện thoại; áp khung chung cho các màn chưa có concept.
+> - Kiểm tra: sửa `e2e/gaps2.mjs` bước "Thiết lập giá"; chạy đủ E2E trên `main`; in thử báo cáo thật.
+
 > **Cập nhật 3/12/2026 (tối):**
 > - Chủ quyết **bỏ đợt audit UX/UI theo nhóm** (Hàng hoá, Khách hàng, Giao dịch & NCC, Website). PR nháp #59, #60, #61 đã đóng, không gộp; không làm lại các sửa trong đó.
 > - Đã đối chiếu ảnh chụp trên `main` với danh sách dưới: mục nào thực tế đã có thì đánh [x] kèm "Đã xong".
