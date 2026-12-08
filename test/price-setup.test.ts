@@ -11,8 +11,12 @@ const V = "/api/v1";
 const db = () => testEnv.DB;
 let seq = 0;
 const uuid = () => `ps-${++seq}-${crypto.randomUUID()}`;
-// 2026-12-07 là thứ Hai. 14:00 giờ VN = 07:00 UTC.
-const vn = (hhmm: string, day = "2026-12-07") => new Date(`${day}T${hhmm}:00+07:00`).toISOString();
+// Bảng giá tạo trong test có hiệu lực từ lúc tạo, nên ngày thử phải ở tương lai:
+// MON = thứ Hai kế tiếp theo giờ VN (ít nhất từ ngày mai), SAT = thứ Bảy cùng tuần.
+const vnDay = (offsetDays: number) => new Date(Date.now() + 7 * 3600_000 + offsetDays * 86400_000);
+const MON = (() => { for (let i = 1; ; i++) { const d = vnDay(i); if (d.getUTCDay() === 1) return d.toISOString().slice(0, 10); } })();
+const SAT = new Date(Date.parse(`${MON}T00:00:00Z`) + 5 * 86400_000).toISOString().slice(0, 10);
+const vn = (hhmm: string, day = MON) => new Date(`${day}T${hhmm}:00+07:00`).toISOString();
 const mkList = (over: Record<string, unknown> = {}) =>
   api("owner", "POST", `${V}/price-lists`, { name: `BG ${++seq}`, channel: "all", kind: "promo", priority: 50, ...over });
 
@@ -27,10 +31,10 @@ beforeAll(async () => {
 describe("khung thời gian áp dụng (giờ VN)", () => {
   it("listAppliesAt: hiệu lực, thứ, khung giờ (cuối khung loại trừ)", () => {
     const pl = { valid_from: "2026-12-01T00:00", valid_to: "2026-12-31T23:59", schedule_json: JSON.stringify({ weekdays: [1, 2], windows: [{ from: "13:00", to: "16:00" }, { from: "19:00", to: "20:00" }] }) };
-    expect(listAppliesAt(pl, vn("14:00"))).toBe(true);
-    expect(listAppliesAt(pl, vn("19:30"))).toBe(true);
-    expect(listAppliesAt(pl, vn("16:00"))).toBe(false);
-    expect(listAppliesAt(pl, vn("12:59"))).toBe(false);
+    expect(listAppliesAt(pl, vn("14:00", "2026-12-07"))).toBe(true);
+    expect(listAppliesAt(pl, vn("19:30", "2026-12-07"))).toBe(true);
+    expect(listAppliesAt(pl, vn("16:00", "2026-12-07"))).toBe(false);
+    expect(listAppliesAt(pl, vn("12:59", "2026-12-07"))).toBe(false);
     expect(listAppliesAt(pl, vn("14:00", "2026-12-09"))).toBe(false); // thứ Tư
     expect(listAppliesAt(pl, vn("14:00", "2027-01-05"))).toBe(false); // hết hiệu lực
     expect(listAppliesAt(pl, vn("14:00", "2026-11-30"))).toBe(false); // chưa tới
@@ -62,7 +66,7 @@ describe("khung thời gian áp dụng (giờ VN)", () => {
     const r2 = await resolvePrice(db(), 1, { channel: "pos", at: vn("14:00") });
     expect(r2.priceListName).toBe("Giờ vàng");
     expect((await resolvePrice(db(), 1, { channel: "pos", at: vn("17:00") })).unitPrice).toBe(100000); // ngoài khung giờ
-    expect((await resolvePrice(db(), 1, { channel: "pos", at: vn("14:00", "2026-12-12") })).unitPrice).toBe(100000); // thứ Bảy
+    expect((await resolvePrice(db(), 1, { channel: "pos", at: vn("14:00", SAT) })).unitPrice).toBe(100000); // thứ Bảy
     // Chưa áp dụng
     const cur = (await api("manager", "GET", `${V}/price-lists`)).body.items.find((x: any) => x.id === id);
     const off = await api("owner", "PUT", `${V}/price-lists/${id}`, { name: cur.name, channel: "all", kind: "promo", priority: 60, active: false, version: cur.version });
