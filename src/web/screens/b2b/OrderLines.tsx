@@ -7,11 +7,11 @@ import { q3, type ProductLite } from "./kit";
 import { fallbackVatBp } from "./vat-default";
 import { SkeletonRows } from "../../components/skeleton";
 
-/** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT). */
+/** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT); -2 = Không kê khai thuế (KKK): tiền thuế 0, gửi HĐĐT mã KKKNT. */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
-  { v: 0, label: "0%" }, { v: 500, label: "5%" }, { v: 800, label: "8%" }, { v: 1000, label: "10%" }, { v: -1, label: "KCT" },
+  { v: 0, label: "0%" }, { v: 500, label: "5%" }, { v: 800, label: "8%" }, { v: 1000, label: "10%" }, { v: -1, label: "KCT" }, { v: -2, label: "KKK" },
 ];
-export const vatLabel = (bp: number) => (bp < 0 ? "KCT" : `${bp / 100}%`);
+export const vatLabel = (bp: number) => (bp === -2 ? "KKK" : bp < 0 ? "KCT" : `${bp / 100}%`);
 const vatOf = (amount: number, bp: number) => (bp > 0 ? Math.round((amount * bp) / 10000) : 0);
 
 export type PriceSource = "price_list" | "suggested" | "none";
@@ -37,7 +37,7 @@ export function gridTotals(lines: GridLine[]) {
 }
 export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
   lines.map((l) => ({
-    productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp,
+    productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
     // giá nhập tay (người có quyền duyệt) hoặc giá gợi ý từ giá nhập (hàng chưa có bảng giá) mới gửi lên; còn lại server tự lấy bảng giá
     ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}),
   }));

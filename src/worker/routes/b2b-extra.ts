@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { AppBindings } from "../env";
 import { requirePerm } from "../lib/rbac";
 import { AppError } from "../lib/errors";
@@ -282,11 +283,11 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
 
 /** Tìm đơn theo mã hàng/tên hàng, số HĐ… được gom ở GET /b2b/orders (xem routes/b2b.ts); đây chỉ giữ helper chung. */
 export const orderSearchSql = (q: string, withPhone: boolean) => ({
-  sql: `(o.code LIKE ? ESCAPE '\\' OR cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR ${withPhone ? "cu.phone" : "''"} LIKE ? ESCAPE '\\' OR o.note LIKE ? ESCAPE '\\'
+  sql: `(o.code LIKE ? ESCAPE '\\' OR cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR ${withPhone ? "cu.phone" : "''"} LIKE ? ESCAPE '\\' OR o.note LIKE ? ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM customer_addresses ad WHERE ad.id = o.address_id AND (ad.code LIKE ? ESCAPE '\\' OR ad.label LIKE ? ESCAPE '\\'))
-        OR EXISTS (SELECT 1 FROM order_lines l2 JOIN products p2 ON p2.id = l2.product_id WHERE l2.order_id = o.id AND (p2.name LIKE ? ESCAPE '\\' OR p2.sku LIKE ? ESCAPE '\\' OR p2.barcode LIKE ? ESCAPE '\\'))
+        OR EXISTS (SELECT 1 FROM order_lines l2 JOIN products p2 ON p2.id = l2.product_id WHERE l2.order_id = o.id AND (p2.name_fold LIKE ? ESCAPE '\\' OR p2.sku LIKE ? ESCAPE '\\' OR p2.barcode LIKE ? ESCAPE '\\'))
         OR EXISTS (SELECT 1 FROM invoices iv WHERE iv.order_id = o.id AND iv.code LIKE ? ESCAPE '\\'))`,
-  binds: Array.from({ length: 11 }, () => likeOf(q)),
+  binds: Array.from({ length: 11 }, (_, i) => (i === 1 || i === 7 ? foldLike(q) : likeOf(q))), // [1] tên khách, [7] tên hàng: so theo name_fold
 });
 
 // ---------------------------------------------------------------- mẫu tin Zalo (N14)

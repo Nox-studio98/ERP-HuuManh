@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
@@ -43,7 +44,7 @@ const lineIn = z.object({
   qty: z.number().positive().max(1_000_000),
   unitPrice: z.number().int().min(0).max(10_000_000_000).optional(),
   // Thuế GTGT của dòng (bp): 0/500/800/1000; null hoặc -1 = không chịu thuế (KCT, lưu -1). Bỏ trống = theo mặt hàng rồi tham số mặc định.
-  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
+  vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
   /** Chiết khấu dòng (bp, 0–10000). Cần discountReason ở cấp đơn. */
   discountBp: z.number().int().min(0).max(10000).optional(),
   note: z.string().trim().max(200).optional(),
@@ -921,7 +922,7 @@ const recurSchema = z.object({
   customerId: z.number().int().positive(),
   addressId: z.number().int().positive(),
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
-  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000), vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional() })).min(1).max(100),
+  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000), vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional() })).min(1).max(100),
   active: z.boolean().optional(),
 });
 
@@ -1010,13 +1011,13 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const term = q.q?.trim();
   if (term) {
     const like = `%${term.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
-    where.push(`(x.code LIKE ? ESCAPE '\\' OR x.customer_name LIKE ? ESCAPE '\\' OR COALESCE(x.einvoice_no,'') LIKE ? ESCAPE '\\')`);
-    binds.push(like, like, like);
+    where.push(`(x.code LIKE ? ESCAPE '\\' OR x.customer_name_fold LIKE ? ESCAPE '\\' OR COALESCE(x.einvoice_no,'') LIKE ? ESCAPE '\\')`);
+    binds.push(like, foldLike(term), like);
   }
   const baseWhere = where.length ? "WHERE " + where.join(" AND ") : "";
   const baseBinds = [...binds];
   if (cursor) (where.push("x.id < ?"), binds.push(cursor));
-  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
+  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, cu.name_fold AS customer_name_fold, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
                   COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
                              LEFT JOIN debt_payments ap ON ap.id = a.payment_id LEFT JOIN debt_adjustments ad ON ad.id = a.adjustment_id
                             WHERE a.invoice_id = i.id AND (ap.status = 'posted' OR ad.status = 'posted')), 0) AS paid,

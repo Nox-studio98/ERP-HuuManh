@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
@@ -79,8 +80,8 @@ retailCustomerRoutes.get("/retail-customers", requirePerm("b2b.view"), async (c)
   if (q.q?.trim()) {
     // SĐT chỉ tìm được khi có customers.view_pii (tránh dò danh bạ qua kết quả lọc)
     const like = likeOf(q.q);
-    where.push(pii ? `(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.phone LIKE ? ESCAPE '\\')` : `(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\')`);
-    binds.push(like, like);
+    where.push(pii ? `(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR cu.phone LIKE ? ESCAPE '\\')` : `(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\')`);
+    binds.push(foldLike(q.q), like);
     if (pii) binds.push(like);
   }
   if (q.customerGroupId) (where.push(`cu.customer_group_id = ?`), binds.push(Number(q.customerGroupId) || 0));

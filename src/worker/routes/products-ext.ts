@@ -326,7 +326,7 @@ productExtRoutes.get("/products/export", requirePerm("products.export"), async (
         case "active": row.push(p.active ? "Có" : "Không"); break;
         case "byWeight": row.push(p.sell_by_weight ? "Có" : "Không"); break;
         case "shelfLife": row.push(p.shelf_life_days ?? ""); break;
-        case "vat": row.push(p.vat_rate_bp == null ? "" : p.vat_rate_bp === -1 ? "KCT" : p.vat_rate_bp / 100); break;
+        case "vat": row.push(p.vat_rate_bp == null ? "" : p.vat_rate_bp === -2 ? "Không kê khai" : p.vat_rate_bp === -1 ? "KCT" : p.vat_rate_bp / 100); break;
         case "description": row.push(p.description ?? ""); break;
         case "location": row.push(p.loc_name ?? ""); break;
       }

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
@@ -47,7 +48,7 @@ inventoryExtRoutes.get("/stock/expiry", requirePerm("inventory.view"), async (c)
   where.push(`((l.expires_at IS NOT NULL AND l.expires_at <= ?) OR l.status = 'quarantine')`);
   binds.push(horizon);
   if (locationId) (where.push("l.location_id = ?"), binds.push(locationId));
-  if (q) (where.push("(p.name LIKE ? OR p.sku LIKE ? OR l.lot_code LIKE ?)"), binds.push(`%${q}%`, `%${q}%`, `%${q}%`));
+  if (q) (where.push("(p.name_fold LIKE ? ESCAPE '\\' OR p.sku LIKE ? OR l.lot_code LIKE ?)"), binds.push(foldLike(q), `%${q}%`, `%${q}%`));
   const { results } = await db
     .prepare(
       `SELECT l.*, p.name AS product_name, p.sku, loc.name AS location_name,

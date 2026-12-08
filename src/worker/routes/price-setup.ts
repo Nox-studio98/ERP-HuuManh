@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { foldLike } from "../lib/fold";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
@@ -84,7 +85,7 @@ priceSetupRoutes.get("/price-setup/grid", requirePerm("prices.view_sell"), async
 
   const where = ["p.active = 1", "p.merged_into IS NULL", "p.kind = 'goods'"];
   const binds: unknown[] = [];
-  if (q) { where.push(`(p.name LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); const l = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; binds.push(l, l); }
+  if (q) { where.push(`(p.name_fold LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); const l = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; binds.push(foldLike(q), l); }
   if (groupId) { where.push(`p.group_id IN (SELECT value FROM json_each(?))`); binds.push(ids(await groupIdsWithChildren(db, groupId))); }
   if (idFilter.length) { where.push(`p.id IN (SELECT value FROM json_each(?))`); binds.push(ids(idFilter)); }
   const inList = (listId: number) => `EXISTS (SELECT 1 FROM prices pr WHERE pr.product_id = p.id AND pr.price_list_id = ${listId} AND ${NOW_PRICE.replaceAll("?NOW", "?")})`;
@@ -180,7 +181,7 @@ async function productScope(db: D1Database, b: { productIds?: number[]; groupId?
   const binds: unknown[] = [];
   if (b.groupId) { where.push(`p.group_id IN (SELECT value FROM json_each(?))`); binds.push(ids(await groupIdsWithChildren(db, b.groupId))); }
   else if (!b.all && !b.q) return [];
-  if (b.q) { where.push(`(p.name LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); const l = `%${b.q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; binds.push(l, l); }
+  if (b.q) { where.push(`(p.name_fold LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); const l = `%${b.q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; binds.push(foldLike(b.q), l); }
   const { results } = await db.prepare(`SELECT p.id FROM products p WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT ${MAX_PRODUCTS}`).bind(...binds).all<{ id: number }>();
   return results.map((r) => r.id);
 }
@@ -342,7 +343,7 @@ priceSetupRoutes.get("/price-setup/export", requirePerm("prices.view_sell"), asy
   const where = ["p.active = 1", "p.merged_into IS NULL", "p.kind = 'goods'"];
   const binds: unknown[] = [];
   const q = c.req.query("q")?.trim();
-  if (q) { const l = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; where.push(`(p.name LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); binds.push(l, l); }
+  if (q) { const l = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`; where.push(`(p.name_fold LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')`); binds.push(foldLike(q), l); }
   const groupId = Number(c.req.query("groupId")) || null;
   if (groupId) { where.push(`p.group_id IN (SELECT value FROM json_each(?))`); binds.push(ids(await groupIdsWithChildren(db, groupId))); }
   const { results: prods } = await db.prepare(`SELECT p.id, p.sku, p.name FROM products p WHERE ${where.join(" AND ")} ORDER BY p.sku LIMIT ${MAX_PRODUCTS}`).bind(...binds).all<any>();
