@@ -10,8 +10,15 @@ import { navigate } from "../../../router";
 import { n3 } from "./LinesGrid";
 import type { Tab } from "./model";
 import { CustomerPicker, type CustomerLite } from "../../../components/pickers";
+import { branchShort } from "./templates";
 
 const vnd0 = n3;
+
+/** Ô chọn chi nhánh: "CN01 · tên" (mã ngắn để vừa ô hẹp, mã đầy đủ ở dòng mô tả), tìm được theo mã; chi nhánh ngừng chỉ hiện khi đang chọn. */
+const branchOptions = (addrs: any[], cur: string) =>
+  addrs.filter((a) => a.active !== false || String(a.id) === cur).map((a) => ({
+    value: String(a.id), label: a.code ? `${branchShort(a.code)} · ${a.label}` : a.label, ...(a.code ? { description: a.code } : {}),
+  }));
 
 /** Thẻ khách mẹ + chi nhánh giao + ngày + khung giờ + bảng giá (chỉ đọc) + ghi chú in của chi nhánh. */
 export function DeliveryCard(p: {
@@ -25,7 +32,7 @@ export function DeliveryCard(p: {
       <CustomerPicker label="Khách mẹ" value={t.customerId} onChange={(v, c) => { p.onPickCustomer?.(c); p.onSet({ customerId: v, addressId: "" }); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" isDisabled={p.busyEdit} />
       {cust ? <span className="ds-chip"><b>{cust.name}</b><span>{cust.code} · khách mẹ</span></span> : null}
       <div className="ds-form2">
-        <Selector label="Chi nhánh giao" value={t.addressId} onChange={(v) => p.onSet({ addressId: v })} options={addrs.map((a: any) => ({ value: String(a.id), label: a.label }))} placeholder="Chọn chi nhánh" width="100%" />
+        <Selector label="Chi nhánh giao" value={t.addressId} onChange={(v) => p.onSet({ addressId: v })} options={branchOptions(addrs, t.addressId)} hasSearch={addrs.length > 5} searchPlaceholder="Mã (CN01) hoặc tên" emptySearchText="Không có chi nhánh khớp" placeholder="Chọn chi nhánh" width="100%" />
         <DateInput label="Ngày giao" value={t.date as any} format={(v: string) => fmtDay(v)} width="100%" onChange={(v: any) => v && p.onSet({ date: v })} />
         <Selector label="Khung giờ" value={t.window} onChange={(v) => p.onSet({ window: v })} options={[{ value: "", label: "Không chọn" }, ...wins.map((w) => ({ value: w, label: w }))]} width="100%" />
         <span className="ds-ro"><span className="ds-ro-l">Bảng giá <span className="ds-ro-note">· chủ đổi</span></span><span className="ds-ro-v" title="Chỉ chủ cửa hàng đổi bảng giá (ở chi tiết đơn)"><span className="ds-ro-t">{priceList ?? "Tự động theo nhóm khách"}</span></span></span>

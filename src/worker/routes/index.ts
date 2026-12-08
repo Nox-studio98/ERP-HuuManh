@@ -58,6 +58,7 @@ import { receiptImportRoutes } from "./receipt-import";
 import { posDeliveryRoutes } from "./pos-delivery";
 import { giftRoutes } from "./gift-designer";
 import { bulkBatchRoutes } from "./bulk-batch";
+import { orderTemplateRoutes } from "./order-templates";
 import { bulkImageRoutes } from "./bulk-image";
 import { shopInfoRoutes } from "./shop-info";
 
@@ -122,6 +123,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", posDeliveryRoutes);
   v1.route("/", giftRoutes);
   v1.route("/", bulkBatchRoutes); // nhập đơn hàng loạt (lô nhiều chi nhánh)
+  v1.route("/", orderTemplateRoutes); // đơn mẫu theo khách sỉ
   v1.route("/", bulkImageRoutes); // nhập đơn hàng loạt: đọc ảnh bảng bằng Workers AI + mẫu vạch cột
   v1.route("/", shopInfoRoutes); // thông tin cửa hàng cho mẫu tin nhắn Zalo
 }
