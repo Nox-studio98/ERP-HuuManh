@@ -5,7 +5,6 @@ import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Badge } from "@astryxdesign/core/Badge";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -45,7 +44,7 @@ export function UnitsDialog({ onClose }: { onClose: () => void }) {
       {cat.units.length ? (
         <List hasDividers>
           {cat.units.map((u) => (
-            <ListItem key={u.code} itemKey={u.code} label={<HStack gap={2} vAlign="center"><UnitRow u={u} canEdit={can("products.write")} onChanged={() => void cat.reload()} />{!u.active ? <Badge label="Ngừng dùng" /> : null}</HStack>} />
+            <ListItem key={u.code} itemKey={u.code} label={<UnitRow u={u} canEdit={can("products.write")} onChanged={() => void cat.reload()} />} />
           ))}
         </List>
       ) : <EmptyState isCompact title="Chưa có đơn vị nào" description="Thêm đơn vị đầu tiên." />}

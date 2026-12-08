@@ -49,6 +49,8 @@ interface DocLine {
   amount: number | null;
   /** Nhãn thuế suất của dòng ("5%", "KCT"); chỉ hoá đơn tính thuế theo dòng mới có → in thêm cột Thuế. */
   vat?: string;
+  /** Tên nhóm hàng: các dòng cùng nhóm đứng liền nhau thì in dòng tiêu đề nhóm. */
+  group?: string | null;
 }
 interface DocData {
   title: string;
@@ -147,7 +149,20 @@ async function render(env: Env, d: DocData): Promise<Uint8Array> {
   };
   y = header(page, y);
 
+  // Chỉ in tiêu đề nhóm khi có từ 2 nhóm trở lên và mỗi nhóm nằm liền nhau (không lặp tiêu đề)
+  const grp = d.lines.map((l) => l.group ?? "");
+  const runs = grp.filter((g, i) => i === 0 || g !== grp[i - 1]).length;
+  const showGroups = new Set(grp).size >= 2 && runs === new Set(grp).size && !!d.lines.some((l) => l.group);
   d.lines.forEach((l, i) => {
+    if (showGroups && (i === 0 || grp[i] !== grp[i - 1])) {
+      if (y - 22 < M + 80) {
+        page = pdf.addPage([W, H]);
+        y = header(page, H - M);
+      }
+      page.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 16, color: rgb(0.96, 0.97, 0.98) });
+      page.drawText(grp[i] || "Khác", { x: colX[0] + 4, y, size: 9.5, font: bold, color: ink });
+      y -= 20;
+    }
     const nameLines = wrap(l.name, regular, 9.5, colW[1] - 8);
     const h = nameLines.length * 12 + 6;
     if (y - h < M + 80) {
@@ -227,7 +242,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     .first<any>();
   if (!q) throw notFound("quote_not_found", "Không tìm thấy báo giá");
   const { results } = await env.DB
-    .prepare(`SELECT ql.*, p.name AS product_name FROM quote_lines ql JOIN products p ON p.id = ql.product_id WHERE ql.quote_id = ? ORDER BY ql.id`)
+    .prepare(`SELECT ql.*, p.name AS product_name, (SELECT g.name FROM product_groups g WHERE g.id = p.group_id) AS group_name FROM quote_lines ql JOIN products p ON p.id = ql.product_id WHERE ql.quote_id = ? ORDER BY ql.id`)
     .bind(quoteId)
     .all<any>();
   const lines: DocLine[] = [];
@@ -236,7 +251,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     const unitPrice = Math.round((l.unit_price * f) / 1000);
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
     lines.push({
-      name: l.product_name + (l.note ? ` (${l.note})` : ""), unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
+      name: l.product_name + (l.note ? ` (${l.note})` : ""), group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
       ...(q.vat_by_line ? { vat: l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }

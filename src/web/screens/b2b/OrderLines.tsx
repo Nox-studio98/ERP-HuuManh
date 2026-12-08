@@ -101,7 +101,7 @@ export async function productsByIds(ids: number[]): Promise<Map<number, ProductL
     try {
       const r: any = await get("/products", { ids: part.join(","), limit: 100 }, { silent: true });
       noteDefaultVat(r);
-      for (const pr of items<any>(r)) out.set(pr.id, { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind });
+      for (const pr of items<any>(r)) out.set(pr.id, { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind, groupId: pr.groupId ?? null, active: pr.active !== false });
     } catch { /* dùng thông tin tối thiểu ở nơi gọi */ }
   }
   return out;

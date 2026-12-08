@@ -101,7 +101,7 @@ const lineInsert = (db: D1Database, code: string, l: BuiltLine) =>
 
 async function loadQuote(db: D1Database, id: number) {
   const q = await db
-    .prepare(`SELECT q.*, cu.name AS customer_name FROM quotes q JOIN customers cu ON cu.id = q.customer_id WHERE q.id = ?`)
+    .prepare(`SELECT q.*, cu.name AS customer_name, (SELECT o.id || ':' || o.code FROM orders o WHERE o.quote_id = q.id AND o.status <> 'cancelled' ORDER BY o.id DESC LIMIT 1) AS order_ref FROM quotes q JOIN customers cu ON cu.id = q.customer_id WHERE q.id = ?`)
     .bind(id)
     .first<any>();
   if (!q) throw notFound("quote_not_found", "Không tìm thấy báo giá");
@@ -111,6 +111,7 @@ async function loadQuote(db: D1Database, id: number) {
 const head = (q: any) => ({
   id: q.id, code: q.code, customerId: q.customer_id, customerName: q.customer_name, status: effStatus(q.status, q.valid_until),
   validFrom: q.valid_from, validUntil: q.valid_until, subtotal: q.subtotal, vatAmount: q.vat_amount ?? 0, total: q.subtotal + (q.vat_amount ?? 0), vatByLine: !!q.vat_by_line, createdAt: q.created_at,
+  orderId: q.order_ref ? Number(String(q.order_ref).split(":")[0]) : null, orderCode: q.order_ref ? String(q.order_ref).split(":").slice(1).join(":") : null,
 });
 
 async function quoteDetail(c: Ctx, id: number) {
@@ -120,7 +121,7 @@ async function quoteDetail(c: Ctx, id: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT l.*, p.name AS product_name, p.sell_by_weight AS by_weight, COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = l.product_id AND pu.unit = l.unit), 1000) AS factor
+        `SELECT l.*, p.name AS product_name, p.sell_by_weight AS by_weight, p.group_id AS group_id, (SELECT g.name FROM product_groups g WHERE g.id = p.group_id) AS group_name, COALESCE((SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = l.product_id AND pu.unit = l.unit), 1000) AS factor
            FROM quote_lines l JOIN products p ON p.id = l.product_id WHERE l.quote_id = ? ORDER BY l.id`,
       )
       .bind(id)
@@ -131,7 +132,7 @@ async function quoteDetail(c: Ctx, id: number) {
     ...head(q), note: q.note, pdfKey: q.pdf_key, version: q.version, extendedReason: q.extended_reason,
     approvalId: ap?.id ?? null,
     lines: lines.map((l) => ({
-      id: l.id, productId: l.product_id, productName: l.product_name, unit: l.unit,
+      id: l.id, productId: l.product_id, productName: l.product_name, groupId: l.group_id ?? null, groupName: l.group_name ?? null, unit: l.unit,
       qty: l.qty_milli != null ? l.qty_milli / l.factor : null, qtyMilli: l.qty_milli,
       listPrice: l.list_price, unitPrice: l.unit_price, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight,
       ...(cost ? { costAtQuote: l.cost_at_quote, marginBp: l.cost_at_quote != null && l.unit_price > 0 ? Math.round(((l.unit_price - l.cost_at_quote) * 10000) / l.unit_price) : null } : {}),
@@ -165,7 +166,7 @@ quoteRoutes.get("/quotes", requirePerm("b2b.view"), async (c) => {
   if (cursor) (where.push("q.id < ?"), binds.push(cursor));
   const rows = (
     await db
-      .prepare(`SELECT q.*, cu.name AS customer_name FROM quotes q JOIN customers cu ON cu.id = q.customer_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY q.id DESC LIMIT ?`)
+      .prepare(`SELECT q.*, cu.name AS customer_name, (SELECT o.id || ':' || o.code FROM orders o WHERE o.quote_id = q.id AND o.status <> 'cancelled' ORDER BY o.id DESC LIMIT 1) AS order_ref FROM quotes q JOIN customers cu ON cu.id = q.customer_id ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY q.id DESC LIMIT ?`)
       .bind(...binds, limit + 1)
       .all<any>()
   ).results;
