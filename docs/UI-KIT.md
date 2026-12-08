@@ -9,6 +9,7 @@ Giữ nguyên ngôn ngữ thị giác hiện có (xanh thương hiệu, `Card`, 
 - Thanh trên: tên cửa hàng, chỉ báo ca, tìm nhanh `Ctrl+K`, chuông thông báo (`GET /notifications`), menu người dùng (đổi mật khẩu, đăng xuất).
 - Sidebar: nhóm gập được (nhớ trong `localStorage`: `hm_nav_closed`, `hm_nav_fav`, `hm_sb_collapsed`), ghim mục (ngôi sao), thu gọn còn icon.
 - Thêm màn mới: thêm 1 dòng vào mảng `NAV` (path, label, group, perms, icon, el). Màn tự có mặt trong sidebar và Ctrl+K.
+- Nhóm **Bán hàng** gộp bán lẻ + bán sỉ (8/12/2026). Màn Bán hàng có thanh chế độ dùng chung `ModeButtons` (`screens/ban-le/PosDesk.tsx`): ⚡ Bán nhanh · Bán thường · Bán giao hàng · Đơn sỉ. Màn khác muốn mở thẳng chế độ thì dùng URL: `/pos?mode=si` (Đơn sỉ, kèm `customerId` / `from=pos` như `/b2b-orders/moi`), `/pos?mode=le` (ép bán lẻ — dùng cho nút "Mở ca", "Bán hàng" ở các màn khác). `/pos` trơn = chế độ chọn gần nhất (`localStorage hm_pos_view`).
 - Deep-link: `navigate("/orders?q=ABC")` / `?open=ID`; shell **remount** màn khi query đổi (key theo `location.search`), màn chỉ cần đọc `new URLSearchParams(location.search)` ở state khởi tạo. Đổi query không thêm lịch sử: `setQuery({ q: "x" })` (`router.ts`).
 
 ## Thành phần (`src/web/components/list.tsx`, `ui.tsx`)

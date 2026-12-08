@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
@@ -41,7 +41,11 @@ type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember
 
 const tr = (n: number) => `${(n / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}tr`;
 
-export default function OrderForm({ editId }: { editId?: number }) {
+/** Dựng trong màn Bán hàng (chế độ Đơn sỉ, ban-le/PosSi.tsx): Huỷ thì mở đơn trống mới tại chỗ thay vì về danh sách;
+ *  `modeSwitch` = ô chọn chế độ hiện trên thanh xanh ở điện thoại. */
+export type Embedded = { onCancel: () => void; modeSwitch?: ReactNode };
+
+export default function OrderForm({ editId, embedded }: { editId?: number; embedded?: Embedded }) {
   const can = useCan();
   const nho = useNarrow();
   const search = new URLSearchParams(location.search);
@@ -447,6 +451,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         <b>{t.orderId ? "Sửa đơn sỉ" : "Đơn sỉ mới"}</b>
         <button type="button" className="ds-ghostwhite" onClick={() => setMenu(true)}>Nhập nhanh</button>
       </div>
+      {embedded?.modeSwitch}
       <button type="button" className="ds-mcust" aria-expanded={moRong || !t.customerId} aria-label={`Khách và giao hàng: ${cust?.name ?? "chưa chọn khách"}. Bấm để ${moRong ? "thu gọn" : "sửa"}`} onClick={() => setMoRong(!moRong)}>
         <b>{cust?.name ?? "Chọn khách sỉ"}{t.branch ? ` · ${t.branch}` : ""}</b>
         <span>Giao {fmtDay(t.date).slice(0, 5)}{t.window ? ` · ${t.window}` : ""}{pls.data ? ` · ${pls.data}` : ""}</span>
@@ -472,7 +477,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const totalsCard = (
     <TotalsCard goods={so.goods} vat={so.vat} total={so.total} discount={so.discount} allTotal={allTotal} n={tabs.length} allLabel={allLabel} busy={busy}
       edit={!!t.orderId} isDraftOrder={t.status === "draft"} draftOk={!t.orderId || t.status === "draft"} multi={multi} nho={nho}
-      onDraft={() => luu(true)} onSave={() => (multi ? luu(false) : luuChinh())} onSaveAll={luuTatCa} onCancel={() => { setHandoff(null); navigate("/b2b-orders"); }} />
+      onDraft={() => luu(true)} onSave={() => (multi ? luu(false) : luuChinh())} onSaveAll={luuTatCa} onCancel={() => { setHandoff(null); if (embedded) embedded.onCancel(); else navigate("/b2b-orders"); }} />
   );
 
   const mauTabs = mau ? tabs.filter((x) => x.tplTab) : [];

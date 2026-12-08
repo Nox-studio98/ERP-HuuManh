@@ -356,3 +356,32 @@ body.pos-m-on .main { padding: 0; }
 .pm-btn.ghost { border: 1px solid var(--color-accent); background: var(--color-background-surface); color: var(--color-text-accent); }
 .pm-btn.solid { flex: 2; border: 0; background: var(--color-accent); color: var(--color-on-accent); font-size: 1rem; letter-spacing: .02em; text-transform: uppercase; }
 .pm-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* =====================================================================================================================
+   Màn Bán hàng 2 chế độ (góp ý khách 8/12): chế độ Đơn sỉ trong khung (ban-le/PosSi.tsx) + dải gợi ý khách sỉ.
+   ===================================================================================================================== */
+/* máy tính: màn đơn sỉ (OrderForm, tiền tố ds-) chiếm phần trên, thanh chế độ cố định dưới cùng như bán lẻ */
+.pos-si-body { flex: 1; min-height: 0; overflow: auto; }
+.pos-si-body .ds-inner { min-height: 100%; }
+/* "Đơn sỉ" là luồng khác (giữ hàng → giao → hoá đơn): tách khỏi các chế độ bán lẻ bằng một vạch mảnh */
+.pk-mode.si { position: relative; margin-left: var(--spacing-3); }
+.pk-mode.si::before { content: ""; position: absolute; left: calc(-1 * var(--spacing-2)); top: 0.375rem; bottom: 0.375rem; border-left: 1px solid var(--color-border-emphasized); }
+/* điện thoại: ô chọn chế độ trên thanh xanh của màn đơn sỉ */
+.pm-kenh { display: flex; justify-content: stretch; padding: var(--spacing-0-5); border-radius: var(--radius-element); background: var(--color-background-surface); }
+.pm-kenh > * { flex: 1; min-width: 0; }
+/* bán lẻ điện thoại: ô chọn chế độ có Đơn sỉ xuống dòng riêng (cạnh "Chọn nhiều" không đủ chỗ cho 3 lựa chọn) */
+.pos-filter-end:has(.pm-modeseg) { flex-wrap: wrap; }
+.pm-modeseg { flex: 1 1 100%; min-width: 0; display: flex; }
+.pm-modeseg > * { flex: 1; min-width: 0; }
+/* dải gợi ý khách sỉ: không chặn, ẩn được */
+.pk-sihint, .pm-sihint { display: flex; align-items: center; gap: var(--spacing-2) var(--spacing-3); flex-wrap: wrap; font-size: .85rem; color: var(--color-text-primary); }
+.pk-sihint { flex: none; padding: 0.3125rem var(--spacing-3) 0.3125rem 0.875rem; background: color-mix(in srgb, var(--color-accent-muted) 42%, var(--color-background-surface)); border-bottom: 1px solid var(--color-border); }
+.pm-sihint { padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) var(--spacing-3); border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border)); background: color-mix(in srgb, var(--color-accent-muted) 35%, var(--color-background-surface)); }
+:where(.pk-sihint, .pm-sihint) .t { flex: 1 1 14rem; min-width: 0; }
+:where(.pk-sihint, .pm-sihint) .t b { color: var(--color-text-accent); }
+:where(.pk-sihint, .pm-sihint) .why { color: var(--color-text-secondary); }
+:where(.pk-sihint, .pm-sihint) .go { flex: none; height: 2rem; padding: 0 var(--spacing-3); border: 1px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-accent); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+:where(.pk-sihint, .pm-sihint) .go:hover { background: var(--color-accent); color: var(--color-on-accent); }
+:where(.pk-sihint, .pm-sihint) .x { flex: none; width: 2rem; height: 2rem; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 1.1rem; cursor: pointer; }
+.pm-sihint .go, .pm-sihint .x { height: 2.5rem; }
+.pm-sihint .x { width: 2.5rem; }

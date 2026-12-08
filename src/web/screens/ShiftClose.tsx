@@ -72,7 +72,7 @@ export default function ShiftClose() {
         <MobileShiftClose shift={s} expected={exp} formula={sum.data?.cashFormula} byPayment={sum.data?.byPayment} counted={counted} onCounted={setCounted} byDenom={byDenom}
           onByDenom={(v) => { setByDenom(v); if (v) setCounted(denomsTotal(denoms)); }} denoms={denoms} onDenoms={(d) => { setDenoms(d); setCounted(denomsTotal(d)); }}
           keptCash={keptCash} onKeep={setKeep} deposit={deposit} fundId={fundId} onFund={setFundId} funds={funds.data ?? []} reason={reason} onReason={setReason} needReason={needR}
-          queueCount={queue.length} onSync={() => syncQueue(true)} onMove={() => setMoveOpen(true)} busy={busy} onBack={() => navigate("/pos")}
+          queueCount={queue.length} onSync={() => syncQueue(true)} onMove={() => setMoveOpen(true)} busy={busy} onBack={() => navigate("/pos?mode=le")}
           canClose={!(queue.length > 0 || (needR && reason.trim().length < 3) || (deposit > 0 && !fundId))} onClose={close} />
         <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
       </>
@@ -196,7 +196,7 @@ function NoShift() {
             <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Hiện không có ca nào đang mở</h2>
             <div className="muted">Mở ca ở màn Bán hàng để bắt đầu bán; khi kết thúc quay lại đây để chốt ca và đối chiếu tiền mặt.</div>
           </div>
-          <div className="row wrap"><Button onClick={() => navigate("/pos")}>Mở ca bán hàng</Button><Button variant="ghost" onClick={() => navigate("/orders")}>Xem đơn hàng</Button></div>
+          <div className="row wrap"><Button onClick={() => navigate("/pos?mode=le")}>Mở ca bán hàng</Button><Button variant="ghost" onClick={() => navigate("/orders")}>Xem đơn hàng</Button></div>
           {last.loading ? null : l && (
             <div className="stack">
               <hr style={{ border: 0, borderTop: "1px solid var(--border)", width: "100%" }} />
@@ -223,7 +223,7 @@ function Summary({ r }: { r: any }) {
   const diff = sh.diffCash;
   return (
     <div className="stack">
-      <PageHeader subtitle="Tổng kết cuối ca" actions={<><PrintButtons print={print} disabled={!hand.data} /><Button onClick={() => navigate("/pos")}>Xong</Button></>} />
+      <PageHeader subtitle="Tổng kết cuối ca" actions={<><PrintButtons print={print} disabled={!hand.data} /><Button onClick={() => navigate("/pos?mode=le")}>Xong</Button></>} />
       <div className="kpis">
         <div className="kpi"><div className="l">Dự kiến</div><div className="v">{money(sh.expectedCash)}</div></div>
         <div className="kpi"><div className="l">Kiểm đếm</div><div className="v">{money(sh.countedCash)}</div></div>

@@ -47,6 +47,7 @@ export type MobileCartProps = {
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
   price?: PriceCtl;
   onBack: () => void; onClear: () => void; onToB2b?: () => void; onPay: () => void; onDelivery: () => void;
+  /** dải gợi ý "Khách sỉ — tạo đơn sỉ" dưới ô khách (PosSi.tsx), null = không hiện */ custHint?: ReactNode;
 };
 
 /** Số tiền trong thẻ giỏ và chân: dạng "653.800" như bản thiết kế (không kèm ₫). */
@@ -103,6 +104,7 @@ export function MobileCart(p: MobileCartProps) {
         ) : <span className="pm-pl-t">{plName}</span>}
       </div>
 
+      {p.custHint}
       <div className="pm-card pm-linescard">
         {!count ? (
           <div className="pm-empty"><b>Giỏ hàng trống</b><span>Gõ tên hàng ở ô tìm hoặc quét mã để thêm.</span></div>
