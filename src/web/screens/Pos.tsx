@@ -17,7 +17,6 @@ import { MobileBar } from "./ban-le/MobileBar";
 import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
 import { PosDesk, type DeskApi, type PosMode } from "./ban-le/PosDesk";
-import { PosSheet, type PosSheetData } from "./ban-le/PosSheet";
 import type { PriceHint } from "./ban-le/price-edit";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
@@ -33,6 +32,7 @@ import { useAuth, useCan } from "../store";
 import { reasonText } from "./d4/voucher-text";
 import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../components/skeleton";
 import { confirmDialog } from "../components/confirm";
+import { putPosCart } from "./donsi/order/from-pos";
 
 export type Unit = { unit: string; factorMilli: number; barcode?: string };
 export type Product = { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean | number; barcode?: string; units?: Unit[]; availableMilli?: number; price?: number | { unitPrice: number } | null; avgCost?: number; [k: string]: any };
@@ -64,7 +64,8 @@ function loadTabs(): { tabs: Cart[]; active: string } {
 const MODAL_OPEN = ".sheet-back, dialog[open]";
 let saved = loadTabs();
 const VIEW_KEY = "hm_pos_view";
-const loadView = (): PosMode => { try { const v = localStorage.getItem(VIEW_KEY); return v === "grid" || v === "table" ? v : "list"; } catch { return "list"; } };
+// "table" (Nhập theo bảng) đã bỏ → giá trị cũ trong localStorage rơi về "list"
+const loadView = (): PosMode => { try { const v = localStorage.getItem(VIEW_KEY); return v === "grid" ? v : "list"; } catch { return "list"; } };
 
 export default function Pos() {
   const can = useCan();
@@ -301,21 +302,6 @@ function Sell({ shift }: { shift: any }) {
   totalRef.current = total;
   const count = lines.length;
 
-  // "Nhập theo bảng": mọi hàng đang bán + giá quầy (theo khách / bảng giá chọn tay nếu có) — chỉ tải khi đang ở chế độ bảng
-  const sheet = useAsync(
-    () => (pview === "table" ? get("/pos/price-sheet", { customerId: customer?.id, priceListId: priceListId ?? undefined }, { silent: true }).then((r) => r as PosSheetData) : Promise.resolve(null)),
-    [pview === "table", customer?.id, priceListId],
-  );
-  /** Bảng: đặt số lượng hàng trong giỏ ở đơn vị chính — > 0 thêm/sửa dòng, 0 bỏ dòng. Handler ổn định (dòng bảng memo). */
-  const sheetQtyRef = useRef<(p: Product, qty: number) => void>(() => {});
-  sheetQtyRef.current = (p, qty) => setLines((ls) => {
-    const i = ls.findIndex((l) => l.product.id === p.id && l.unit === p.baseUnit);
-    if (!(qty > 0)) return i < 0 ? ls : ls.filter((_, k) => k !== i);
-    if (i >= 0) return ls[i].qty === qty ? ls : ls.map((l, k) => (k === i ? { ...l, qty } : l));
-    const { quote: _q, ...prod } = p as Product & { quote?: unknown };
-    return [...ls, { key: uuid(), product: prod as Product, unit: p.baseUnit, qty, discount: 0 }];
-  });
-  const onSheetQty = useCallback((p: Product, qty: number) => sheetQtyRef.current(p, qty), []);
   const add = (p: Product, unit?: string, qty?: number) => {
     const u = unit ?? p.baseUnit;
     if (p.sellByWeight && qty === undefined && u === p.baseUnit) {
@@ -440,6 +426,19 @@ function Sell({ shift }: { shift: any }) {
   }, [copyTick]);
 
   const reset = () => { patch(() => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [], priceListId: null })); setView("products"); };
+  /** Chuyển giỏ hiện tại sang màn Tạo đơn sỉ (khách, dòng hàng, giá sửa tay) rồi xoá giỏ quầy — hỏi xác nhận vì giỏ bị bỏ. */
+  const toB2b = async () => {
+    if (!lines.length) return;
+    if (!(await confirmDialog({ title: "Chuyển thành đơn sỉ?", message: "Giỏ hàng này sẽ được mang sang màn Tạo đơn sỉ và xoá khỏi quầy.", confirmLabel: "Chuyển sang đơn sỉ", cancelLabel: "Giữ ở quầy" }))) return;
+    putPosCart({
+      customerId: customer?.id ?? null, addressId: null,
+      lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, ...(l.priceOverride != null ? { priceOverride: Math.round((l.priceOverride * factor(l.product, l.unit)) / 1000) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}) })),
+    });
+    reset();
+    await new Promise((r) => setTimeout(r, 60)); // để giỏ rỗng kịp ghi vào localStorage trước khi rời màn (effect lưu tab chạy sau render)
+    navigate("/b2b-orders/moi?from=pos");
+  };
+  const canToB2b = can("b2b.write");
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
@@ -530,10 +529,10 @@ function Sell({ shift }: { shift: any }) {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
       tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? shownTotal : cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
       onTab: (id) => setActiveId(id), onAddTab: addTab, onCloseTab: closeTab,
-      mode: pview, onMode: chooseView, sheet: { data: sheet.data, loading: sheet.loading }, onSheetQty,
+      mode: pview, onMode: chooseView,
       q, setQ, products: prods.data ?? [], productsLoading: prods.loading, onAddProduct: (p) => add(p), onScanCode: (code) => { void hw.current(code); },
       canNewProduct: can("products.write"), onNewProduct: () => setQuickAdd(true), canReturn: can("pos.return"), onQuickReturn: () => setQuickReturn(true), onDebt: () => setDebtSheet(true), onSettings: () => setSettings(true),
-      onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
+      onToB2b: canToB2b ? toB2b : undefined, onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
       queueCount: queue.length, onSync: () => syncQueue(true),
       groups: groups.data ?? [], groupId, setGroupId,
       lines: shown, setLines, unitPrice, factor, priceOf, tare: tare.data ?? null, tareOf,
@@ -567,25 +566,22 @@ function Sell({ shift }: { shift: any }) {
             <Button variant="ghost" size="sm" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
         </div>
         <div className="pos-filter">
-          {!!groups.data?.length && pview !== "table" && (
+          {!!groups.data?.length && (
             <div className="chips scroll" role="group" aria-label="Nhóm hàng">
               <button className="chip" aria-pressed={groupId === 0} onClick={() => setGroupId(0)}>Tất cả</button>
               {groups.data.map((g) => <button key={g.id} className="chip" aria-pressed={groupId === g.id} onClick={() => setGroupId(g.id)}>{g.name}</button>)}
             </div>
           )}
           <div className="pos-filter-end">
-            {pview !== "table" && <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>}
+            <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
             <SegmentedControl label="Chế độ bán" size="sm" value={pview} onChange={(v) => chooseView(v as PosMode)}>
               <SegmentedControlItem value="list" label="Bán nhanh" />
               <SegmentedControlItem value="grid" label="Bán thường" />
-              <SegmentedControlItem value="table" label="Nhập theo bảng" />
             </SegmentedControl>
           </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
-        {pview === "table" ? (
-          <PosSheet nho data={sheet.data} loading={sheet.loading} lines={shown} unitPrice={unitPrice} factor={factor} onQty={onSheetQty} price={{ canEdit: canEditPrice, onSet: setLinePrice }} />
-        ) : prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
+        {prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
           <>
           <div className={"pgrid" + (pview === "grid" ? " photos" : "")} data-testid={pview === "grid" ? "pos-photo-grid" : undefined}>
             {prods.data.map((p) => (
@@ -622,9 +618,9 @@ function Sell({ shift }: { shift: any }) {
             subtotal={subtotal} promoRows={promoRows} total={shownTotal} promo={{ eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick }}
             price={{ canEdit: canEditPrice, hints: priceHints, onSet: setLinePrice, factor: (l) => factor(l.product, l.unit) }}
             patchLine={(k, x) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...x } : l)))} removeLine={(k) => setLines((ls) => ls.filter((l) => l.key !== k))} onWeigh={setWeighKey}
-            onBack={() => setView("products")} onClear={reset} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
+            onBack={() => setView("products")} onClear={reset} onToB2b={canToB2b ? toB2b : undefined} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
         ) : (
-        <Card title={`Giỏ hàng${count ? ` (${count})` : ""}`} actions={<div className="row"><Button size="sm" variant="ghost" className="only-mobile" onClick={() => setView("products")}>← Thêm hàng</Button>{count > 0 && <Button size="sm" variant="ghost" onClick={reset}>Xoá giỏ</Button>}</div>}>
+        <Card title={`Giỏ hàng${count ? ` (${count})` : ""}`} actions={<div className="row"><Button size="sm" variant="ghost" className="only-mobile" onClick={() => setView("products")}>← Thêm hàng</Button>{count > 0 && canToB2b && <Button size="sm" variant="ghost" data-testid="pos-to-b2b" onClick={toB2b}>Chuyển thành đơn sỉ</Button>}{count > 0 && <Button size="sm" variant="ghost" onClick={reset}>Xoá giỏ</Button>}</div>}>
           {!count ? <EmptyState title="Giỏ hàng trống" hint="Chọn sản phẩm hoặc quét mã để thêm." /> : (
             <>
               <div>

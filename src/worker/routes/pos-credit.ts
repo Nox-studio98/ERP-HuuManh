@@ -81,6 +81,8 @@ posCreditRoutes.get("/pos/customers/:id/debts", requirePerm("pos.sell"), async (
   return c.json({
     customer: { id: cu.id, code: cu.code, name: cu.name, phone: can(c.get("user").role, "customers.view_pii") ? cu.phone : maskPhone(cu.phone, "warehouse"), creditLimit: cu.credit_limit },
     outstanding, unapplied,
+    branches: (await db.prepare(`SELECT id, code, label, address, is_default FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id`).bind(cu.id).all<any>()).results
+      .map((a) => ({ id: a.id, code: a.code, label: a.label, address: a.address, isDefault: !!a.is_default })),
     overdueAmount: invoices.filter((i) => i.overdueDays > 0).reduce((s, i) => s + i.outstanding, 0),
     // hạn mức chung với đơn sỉ: trừ cả đơn sỉ đang mở chưa lập hoá đơn (PR 4b)
     available: Math.max(0, cu.credit_limit - (await creditExposureOf(db, cu.id))),

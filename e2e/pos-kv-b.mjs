@@ -278,7 +278,7 @@ try {
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh4.getByTestId("pos-credit").waitFor();
   await sh4.getByTestId("pos-credit-all").click();
-  await sh4.getByText(/Khách chưa được đặt hạn mức nợ/).waitFor();
+  await sh4.getByText(/Khách chưa có hạn mức nợ — đặt hạn mức/).waitFor();
   assert(await (await payButton(o.page, /^Ghi nợ & hoàn tất/)).isDisabled(), "nút Ghi nợ & hoàn tất bị khoá khi vượt hạn mức (0)");
   await shot(o.page, "pos-kv-b-1440-vuot-han-muc.png");
   await o.page.keyboard.press("Escape");

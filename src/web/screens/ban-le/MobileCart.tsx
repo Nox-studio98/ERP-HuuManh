@@ -45,7 +45,7 @@ export type MobileCartProps = {
   subtotal: number; promoRows: { description: string; amount: number }[]; total: number;
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
   price?: PriceCtl;
-  onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
+  onBack: () => void; onClear: () => void; onToB2b?: () => void; onPay: () => void; onDelivery: () => void;
 };
 
 /** Số tiền trong thẻ giỏ và chân: dạng "653.800" như bản thiết kế (không kèm ₫). */
@@ -132,6 +132,7 @@ export function MobileCart(p: MobileCartProps) {
         <MPromoStrip promo={count ? p.promo : undefined} applied={p.promoRows} />
         <div className="pm-tools">
           <button type="button" className="pm-link" onClick={p.onBack}>+ Thêm hàng</button>
+          {count > 0 && p.onToB2b ? <button type="button" className="pm-link muted" data-testid="pos-to-b2b" onClick={p.onToB2b}>Chuyển thành đơn sỉ</button> : null}
           {count > 0 ? <button type="button" className="pm-link muted" onClick={p.onClear}>Xoá giỏ</button> : null}
         </div>
       </div>
