@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { AppBindings } from "../env";
 import { productRoutes } from "./products";
+import { unitRoutes } from "./units";
 import { productExtRoutes } from "./products-ext";
 import { inventoryRoutes } from "./inventory";
 import { inventoryExtRoutes } from "./inventory-ext";
@@ -68,6 +69,7 @@ import { shopInfoRoutes } from "./shop-info";
 export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", productExtRoutes); // trước productRoutes: /products/summary, /products/export… đứng trước /products/:id
   v1.route("/", productRoutes);
+  v1.route("/", unitRoutes);
   v1.route("/", inventoryExtRoutes); // trước inventoryRoutes: /stock-docs/merge-count đứng trước các đường /stock-docs/:id
   v1.route("/", inventoryRoutes);
   v1.route("/", priceRoutes);

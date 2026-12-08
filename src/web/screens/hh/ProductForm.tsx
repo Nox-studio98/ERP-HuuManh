@@ -20,7 +20,8 @@ import { Ban, Copy, Merge, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ApiError, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
 import { EnterToSave } from "../../components/quick-form";
-import { UNIT_OPTIONS, unitLabel } from "../../format";
+import { unitLabel } from "../../format";
+import { useUnitCatalog } from "../../units";
 import { ProductOnline } from "../online/ProductOnline";
 import { Modal, SideSheet, type Group, type Product } from "./kit";
 
@@ -39,6 +40,28 @@ function Fold({ narrow, title, open, children }: { narrow: boolean; title: strin
 }
 
 const NEW_GROUP = "__new__";
+const NEW_UNIT = "__new_unit__";
+
+/** Mã đơn vị tự sinh từ tên: bỏ dấu, chữ thường, chỉ a-z 0-9 và gạch dưới. */
+export const unitCodeOf = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20);
+
+/** Thêm nhanh một đơn vị vào danh mục ngay trong form hàng hoá; xong thì chọn luôn đơn vị vừa tạo. */
+export function NewUnitDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (code: string) => void }) {
+  const [name, setName] = useState(""), [code, setCode] = useState(""), [touched, setTouched] = useState(false), [weight, setWeight] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const shownCode = touched ? code : unitCodeOf(name);
+  const save = async () => {
+    setBusy(true); setErr("");
+    try { const u = await post<{ code: string; name: string }>("/units", { code: shownCode, name: name.trim(), isWeight: weight }, { silent: true }); toast(`Đã thêm đơn vị "${u.name}"`, "ok"); onCreated(u.code); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : "Không thêm được đơn vị"); } finally { setBusy(false); }
+  };
+  return (
+    <Modal onClose={onClose} width={440} title="Thêm đơn vị mới" footer={<><Button label="Bỏ qua" onClick={onClose} /><Button label="Thêm đơn vị" variant="primary" isLoading={busy} isDisabled={!name.trim() || !shownCode} onClick={() => void save()} /></>}>
+      <TextInput label="Tên hiển thị" hasAutoFocus value={name} onChange={setName} placeholder="vd: lạng, chục, bịch" />
+      <TextInput label="Mã đơn vị" value={shownCode} onChange={(v: string) => { setTouched(true); setCode(v); }} description="Tự sinh từ tên (không dấu); không đổi được sau khi dùng" status={err ? { type: "error", message: err } : undefined} />
+      <Switch label="Là đơn vị cân (kg, lạng, g…)" value={weight} onChange={setWeight} />
+    </Modal>
+  );
+}
 
 /** Tạo nhanh một nhóm hàng ngay trong form hàng hoá; xong thì chọn luôn nhóm vừa tạo. */
 function NewGroupDialog({ groups, onClose, onCreated }: { groups: Group[]; onClose: () => void; onCreated: (g: Group) => void }) {
@@ -65,6 +88,8 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
   onCopy?: () => void; onToggle?: () => void; onMerge?: () => void;
 }) {
   const narrow = useNarrow();
+  const unitCat = useUnitCatalog();
+  const [newUnitFor, setNewUnitFor] = useState<null | "base" | number>(null);
   const [added, setAdded] = useState<Group[]>([]), [newGroup, setNewGroup] = useState(false);
   const groups = [...groups0, ...added.filter((a) => !groups0.some((g) => g.id === a.id))];
   const kind = p?.kind ?? kind0 ?? "goods";
@@ -129,7 +154,15 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
   };
 
   const title = service ? (p ? `Sửa dịch vụ · ${p.sku}` : "Thêm dịch vụ") : p ? `Sửa hàng hoá · ${p.sku}` : "Thêm hàng hoá";
-  const baseOpts = [...UNIT_OPTIONS, ...(service ? ["lan"] : [])].map((u) => ({ value: u, label: u === "lan" ? "lần" : unitLabel(u) }));
+  const withNew = (o: { value: string; label: string }[]) => [...o, { value: NEW_UNIT, label: "+ Thêm đơn vị mới…" }];
+  const baseOpts = withNew(unitCat.options(f.baseUnit));
+  const pickBase = (v: string) => (v === NEW_UNIT ? setNewUnitFor("base") : set("baseUnit", v));
+  const pickRow = (i: number, v: string) => (v === NEW_UNIT ? setNewUnitFor(i) : setUnits(units.map((x, j) => (j === i ? { ...x, unit: v } : x))));
+  const onUnitCreated = async (code: string) => {
+    await unitCat.reload();
+    if (newUnitFor === "base") set("baseUnit", code); else if (newUnitFor != null) setUnits((us) => us.map((x, j) => (j === newUnitFor ? { ...x, unit: code } : x)));
+    setNewUnitFor(null);
+  };
   return (
     <SideSheet onClose={onClose} width={service ? 560 : 760} title={title} subtitle={p ? `Phiên bản dữ liệu v${p.version}` : "Để trống mã hàng: hệ thống tự sinh"}
       footer={<>
@@ -147,7 +180,7 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
           <TextInput key={round} hasAutoFocus={round > 0} label={service ? "Tên dịch vụ (bắt buộc)" : "Tên hàng (bắt buộc)"} value={f.name} onChange={(v: string) => set("name", v)} status={errs.name ? { type: "error", message: errs.name } : undefined} />
           <TextInput label="Mã hàng (SKU)" value={f.sku} onChange={(v: string) => set("sku", v)} placeholder="Để trống: tự sinh" status={errs.sku ? { type: "error", message: errs.sku } : undefined} />
           <Selector label="Nhóm hàng" hasClear hasSearch value={f.groupId || null} onChange={(v: string | null) => (v === NEW_GROUP ? setNewGroup(true) : set("groupId", v ?? ""))} options={[...groupOptions(groups), { value: NEW_GROUP, label: "+ Tạo nhóm mới" }]} placeholder="Chưa phân nhóm" />
-          <Selector label="Đơn vị chính" value={f.baseUnit} onChange={(v: string) => set("baseUnit", v)} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
+          <Selector label="Đơn vị chính" value={f.baseUnit} onChange={pickBase} isDisabled={locked} disabledMessage="Đơn vị chính bị khoá khi hàng đã có lô hoặc chứng từ — hãy thêm đơn vị quy đổi" options={baseOpts} />
           {!service ? <TextInput label="Xuất xứ" value={f.origin} onChange={(v: string) => set("origin", v)} /> : null}
           <TextInput label="Mã vạch" value={f.barcode} onChange={(v: string) => set("barcode", v)} placeholder="Quét hoặc để trống" status={errs.barcode ? { type: "error", message: errs.barcode } : undefined} />
           {!service ? <NumberInput label="Hạn dùng mặc định (ngày)" hasClear value={f.shelf} onChange={(v: number | null) => set("shelf", v ?? undefined)} /> : null}
@@ -166,10 +199,10 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
         {!service ? (
           <Fold narrow={narrow} title={`Đơn vị quy đổi${units.length ? ` (${units.length})` : ""}`} open={units.length > 0}>
           <VStack gap={2}>
-            <HStack hAlign="between" vAlign="center">{narrow ? <Text type="supporting">Đơn vị bán khác đơn vị chính</Text> : <Heading level={4}>Đơn vị quy đổi</Heading>}<Button size="sm" label="Thêm đơn vị" icon={<Icon icon={Plus} />} onClick={() => setUnits([...units, { unit: "thung", factor: undefined, barcode: "" }])} /></HStack>
+            <HStack hAlign="between" vAlign="center">{narrow ? <Text type="supporting">Đơn vị bán khác đơn vị chính</Text> : <Heading level={4}>Đơn vị quy đổi</Heading>}<Button size="sm" label="Thêm đơn vị" icon={<Icon icon={Plus} />} onClick={() => setUnits([...units, { unit: unitCat.units.find((x) => x.active && x.code !== f.baseUnit && !units.some((r) => r.unit === x.code))?.code ?? "thung", factor: undefined, barcode: "" }])} /></HStack>
             {units.map((u, i) => (
               <HStack key={i} gap={2} vAlign="end" wrap="wrap">
-                <Selector label="Đơn vị" value={u.unit} onChange={(v: string) => setUnits(units.map((x, j) => (j === i ? { ...x, unit: v } : x)))} options={UNIT_OPTIONS.filter((x) => x !== f.baseUnit).map((x) => ({ value: x, label: unitLabel(x) }))} />
+                <Selector label="Đơn vị" value={u.unit} onChange={(v: string) => pickRow(i, v)} options={withNew(unitCat.options(u.unit).filter((o) => o.value !== f.baseUnit))} />
                 <NumberInput label={`1 ${unitLabel(u.unit)} = ? ${unitLabel(f.baseUnit)}`} value={u.factor} onChange={(v: number | undefined) => setUnits(units.map((x, j) => (j === i ? { ...x, factor: v } : x)))} />
                 <TextInput label="Mã vạch đơn vị" value={u.barcode} onChange={(v: string) => setUnits(units.map((x, j) => (j === i ? { ...x, barcode: v } : x)))} />
                 <IconButton label="Xoá đơn vị" icon={<Icon icon={Trash2} />} variant="ghost" onClick={() => setUnits(units.filter((_, j) => j !== i))} />
@@ -186,6 +219,7 @@ export function ProductForm({ p, mode, kind: kind0, groups: groups0, locations, 
         <Fold narrow={narrow} title="Mô tả" open={!!f.description}><TextArea label="Mô tả" value={f.description} onChange={(v: string) => set("description", v)} /></Fold>
         <Button variant="ghost" label="Quản lý nhóm hàng…" onClick={onManageGroups} />
       </>}
+      {newUnitFor != null ? <NewUnitDialog onClose={() => setNewUnitFor(null)} onCreated={(c) => void onUnitCreated(c)} /> : null}
       {newGroup ? <NewGroupDialog groups={groups} onClose={() => setNewGroup(false)} onCreated={(g) => { setAdded((x) => [...x, g]); set("groupId", String(g.id)); setNewGroup(false); onGroupCreated?.(); }} /> : null}
     </SideSheet>
   );

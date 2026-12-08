@@ -29,7 +29,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Section } from "@astryxdesign/core/Section";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
-import { Search, Plus, Columns3, Download, Upload, Printer, Tag, FolderInput, ShoppingBasket, Ban, Trash2, SlidersHorizontal, X, Apple, Wrench, FolderTree } from "lucide-react";
+import { Search, Plus, Columns3, Download, Upload, Printer, Tag, FolderInput, ShoppingBasket, Ban, Trash2, SlidersHorizontal, X, Apple, Wrench, FolderTree, Ruler } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { useCan } from "../../store";
 import { navigate, useSearch, useSearchChange } from "../../router";
@@ -38,6 +38,7 @@ import { unitLabel } from "../../format";
 import { Dot, Num, Stat, StatRow, dayBadge, nf, qty, useNarrow, vnd, type Group, type Product } from "./kit";
 import { QuickBody } from "./QuickView";
 import { ProductForm } from "./ProductForm";
+import { UnitsDialog } from "./UnitsDialog";
 import { AnalysisDialog, BulkGroupDialog, ExportDialog, GroupsDialog, LabelDialog, MergeDialog, PoPlanDialog, StatusDialog } from "./Dialogs";
 
 const ALL_COLS = [["sku", "Mã hàng"], ["group", "Nhóm hàng"], ["stock", "Tồn kho"], ["days", "Còn bán được"], ["cost", "Giá vốn"], ["price", "Giá bán"], ["origin", "Xuất xứ"]] as const;
@@ -266,6 +267,7 @@ export default function ProductsAx() {
             {colMenu}
           </> : null}
           {can("products.write") ? <Button label="Nhóm hàng" icon={<Icon icon={FolderTree} />} onClick={() => setDlg({ kind: "groups" })} /> : null}
+          {can("inventory.view") ? <Button label="Đơn vị tính" icon={<Icon icon={Ruler} />} onClick={() => setDlg({ kind: "units" })} /> : null}
           {addMenu}
         </HStack>
       </HStack>
@@ -353,6 +355,7 @@ export default function ProductsAx() {
         <BottomSheet isOpen={!!open} onOpenChange={(o) => !o && setOpenId(null)} label="Chi tiết hàng hoá" height="100dvh" padding={0}>{open ? <QuickBody p={open} groupName={gname(open.groupId)} actions={actions(open)} onClose={() => setOpenId(null)} /> : null}</BottomSheet>
       </>) : null}
       {d?.kind === "form" ? <ProductForm onGroupCreated={reload} p={d.p?.id ? d.p : null} kind={d.p?.kind} mode={d.p?.id ? "edit" : "new"} groups={groups} locations={opts.locations} defVatBp={defVat} onClose={() => setDlg(null)} onManageGroups={() => setDlg({ kind: "groups" })} onCopy={d.p?.id ? () => { const a = actions(d.p!); setDlg(null); a.onCopy(); } : undefined} onToggle={d.p?.id ? () => setDlg({ kind: "toggle", p: d.p }) : undefined} onMerge={d.p?.id ? () => setDlg({ kind: "merge", p: d.p }) : undefined} onSaved={(id) => { setDlg(null); reload(); if (id) setOpenId(id); }} onSavedMore={d.p?.id ? undefined : () => reload()} /> : null}
+      {d?.kind === "units" ? <UnitsDialog onClose={() => setDlg(null)} /> : null}
       {d?.kind === "groups" ? <GroupsDialog groups={groups} onClose={() => setDlg(null)} onChanged={reload} /> : null}
       {d?.kind === "toggle" && d.p ? <StatusDialog p={d.p} mode="toggle" onClose={() => setDlg(null)} onDone={done} /> : null}
       {d?.kind === "delete" && d.p ? <StatusDialog p={d.p} mode="delete" onClose={() => setDlg(null)} onDone={() => { setOpenId(null); done(); }} onSwitch={() => setDlg({ kind: "toggle", p: d.p })} /> : null}
