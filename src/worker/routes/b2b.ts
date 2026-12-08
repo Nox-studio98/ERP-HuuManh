@@ -26,6 +26,7 @@ import { mergeOrders } from "../services/b2b-merge";
 import { orderSearchSql } from "./b2b-extra";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
+import { renderDeliveryNotesPdf, renderInvoicesPdf } from "../services/pdf";
 import { closeOrderShortagesStmt, deleteOrderShortagesStmts, fillShortagesFromStock, linkCoveredShortages, openShortByLine, openShortLinesFor } from "../services/shortages";
 
 export const b2bRoutes = new Hono<AppBindings>();
@@ -1127,6 +1128,27 @@ b2bRoutes.post("/invoices/bulk-einvoice", requirePerm("invoices.issue"), async (
     }
   }
   return c.json({ ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results }, 202);
+});
+
+// ---- in hàng loạt: một PDF, mỗi chứng từ bắt đầu ở trang mới
+const pdfResponse = (bytes: Uint8Array, filename: string, count: number, skipped: number) =>
+  new Response(bytes as unknown as BodyInit, {
+    headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${filename}"`, "x-print-count": String(count), "x-print-skipped": String(skipped), "cache-control": "no-store" },
+  });
+
+/** Phiếu giao hàng nhiều đơn sỉ. `withPrice` chỉ có hiệu lực khi người dùng được xem giá bán; không bao giờ in giá vốn. */
+b2bRoutes.post("/b2b/print/delivery-notes", requirePerm("b2b.view"), async (c) => {
+  const b = await parse(c, z.object({ orderIds: z.array(z.number().int().positive()).min(1).max(100), withPrice: z.boolean().optional() }));
+  const withPrice = !!b.withPrice && can(c.get("user").role, "prices.view_sell");
+  const r = await renderDeliveryNotesPdf(c.env, b.orderIds, { withPrice });
+  return pdfResponse(r.bytes, `phieu-giao-${vnDate()}.pdf`, r.count, r.skipped);
+});
+
+/** Hoá đơn bán hàng nhiều hoá đơn — cùng quyền với xem PDF từng hoá đơn. */
+b2bRoutes.post("/invoices/print", requirePerm("debt.view"), async (c) => {
+  const b = await parse(c, z.object({ invoiceIds: z.array(z.number().int().positive()).min(1).max(100) }));
+  const r = await renderInvoicesPdf(c.env, b.invoiceIds);
+  return pdfResponse(r.bytes, `hoa-don-${vnDate()}.pdf`, r.count, r.skipped);
 });
 
 b2bRoutes.get("/invoices/:id/pdf", requirePerm("debt.view"), async (c) => {

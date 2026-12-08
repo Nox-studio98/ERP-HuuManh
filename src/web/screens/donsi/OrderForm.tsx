@@ -11,6 +11,7 @@ import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList"
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
+import { openPdf } from "../../download";
 import { todayVN, fmtDay } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
@@ -292,7 +293,10 @@ export default function OrderForm({ editId }: { editId?: number }) {
       }, { silent: true });
       setDupBatch(null); setHandoff(null);
       if (r.creditBlocked) { setBlock({ approvalId: r.approvalId, batchId: r.batchId }); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
-      else { toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok"); navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
+      else {
+        const ids: number[] = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
+        toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok", ids.length ? { label: `In phiếu giao cho ${ids.length} chi nhánh`, onClick: () => { void openPdf("/b2b/print/delivery-notes", { orderIds: ids, withPrice: false }, "phieu-giao.pdf"); } } : undefined);
+        navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
     } catch (ex) {
       if (ex instanceof ApiError && ex.code === "duplicate_batch") setDupBatch(ex.details?.batches ?? []);
       else {
