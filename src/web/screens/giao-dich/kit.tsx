@@ -59,9 +59,10 @@ export function StatusBadge({ s, label }: { s: string; label?: string }) {
 export function Money({ n, bold, warn }: { n: number | null | undefined; bold?: boolean; warn?: boolean }) {
   if (n == null) return <Text color="secondary" justify="end">—</Text>;
   if (warn && n > 0) return <Badge variant="error" label={vnd(n)} />;
-  return <Text hasTabularNumbers weight={bold ? "semibold" : "normal"} justify="end">{vnd(n)}</Text>;
+  return <Text hasTabularNumbers weight={bold ? "semibold" : "normal"} justify="end" xstyle={moneyStyle.nowrap}>{vnd(n)}</Text>;
 }
 
+const moneyStyle = stylex.create({ nowrap: { whiteSpace: "nowrap" } });
 const tones = stylex.create({ red: { color: colorVars["--color-text-red"] }, green: { color: colorVars["--color-text-green"] } });
 /** Chữ có màu theo dấu tiền: xanh = thu / tăng, đỏ = chi / giảm. */
 export function Tone({ tone, children, bold, strike }: { tone?: "red" | "green"; children: ReactNode; bold?: boolean; strike?: boolean }) {
