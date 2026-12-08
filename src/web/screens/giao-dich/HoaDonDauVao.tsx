@@ -82,10 +82,10 @@ export default function HoaDonDauVao() {
   };
   const cols: Col<Row>[] = [
     { key: "so", header: "Ký hiệu / số · ngày", width: 156, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{[r.series, r.invoiceNo].filter(Boolean).join(" ")}</Text><Note>{dmy(r.invoiceDate)}</Note></VStack> },
-    { key: "ncc", header: "Người bán · MST", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text maxLines={2}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
-    { key: "tien", header: "Tiền hàng", width: 112, align: "end", render: (r) => <Money n={r.subtotal} /> },
-    { key: "vat", header: "VAT", width: 100, align: "end", render: (r) => <Money n={r.vatAmount} /> },
-    { key: "tong", header: "Tổng", width: 124, align: "end", render: (r) => <Money bold n={r.total} /> },
+    { key: "ncc", header: "Người bán · MST", fill: 2, min: 160, render: (r) => <VStack gap={0}><Text maxLines={2}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
+    { key: "tien", header: "Tiền hàng", width: 128, align: "end", render: (r) => <Money n={r.subtotal} /> },
+    { key: "vat", header: "VAT", width: 116, align: "end", render: (r) => <Money n={r.vatAmount} /> },
+    { key: "tong", header: "Tổng", width: 132, align: "end", render: (r) => <Money bold n={r.total} /> },
     { key: "nguon", header: "Nguồn", width: 100, off: true, render: (r) => <Text>{SRC[r.source] ?? r.source}</Text> },
     { key: "tt", header: "Trạng thái", width: 140, render: (r) => <StatusBadge s={r.status} /> },
   ];

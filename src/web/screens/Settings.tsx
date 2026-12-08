@@ -225,7 +225,7 @@ function Params() {
     <div className="settings-layout">
       <TabBarSlot>
       <div className="set-tools">
-        <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt… (vd. tăng ca, duyệt, thuế)" />
+        <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt (vd. tăng ca, thuế)" />
         <label className="row set-pend">
           <input type="checkbox" style={{ width: 20, height: 20 }} checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
           Chỉ mục cần xác nhận <Badge tone="warn">{data.pendingCount}</Badge>

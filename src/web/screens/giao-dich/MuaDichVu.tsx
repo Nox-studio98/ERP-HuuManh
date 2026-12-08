@@ -92,12 +92,12 @@ export default function MuaDichVu() {
   useEffect(() => { const m = /[?&]invoice=(\d+)/.exec(location.search); if (m) setForm({ invoiceId: Number(m[1]) }); }, []);
   useSearchChange((p, changed) => { if (changed("invoice") && Number(p.get("invoice"))) setForm({ invoiceId: Number(p.get("invoice")) }); });
   const cols: Col<Row>[] = [
-    { key: "code", header: "Mã MDV · ngày", width: 176, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
-    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },
-    { key: "tong", header: "Tổng", width: 120, align: "end", render: (r) => <Money n={r.total} bold /> },
-    { key: "da", header: "Đã trả", width: 120, align: "end", off: true, render: (r) => <Money n={r.paid} /> },
-    { key: "no", header: "Còn nợ", width: 120, align: "end", render: (r) => <Money n={r.outstanding} bold={r.outstanding > 0} /> },
-    { key: "tt", header: "Trạng thái", width: 136, render: (r) => <StatusBadge s={state(r)} /> },
+    { key: "code", header: "Mã MDV · ngày", width: 196, render: (r) => <VStack gap={0}><Text weight="semibold" hasTabularNumbers>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
+    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 160, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },
+    { key: "tong", header: "Tổng", width: 116, align: "end", render: (r) => <Money n={r.total} bold /> },
+    { key: "da", header: "Đã trả", width: 116, align: "end", render: (r) => <Money n={r.paid} /> },
+    { key: "no", header: "Còn nợ", width: 116, align: "end", render: (r) => <Money n={r.outstanding} bold={r.outstanding > 0} /> },
+    { key: "tt", header: "Trạng thái", width: 128, render: (r) => <StatusBadge s={state(r)} /> },
   ];
   return (
     <>
