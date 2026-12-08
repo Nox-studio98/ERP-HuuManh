@@ -2,7 +2,7 @@
 # Dựng DB local MỚI + chạy `wrangler dev` (ERP) ở nền + tạo tài khoản chủ, để chạy một bộ E2E.
 # Dùng:  npm run build && bash scripts/e2e-db.sh .wrangler/e-hr 8791
 #        BASE=http://localhost:8791 PERSIST=.wrangler/e-hr SHOTS=0 node e2e/hr.mjs
-# Yêu cầu: file .dev.vars (không commit) có BOOTSTRAP_TOKEN dùng cho dev local.
+# Yêu cầu: file .dev.vars (không commit) có BOOTSTRAP_TOKEN dùng cho dev local; bộ e2e/hr.mjs cần thêm ATTENDANCE_QR_SECRET (chuỗi ngẫu nhiên bất kỳ) để bật chấm công QR.
 # Tài khoản tạo ra: chu / mật khẩu mặc định của các bộ E2E (OWNER_PASS trong e2e/*.mjs).
 # Dừng server: pkill -f "wrangler dev"
 set -e
