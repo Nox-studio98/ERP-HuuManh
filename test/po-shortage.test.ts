@@ -4,6 +4,9 @@ import { vnDate } from "../src/worker/lib/time";
 import { addDays } from "../src/worker/services/debt";
 import { db, lotOf, mkB2bOrder, mkCustomer, mkProduct, reservedFor, shortRows } from "./po-helpers";
 
+// File này kiểm chế độ chặn bán vượt tồn (stock.allow_negative = 0); chế độ mặc định (bật) ở test/ban-am.test.ts.
+beforeAll(async () => { await testEnv.DB.prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run(); });
+
 // PO tự động — bước 1: xác nhận SO thiếu hàng giữ phần có tồn + ghi phần thiếu (docs/PO-NCC.md 4.1)
 const future = (d: number) => new Date(Date.now() + d * 86400_000).toISOString();
 

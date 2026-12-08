@@ -10,6 +10,7 @@ import { GroupFilter, OnlyEnteredToggle, foldOf, groupsOf, useProgressive } from
 import { money, parseDec, qtyText, unitLabel } from "../../format";
 import type { Line, Product } from "../Pos";
 import { PriceInput } from "./price-edit";
+import { allowNegativeNow, overStockText } from "../../store";
 
 /** Một dòng của GET /pos/price-sheet (không có giá vốn). `quote`: giá theo khách / bảng giá chọn tay (nếu có gửi). */
 export type SheetProduct = Product & { groupId: number | null; groupName: string | null; kind: "goods" | "service"; quote?: number | null };
@@ -53,7 +54,7 @@ const SheetRow = memo(function SheetRow({ p, no, nho, qty, lineKey, price, edite
   if (nho)
     return (
       <li className={"pos-sheet-card" + (has ? " has" : "")}>
-        <span className="pos-sheet-name"><b>{p.name}</b><span className="pos-sheet-meta">{p.sku} · {price > 0 ? `${vnd(price)}/${unitLabel(p.baseUnit)}` : "Chưa có giá"} · {service ? "dịch vụ" : `tồn ${stock}`}{over ? <span className="pos-sheet-warn"> · vượt tồn</span> : null}</span></span>
+        <span className="pos-sheet-name"><b>{p.name}</b><span className="pos-sheet-meta">{p.sku} · {price > 0 ? `${vnd(price)}/${unitLabel(p.baseUnit)}` : "Chưa có giá"} · {service ? "dịch vụ" : `tồn ${stock}`}{over ? <span className="pos-sheet-warn"> · {overStockText(allowNegativeNow())}</span> : null}</span></span>
         <span className="pos-sheet-in"><SheetQty p={p} qty={qty} onQty={onQty} onLast={onLast} /><span className="pos-sheet-unit">{unitLabel(p.baseUnit)}</span></span>
       </li>
     );
@@ -63,7 +64,7 @@ const SheetRow = memo(function SheetRow({ p, no, nho, qty, lineKey, price, edite
       <span className="pos-sheet-name"><b>{p.name}</b><span className="pos-sheet-meta">{p.sku}{p.groupName ? ` · ${p.groupName}` : ""}</span></span>
       <span className="pos-sheet-u">{unitLabel(p.baseUnit)}</span>
       <span className="pos-sheet-price">{priceEl}{edited ? <small className="pk-edited">sửa tay</small> : null}</span>
-      <span className={"pos-sheet-stock num" + (over ? " over" : "")}>{stock}{over ? <small> vượt tồn</small> : null}</span>
+      <span className={"pos-sheet-stock num" + (over ? " over" : "")}>{stock}{over ? <small title={overStockText(allowNegativeNow())}> {allowNegativeNow() ? "vượt tồn · ghi âm" : "vượt tồn"}</small> : null}</span>
       <span className="pos-sheet-q"><SheetQty p={p} qty={qty} onQty={onQty} onLast={onLast} /></span>
     </div>
   );

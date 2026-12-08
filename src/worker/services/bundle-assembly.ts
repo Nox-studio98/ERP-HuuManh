@@ -1,5 +1,5 @@
 import { AppError } from "../lib/errors";
-import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "./stock";
+import { allocateFefo, allocationCost, moveStatements, settleDeficitStatements, type LotAllocation } from "./stock";
 
 import { IN_J, jarr } from "../lib/sql-in";
 export interface ComponentRow {
@@ -38,11 +38,11 @@ export async function planAssembly(db: D1Database, bundleProductId: number, bund
   return { components: out, componentCost: out.reduce((s, c) => s + c.cost, 0), earliestExpiry: exp };
 }
 
-/** Statement ghi: trừ thành phần (assemble_out), tạo lô giỏ quà + thẻ kho assemble_in, chốt lệnh. Đưa vào MỘT batch. */
-export function assemblyStatements(
+/** Statement ghi: trừ thành phần (assemble_out), tạo lô giỏ quà + thẻ kho assemble_in (bù lô âm của giỏ nếu đang bán âm), chốt lệnh. Đưa vào MỘT batch. */
+export async function assemblyStatements(
   db: D1Database,
   o: { assemblyId: number; bundleProductId: number; locationId: number; qtyMilli: number; unitCost: number; expiresAt: string | null; plan: AssemblyPlan; userId: number },
-): D1PreparedStatement[] {
+): Promise<D1PreparedStatement[]> {
   const tmp = `TMP-ASM-${o.assemblyId}-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
   const s: D1PreparedStatement[] = [];
@@ -58,6 +58,7 @@ export function assemblyStatements(
       )
       .bind(o.assemblyId, o.userId, tmp),
     db.prepare(`UPDATE assembly_orders SET lot_id = (SELECT id FROM lots WHERE lot_code = ?), status='posted' WHERE id = ? AND status='cancelled'`).bind(tmp, o.assemblyId),
+    ...(await settleDeficitStatements(db, { productId: o.bundleProductId, locationId: o.locationId, source: { tmpCode: tmp }, qtyMilli: o.qtyMilli, unitCost: o.unitCost, refType: "assembly_order", refId: o.assemblyId, userId: o.userId })).stmts,
     db.prepare(`UPDATE lots SET lot_code = 'HML' || substr('00000000' || id, -8) WHERE lot_code = ?`).bind(tmp),
   );
   return s;

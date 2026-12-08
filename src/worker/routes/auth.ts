@@ -8,6 +8,7 @@ import { audit } from "../lib/audit";
 import { requireAuth, SESSION_COOKIE } from "../lib/auth";
 import { ROLE_PERMS } from "../lib/rbac";
 import { parseBody } from "../services/http";
+import { allowNegativeStock } from "../services/stock";
 
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
@@ -89,7 +90,8 @@ authRoutes.post("/logout", requireAuth, async (c) => {
 authRoutes.get("/me", requireAuth, async (c) => {
   const u = c.get("user");
   const store = u.storeId ? await c.env.DB.prepare(`SELECT name FROM stores WHERE id = ?`).bind(u.storeId).first<{ name: string }>() : null;
-  return c.json({ ...u, sessionId: undefined, storeName: store?.name ?? null, permissions: [...ROLE_PERMS[u.role]] });
+  // allowNegativeStock: POS / đơn sỉ hiện "vượt tồn — sẽ ghi tồn âm" thay vì báo sẽ bị chặn (docs/BAN-AM.md)
+  return c.json({ ...u, sessionId: undefined, storeName: store?.name ?? null, permissions: [...ROLE_PERMS[u.role]], allowNegativeStock: await allowNegativeStock(c.env.DB) });
 });
 
 authRoutes.post("/change-password", requireAuth, async (c) => {

@@ -8,6 +8,7 @@ import { q3 } from "../../b2b/kit";
 import { enterXuong, n3 } from "./LinesGrid";
 import { lineNet, shortMilli, type FLine } from "./model";
 import PriceCell from "./PriceCell";
+import { allowNegativeNow } from "../../../store";
 import { SkeletonRows } from "../../../components/skeleton";
 import { GroupFilter, OnlyEnteredToggle, foldOf, groupsOf, useProgressive } from "../../../components/sheet-tools";
 
@@ -34,7 +35,7 @@ const SheetRow = memo(function SheetRow({ line: l, no, nho, rank, lastPrice, las
   if (rank) bits.push(`hay đặt #${rank}`);
   if (lastPrice != null) bits.push(`lần trước ${n3(lastPrice)}${lastDate ? ` (${fmtDay(lastDate).slice(0, 5)})` : ""}`);
   if (l.product.kind !== "service" && l.product.availableMilli != null) bits.push(`tồn ${q3(l.product.availableMilli / 1000)} ${unitLabel(l.product.baseUnit)}`);
-  if (sh > 0) bits.push(`thiếu ${q3(sh / 1000)} — chờ hàng về`);
+  if (sh > 0) bits.push(`thiếu ${q3(sh / 1000)} — ${allowNegativeNow() ? "giao vẫn được, sẽ ghi tồn âm" : "chờ hàng về"}`);
   const qty = (
     <span data-ds-qty data-ds-key={l.key}>
       <NumberInput label="Số lượng" isLabelHidden size={nho ? "md" : "sm"} hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} placeholder="0"

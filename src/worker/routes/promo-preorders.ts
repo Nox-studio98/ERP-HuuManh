@@ -11,7 +11,7 @@ import { vnDate, vnPeriod } from "../lib/time";
 import { parseBody, unitFactor } from "../services/http";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { resolvePrice } from "../services/pricing";
-import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, moveStatements, type LotAllocation } from "../services/stock";
 import { consumeForDeliveryStmts, planReservations, releaseOrderStmts } from "../services/reservations";
 import { getSettingInt } from "../services/settings";
 import { assertStmt } from "../services/guard";
@@ -270,7 +270,7 @@ preorderRoutes.post("/pos/preorders/:id/fulfill", requirePerm("pos.sell"), async
     // phần giữ không đủ (đặt trước chưa có hàng khi đặt): lấy thêm FEFO từ tồn tự do
     for (const [lineId, miss] of consume.shortByLine) {
       const line = lines.find((l) => l.id === lineId)!;
-      const alloc = await allocateFefo(db, line.product_id, miss, shift.store_id);
+      const alloc = await allocateForSale(db, line.product_id, miss, shift.store_id);
       allocByLine.set(lineId, [...(allocByLine.get(lineId) ?? []), ...alloc]);
       extra.push(...moveStatements(db, line.product_id, alloc, -1, "sale", "order", id, user.id));
     }

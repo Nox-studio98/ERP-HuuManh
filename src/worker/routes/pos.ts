@@ -10,7 +10,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
-import { allocateFefo, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
 import { IN_J, jarr } from "../lib/sql-in";
 import { getSettingInt } from "../services/settings";
@@ -578,7 +578,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }
@@ -853,7 +853,7 @@ posRoutes.get("/pos/price-sheet", requirePerm("pos.sell"), async (c) => {
     for (const u of us) (units.get(u.product_id) ?? units.set(u.product_id, []).get(u.product_id)!).push({ unit: u.unit, factorMilli: u.factor_milli, ...(u.barcode ? { barcode: u.barcode } : {}) });
     // cùng định nghĩa tồn khả dụng với GET /products (coverFor)
     const { results: st } = await db
-      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
+      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND (qty_on_hand_milli > 0 OR is_deficit = 1) AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
       .bind(jarr(pids), now)
       .all<{ product_id: number; q: number }>();
     for (const r of st) stock.set(r.product_id, r.q);
@@ -1313,7 +1313,7 @@ posRoutes.post("/orders/:id/exchange", requirePerm("pos.return", "pos.sell"), as
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }

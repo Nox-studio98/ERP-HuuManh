@@ -29,7 +29,7 @@ import { DiscountDialog } from "./ban-le/DiscountDialog";
 import { PosDeliverySheet } from "../components/PosDeliverySheet";
 import { PosDebtSheet } from "../components/PosDebtSheet";
 import { PosQuickReturnSheet } from "../components/PosQuickReturnSheet";
-import { useAuth, useCan } from "../store";
+import { allowNegativeNow, overStockText, useAuth, useCan } from "../store";
 import { reasonText } from "./d4/voucher-text";
 import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../components/skeleton";
 import { confirmDialog } from "../components/confirm";
@@ -635,7 +635,7 @@ function Sell({ shift }: { shift: any }) {
                     <div className="cartline" key={l.key}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 600 }}>{l.product.name}</div>
-                        <div className="small muted num">{money(up)}/{unitLabel(l.unit)}{l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli ? " · " : ""}{l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli && <span style={{ color: "var(--warn)" }}>vượt tồn</span>}</div>
+                        <div className="small muted num">{money(up)}/{unitLabel(l.unit)}{l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli ? " · " : ""}{l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli && <span style={{ color: "var(--warn)" }}>{overStockText(allowNegativeNow())}</span>}</div>
                       </div>
                       <div className="right money" style={{ fontWeight: 700 }}>{money(Math.round(l.qty * up) - l.discount)}</div>
                       <div className="row wrap">

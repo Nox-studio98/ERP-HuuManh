@@ -6,7 +6,7 @@ import { PREFIX } from "../lib/codes";
 import { can } from "../lib/rbac";
 import { lineAmount, toMilli } from "../lib/money";
 import { vnDate } from "../lib/time";
-import { allocateFefo, allocationCost, availableQty, moveStatements, type LotAllocation } from "./stock";
+import { allocateForSale, allocationCost, allowNegativeStock, availableQty, moveStatements, type LotAllocation } from "./stock";
 import { resolvePrice } from "./pricing";
 import { nextCode, nextOnlineCode } from "../lib/codes";
 import { consumeForDeliveryStmts, planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
@@ -242,7 +242,7 @@ export async function shipOrder(c: Ctx, id: number, input: { carrier?: string; t
       shortByProduct.set(l.product_id, [...(shortByProduct.get(l.product_id) ?? []), { line: l, q }]);
     }
     for (const [pid, items] of shortByProduct) {
-      const alloc = await allocateFefo(db, pid, items.reduce((s, x) => s + x.q, 0), o.store_id);
+      const alloc = await allocateForSale(db, pid, items.reduce((s, x) => s + x.q, 0), o.store_id);
       extra.push(...moveStatements(db, pid, alloc, -1, "sale", "order", id, user.id));
       splitAlloc(alloc, items.map((x) => x.q)).forEach((a, i) => allocByLine.set(items[i].line.id, [...(allocByLine.get(items[i].line.id) ?? []), ...a]));
     }
@@ -821,6 +821,15 @@ export async function createSocialOrder(c: Ctx, b: SocialOrderInput): Promise<{ 
     let avail = await availableQty(db, pid, storeId);
     const need = its.reduce((s, x) => s + x.qtyMilli, 0);
     if (need <= avail) continue;
+    // POS giao hàng + cho bán khi hết tồn (stock.allow_negative): giữ phần có tồn, phần thiếu không giữ — lúc giao
+    // (shipOrder) phần thiếu xuất từ lô âm. Không thành đơn đặt trước. Đơn online / mạng xã hội thường vẫn chặn như cũ.
+    if (b.pos && (await allowNegativeStock(db))) {
+      for (const x of its) {
+        x.reserve = Math.min(x.qtyMilli, Math.max(0, avail));
+        avail -= x.reserve;
+      }
+      continue;
+    }
     const p = await db.prepare(`SELECT allow_preorder FROM products WHERE id=?`).bind(pid).first<{ allow_preorder: number }>();
     if (!(p?.allow_preorder && b.acceptPreorder)) throw conflict("insufficient_stock", "Không đủ tồn khả dụng", { productId: pid, availableMilli: avail });
     for (const x of its) {
