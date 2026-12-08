@@ -1368,5 +1368,4 @@ tr.dim td, .dt-card.dim { opacity: .5; }
 @media (max-width: 767px) { .att-bulk { position: sticky; bottom: calc(var(--s-2) + env(safe-area-inset-bottom)); z-index: 3; box-shadow: 0 4px 16px rgb(0 0 0 / .12); } .att-bulk .btn { flex: 1 1 auto; } }
 
 /* Gợi ý đặt hàng (/purchasing): nút chân khi bị khoá (chưa tick dòng) vẫn đọc được */
-.sug-actions button:disabled, .sug-actions button[aria-disabled="true"] { opacity: 1; }
-.sug-actions button:disabled:not([aria-busy="true"]) { color: var(--color-text-secondary, #5f6b66); background: var(--color-bg-subtle, #eef1ef); border: 1px solid var(--color-border-default, #c9d1cc); }
+.sug-actions button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { opacity: 1; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); }
