@@ -108,8 +108,8 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
 
         <div className="pm-si-foot">
           {hint && <div className="pm-si-msg err" role="alert" data-testid="pos-si-problem">{hint}</div>}
+          {a.allCount >= 2 && <button type="button" className="pm-btn solid" style={{ width: "100%", minHeight: "2.75rem", flex: "none", marginBottom: "var(--spacing-2)" }} data-testid="pos-si-save-all" data-si-primary disabled={order.busy} onClick={a.onSaveAll}>{order.busy ? "Đang lưu…" : `Lưu tất cả (${a.allCount} ${a.others.length ? "đơn" : "chi nhánh"})`}</button>}
           <div className="pm-actions">
-            {a.allCount >= 2 && <button type="button" className="pm-btn solid" data-testid="pos-si-save-all" data-si-primary disabled={order.busy} onClick={a.onSaveAll}>{order.busy ? "Đang lưu…" : `Lưu tất cả (${a.allCount} ${a.others.length ? "đơn" : "chi nhánh"})`}</button>}
             <button type="button" className="pm-btn ghost" data-testid="pos-si-draft" disabled={blocked} onClick={() => a.onSave(true)}>Lưu nháp</button>
             <button type="button" className={"pm-btn " + (a.allCount >= 2 ? "ghost" : "solid")} data-testid="pos-si-save" disabled={blocked} onClick={() => a.onSave(false)}>{order.busy ? "Đang lưu…" : a.allCount >= 2 ? "Lưu chi nhánh này" : "Lưu & giữ hàng"}</button>
           </div>
