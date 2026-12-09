@@ -19,7 +19,7 @@
 .pk-brs-q.wide { flex: 1; width: auto; min-width: 0; }
 .pk-brs-act { height: 2.25rem; padding: 0 var(--spacing-3); border: 1px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-accent); font-weight: 600; font-size: .82rem; white-space: nowrap; }
 .pk-brs-act:hover:not(:disabled) { background: var(--pos-soft); }
-.pk-brs-act.on { border-color: var(--color-accent); background: var(--pos-soft); color: var(--color-text-accent); font-weight: 600; }
+.pk-brs-act.on, .pk-brs-act.on:hover:not(:disabled) { background: var(--color-accent); color: var(--color-on-accent); }
 .pk-brs-act:disabled { opacity: .45; cursor: not-allowed; }
 .pk-brs-sum { font-size: .78rem; color: var(--color-text-secondary); } .pk-brs-sum b { color: var(--color-text-accent); }
 .pk-brs-none { align-self: center; font-size: .82rem; color: var(--color-text-secondary); padding: 0 var(--spacing-2); }
