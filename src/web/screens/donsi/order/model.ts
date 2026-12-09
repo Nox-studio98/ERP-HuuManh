@@ -1,5 +1,5 @@
 import { todayVN, uuid } from "../../../format";
-import { gridAmount, type GridLine } from "../../b2b/OrderLines";
+import { gridAmount, gridPrice, type GridLine } from "../../b2b/OrderLines";
 
 /** Dòng trong tab đơn: dòng lưới + chiết khấu dòng (bp), ghi chú dòng, cờ "cần xem" (khớp tên chưa chắc, từ ảnh/Excel). */
 export type FLine = GridLine & { disc: number; note: string; review?: boolean; /** dòng điền sẵn từ "Nhập theo bảng" (số lượng 0 = bỏ khi lưu) */ fromSheet?: boolean };
@@ -63,3 +63,21 @@ export const hopLeTab = (t: Tab): string => {
   if ((ls.some((l) => l.disc > 0) || t.discount > 0) && t.discountReason.trim().length < 3) return "Chiết khấu cần ghi lý do";
   return "";
 };
+
+/** Một dòng như gửi lên máy chủ (POST /b2b/orders, PUT, batch): giá chỉ gửi khi nhập tay / giá gợi ý từ giá nhập, còn lại máy chủ tự lấy bảng giá. */
+export const lineBody = (l: FLine) => ({
+  productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
+  ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}),
+});
+/** Thân yêu cầu tạo / sửa MỘT đơn sỉ từ tab (không kèm clientUuid / draft — nơi gọi thêm). */
+export const orderBody = (x: Tab) => ({
+  customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
+  lines: linesToSave(x).map(lineBody),
+  ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
+});
+/** Một phần tử của `orders` trong POST /b2b/orders/batch (khách + ngày giao dùng chung cả lô). */
+export const batchItem = (x: Tab) => ({
+  addressId: Number(x.addressId), lines: linesToSave(x).map(lineBody),
+  ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
+  ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
+});

@@ -35,6 +35,9 @@ import { confirmDialog } from "../components/confirm";
 import { putPosCart } from "./donsi/order/from-pos";
 import { PosSi, SiHint, isSiKey, useWholesale } from "./ban-le/PosSi";
 import { MoneyRawInput } from "../components/money-box";
+import Blocked from "./donsi/order/Blocked";
+import { cleanSi, newSi, siOf, useSiOrder, type SiState } from "./ban-le/useSiOrder";
+import type { SiApi, SiSwitchApi } from "./ban-le/SiPanel";
 
 export type Unit = { unit: string; factorMilli: number; barcode?: string };
 export type Product = { id: number; sku: string; name: string; baseUnit: string; sellByWeight: boolean | number; barcode?: string; units?: Unit[]; availableMilli?: number; price?: number | { unitPrice: number } | null; avgCost?: number; [k: string]: any };
@@ -47,7 +50,8 @@ export type Line = { key: string; product: Product; unit: string; qty: number; d
 const lineUnitPrice = (l: Line) => Math.round(((l.priceOverride ?? priceOf(l.product)) * factor(l.product, l.unit)) / 1000);
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 /** POS-KV B2: khoản thu khác (phí đóng gói...) — cộng vào tổng đơn, không bị giảm giá / voucher / điểm. */
-export type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null };
+export type Cart = { id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[]; /** Bảng giá thu ngân chọn tay (null = tự động theo nhóm khách, khung giờ) */ priceListId?: number | null; /** Khuyến mãi thu ngân chọn tay (null = tự động lấy tốt nhất) */ promoPick?: number | null;
+  /** Đơn sỉ (giao sau) của giỏ này — công tắc "Thu tiền ngay | Đơn sỉ", chi nhánh, ngày giao… (ban-le/useSiOrder.ts). Mỗi tab giỏ một đơn. */ si?: SiState };
 const MAX_TABS = 10;
 const TABS_KEY = "hm_pos_tabs";
 const newCart = (): Cart => ({ id: uuid(), lines: [], cartId: uuid(), discount: 0, note: "", customer: null, sellerId: null, charges: [] });
@@ -56,7 +60,8 @@ function loadTabs(): { tabs: Cart[]; active: string } {
     const j = JSON.parse(localStorage.getItem(TABS_KEY) ?? "null");
     const tabs: Cart[] = (Array.isArray(j?.tabs) ? j.tabs : []).filter((t: any) => t && typeof t.id === "string" && typeof t.cartId === "string" && Array.isArray(t.lines)).slice(0, MAX_TABS)
       .map((t: any) => ({ id: t.id, cartId: t.cartId, lines: t.lines, discount: Number(t.discount) || 0, note: typeof t.note === "string" ? t.note : "", customer: t.customer ?? null, sellerId: typeof t.sellerId === "number" ? t.sellerId : null,
-        charges: (Array.isArray(t.charges) ? t.charges : []).filter((x: any) => x && typeof x.key === "string" && typeof x.name === "string" && Number.isInteger(x.amount) && x.amount > 0) }));
+        charges: (Array.isArray(t.charges) ? t.charges : []).filter((x: any) => x && typeof x.key === "string" && typeof x.name === "string" && Number.isInteger(x.amount) && x.amount > 0),
+        si: cleanSi(t.si) }));
     if (tabs.length) return { tabs, active: tabs.some((t) => t.id === j.active) ? j.active : tabs[0].id };
   } catch { /* hỏng hoặc bị chặn → chạy với 1 tab trống */ }
   const c = newCart();
@@ -66,19 +71,23 @@ function loadTabs(): { tabs: Cart[]; active: string } {
 const MODAL_OPEN = ".sheet-back, dialog[open]";
 let saved = loadTabs();
 const VIEW_KEY = "hm_pos_view";
+/** Người chỉ có quyền đơn sỉ không có ca bán lẻ: giỏ chạy với "ca 0" (chỉ dùng cho giao diện, đơn sỉ không gắn ca). */
+const NO_SHIFT = { id: 0, openedAt: null };
 // "table" (Nhập theo bảng) đã bỏ → giá trị cũ trong localStorage rơi về "list"
 const loadView = (): PosMode => { try { const v = localStorage.getItem(VIEW_KEY); return v === "grid" || v === "si" ? v : "list"; } catch { return "list"; } };
 /** Ca đang mở lần tải gần nhất: chuyển Đơn sỉ → bán lẻ hiện quầy ngay (không nháy khung chờ), vẫn tải lại ca ở nền. */
 let lastShift: any = null;
 
 /**
- * Màn Bán hàng, 2 chế độ (góp ý khách 8/12): bán lẻ tại quầy (⚡ Bán nhanh / Bán thường) và Đơn sỉ (ban-le/PosSi.tsx).
+ * Màn Bán hàng (góp ý khách 8/12): bán lẻ tại quầy (⚡ Bán nhanh / Bán thường). Đơn sỉ trên máy tính = công tắc "Thu tiền ngay | Đơn sỉ (giao sau)"
+ * trên CÙNG giỏ (ban-le/useSiOrder.ts + SiPanel.tsx); điện thoại vẫn dùng màn Đơn sỉ riêng (ban-le/PosSi.tsx) — bước sau sẽ gom nốt.
  * Chế độ lấy theo URL trước (`?mode=si` — gợi ý khách sỉ, "Chuyển thành đơn sỉ", Ctrl K; `?mode=le` hoặc `?copy=1` — ép bán lẻ),
  * rồi theo lựa chọn gần nhất trên thanh chế độ (localStorage `hm_pos_view`). Chỉ bấm thanh chế độ mới ghi nhớ.
  * Người chỉ có quyền sỉ (b2b.write, không pos.sell) luôn ở Đơn sỉ; không có b2b.write thì không có Đơn sỉ.
  */
 export default function Pos() {
   const can = useCan();
+  const mobile = useMobile();
   const canPos = can("pos.sell"), canSi = can("b2b.write");
   const q = new URLSearchParams(useSearch());
   const [stored, setStored] = useState<PosMode>(loadView);
@@ -91,11 +100,16 @@ export default function Pos() {
     try { localStorage.setItem(VIEW_KEY, m); } catch { /* bỏ qua */ }
     navigate("/pos" + (m === "si" ? "?mode=si" : ""), true);
   }, []);
-  if (mode === "si") return <PosSi onMode={canPos ? choose : null} />;
-  return <Retail mode={mode} onMode={choose} canSi={canSi} />;
+  if (mode === "si") {
+    if (mobile) return <PosSi onMode={canPos ? choose : null} />; // điện thoại: màn Đơn sỉ riêng cho tới khi gom vào giỏ chung (bước sau)
+    // Máy tính: Đơn sỉ là công tắc trên cùng giỏ bán hàng (`?mode=si` chỉ để mở sẵn công tắc, xem Sell). Người chỉ có quyền sỉ: công tắc khoá ở Đơn sỉ, KHÔNG cần mở ca.
+    if (!canPos) return <Sell shift={NO_SHIFT} pview="list" chooseView={choose} canSi siLocked />;
+    mode = stored === "si" ? "list" : stored;
+  }
+  return <Retail mode={mode} onMode={choose} canSi={canSi} wantSi={um === "si"} />;
 }
 
-function Retail({ mode, onMode, canSi }: { mode: PosMode; onMode: (m: PosMode) => void; canSi: boolean }) {
+function Retail({ mode, onMode, canSi, wantSi }: { mode: PosMode; onMode: (m: PosMode) => void; canSi: boolean; /** đang mở bằng ?mode=si */ wantSi: boolean }) {
   const can = useCan();
   const shift = useAsync(async () => {
     try { const r = await get("/shifts/current", undefined, { silent: true }); return r?.shift ?? r?.id ? (r.shift ?? r) : null; }
@@ -105,11 +119,15 @@ function Retail({ mode, onMode, canSi }: { mode: PosMode; onMode: (m: PosMode) =
   const s = shift.loading ? lastShift : shift.data;
   if (shift.loading && !(s && s.status !== "closed")) return <SkeletonTiles count={12} label="Đang tải ca bán hàng" />;
   if (shift.err) return <Banner tone="danger">Không tải được thông tin ca. <Button size="sm" variant="ghost" onClick={shift.reload}>Thử lại</Button></Banner>;
-  if (!s || s.status === "closed") return <OpenShift onOpened={shift.reload} allowed={can("pos.shift")} />;
+  if (!s || s.status === "closed") {
+    // Chưa mở ca: đơn sỉ không cần ca (không thu tiền, không đụng két) → vẫn lập được, công tắc khoá ở Đơn sỉ
+    if (canSi && wantSi) return <Sell shift={NO_SHIFT} pview="list" chooseView={onMode} canSi siLocked />;
+    return <OpenShift onOpened={shift.reload} allowed={can("pos.shift")} onSi={canSi ? () => navigate("/pos?mode=si") : undefined} />;
+  }
   return <Sell shift={s} pview={mode} chooseView={onMode} canSi={canSi} />;
 }
 
-function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boolean }) {
+function OpenShift({ onOpened, allowed, onSi }: { onOpened: () => void; allowed: boolean; /** có quyền đơn sỉ: lập đơn sỉ không cần mở ca */ onSi?: () => void }) {
   const mobile = useMobile(); // ≤ 768px: màn mở ca riêng (P6), mặc định đếm theo mệnh giá bằng nút −/+
   const [cash, setCash] = useState(0), [busy, setBusy] = useState(false), [byDenom, setByDenom] = useState(mobile), [denoms, setDenoms] = useState<Denoms>({});
   const auth = useAuth();
@@ -135,6 +153,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
             {l && (l.keptCash ?? l.countedCash) > 0 && !byDenom && cash !== (l.keptCash ?? l.countedCash) && <div><Button size="sm" variant="soft" onClick={() => setCash(l.keptCash ?? l.countedCash)}>Dùng {l.keptCash != null ? "số tiền giữ lại" : "số tiền"} ca trước ({money(l.keptCash ?? l.countedCash)})</Button></div>}
             <Button size="lg" block loading={busy} disabled={!allowed} onClick={open}>Mở ca</Button>
             {!allowed && <div className="err">Bạn không có quyền mở ca.</div>}
+            {onSi && <Button block variant="ghost" data-testid="pos-open-si" onClick={onSi}>Lập đơn sỉ (giao sau, không cần mở ca)</Button>}
           </div>
         </Card>
         <div className="stack">
@@ -159,7 +178,7 @@ function OpenShift({ onOpened, allowed }: { onOpened: () => void; allowed: boole
   );
 }
 
-function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode; chooseView: (m: PosMode) => void; canSi: boolean }) {
+function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview: PosMode; chooseView: (m: PosMode) => void; canSi: boolean; /** chỉ có quyền đơn sỉ: công tắc khoá ở Đơn sỉ */ siLocked?: boolean }) {
   const mobile = useMobile(); // ≤ 768px: giỏ là màn riêng (P2), cùng dữ liệu/hành động với giỏ máy tính
   const [moveOpen, setMoveOpen] = useState(false);
   const [weighKey, setWeighKey] = useState<string | null>(null), [discKey, setDiscKey] = useState<string | null>(null);
@@ -180,7 +199,12 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   const setDiscount = (n: number) => patch(() => ({ discount: n }));
   const setPromoPick = (id: number | null) => patch(() => ({ promoPick: id }));
   const setNote = (v: string) => patch(() => ({ note: v }));
-  const setCustomer = (c: Cust | null) => patch(() => ({ customer: c }));
+  const setCustomer = (c: Cust | null) => patch((t) => ({ customer: c, ...(t.si ? { si: { ...t.si, addressId: "", branch: undefined, quoteId: undefined } } : {}) })); // đổi khách → chi nhánh giao chọn lại
+  const patchTabSi = (id: string, p: Partial<SiState>) => setTabs((ts) => ts.map((t) => (t.id === id ? { ...t, si: { ...(t.si ?? newSi()), ...p } } : t)));
+  const patchSi = (p: Partial<SiState>) => patchTabSi(tab.id, p);
+  // Đơn sỉ chỉ có ở máy tính (điện thoại còn màn riêng). Người chỉ có quyền sỉ: luôn ở Đơn sỉ.
+  const siAvail = !mobile && canSi;
+  const siOn = siAvail && (!!siLocked || !!tab.si?.on);
   const priceListId = tab.priceListId ?? null;
   const setPriceListId = (id: number | null) => patch(() => ({ priceListId: id }));
   const setSellerId = (id: number | null) => patch(() => ({ sellerId: id }));
@@ -247,7 +271,13 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
     setTabs(rest);
     if (id === live.current.tab.id) setActiveId(rest[Math.min(i, rest.length - 1)].id);
   };
-  const keyApi = useRef({ addTab, gotoTab, canSi, chooseView }); keyApi.current = { addTab, gotoTab, canSi, chooseView };
+  /** Sau khi lưu đơn sỉ: bỏ giỏ đó (kể cả nhiều giỏ một lượt), ở lại màn Bán hàng. */
+  const dropTab = (id: string) => setTabs((ts) => { const rest = ts.filter((x) => x.id !== id); return rest.length ? rest : [newCart()]; });
+  useEffect(() => { if (!tabs.some((t) => t.id === activeId)) setActiveId(tabs[0].id); }, [tabs, activeId]);
+  const order = useSiOrder({ cart: tab, tabs, enabled: siOn, patch: patchSi, onSaved: (id) => { dropTab(id); setView("products"); } });
+  const toggleSi = (on: boolean) => patchSi(on ? { on: true } : { on: false, auto: customer?.id });
+  const siOnRef = useRef(siOn); siOnRef.current = siOn;
+  const keyApi = useRef({ addTab, gotoTab, canSi, chooseView, toggleSi, siAvail, siLocked: !!siLocked, siOn }); keyApi.current = { addTab, gotoTab, canSi, chooseView, toggleSi, siAvail, siLocked: !!siLocked, siOn };
 
   const mobileRef = useRef(mobile); mobileRef.current = mobile;
   useEffect(() => {
@@ -264,10 +294,14 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
       else if (e.key === "F9" && totalRef.current > 0) {
         e.preventDefault();
         if (mobileRef.current) setCheckout(true);
-        else (document.querySelector('[data-testid="pos-pay"]:not(:disabled)') as HTMLButtonElement | null)?.click(); // máy tính: nút Thanh toán của panel (bị khoá khi chưa đủ tiền)
+        else (document.querySelector(siOnRef.current ? '[data-testid="pos-si-save"]:not(:disabled)' : '[data-testid="pos-pay"]:not(:disabled)') as HTMLButtonElement | null)?.click(); // máy tính: nút Thanh toán / Lưu & giữ hàng của panel (bị khoá khi chưa đủ điều kiện)
       }
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); keyApi.current.gotoTab(Number(e.key) - 1); }
-      else if (isSiKey(e) && keyApi.current.canSi) { e.preventDefault(); keyApi.current.chooseView("si"); }
+      else if (isSiKey(e) && keyApi.current.canSi) {
+        e.preventDefault();
+        if (mobileRef.current) keyApi.current.chooseView("si"); // điện thoại: màn Đơn sỉ riêng
+        else if (keyApi.current.siAvail && !keyApi.current.siLocked) keyApi.current.toggleSi(!keyApi.current.siOn); // máy tính: bật/tắt công tắc Đơn sỉ của giỏ
+      }
     };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
@@ -277,7 +311,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   const [custPrices, setCustPrices] = useState<Record<number, number>>({});
   const prodKey = lines.map((l) => l.product.id).join(",");
   useEffect(() => {
-    if (!customer && !priceListId) { setCustPrices({}); return; }
+    if (siOn || (!customer && !priceListId)) { setCustPrices({}); return; } // Đơn sỉ: giá theo bảng giá khách của kênh sỉ (useSiOrder)
     let live = true;
     (async () => {
       const out: Record<number, number> = {};
@@ -288,7 +322,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
     })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.id, prodKey, priceListId]);
+  }, [customer?.id, prodKey, priceListId, siOn]);
   // Bảng giá áp dụng được lúc này (hợp lệ theo kênh, nhóm khách, hiệu lực và khung giờ) — hiện ở ô "Bảng giá"
   const [pls, setPls] = useState<{ items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null>(null);
   useEffect(() => {
@@ -298,10 +332,11 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   }, [customer?.id]);
   useEffect(() => { if (priceListId && pls && !pls.items.some((x) => x.id === priceListId)) setPriceListId(null); }, [pls]); // eslint-disable-line
   // Dòng hiển thị: giá riêng của khách / bảng giá chọn tay, rồi giá sửa tay (nếu có). `listPrice` = giá bảng giá trước khi sửa tay.
+  const effPrices = siOn ? order.listByProduct : custPrices;
   const shown = useMemo(() => lines.map((l) => {
-    const list = custPrices[l.product.id] ?? priceOf(l.product);
-    return custPrices[l.product.id] != null || l.priceOverride != null ? { ...l, product: { ...l.product, price: l.priceOverride ?? list, listPrice: list } } : l;
-  }), [lines, custPrices]);
+    const list = effPrices[l.product.id] ?? priceOf(l.product);
+    return effPrices[l.product.id] != null || l.priceOverride != null ? { ...l, product: { ...l.product, price: l.priceOverride ?? list, listPrice: list } } : l;
+  }), [lines, effPrices]);
   // Sửa giá tay: chủ + quản lý (sales.price_edit). Dòng gợi ý giá: lần trước của khách, gợi ý từ giá nhập (máy chủ chỉ trả khi xem được giá vốn).
   const canEditPrice = can("sales.price_edit");
   const [priceHints, setPriceHints] = useState<Record<string, PriceHint>>({});
@@ -319,7 +354,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   /** Áp giá sửa tay theo đơn vị đang chọn của dòng; null hoặc bằng giá bảng giá = bỏ sửa tay. */
   const setLinePrice = (key: string, perUnit: number | null) => setLines((ls) => ls.map((l) => {
     if (l.key !== key) return l;
-    const list = custPrices[l.product.id] ?? priceOf(l.product);
+    const list = effPrices[l.product.id] ?? priceOf(l.product);
     const base = perUnit == null ? null : Math.round((perUnit * 1000) / factor(l.product, l.unit));
     const { priceOverride: _old, ...rest } = l;
     return base == null || base === list ? rest : { ...rest, priceOverride: base };
@@ -327,7 +362,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
   const total = Math.max(0, subtotal - discount) + chargesTotal;
-  totalRef.current = total;
+  totalRef.current = siOn ? order.totals.total : total;
   const count = lines.length;
 
   const add = (p: Product, unit?: string, qty?: number) => {
@@ -453,7 +488,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copyTick]);
 
-  const reset = () => { patch(() => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [], priceListId: null })); setView("products"); };
+  const reset = () => { patch((t) => ({ lines: [], discount: 0, note: "", customer: null, cartId: uuid(), sellerId: null, charges: [], priceListId: null, si: t.si ? newSi(t.si.on) : undefined })); setView("products"); };
   /** Chuyển giỏ hiện tại sang màn Tạo đơn sỉ (khách, dòng hàng, giá sửa tay) rồi xoá giỏ quầy — hỏi xác nhận vì giỏ bị bỏ. */
   const toB2b = async () => {
     if (!lines.length) return;
@@ -475,6 +510,29 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
     ? <SiHint info={ws} hasLines={lines.length > 0} mobile={mobileView} onDismiss={() => setHideHint(customer.id)}
         onGo={() => { if (lines.length) void toB2b(); else navigate(`/pos?mode=si&customerId=${customer.id}`, true); }} />
     : null);
+  // Máy tính: chọn khách sỉ → công tắc TỰ BẬT sang "Đơn sỉ (giao sau)" (một lần cho mỗi khách; gạt về "Thu tiền ngay" thì không tự bật lại)
+  useEffect(() => {
+    if (!siAvail || siLocked || siOn || !customer || !ws || tab.si?.auto === customer.id) return;
+    const id = tab.id;
+    patchSi({ on: true, auto: customer.id });
+    toast(`Đã chuyển sang đơn sỉ cho ${customer.name} (giữ hàng, giao sau)`, "info", { label: "Thu tiền ngay", onClick: () => patchTabSi(id, { on: false }) });
+  }, [!!ws, customer?.id, siOn, siAvail]); // eslint-disable-line
+  // Đường dẫn cũ `/pos?mode=si[&customerId=&date=]` (Ctrl K, gợi ý khách sỉ, liên kết): mở /pos với công tắc Đơn sỉ bật, giữ khách + ngày giao
+  const search = useSearch();
+  useEffect(() => {
+    const p = new URLSearchParams(search);
+    if (p.get("mode") !== "si" || mobileRef.current || !canSi) return;
+    const cq = Number(p.get("customerId")) || 0, date = /^\d{4}-\d{2}-\d{2}$/.test(p.get("date") ?? "") ? p.get("date")! : null;
+    if (shift.id !== 0) setQuery({ mode: undefined, customerId: undefined, date: undefined, from: undefined });
+    (async () => {
+      let c: Cust | null = null;
+      if (cq) { const r: any = await get(`/customers/${cq}`, undefined, { silent: true }).catch(() => null); if (r?.id) c = { id: r.id, name: r.name, phone: r.phone ?? null, code: r.code ?? null }; }
+      const cur = live.current.tab, si = newSi(true, { ...(date ? { date } : {}), ...(c ? { auto: c.id } : {}) });
+      if (!cur.lines.length && (!cur.customer || cur.customer.id === c?.id)) setTabs((ts) => ts.map((t) => (t.id === cur.id ? { ...t, si: { ...(t.si ?? newSi()), ...si }, ...(c ? { customer: c } : {}) } : t)));
+      else if (live.current.tabs.length < MAX_TABS) { const n: Cart = { ...newCart(), si, customer: c }; setTabs((ts) => [...ts, n]); setActiveId(n.id); }
+      else toast(`Đã đủ ${MAX_TABS} hoá đơn — đóng bớt một hoá đơn rồi lập đơn sỉ`, "error");
+    })();
+  }, [search]); // eslint-disable-line
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
@@ -493,9 +551,9 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   });
 
   // M4: khuyến mãi tự động hiện ngay trong giỏ (xem trước ở máy chủ, đơn thật tính lại khi thanh toán). Lỗi/mất mạng → không hiện, không chặn bán.
-  const promoKey = JSON.stringify([lines.map((l) => [l.product.id, l.unit, l.qty, l.discount, l.priceOverride ?? 0]), customer?.id ?? 0, promoPick ?? 0]);
+  const promoKey = JSON.stringify([siOn, lines.map((l) => [l.product.id, l.unit, l.qty, l.discount, l.priceOverride ?? 0]), customer?.id ?? 0, promoPick ?? 0]);
   useEffect(() => {
-    if (!lines.length) { setCartPromo(null); return; }
+    if (!lines.length || siOn) { setCartPromo(null); return; } // Đơn sỉ: không áp khuyến mãi quầy
     let live = true;
     const t = setTimeout(async () => {
       try {
@@ -520,6 +578,7 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   const dialogs = (
     <>
       <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
+      {order.block && <Blocked info={order.block} onClose={order.clearBlock} customerId={String(order.block.customerId ?? "")} cp={order.credit} />}
           {(() => {
             const dl = shown.find((x) => x.key === discKey);
             return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;
@@ -561,14 +620,22 @@ function Sell({ shift, pview, chooseView, canSi }: { shift: any; pview: PosMode;
   if (!mobile) {
     const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
     const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
+    const isSiTab = (t: Cart) => !!siLocked || siOf(t).on;
+    const others = tabs.filter((t) => t.id !== tab.id && isSiTab(t) && t.lines.length > 0);
+    const siSwitch: SiSwitchApi | undefined = siAvail ? { on: siOn, locked: !!siLocked, lockedWhy: shift.id === 0 && can("pos.sell") ? "Chưa mở ca — chỉ lập được đơn sỉ" : "Tài khoản này chỉ có quyền đơn sỉ", onChange: toggleSi } : undefined;
+    const siApi: SiApi | undefined = siOn ? {
+      si: siOf(tab), patch: patchSi, order, others,
+      onSave: (draft) => { void order.save({ draft }); }, onSaveAll: () => { void order.saveAll([tab, ...others]); },
+      setVat: (key, bp) => patchSi({ vat: { ...siOf(tab).vat, [key]: bp } }),
+    } : undefined;
     const api: DeskApi = {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
-      tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? shownTotal : cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
+      tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? (siOn ? order.totals.total : shownTotal) : (siAvail && (siLocked || siOf(t).on) ? order.totalOf(t.id) : undefined) ?? cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
       onTab: (id) => setActiveId(id), onAddTab: addTab, onCloseTab: closeTab,
-      mode: pview, onMode: chooseView, canSi, siHint: siHintFor(false),
+      mode: pview, onMode: chooseView, canSi: siAvail && !siLocked, siSwitch, si: siApi,
       q, setQ, products: prods.data ?? [], productsLoading: prods.loading, onAddProduct: (p) => add(p), onScanCode: (code) => { void hw.current(code); },
       canNewProduct: can("products.write"), onNewProduct: () => setQuickAdd(true), canReturn: can("pos.return"), onQuickReturn: () => setQuickReturn(true), onDebt: () => setDebtSheet(true), onSettings: () => setSettings(true),
-      onToB2b: canToB2b ? toB2b : undefined, onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
+      onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
       queueCount: queue.length, onSync: () => syncQueue(true),
       groups: groups.data ?? [], groupId, setGroupId,
       lines: shown, setLines, unitPrice, factor, priceOf, tare: tare.data ?? null, tareOf,
@@ -833,7 +900,13 @@ function CustomerSheet({ onClose, onPick }: { onClose: () => void; onPick: (c: C
   const res = useAsync(async () => {
     if (dq.trim().length < 2) return { list: [] as any[], denied: false };
     try { return { list: items<any>(await get("/pos/customers", { q: dq.trim() }, { silent: true })), denied: false }; }
-    catch (e) { if (e instanceof ApiError && e.status === 403) return { list: [], denied: true }; throw e; }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        // Chỉ có quyền đơn sỉ (không pos.sell): tra khách bằng danh sách khách hàng
+        try { return { list: items<any>(await get("/customers", { q: dq.trim(), status: "active", sort: "name", limit: 10 }, { silent: true })), denied: false }; } catch { return { list: [], denied: true }; }
+      }
+      throw e;
+    }
   }, [dq]);
   return (
     <Sheet open onClose={onClose} title="Gắn khách hàng">

@@ -54,12 +54,13 @@ export function NoLimitNotice({ customerId, plain }: { customerId: number; plain
 }
 
 /** Chọn chi nhánh giao / ghi nợ của khách nhiều chi nhánh. */
-export function BranchPick({ branches, value, onChange, plain }: { branches: Branch[]; value: number | null; onChange: (id: number) => void; plain?: boolean }) {
+export function BranchPick({ branches, value, onChange, plain, placeholder }: { branches: Branch[]; value: number | null; onChange: (id: number) => void; plain?: boolean; /** có thì thêm lựa chọn trống đầu danh sách (chưa chọn); onChange nhận 0 khi chọn lại ô trống */ placeholder?: string }) {
   if (branches.length < 2) return null;
   return (
     <label className={plain ? "pk-line" : undefined} data-testid="pos-branch" style={plain ? undefined : { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <span>{plain ? "Chi nhánh" : <Text type="label">Chi nhánh</Text>}</span>
       <select aria-label="Chi nhánh giao / ghi nợ" value={value ?? ""} onChange={(e) => onChange(Number(e.target.value))} style={{ minWidth: 0, maxWidth: "100%", flex: 1 }}>
+        {placeholder ? <option value="">{placeholder}</option> : null}
         {branches.map((b) => <option key={b.id} value={b.id}>{b.code ? `${b.code} · ` : ""}{b.label}</option>)}
       </select>
     </label>

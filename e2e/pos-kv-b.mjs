@@ -81,7 +81,16 @@ const showCart = async (page) => {
 /** Máy tính: panel thanh toán luôn hiện bên phải (không có hộp thoại); điện thoại: màn P3. */
 const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
 const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
-async function openPay(page) { if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click(); return payScope(page); }
+async function openPay(page) {
+  if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click();
+  else {
+    // khách có hạn mức công nợ → giỏ tự chuyển sang "Đơn sỉ (giao sau)"; các bước bán tại quầy gạt về "Thu tiền ngay"
+    const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
+    if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
+    if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
+  }
+  return payScope(page);
+}
 /** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */
 async function pickMethod(page, k, label) { if (await isDesk(page)) await page.getByTestId(`pos-method-${k}`).click(); else await page.getByTestId("m-checkout").getByRole("button", { name: label, exact: true }).click(); }
 const payButton = async (page, re) => ((await isDesk(page)) ? page.getByTestId("pos-pay") : page.getByTestId("m-checkout").getByRole("button", { name: re }));

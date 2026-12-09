@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text } from "@astryxdesign/core/Text";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
-import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
@@ -17,14 +14,14 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced, useListNav } from "../../components/ui";
-import { gridPrice, lineFor, linesFor, productsByIds } from "../b2b/OrderLines";
+import { lineFor, linesFor, productsByIds } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
 import { FormDialog, HStack, VStack, useNarrow } from "./kit";
 import LinesGrid, { n3 } from "./order/LinesGrid";
 import SheetGrid, { type SheetMeta } from "./order/SheetGrid";
 import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
-import { hopLeTab, linesToSave, modeOf, newTab, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
+import { batchItem, hopLeTab, linesToSave, modeOf, newTab, orderBody, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
 import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
 import { posCartLines, takePosCart } from "./order/from-pos";
 import { applySheet } from "./order/sheet-merge";
@@ -36,6 +33,7 @@ import { setCellQty, skipNote, splitEmpty } from "./order/templates";
 import "./order/order.css";
 import "./order/mau.css";
 import { MoneyBox } from "../../components/money-box";
+import Blocked from "./order/Blocked";
 
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
 type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
@@ -273,11 +271,7 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
     toast(`Đã mở ${r.tabs.length} chi nhánh theo mẫu “${r.tplName}”${r.dropped ? ` · bỏ ${r.dropped} hàng đã ngừng bán` : ""}`, "ok");
   };
   const tabName = (x: Tab, i: number) => (x.bulkTab || x.tplTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
-  const bodyOf = (x: Tab) => ({
-    customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
-    lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
-    ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
-  });
+  const bodyOf = orderBody;
   const closeTab = (key: string) => { setTabs((a) => { const n = a.filter((x) => x.key !== key); return n.length ? n : [newTab()]; }); setCur(0); setErrs((e) => { const { [key]: _, ...r } = e; return r; }); };
   const setErr = (key: string, msg: string) => setErrs((e) => ({ ...e, [key]: msg }));
 
@@ -326,14 +320,7 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
     try {
       const r: any = await post("/b2b/orders/batch", {
         customerId: Number(tabs[0].customerId), deliveryDate: tabs[0].date, source: b.source, clientUuid: b.clientUuid, allowDuplicate,
-        orders: tabs.map((x) => ({
-          addressId: Number(x.addressId),
-          // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
-          // giá gợi ý từ giá nhập, hoặc giá sửa tay (máy chủ chỉ giữ giá sửa tay của người có sales.price_edit)
-          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
-          ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
-          ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
-        })),
+        orders: tabs.map(batchItem),
         columnsToRemember: b.columnsToRemember,
         ...(b.aliasesToRemember.length ? { aliasesToRemember: b.aliasesToRemember } : {}), ...(b.unmatchedNames.length ? { unmatchedNames: b.unmatchedNames } : {}),
       }, { silent: true });
@@ -651,26 +638,6 @@ function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () =
       </VStack>
     </FormDialog>
   );
-}
-
-function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => void; customerId: string; cp: any }) {
-  const nho = useNarrow();
-  if (!info) return null;
-  const lo = !!info.batchId;
-  const noi = (
-    <VStack gap={3} data-testid="credit-blocked">
-      <Heading level={4}>{lo ? "Lô đã lưu nhưng chưa giữ hàng" : "Đơn đã lưu nhưng chưa giữ hàng"}</Heading>
-      <Banner status="error" title="Vượt hạn mức hoặc có nợ quá hạn" description={`${lo ? "Cả lô" : "Đơn"} đã gửi chủ duyệt${info.approvalId ? ` (yêu cầu #${info.approvalId})` : ""}. Sau khi chủ duyệt, mở ${lo ? "lô" : "đơn"} và bấm “Giữ hàng${lo ? " cả lô" : " lại"}”.`} />
-      {cp?.branches?.length ? <Text type="supporting" size="xsm">Dư nợ theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${n3(b.outstanding)}`).join(" · ")}</Text> : null}
-      <HStack gap={2} wrap="wrap">
-        <Button label="Thu bớt nợ bằng QR" variant="primary" onClick={() => navigate(`/debts?customer=${customerId}&qr=1`)} />
-        {info.orderId ? <Button label="Mở đơn" onClick={() => navigate(`/b2b-orders/${info.orderId}`)} /> : null}
-        {lo ? <Button label="Mở lô" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${info.batchId}`)} /> : null}
-        <Button label="Đóng" variant="ghost" onClick={onClose} />
-      </HStack>
-    </VStack>
-  );
-  return nho ? <BottomSheet isOpen onOpenChange={(o) => !o && onClose()} label="Vượt hạn mức" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
 }
 
 /** Thêm dòng từ nguồn (báo giá / đơn lặp): dòng bảng cùng hàng chưa nhập số lượng thì thay tại chỗ, còn lại nối cuối. */
