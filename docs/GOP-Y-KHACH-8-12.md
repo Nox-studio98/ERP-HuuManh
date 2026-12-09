@@ -19,6 +19,9 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Hai thay đổi mặc định ảnh hưởng vận hành: **bán âm bật**, **ghi nợ POS bật**. Muốn tắt: Cài đặt → Bán hàng & giá.
 - Kiểm kê **không** đếm lô âm: hàng có thật mà chưa nhập sổ thì lập phiếu nhập để bù.
 - Đơn sỉ lúc **xác nhận** vẫn đi luồng thiếu hàng (`po.allow_short_confirm`); chỉ lúc **giao** mới xuất âm.
+- **Bổ sung 9/12 tối (PR #110):** migration **0095** (cột `customer_groups.suggest_margin_bp`, tham số `b2b.suggest_before_general` = 1).
+- Từ đó **đơn sỉ ưu tiên giá gợi ý hơn Giá chung**: giá lần trước của khách, hoặc giá nhập × % lãi. Muốn về cách cũ: Cài đặt → Bán hàng & giá → tắt "Đơn sỉ: ưu tiên giá gợi ý hơn Giá chung". Nhóm khách chưa đặt % lãi thì dùng mức chung 15%.
+- **Điền giá cho đơn sỉ đã giao** lập hoá đơn điều chỉnh **tăng** (job `einvoice.adjust`). Chưa thử với MISA thật: thử một hoá đơn trên tài khoản MISA thử nghiệm trước khi dùng thật.
 
 ## Còn lại / chưa chắc
 - Website bán hàng (`src/shop`), `QuickProduct`, `ChatMode` vẫn dùng danh sách đơn vị cứng riêng (các mã đều có trong danh mục).
@@ -26,6 +29,7 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Đơn mẫu (mục 3–4) nay mở trong giỏ Bán hàng: "Theo mẫu" đổ hàng vào các chi nhánh của CÙNG một tab (xem bên dưới).
 - Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
+- E2E chưa chạy cho đợt 9/12 tối: điền giá đơn sỉ (chưa giao / đã giao), cột thuế ở giỏ "Thu tiền ngay", nhập hàng theo thành tiền. Đã có test máy chủ và ảnh chụp tự rà.
 
 ## Bổ sung 9/12/2026: định dạng số giống KiotViet
 
