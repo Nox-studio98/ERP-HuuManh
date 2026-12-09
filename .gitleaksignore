@@ -12,3 +12,7 @@
 39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:104
 39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:105
 39b439dd6691aae3939e90f70776644b622496cf:src/worker/services/settings-registry.ts:generic-api-key:106
+
+# Cảnh báo nhầm đã kiểm tra (PR #110): câu SQL đọc tham số "b2b.suggest_margin_bp" (key = '...') và dòng khai báo tham số đó trong settings-registry — tên tham số, không phải bí mật.
+8d45eab7e24fb4a22a4a4eb424bb5d34534e9747:src/worker/services/pricing.ts:generic-api-key:147
+8d45eab7e24fb4a22a4a4eb424bb5d34534e9747:src/worker/services/settings-registry.ts:generic-api-key:78
