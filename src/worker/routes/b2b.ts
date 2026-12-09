@@ -18,6 +18,7 @@ import { IN_J, jarr } from "../lib/sql-in";
 import { kickJobs } from "../services/outbox";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { getSettingInt } from "../services/settings";
+import { costMaps } from "../services/price-data";
 import { assertStmt, onceStmt } from "../services/guard";
 import { addVnRange, likeOf, pageParams } from "../services/http";
 import {
@@ -250,6 +251,95 @@ b2bRoutes.put("/b2b/orders/:id", requirePerm("b2b.write"), async (c) => {
     await linkCoveredShortages(db, c.get("user").id, b.lines.map((l) => l.productId));
   }
   return c.json(await loadOrderDetail(db, oid));
+});
+
+/**
+ * Điền giá cho dòng "chờ giá" (0 đồng) — góp ý khách 9/12/2026: chưa chốt giá thì in phiếu 0 đồng, sếp điền giá sau,
+ * kể cả khi đơn đang soạn / đang giao / đã giao. Chỉ dòng đang 0 đồng (dòng có giá thì sửa đơn như thường).
+ * - Đơn chưa giao: sửa thẳng dòng + tổng đơn (hoá đơn lập lúc xác nhận giao theo giá mới).
+ * - Đơn đã giao: hoá đơn gốc không sửa — lập hoá đơn điều chỉnh TĂNG (kind adjustment, số lượng dương; trả hàng là số âm)
+ *   cho phần đã giao còn lại (giao − trả); dòng đơn lấy line_total = giá × (giao − trả) vì dòng trả hàng 0 đồng đã ghi 0,
+ *   để báo cáo doanh thu (theo ngày hoàn tất) đúng. Doanh thu nằm ở kỳ hoàn tất nên kỳ đó và hôm nay phải còn mở.
+ */
+b2bRoutes.post("/b2b/orders/:id/set-prices", requirePerm("b2b.write"), async (c) => {
+  const db = c.env.DB;
+  const role = c.get("user").role;
+  const oid = id(c);
+  const b = await parse(c, z.object({
+    lines: z.array(z.object({ orderLineId: z.number().int().positive(), unitPrice: z.number().int().positive().max(10_000_000_000) })).min(1).max(200),
+  }));
+  if (!can(role, "sales.price_edit")) throw forbidden("price_override_forbidden", "Điền giá cho đơn chờ giá cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)");
+  if (new Set(b.lines.map((l) => l.orderLineId)).size !== b.lines.length) throw new AppError(422, "duplicate_line", "Một dòng chỉ điền giá một lần");
+  const o = await orderRow(db, oid);
+  if (o.status === "cancelled") throw conflict("order_not_editable", "Đơn đã huỷ", { status: o.status });
+  const done = o.status === "completed";
+  if (done) {
+    await assertPeriodOpen(db, new Date(), "hoá đơn điều chỉnh giá");
+    if (o.completed_at) await assertPeriodOpen(db, o.completed_at, "giá của đơn đã giao");
+  }
+  const { results: rows } = await db
+    .prepare(
+      `SELECT ol.*, p.name AS product_name, p.base_unit,
+              COALESCE((SELECT SUM(dl.delivered_milli) FROM delivery_lines dl WHERE dl.order_line_id = ol.id), 0) AS delivered,
+              COALESCE((SELECT -SUM(il.qty_milli) FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
+                         WHERE il.order_line_id = ol.id AND i.kind = 'adjustment' AND i.status = 'open' AND il.qty_milli < 0), 0) AS returned
+         FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? AND ol.id ${IN_J}`,
+    )
+    .bind(oid, jarr(b.lines.map((l) => l.orderLineId)))
+    .all<any>();
+  const byId = new Map(rows.map((r) => [r.id as number, r]));
+  for (const x of b.lines) {
+    const l = byId.get(x.orderLineId);
+    if (!l) throw new AppError(422, "line_not_in_order", "Dòng không thuộc đơn", { orderLineId: x.orderLineId });
+    if (l.unit_price !== 0) throw conflict("line_has_price", `Dòng ${l.product_name} đã có giá, hãy sửa đơn như thường`, { orderLineId: l.id });
+  }
+  // dưới giá vốn (+ biên lãi tối thiểu) cần quyền duyệt đơn sỉ — như sửa giá tay khi lập đơn
+  const costs = await costMaps(db, [...new Set(rows.map((r) => r.product_id as number))]);
+  const minMarginBp = await getSettingInt(db, "prices.min_margin_bp", 800);
+  const canApprove = can(role, "b2b.approve");
+  const stmts: D1PreparedStatement[] = [];
+  const invLines = [];
+  let dSub = 0;
+  let dVat = 0;
+  const changes = [];
+  for (const x of b.lines) {
+    const l = byId.get(x.orderLineId)!;
+    const cost = costs.avg.get(l.product_id) ?? costs.last.get(l.product_id) ?? null;
+    const floor = cost == null ? null : Math.ceil((cost * (10000 + minMarginBp)) / 10000);
+    if (cost != null && (x.unitPrice < cost || (minMarginBp > 0 && x.unitPrice < floor!)) && !canApprove) {
+      const showCost = can(role, "prices.view_cost");
+      throw new AppError(403, "price_below_margin", showCost ? `Giá ${l.product_name} thấp hơn giá vốn + biên lãi tối thiểu (tối thiểu ${floor})` : "Giá nhập tay thấp hơn mức tối thiểu cho phép — cần người có quyền duyệt đơn sỉ", { orderLineId: l.id, ...(showCost ? { cost, minPrice: floor } : {}) });
+    }
+    const qty = done ? Math.max(0, l.delivered - l.returned) : l.qty_milli;
+    const amount = lineAmount(x.unitPrice, qty);
+    const vat = vatAmountOf(amount, l.vat_rate_bp ?? 0);
+    dSub += amount - l.line_total;
+    dVat += vat - (l.vat_amount ?? 0);
+    stmts.push(
+      assertStmt(db, "b2b.set_price.line", `SELECT unit_price = 0 FROM order_lines WHERE id = ?`, [l.id]),
+      db.prepare(`UPDATE order_lines SET unit_price = ?, line_total = ?, vat_amount = ? WHERE id = ?`).bind(x.unitPrice, amount, vat, l.id),
+    );
+    if (done && amount > 0)
+      invLines.push({ orderLineId: l.id, productId: l.product_id, description: `Bổ sung giá: ${l.product_name}`, unit: l.base_unit, qtyMilli: qty, unitPrice: x.unitPrice, amount });
+    changes.push({ orderLineId: l.id, productId: l.product_id, unitPrice: x.unitPrice, qtyMilli: qty, amount });
+  }
+  stmts.unshift(assertStmt(db, "b2b.set_price.status", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, oid]));
+  stmts.push(db.prepare(`UPDATE orders SET subtotal = subtotal + ?, total = total + ? WHERE id = ?`).bind(dSub, dSub + dVat, oid));
+  let invCode: string | null = null;
+  if (invLines.length) {
+    const orig = await db.prepare(`SELECT id, due_date FROM invoices WHERE order_id = ? AND kind = 'sale' AND status = 'open' ORDER BY id LIMIT 1`).bind(oid).first<{ id: number; due_date: string }>();
+    if (!orig) throw conflict("not_invoiced", "Đơn đã giao nhưng không tìm thấy hoá đơn gốc");
+    const inv = await invoiceStmts(c, { kind: "adjustment", customerId: o.customer_id, orderId: oid, originalInvoiceId: orig.id, dueDate: orig.due_date, lines: invLines, note: `Bổ sung giá cho đơn ${o.code} (phiếu chờ giá)` });
+    stmts.push(...inv.stmts);
+    invCode = inv.code;
+  }
+  stmts.push(auditStmt(c, { action: "b2b_order.set_prices", entity: "b2b_order", entityId: o.code, before: { status: o.status, subtotal: o.subtotal, total: o.total }, after: { lines: changes, invoice: invCode } }));
+  await db.batch(stmts);
+  if (invCode) {
+    const inv = await db.prepare(`SELECT id FROM invoices WHERE code = ?`).bind(invCode).first<{ id: number }>();
+    try { if (inv) await kickJobs(c.env, "invoice", inv.id); } catch { /* cron sẽ quét lại */ }
+  }
+  return c.json({ ...(await loadOrderDetail(db, oid)), priceAdjustment: invCode ? { code: invCode } : null });
 });
 
 /**
@@ -801,7 +891,7 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
     const qtyMilli = Math.round(rl.qty * fu.f);
     const delivered = (await db.prepare(`SELECT COALESCE(SUM(delivered_milli),0) AS q FROM delivery_lines WHERE order_line_id = ?`).bind(l.id).first<{ q: number }>())!.q;
     const returned = (await db.prepare(
-      `SELECT COALESCE(-SUM(il.qty_milli),0) AS q FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id WHERE il.order_line_id = ? AND i.kind = 'adjustment' AND i.status = 'open'`,
+      `SELECT COALESCE(-SUM(il.qty_milli),0) AS q FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id WHERE il.order_line_id = ? AND i.kind = 'adjustment' AND i.status = 'open' AND il.qty_milli < 0`,
     ).bind(l.id).first<{ q: number }>())!.q;
     const inReq = claimed.get(l.id) ?? 0;
     claimed.set(l.id, inReq + qtyMilli);
@@ -870,7 +960,7 @@ b2bRoutes.post("/b2b/orders/:id/returns", requirePerm("b2b.write"), async (c) =>
         db,
         "b2b.return.qty",
         `SELECT (SELECT COALESCE(SUM(delivered_milli),0) FROM delivery_lines WHERE order_line_id = ?)
-                - COALESCE((SELECT -SUM(il.qty_milli) FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id WHERE il.order_line_id = ? AND i.kind = 'adjustment' AND i.status = 'open'), 0) >= ?`,
+                - COALESCE((SELECT -SUM(il.qty_milli) FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id WHERE il.order_line_id = ? AND i.kind = 'adjustment' AND i.status = 'open' AND il.qty_milli < 0), 0) >= ?`,
         [olId, olId, q],
       ),
     );

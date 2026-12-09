@@ -86,7 +86,7 @@ describe("GET /b2b/customers/:id/order-sheet — toàn bộ hàng đang bán", (
     const cu = await newCustomer({ customerGroupId: 1 }, 1);
     const r = await counted("manager", `${V}/b2b/customers/${cu.id}/order-sheet`);
     expect(r.status).toBe(200);
-    expect(r.n).toBeLessThanOrEqual(17); // +1: gợi ý giá theo giá bán lần trước cho khách (9/12/2026)
+    expect(r.n).toBeLessThanOrEqual(18); // +2 (9/12/2026): giá bán lần trước cho khách, công tắc b2b.suggest_before_general
     const items = r.body.items as any[];
     expect(activeCount).toBeGreaterThan(500);
     expect(items.length).toBe(activeCount);

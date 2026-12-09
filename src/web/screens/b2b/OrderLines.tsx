@@ -17,8 +17,8 @@ const vatOf = (amount: number, bp: number) => (bp > 0 ? Math.round((amount * bp)
 
 export type PriceSource = "price_list" | "suggested" | "none";
 /** Gợi ý giá (hàng chưa có bảng giá sỉ): `basis` "last" = giá bán lần trước cho khách; "cost" = giá nhập gần nhất × (1 + % lãi của nhóm khách / mức chung). */
-export type Suggest = { suggested: number; basis?: "last" | "cost"; lastPrice?: number; lastDate?: string; marginBp?: number; marginFrom?: "group" | "default"; groupName?: string | null; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
-const sugOf = (r: any): Suggest => ({ suggested: r.suggested, basis: r.basis, lastPrice: r.lastPrice, lastDate: r.lastDate, marginBp: r.marginBp, marginFrom: r.marginFrom, groupName: r.groupName, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier });
+export type Suggest = { suggested: number; basis?: "last" | "cost"; /** "Giá chung" mà giá gợi ý đã thay (đơn sỉ ưu tiên giá gợi ý) */ generalPrice?: number; lastPrice?: number; lastDate?: string; marginBp?: number; marginFrom?: "group" | "default"; groupName?: string | null; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
+const sugOf = (r: any): Suggest => ({ suggested: r.suggested, basis: r.basis, generalPrice: r.generalPrice, lastPrice: r.lastPrice, lastDate: r.lastDate, marginBp: r.marginBp, marginFrom: r.marginFrom, groupName: r.groupName, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier });
 /** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá nhập tay / dùng giá gợi ý. */
 export type GridLine = {
   key: string; product: ProductLite; unit: string; qty: number; unitPrice: number;

@@ -8,7 +8,7 @@ import { parseBody, pageParams } from "../services/http";
 import { DATE_RE } from "../services/b2b-orders";
 import { mapColumns, normName, parseSheet, SheetError } from "../services/sheet-parse";
 import { branchDuplicates, cancelBatch, confirmBatch, createBatch, creditPreview, loadBatch, BATCH_MAX_LINES, BATCH_MAX_ORDERS } from "../services/bulk-batch";
-import { resolvePrice } from "../services/pricing";
+import { b2bUnitPrice } from "../services/pricing";
 import { unitFactor } from "../services/http";
 import { convertQty, loadProducts } from "../services/bulk-lines";
 import { chatUnitOf, UNIT_TEXT } from "../services/chat-parse";
@@ -64,7 +64,7 @@ bulkBatchRoutes.post("/bulk-import/prices", requirePerm("b2b.write"), async (c) 
     const factor = await unitFactor(db, it.productId, it.unit);
     let price: number | null = null;
     try {
-      price = (await resolvePrice(db, it.productId, { channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cu.id })).unitPrice;
+      price = await b2bUnitPrice(db, it.productId, cu);
     } catch { price = null; }
     out.push({ productId: it.productId, unit: it.unit, factorMilli: factor, unitPrice: price });
   }

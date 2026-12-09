@@ -8,7 +8,7 @@ import { vnDate } from "../lib/time";
 import { checkCredit, customerDebtStatus, OPEN_B2B_STATUSES } from "./debt";
 import { assertStmt } from "./guard";
 import { normName } from "./sheet-parse";
-import { resolvePricesFor } from "./pricing";
+import { b2bPricesFor } from "./pricing";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 
 import { IN_J, jarr } from "../lib/sql-in";
@@ -84,9 +84,10 @@ async function keepPriceOnlyIfNoList(db: D1Database, customer: { id: number; cus
   const withPrice = lines.filter((l) => l.unitPrice != null).map((l) => l.productId);
   // người có quyền sửa giá bán (sales.price_edit): giữ giá sửa tay, priceLines kiểm quyền + giá vốn / biên lãi như đơn lẻ
   if (!withPrice.length || canEditPrice) return lines;
-  const has = await resolvePricesFor(db, { productIds: withPrice, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
+  // hàng có bảng giá (kể cả Giá chung đã được giá gợi ý thay) → bỏ giá máy khách gửi, priceLines tự lấy
+  const { prices, general } = await b2bPricesFor(db, { productIds: withPrice, customerGroupId: customer.customer_group_id, customerId: customer.id });
   return lines.map((l) => {
-    if (l.unitPrice == null || !has.has(l.productId)) return l;
+    if (l.unitPrice == null || !(prices.has(l.productId) || general.has(l.productId))) return l;
     const { unitPrice: _bo, ...rest } = l;
     return rest;
   });

@@ -59,6 +59,7 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
   const opts: { key: string; label: string; price: number; value: number }[] = [];
   if (l.source === "price_list" && l.listPrice != null) opts.push({ key: "list", label: "Bảng giá sỉ", price: l.listPrice, value: 0 });
   if (l.sug?.suggested) opts.push({ key: "sug", label: sugLabel(l.sug), price: l.sug.suggested, value: l.sug.suggested });
+  if (l.sug?.generalPrice) opts.push({ key: "general", label: "Giá chung", price: l.sug.generalPrice, value: l.sug.generalPrice });
   if (lastPrice != null && lastPrice > 0 && !(l.sug?.basis === "last" && l.sug.suggested === lastPrice)) opts.push({ key: "last", label: "Lần trước", price: lastPrice, value: lastPrice });
   const use = (v: number) => { onPrice(v); setOpen(false); };
   const apply = () => { const v = draftRef.current; if (v != null && v > 0) use(Math.round(v)); };

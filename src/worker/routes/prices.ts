@@ -5,7 +5,7 @@ import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
-import { resolvePrice, resolvePricesFor, suggestFromCost, suggestFromCostMany, type CostSuggestion } from "../services/pricing";
+import { b2bPricesFor, noPriceError, resolvePrice, resolvePricesFor, suggestFromCostMany, type CostSuggestion } from "../services/pricing";
 import { costMaps, currentPosPrices } from "../services/price-data";
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
@@ -206,25 +206,28 @@ priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
     .parse(c.req.query());
   const db = c.env.DB;
   const canCost = can(c.get("user").role, "prices.view_cost");
-  try {
-    const r = await resolvePrice(db, q.productId, { channel: q.channel, customerGroupId: q.customerGroupId, customerId: q.customerId, priceListId: q.priceListId });
-    return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
-  } catch (e) {
-    // Chưa có giá bán: gợi ý từ giá nhập gần nhất + % lãi (không ghi vào bảng giá). Người không có prices.view_cost chỉ thấy giá gợi ý.
-    if (!(e instanceof AppError) || e.code !== "no_price" || q.channel !== "b2b") throw e;
-    const s = await suggestFromCost(db, q.productId, { customerId: q.customerId, customerGroupId: q.customerGroupId });
-    if (!s) throw e;
-    return c.json({ unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: await productVatBp(db, q.productId), ...sugView(s, canCost) });
+  if (q.channel === "b2b") {
+    // đơn sỉ: bảng giá của khách / nhóm / kênh sỉ → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung
+    // nhóm khách: theo hồ sơ khách khi không gửi (như quote-batch và lúc lưu đơn)
+    let group = q.customerGroupId ?? null;
+    if (group == null && q.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(q.customerId).first<{ g: number | null }>())?.g ?? null;
+    const { prices, sugs, general } = await b2bPricesFor(db, { productIds: [q.productId], customerGroupId: group, customerId: q.customerId, priceListId: q.priceListId });
+    const r = prices.get(q.productId), s = sugs.get(q.productId);
+    if (r) return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
+    if (!s) throw noPriceError(q.productId);
+    return c.json({ unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: await productVatBp(db, q.productId), ...sugView(s, canCost, general.get(q.productId)) });
   }
+  const r = await resolvePrice(db, q.productId, { channel: q.channel, customerGroupId: q.customerGroupId, customerId: q.customerId, priceListId: q.priceListId });
+  return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
 });
 
 /**
  * Phần gợi ý của phản hồi báo giá. Gợi ý "lần trước" (giá đã bán cho khách) ai xem giá bán cũng thấy;
  * A11-02: biên lãi + giá nhập + lô + NCC cho phép suy ra giá nhập → chỉ khi có prices.view_cost.
  */
-function sugView(s: CostSuggestion, canCost: boolean) {
+function sugView(s: CostSuggestion, canCost: boolean, generalPrice?: number) {
   return {
-    suggested: s.suggested, basis: s.basis,
+    suggested: s.suggested, basis: s.basis, ...(generalPrice != null ? { generalPrice } : {}),
     ...(s.basis === "last" ? { lastPrice: s.lastPrice, lastDate: s.lastDate } : {}),
     ...(s.basis === "cost" && canCost ? { marginBp: s.marginBp, marginFrom: s.marginFrom, groupName: s.groupName ?? null, lastCost: s.lastCost, lot: s.lot, supplier: s.supplier } : {}),
   };
@@ -251,8 +254,9 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
   let group = b.customerGroupId ?? null;
   if (group == null && b.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(b.customerId).first<{ g: number | null }>())?.g ?? null;
   const hints = b.hints ? await priceHints(db, ids, b.customerId ?? null, group, canCost) : undefined;
-  const prices = await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId });
-  const sugs = b.channel === "b2b" ? await suggestFromCostMany(db, ids.filter((x) => !prices.has(x)), { customerId: b.customerId, customerGroupId: group }) : new Map<number, CostSuggestion>();
+  const { prices, sugs, general } = b.channel === "b2b"
+    ? await b2bPricesFor(db, { productIds: ids, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId })
+    : { prices: await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId }), sugs: new Map<number, CostSuggestion>(), general: new Map<number, number>() };
   const { results: vats } = await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<{ id: number; vat_rate_bp: number | null }>();
   const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
   const vat = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defaultVat]));
@@ -263,7 +267,7 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
     items[id] = r
       ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat }
       : s
-        ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, ...sugView(s, canCost) }
+        ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, ...sugView(s, canCost, general.get(id)) }
         : null;
   }
   return c.json({ items, defaultVatBp: defaultVat, ...(hints ? { hints } : {}) });

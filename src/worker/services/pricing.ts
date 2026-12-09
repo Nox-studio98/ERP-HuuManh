@@ -10,6 +10,8 @@ export interface ResolvedPrice {
   priceListName: string;
   priceId: number;
   kind: string;
+  /** kênh của bảng giá ('all' = áp mọi kênh) — để biết giá có phải "Giá chung" không */
+  channel?: string;
   /** true khi người bán chọn tay bảng giá (POS) */
   manual?: boolean;
 }
@@ -27,11 +29,11 @@ export async function resolvePrice(
   opts: { channel: Channel; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
 ): Promise<ResolvedPrice> {
   const at = opts.at ?? new Date().toISOString();
-  type Row = { id: number; unit_price: number; price_list_id: number; kind: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
+  type Row = { id: number; unit_price: number; price_list_id: number; kind: string; channel: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
   if (opts.priceListId) {
     const m = await db
       .prepare(
-        `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
+        `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
            FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
           WHERE p.product_id = ?1 AND p.price_list_id = ?2 AND p.status = 'active' AND pl.active = 1 AND pl.channel IN (?3, 'all')
             AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
@@ -39,11 +41,11 @@ export async function resolvePrice(
       )
       .bind(productId, opts.priceListId, opts.channel, at)
       .first<Row>();
-    if (m && listAppliesAt(m, at)) return { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, manual: true };
+    if (m && listAppliesAt(m, at)) return { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, channel: m.channel, manual: true };
   }
   const { results } = await db
     .prepare(
-      `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
+      `SELECT p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json
          FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
         WHERE p.product_id = ?1 AND p.status = 'active' AND pl.active = 1
           AND pl.channel IN (?2, 'all')
@@ -57,7 +59,7 @@ export async function resolvePrice(
     .all<Row>();
   const row = results.find((r) => listAppliesAt(r, at));
   if (!row) throw new AppError(422, "no_price", "Mặt hàng chưa có giá bán hiệu lực", { productId });
-  return { unitPrice: row.unit_price, priceListId: row.price_list_id, priceListName: row.name, priceId: row.id, kind: row.kind };
+  return { unitPrice: row.unit_price, priceListId: row.price_list_id, priceListName: row.name, priceId: row.id, kind: row.kind, channel: row.channel };
 }
 
 /** Giá vốn tham chiếu hiện tại (bình quân gia quyền các lô còn tồn) — dùng cảnh báo bán dưới vốn (M3-06). */
@@ -176,12 +178,12 @@ export async function resolvePricesFor(
   const ids = [...new Set(opts.productIds.filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) return out;
   const at = opts.at ?? new Date().toISOString();
-  type Row = { product_id: number; id: number; unit_price: number; price_list_id: number; kind: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
+  type Row = { product_id: number; id: number; unit_price: number; price_list_id: number; kind: string; channel: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
   if (opts.priceListId) {
     const { results } = await db
       .prepare(
         `SELECT * FROM (
-           SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
+           SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
                   ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY p.effective_from DESC, p.id DESC) AS rn
              FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
             WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.price_list_id = ?2 AND p.status = 'active' AND pl.active = 1 AND pl.channel IN (?3, 'all')
@@ -191,14 +193,14 @@ export async function resolvePricesFor(
       .bind(JSON.stringify(ids), opts.priceListId, opts.channel, at)
       .all<Row>();
     for (const m of results)
-      if (listAppliesAt(m, at)) out.set(m.product_id, { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, manual: true });
+      if (listAppliesAt(m, at)) out.set(m.product_id, { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, channel: m.channel, manual: true });
   }
   const rest = ids.filter((x) => !out.has(x));
   if (!rest.length) return out;
   const { results } = await db
     .prepare(
       `SELECT * FROM (
-         SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
+         SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
                 ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY pl.priority DESC, p.effective_from DESC, p.id DESC) AS rn
            FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
           WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.status = 'active' AND pl.active = 1
@@ -212,7 +214,7 @@ export async function resolvePricesFor(
     .all<Row>();
   for (const r of results)
     if (!out.has(r.product_id) && listAppliesAt(r, at))
-      out.set(r.product_id, { unitPrice: r.unit_price, priceListId: r.price_list_id, priceListName: r.name, priceId: r.id, kind: r.kind });
+      out.set(r.product_id, { unitPrice: r.unit_price, priceListId: r.price_list_id, priceListName: r.name, priceId: r.id, kind: r.kind, channel: r.channel });
   return out;
 }
 
@@ -224,3 +226,37 @@ export type CostSuggestion = {
   lastCost?: number; marginBp?: number; marginFrom?: "group" | "default"; groupName?: string;
   lot?: { code: string | null; receivedAt: string }; supplier?: string | null;
 };
+
+/** "Giá chung": bảng giá cơ bản áp MỌI kênh (giá bán lẻ niêm yết). Với đơn sỉ, giá gợi ý đứng trước giá này. */
+export const isGeneralPrice = (r: ResolvedPrice) => !r.manual && r.kind === "base" && r.channel === "all";
+
+/**
+ * Giá đơn sỉ cho nhiều mặt hàng (góp ý khách 9/12/2026). Thứ tự:
+ * 1. bảng giá dành cho khách / nhóm khách / kênh sỉ (sếp đã duyệt) — hoặc bảng chọn tay;
+ * 2. giá gợi ý: giá bán lần trước cho đúng khách → giá nhập gần nhất × (1 + % lãi của nhóm khách / mức chung);
+ * 3. "Giá chung" (bảng cơ bản áp mọi kênh).
+ * Mỗi mặt hàng nằm ở ĐÚNG một trong hai Map: `prices` (1 hoặc 3) hoặc `sugs` (2). Không có ở đâu = chưa có giá.
+ * `general`: giá chung của hàng đã bị giá gợi ý thay (chỉ để hiển thị / chọn lại).
+ */
+export async function b2bPricesFor(
+  db: D1Database,
+  opts: { productIds: number[]; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
+): Promise<{ prices: Map<number, ResolvedPrice>; sugs: Map<number, CostSuggestion>; general: Map<number, number> }> {
+  const prices = await resolvePricesFor(db, { ...opts, channel: "b2b" });
+  /** "Giá chung" của hàng đã được giá gợi ý thay — để màn hình vẫn cho chọn lại. */
+  const general = new Map<number, number>();
+  const ids = [...new Set(opts.productIds)];
+  const before = (await getSettingInt(db, "b2b.suggest_before_general", 1)) === 1;
+  const cand = ids.filter((id) => { const r = prices.get(id); return !r || (before && isGeneralPrice(r)); });
+  const sugs = cand.length ? await suggestFromCostMany(db, cand, { customerId: opts.customerId, customerGroupId: opts.customerGroupId }) : new Map<number, CostSuggestion>();
+  for (const id of sugs.keys()) { const r = prices.get(id); if (r) general.set(id, r.unitPrice); prices.delete(id); }
+  return { prices, sugs, general };
+}
+
+/** Bản một mặt hàng của b2bPricesFor: đơn giá sỉ (đơn vị chính) hoặc ném no_price. */
+export async function b2bUnitPrice(db: D1Database, productId: number, customer: { id: number; customer_group_id: number | null }): Promise<number> {
+  const { prices, sugs } = await b2bPricesFor(db, { productIds: [productId], customerGroupId: customer.customer_group_id, customerId: customer.id });
+  const v = prices.get(productId)?.unitPrice ?? sugs.get(productId)?.suggested;
+  if (v == null) throw noPriceError(productId);
+  return v;
+}

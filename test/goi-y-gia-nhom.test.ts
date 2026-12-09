@@ -98,3 +98,107 @@ describe("đơn sỉ 0 đồng (chờ giá)", () => {
     expect(after.body.items.some((o: any) => o.id === r.body.id)).toBe(false);
   });
 });
+
+describe("đơn sỉ: giá gợi ý ưu tiên hơn Giá chung (b2b.suggest_before_general = 1)", () => {
+  const setFlag = (v: string) => db().prepare(`UPDATE settings SET value = ? WHERE key = 'b2b.suggest_before_general'`).bind(v).run();
+
+  it("hàng có Giá chung: khách mới → giá nhập × % lãi nhóm, kèm generalPrice; khách đã mua → giá lần trước; bảng giá nhóm vẫn thắng", async () => {
+    await setFlag("1");
+    try {
+      const moi = await newCustomer("KH mới Giá chung GY", 950);
+      const r = await api("manager", "GET", `/api/v1/prices/quote?productId=942&channel=b2b&customerId=${moi.id}`);
+      // giá nhập 15.000 × 1,08 = 16.200 → 17.000 (thay cho Giá chung 20.000)
+      expect(r.body).toMatchObject({ source: "suggested", basis: "cost", suggested: 17_000, generalPrice: 20_000 });
+      // không gửi giá: máy chủ tự lấy giá gợi ý (hàng có Giá chung); nhân viên không cần quyền sửa giá
+      const o = await order(moi, [{ productId: 942, unit: "kg", qty: 1 }], "manager");
+      expect(o.status).toBe(201);
+      expect(o.body.lines[0].unitPrice).toBe(17_000);
+      // lần sau: giá lần trước
+      const r2 = await api("cashier", "POST", "/api/v1/prices/quote-batch", { productIds: [942], channel: "b2b", customerId: moi.id });
+      expect(r2.body.items["942"]).toMatchObject({ basis: "last", suggested: 17_000, generalPrice: 20_000 });
+      // bảng giá sỉ của nhóm khách đứng trước giá gợi ý
+      await db().batch([
+        db().prepare(`INSERT INTO price_lists(id, name, channel, customer_group_id, kind, priority) VALUES (950,'Sỉ đại lý GY','b2b',950,'group',20)`),
+        db().prepare(`INSERT INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES (950,942,18500,'2020-01-01T00:00:00Z','active',1)`),
+      ]);
+      const r3 = await api("manager", "GET", `/api/v1/prices/quote?productId=942&channel=b2b&customerId=${moi.id}`);
+      expect(r3.body).toMatchObject({ source: "price_list", unitPrice: 18_500 });
+    } finally {
+      await setFlag("0");
+    }
+  });
+
+  it("tắt công tắc: Giá chung trước như cũ", async () => {
+    const c = await newCustomer("KH tắt công tắc GY", 2);
+    const r = await api("manager", "GET", `/api/v1/prices/quote?productId=942&channel=b2b&customerId=${c.id}`);
+    expect(r.body).toMatchObject({ source: "price_list", unitPrice: 20_000 });
+  });
+});
+
+describe("điền giá cho đơn chờ giá (POST /b2b/orders/:id/set-prices)", () => {
+  /** Đơn 0 đồng với hàng chưa từng nhập (không gợi ý được), rồi mới nhập lô để giao được. */
+  async function zeroOrder(pid: number, name: string) {
+    const now = new Date().toISOString();
+    const later = new Date(Date.now() + 30 * 86400_000).toISOString();
+    await db().prepare(`INSERT INTO products(id, sku, name, base_unit, vat_rate_bp) VALUES (?, ?, ?, 'kg', 500)`).bind(pid, `GY${pid}`, name).run();
+    const c = await newCustomer(`KH ${name}`);
+    const r = await order(c, [{ productId: pid, unit: "kg", qty: 3, unitPrice: 0 }], "manager");
+    expect(r.status).toBe(201);
+    await db().prepare(`INSERT INTO lots(id, lot_code, product_id, location_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES (?, ?, ?, 1, ?, ?, 40000, 100000, 100000)`).bind(pid, `LOT-${pid}`, pid, now, later).run();
+    if ((await api("manager", "GET", `/api/v1/b2b/orders/${r.body.id}`)).body.status === "new")
+      expect((await api("manager", "POST", `/api/v1/b2b/orders/${r.body.id}/confirm`, {})).status).toBeLessThan(300);
+    return { oid: r.body.id as number, lineId: r.body.lines[0].id as number };
+  }
+  async function deliver(oid: number, lineId: number, pid: number, qty: number) {
+    const pk = await api("warehouse", "POST", `/api/v1/b2b/orders/${oid}/pick`);
+    expect(pk.status).toBe(201);
+    const did = pk.body.deliveryId;
+    expect((await api("warehouse", "POST", `/api/v1/deliveries/${did}/scan`, { code: `LOT-${pid}`, qty })).status).toBe(201);
+    expect((await api("warehouse", "POST", `/api/v1/deliveries/${did}/ready`, {})).status).toBe(200);
+    expect((await api("warehouse", "POST", `/api/v1/deliveries/${did}/ship`, { shipper: "A" })).status).toBe(200);
+    const cf = await api("warehouse", "POST", `/api/v1/deliveries/${did}/confirm`, { receiverName: "B", lines: [{ orderLineId: lineId, deliveredQty: qty }] });
+    expect(cf.status).toBe(200);
+    return cf.body.invoice as { id: number; total: number };
+  }
+
+  it("đơn chưa giao: điền giá sửa thẳng dòng + tổng đơn, hết nhắc; dòng đã có giá thì từ chối", async () => {
+    const { oid, lineId } = await zeroOrder(960, "Mít chờ giá");
+    const r = await api("owner", "POST", `/api/v1/b2b/orders/${oid}/set-prices`, { lines: [{ orderLineId: lineId, unitPrice: 60_000 }] });
+    expect(r.status).toBe(200);
+    // 3 × 60.000 = 180.000, thuế 5% = 9.000
+    expect(r.body).toMatchObject({ subtotal: 180_000, total: 189_000, priceAdjustment: null });
+    expect(r.body.lines[0]).toMatchObject({ unitPrice: 60_000, lineTotal: 180_000 });
+    const again = await api("owner", "POST", `/api/v1/b2b/orders/${oid}/set-prices`, { lines: [{ orderLineId: lineId, unitPrice: 70_000 }] });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("line_has_price");
+    const list = await api("manager", "GET", "/api/v1/b2b/orders?noPrice=1");
+    expect(list.body.items.some((o: any) => o.id === oid)).toBe(false);
+  });
+
+  it("đơn đã giao: hoá đơn gốc giữ nguyên, lập hoá đơn điều chỉnh tăng cho phần giao − trả; công nợ tăng đúng", async () => {
+    const { oid, lineId } = await zeroOrder(961, "Măng cụt chờ giá");
+    const inv = await deliver(oid, lineId, 961, 3);
+    expect(inv.total).toBe(0);
+    // trả 1 kg lúc còn 0 đồng
+    const ret = await api("manager", "POST", `/api/v1/b2b/orders/${oid}/returns`, { lines: [{ orderLineId: lineId, qty: 1, unit: "kg", restock: true, reason: "Dập" }] });
+    expect(ret.status).toBeLessThan(300);
+    // dưới giá vốn 40.000: quản lý có quyền duyệt → được; thu ngân / kho không có quyền sửa đơn
+    expect((await api("warehouse", "POST", `/api/v1/b2b/orders/${oid}/set-prices`, { lines: [{ orderLineId: lineId, unitPrice: 50_000 }] })).status).toBe(403);
+    const r = await api("manager", "POST", `/api/v1/b2b/orders/${oid}/set-prices`, { lines: [{ orderLineId: lineId, unitPrice: 50_000 }] });
+    expect(r.status).toBe(200);
+    expect(r.body.priceAdjustment?.code).toBeTruthy();
+    // 2 kg còn lại × 50.000 = 100.000, thuế 5% = 5.000
+    const adj = await db().prepare(`SELECT kind, original_invoice_id, subtotal, total FROM invoices WHERE code = ?`).bind(r.body.priceAdjustment.code).first<any>();
+    expect(adj).toMatchObject({ kind: "adjustment", original_invoice_id: inv.id, subtotal: 100_000, total: 105_000 });
+    const orig = await db().prepare(`SELECT total FROM invoices WHERE id = ?`).bind(inv.id).first<any>();
+    expect(orig.total).toBe(0);
+    expect(r.body.lines[0]).toMatchObject({ unitPrice: 50_000, lineTotal: 100_000 });
+    expect(r.body).toMatchObject({ status: "completed", subtotal: 100_000, total: 105_000 });
+    // hoá đơn điều chỉnh tăng không bị tính là "đã trả": còn trả được đúng 2 kg
+    const over = await api("manager", "POST", `/api/v1/b2b/orders/${oid}/returns`, { lines: [{ orderLineId: lineId, qty: 3, unit: "kg", restock: true, reason: "Thử" }] });
+    expect(over.status).toBe(422);
+    expect(over.body.error.details.returnableMilli).toBe(2000);
+    const audit = await db().prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'b2b_order.set_prices'`).first<{ n: number }>();
+    expect(audit!.n).toBeGreaterThanOrEqual(2);
+  });
+});
