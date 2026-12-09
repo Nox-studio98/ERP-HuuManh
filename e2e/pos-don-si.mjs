@@ -1,7 +1,7 @@
 // E2E MỘT giỏ, MỘT luồng (gom đơn sỉ vào màn Bán hàng, máy tính): công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" trên cùng giỏ,
 // tự bật khi chọn khách sỉ (gạt về được), giá theo khách, cột Thuế GTGT, chi nhánh / ngày giao / hạn mức, "Lưu & giữ hàng" →
 // đơn sỉ đúng chi nhánh / ngày / dòng + tồn được giữ, ở lại màn Bán hàng + toast "In phiếu giao", credit_blocked, Alt+S, F9,
-// /pos?mode=si, ghi nợ bán tại quầy vẫn chạy khi gạt về "Thu tiền ngay". Điện thoại (390): vẫn màn Đơn sỉ riêng (bước sau gom).
+// /pos?mode=si, ghi nợ bán tại quầy vẫn chạy khi gạt về "Thu tiền ngay". Điện thoại (390): cùng giỏ, công tắc trong giỏ, bottom sheet "Đơn sỉ" thay màn thanh toán.
 // Chạy trên DB MỚI:  npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/e-posi 8873
 //                    BASE=http://localhost:8873 SHOTS=1 node e2e/pos-don-si.mjs     (SHOTS=0 để bỏ ảnh; OUT=<thư mục ảnh>)
 import { createRequire } from "node:module";
@@ -304,8 +304,19 @@ try {
   await o.page.setViewportSize({ width: 1440, height: 900 });
   await o.page.getByRole("button", { name: "Xoá giỏ" }).click();
 
-  // ============================================================ điện thoại
-  step("[390] Bán nhanh → Đơn sỉ trong ô chọn chế độ → quay lại");
+  // ============================================================ điện thoại (390)
+  const pickOpt = async (page, scope, name) => { await scope.getByRole("combobox").click(); await page.getByRole("option", { name: new RegExp(`(^|· )${name}$`) }).click(); };
+  // hàng cân vừa thêm mở sẵn bảng gõ khối lượng (QuickWeightSheet): đóng bằng "Xong" rồi mới mở giỏ
+  const showCart = async (page) => {
+    await page.waitForTimeout(400);
+    const q = page.getByTestId("m-weight-quick");
+    if (await q.isVisible().catch(() => false)) await q.getByRole("button", { name: "Xong" }).click();
+    await page.getByRole("button", { name: /^Xem giỏ/ }).first().click(); await page.getByTestId("m-cart").waitFor();
+  };
+  const mqty = async (page, name, v) => { const i = page.getByRole("textbox", { name: `Số lượng ${name}` }); await i.fill(String(v)); await i.press("Tab"); };
+  const msw = (page, name) => page.getByTestId("pos-si-switch").getByRole("radio", { name });
+
+  step("[390] Menu + giỏ lẻ: công tắc \"Thu tiền ngay\", thanh chế độ không còn \"Đơn sỉ\", không còn gợi ý / nút Chuyển thành đơn sỉ");
   const m = await newPage(mobile, "mobile");
   await login(m.page);
   await go(m.page, "/pos");
@@ -317,32 +328,138 @@ try {
   if ((await bh.getAttribute("aria-expanded")) !== "true") await bh.click();
   await dlg.getByRole("link", { name: "Đơn sỉ" }).waitFor();
   assert((await dlg.getByRole("button", { name: /^Bán (lẻ|sỉ)$/ }).count()) === 0, "menu điện thoại: một nhóm Bán hàng, có Đơn sỉ");
-  await shot(m.page, "pos-don-si-390-menu.png");
   await m.page.keyboard.press("Escape");
   await m.page.waitForTimeout(300);
-  await shot(m.page, "pos-don-si-390-ban-nhanh.png");
-  const seg = m.page.getByRole("radiogroup", { name: "Chế độ bán" }).or(m.page.getByRole("group", { name: "Chế độ bán" })).first();
-  await seg.getByText("Đơn sỉ", { exact: true }).click();
-  await m.page.getByTestId("pos-si").waitFor();
-  await m.page.getByTestId("pos-mode-switch-m").waitFor();
-  await noOverflow(m.page, "chế độ Đơn sỉ (điện thoại)", 390);
-  await shot(m.page, "pos-don-si-390-che-do-si.png");
-  await m.page.getByTestId("pos-mode-switch-m").getByText("Bán nhanh", { exact: true }).click();
-  await m.page.getByLabel("Tìm sản phẩm").first().waitFor();
-  ok("điện thoại: Đơn sỉ ↔ Bán nhanh qua ô chọn chế độ");
+  await shot(m.page, "m1-ban-nhanh.png");
+  const seg = m.page.getByRole("radiogroup", { name: "Chế độ bán" });
+  assert((await seg.getByRole("radio", { name: "Bán nhanh" }).count()) === 1 && (await seg.getByRole("radio", { name: "Đơn sỉ" }).count()) === 0, "thanh xanh điện thoại: Bán nhanh / Bán thường, không còn \"Đơn sỉ\"");
+  await addProduct(m.page, PA);
+  await showCart(m.page);
+  assert((await msw(m.page, "Thu tiền ngay").getAttribute("aria-checked")) === "true" && (await msw(m.page, "Đơn sỉ (giao sau)").isVisible()), "giỏ điện thoại: công tắc ở \"Thu tiền ngay\", có lựa chọn \"Đơn sỉ (giao sau)\"");
+  assert((await m.page.getByTestId("pos-si-hint").count()) === 0 && (await m.page.getByTestId("pos-to-b2b").count()) === 0 && (await m.page.getByTestId("m-si-open").count()) === 0, "không còn dải gợi ý / nút \"Chuyển thành đơn sỉ\"; nút chính vẫn là Thanh toán");
+  await noOverflow(m.page, "giỏ lẻ", 390);
+  await shot(m.page, "m2-gio-le.png");
+  await attachCustomer(m.page, LE);
+  await m.page.waitForTimeout(1200);
+  assert((await msw(m.page, "Thu tiền ngay").getAttribute("aria-checked")) === "true", "khách lẻ: công tắc không tự bật");
 
-  step("[390] Gợi ý khách sỉ trong giỏ");
-  await m.page.getByLabel("Tìm sản phẩm").first().fill("Dưa lưới");
-  await m.page.waitForTimeout(800);
-  await m.page.locator(".ptile").first().click();
-  await m.page.getByRole("button", { name: /Xem giỏ/ }).first().click();
+  step("[390] Chọn khách sỉ: công tắc TỰ BẬT (+ toast gạt về), giá theo khách, thẻ sửa dòng có Thuế GTGT, nút chính \"Lưu đơn sỉ\"");
   await attachCustomer(m.page, SI);
-  await m.page.getByTestId("pos-si-hint").waitFor();
-  await noOverflow(m.page, "giỏ có gợi ý khách sỉ", 390);
-  await shot(m.page, "pos-don-si-390-goi-y-khach-si.png");
-  await m.page.getByRole("button", { name: "Ẩn gợi ý khách sỉ" }).click();
-  assert((await m.page.getByTestId("pos-si-hint").count()) === 0, "ẩn được dải gợi ý");
-  await m.page.getByRole("button", { name: "Xoá giỏ" }).click().catch(() => {});
+  await m.page.getByTestId("m-si-open").waitFor();
+  assert((await msw(m.page, "Đơn sỉ (giao sau)").getAttribute("aria-checked")) === "true", "công tắc tự bật sang Đơn sỉ (giao sau)");
+  await m.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).waitFor();
+  ok("toast \"Đã chuyển sang đơn sỉ\" có nút \"Thu tiền ngay\"");
+  assert((await m.page.getByTestId("pos-add-charge").count()) === 0 && (await m.page.getByTestId("pos-delivery").count()) === 0 && (await m.page.getByTestId("pos-promo-panel").count()) === 0 && (await m.page.getByTestId("pos-seller").count()) === 0, "ẩn thu khác / giao hàng / khuyến mãi / người bán");
+  await m.page.getByTestId("m-si-pricelist").waitFor();
+  await m.page.getByRole("button", { name: `Sửa ${PA}` }).waitFor();
+  await m.page.waitForFunction(() => /thuế/.test(document.querySelector('[data-testid="m-cart-lines"]')?.textContent ?? ""));
+  ok("mỗi dòng ghi thuế");
+  const mq = await apiGet(o.ctx, `/prices/quote?productId=${pa.id}&channel=b2b&customerId=${si.id}`);
+  await m.page.waitForFunction((p) => (document.querySelector('[data-testid="m-cart-lines"]')?.textContent ?? "").replace(/[^\d]/g, "").includes(String(p)), mq.unitPrice);
+  ok(`đơn giá theo khách (bảng giá sỉ) ${mq.unitPrice} hiện ở dòng`);
+  await noOverflow(m.page, "giỏ khách sỉ", 390);
+  await shot(m.page, "m3-khach-si-bat-cong-tac.png");
+  await m.page.getByRole("button", { name: `Sửa ${PA}` }).click();
+  const ed = m.page.getByTestId("m-line-editor");
+  await ed.waitFor();
+  await pickOpt(m.page, ed.getByTestId("m-line-vat"), "8%");
+  await shot(m.page, "m4-sua-dong-co-thue.png");
+  await ed.getByRole("button", { name: "Xong" }).click();
+  await m.page.waitForFunction(() => /thuế 8%/.test(document.querySelector('[data-testid="m-cart-lines"]')?.textContent ?? ""));
+  ok("dòng đổi thuế 8%");
+  await m.page.getByRole("button", { name: "+ Thêm hàng" }).click();
+  await addProduct(m.page, PB);
+  await showCart(m.page);
+  await mqty(m.page, PA, 5); await mqty(m.page, PB, 3);
+
+  step("[390] Bấm \"Lưu đơn sỉ\" → bottom sheet \"Đơn sỉ\": chưa chọn chi nhánh thì khoá + nhắc, nút luôn thấy");
+  await m.page.getByTestId("m-si-open").click();
+  const sheet = m.page.getByTestId("m-si-sheet");
+  await sheet.waitFor();
+  assert(/Đơn sỉ/.test(await sheet.innerText()), "sheet \"Đơn sỉ\" mở (thay màn thanh toán)");
+  assert((await m.page.getByTestId("m-checkout").count()) === 0, "không mở màn thanh toán");
+  await sheet.getByTestId("pos-si-need-branch").waitFor();
+  assert((await sheet.getByTestId("pos-si-save").isDisabled()) && (await sheet.getByTestId("pos-si-draft").isDisabled()), "Lưu nháp / Lưu & giữ hàng bị khoá khi chưa chọn chi nhánh");
+  assert(await sheet.getByTestId("pos-si-save").isVisible(), "nút \"Lưu & giữ hàng\" dính đáy, thấy được ở đầu sheet");
+  await shot(m.page, "m5-sheet-chua-chon-chi-nhanh.png");
+  await pickOpt(m.page, sheet.getByTestId("pos-branch"), "Quận 3");
+  await sheet.getByTestId("pos-si-need-branch").waitFor({ state: "detached" });
+  await m.page.waitForFunction(() => !document.querySelector('[data-testid="pos-si-save"]')?.disabled);
+  await sheet.getByTestId("pos-si-credit").waitFor();
+  assert(/5,000,000|5\.000\.000/.test(await sheet.getByTestId("pos-si-credit").innerText()), "sheet hiện hạn mức nợ 5.000.000");
+  await sheet.getByTestId("pos-si-window").waitFor();
+  await sheet.getByTestId("pos-si-date").waitFor();
+  const mtotal = digits(await sheet.getByTestId("pos-total").innerText());
+  assert(mtotal > 0, `tổng cộng ${mtotal}đ (thuế ${await sheet.getByTestId("pos-si-vat").innerText()})`);
+  await shot(m.page, "m6-sheet-don-si-dau.png");
+  await sheet.getByTestId("pos-total").scrollIntoViewIfNeeded();
+  assert(await sheet.getByTestId("pos-si-save").isVisible(), "cuối sheet: nút \"Lưu & giữ hàng\" vẫn thấy");
+  await shot(m.page, "m7-sheet-don-si-cuoi.png");
+  await noOverflow(m.page, "sheet Đơn sỉ", 390);
+
+  step("[390] Lưu & giữ hàng: ở lại màn Bán hàng, giỏ xoá, toast có mã đơn + In phiếu giao, GET /b2b/orders có đơn");
+  await mark(m.page);
+  const mresp = m.page.waitForResponse((r) => r.url().includes("/api/v1/b2b/orders") && r.request().method() === "POST");
+  await sheet.getByTestId("pos-si-save").click();
+  const mcreated = await (await mresp).json();
+  const mtoast = m.page.locator(".toast", { hasText: "Đã lưu đơn sỉ" });
+  await mtoast.waitFor();
+  assert((await mtoast.innerText()).includes(mcreated.code), `toast nêu mã đơn ${mcreated.code}`);
+  await mtoast.getByRole("button", { name: "In phiếu giao" }).waitFor();
+  if (SHOTS) { await m.page.waitForTimeout(300); await m.page.screenshot({ path: join(DIR, "m8-sau-luu-toast.png") }); }
+  assert(new URL(m.page.url()).pathname === "/pos" && (await marked(m.page)), "vẫn ở /pos, không chuyển trang");
+  assert((await m.page.getByTestId("m-si-sheet").count()) === 0 && (await m.page.getByTestId("m-cart-lines").count()) === 0, "sheet đóng, giỏ đã xoá");
+  const mpdf = m.page.waitForResponse((r) => r.url().includes("/b2b/print/delivery-notes"));
+  await mtoast.getByRole("button", { name: "In phiếu giao" }).click();
+  const mpr = await mpdf;
+  assert(mpr.status() === 200 && (mpr.headers()["content-type"] ?? "").includes("pdf"), "In phiếu giao trả PDF");
+  const mod = await apiGet(o.ctx, `/b2b/orders/${mcreated.id}`);
+  assert(mod.addressLabel === "Quận 3" && mod.deliveryDate === tomorrowVN() && mod.lines.length === 2, `đơn ${mod.code}: chi nhánh Quận 3, giao ${mod.deliveryDate}, 2 dòng`);
+  assert(mod.status === "confirmed" && mod.lines.every((l) => l.reservedMilli > 0), "đơn đã xác nhận, hàng được giữ");
+  const mla = mod.lines.find((l) => l.productId === pa.id);
+  assert(mla && mla.qtyMilli === 5000 && mla.vatRateBp === 800, `dòng ${PA}: 5 kg, thuế 8% (vatRateBp=${mla?.vatRateBp})`);
+  const mlist = await apiGet(o.ctx, `/b2b/orders?customerId=${si.id}`);
+  assert(mlist.items.some((x) => x.id === mcreated.id && x.addressLabel === "Quận 3"), "GET /b2b/orders có đơn đúng chi nhánh");
+  assert(Math.abs(mod.total - mtotal) <= 1, `tổng đơn ${mod.total} khớp tổng đã thấy ${mtotal}`);
+
+  step("[390] Vượt hạn mức: lưu bị chặn → hộp \"Đơn đã lưu nhưng chưa giữ hàng\" (credit_blocked)");
+  await addProduct(m.page, PB);
+  await showCart(m.page);
+  await attachCustomer(m.page, NHO);
+  await m.page.getByTestId("m-si-open").waitFor();
+  await mqty(m.page, PB, 4);
+  await m.page.getByTestId("m-si-open").click();
+  const sh2 = m.page.getByTestId("m-si-sheet");
+  await sh2.getByTestId("pos-si-credit").getByText(/Vượt hạn mức/).waitFor();
+  await m.page.waitForFunction(() => !document.querySelector('[data-testid="pos-si-save"]')?.disabled);
+  await shot(m.page, "m9-sheet-vuot-han-muc.png");
+  await sh2.getByTestId("pos-si-save").click();
+  await m.page.getByTestId("credit-blocked").waitFor();
+  await shot(m.page, "m10-credit-blocked.png");
+  const mlst = await apiGet(o.ctx, `/b2b/orders?customerId=${nho.id}`);
+  assert(mlst.items.length === 2 && mlst.items.every((x) => x.status !== "confirmed"), "đơn đã lưu nhưng chưa giữ hàng");
+  await m.page.getByTestId("credit-blocked").getByRole("button", { name: "Đóng" }).click();
+  assert((await m.page.getByTestId("m-si-sheet").count()) === 0, "sheet đã đóng, giỏ xoá");
+
+  step("[390] Gạt về \"Thu tiền ngay\" → nút Thanh toán; /pos?mode=si mở giỏ với công tắc bật; 768");
+  await addProduct(m.page, PA);
+  await showCart(m.page);
+  await attachCustomer(m.page, SI);
+  await m.page.getByTestId("m-si-open").waitFor();
+  await m.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).click();
+  await m.page.getByRole("button", { name: /^Thanh toán/ }).waitFor();
+  assert((await m.page.getByTestId("m-si-open").count()) === 0, "về \"Thu tiền ngay\": nút chính là Thanh toán");
+  await m.page.getByRole("button", { name: "Xoá giỏ" }).click();
+  await go(m.page, `/pos?mode=si&customerId=${si.id}`);
+  await addProduct(m.page, PA);
+  await showCart(m.page);
+  assert((await msw(m.page, "Đơn sỉ (giao sau)").getAttribute("aria-checked")) === "true", "/pos?mode=si trên điện thoại: công tắc Đơn sỉ bật");
+  await m.page.getByTestId("pos-customer").getByText(SI).waitFor();
+  await m.page.setViewportSize({ width: 768, height: 1024 });
+  await m.page.waitForTimeout(500);
+  await noOverflow(m.page, "giỏ Đơn sỉ 768", 768);
+  await shot(m.page, "m11-768-gio-don-si.png");
+  await m.page.setViewportSize({ width: 390, height: 844 });
 } catch (e) {
   if (!/^assert:/.test(e.message)) fail("EXCEPTION: " + (e.stack ?? e.message));
 }
