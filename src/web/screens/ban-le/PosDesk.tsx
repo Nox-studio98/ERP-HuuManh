@@ -25,6 +25,11 @@ import { allowNegativeNow, overStockText } from "../../store";
 import { MoneyRawInput } from "../../components/money-box";
 import { VAT_OPTIONS } from "../b2b/OrderLines";
 import { SiPanel, SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
+import BranchStrip from "./BranchStrip";
+import BranchMatrix from "../donsi/order/BranchMatrix";
+import "../donsi/order/order.css";
+import "../donsi/order/mau.css";
+import "../../styles/pos-si-branch.css";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
@@ -565,20 +570,30 @@ function Thumb({ p }: { p: Product }) {
 }
 
 /* ============================================================== thanh chế độ */
-/** Nút chế độ ở thanh dưới (dùng chung cho bán lẻ và chế độ Đơn sỉ — PosSi.tsx), để chuyển qua lại thấy cùng một thanh. */
-export function ModeButtons({ mode, onMode, canSi, canRetail, onDelivery, deliveryOff }: { mode: PosMode; onMode: (m: PosMode) => void; canSi: boolean; canRetail: boolean; onDelivery?: () => void; deliveryOff?: boolean }) {
-  const r = (m: PosMode, label: string, title?: string, testId?: string) => (
-    <button type="button" role="radio" aria-checked={mode === m} className={"pk-mode" + (mode === m ? " on" : "") + (m === "si" && canRetail ? " si" : "")} title={title} data-testid={testId} onClick={() => onMode(m)}>{label}</button>
+/** Nút chế độ bán lẻ ở thanh dưới. Đơn sỉ không còn là một chế độ: nó là công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" trên panel phải (SiPanel). */
+export function ModeButtons({ mode, onMode, onDelivery, deliveryOff }: { mode: PosMode; onMode: (m: PosMode) => void; onDelivery?: () => void; deliveryOff?: boolean }) {
+  const r = (m: PosMode, label: string) => (
+    <button type="button" role="radio" aria-checked={mode === m} className={"pk-mode" + (mode === m ? " on" : "")} onClick={() => onMode(m)}>{label}</button>
   );
   return (
     <div className="pk-modes" role="radiogroup" aria-label="Chế độ bán">
-      {canRetail && <>
-        {r("list", "⚡ Bán nhanh")}
-        {r("grid", "Bán thường")}
-        <button type="button" className="pk-mode" disabled={!onDelivery || deliveryOff} title={onDelivery ? "Bán giao hàng (F10)" : "Chỉ dùng khi bán lẻ có hàng trong giỏ"} onClick={onDelivery}>Bán giao hàng</button>
-      </>}
-      {canSi && r("si", "Đơn sỉ", "Tạo đơn sỉ: giữ hàng, giao sau, nhiều chi nhánh, theo mẫu (Alt+S)", "pos-mode-si")}
+      {r("list", "⚡ Bán nhanh")}
+      {r("grid", "Bán thường")}
+      <button type="button" className="pk-mode" disabled={!onDelivery || deliveryOff} title={onDelivery ? "Bán giao hàng (F10)" : "Chỉ dùng khi bán lẻ có hàng trong giỏ"} onClick={onDelivery}>Bán giao hàng</button>
     </div>
+  );
+}
+
+/** Lưới hàng × chi nhánh thay cho bảng hàng: gõ số lượng từng ô, sửa thẳng giỏ của từng chi nhánh trong tab. */
+function SiMatrix({ si }: { si: SiApi }) {
+  const m = si.br.matrix;
+  return (
+    <section className="pk-cartbox" aria-label="Lưới hàng theo chi nhánh" data-testid="pos-si-matrix">
+      <div className="pk-mx">
+        <BranchMatrix tabs={m.tabs} codes={m.codes} nho={false} onQty={(k, row, qty) => m.onQty(k, row, qty)} onOpen={(k) => m.onOpen(k)} />
+        <div className="pk-mx-foot">Gõ số lượng vào ô: Tab sang ngang, Enter xuống dòng. Ô trống = không đặt. Bấm tên chi nhánh để mở đơn của chi nhánh đó.</div>
+      </div>
+    </section>
   );
 }
 
@@ -601,7 +616,10 @@ export function PosDesk({ a }: { a: DeskApi }) {
           </>
         ) : (
           <>
-            <div className="pk-main"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
+            <div className="pk-main">
+              {a.si && <>{a.si.tools}{a.si.br.show && <BranchStrip {...a.si.br.strip} />}</>}
+              {a.si?.br.grid ? <SiMatrix si={a.si} /> : <CartTable a={a}><PromoStrip a={a} /></CartTable>}
+            </div>
             {a.si && a.siSwitch
               ? <SiPanel key={a.tabId} sw={a.siSwitch} a={a.si} customer={a.customer} discount={a.discount} onDiscount={a.onDiscount} onPickCustomer={a.onPickCustomer} onNewCustomer={a.onNewCustomer} onClearCustomer={a.onClearCustomer} sellerName={a.userName} lineCount={a.lines.length} />
               : <PosPanel key={a.tabId} a={a} />}
@@ -609,7 +627,7 @@ export function PosDesk({ a }: { a: DeskApi }) {
         )}
       </div>
       <footer className="pk-bottom">
-        <ModeButtons mode={a.mode} onMode={a.onMode} canSi={false} canRetail onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0 || !!a.si} />
+        <ModeButtons mode={a.mode} onMode={a.onMode} onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0 || !!a.si} />
         <span className="pk-grow" />
         <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> {a.si ? "Lưu & giữ hàng" : "Thanh toán"}</span>{!a.si && <span><b>F10</b> Giao hàng</span>}{a.canSi && <span><b>Alt+S</b> {a.si ? "Thu tiền ngay" : "Đơn sỉ"}</span>}</span>
       </footer>

@@ -7,16 +7,17 @@
 // Trạng thái riêng của từng tab giỏ nằm ở `Cart.si` (Pos.tsx, lưu cùng giỏ trong localStorage): mỗi tab = một đơn = một chi nhánh.
 // Chiết khấu cả đơn + ghi chú đơn dùng chung `Cart.discount` / `Cart.note` của giỏ.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, get, post } from "../../api";
+import { ApiError, get, post, put } from "../../api";
 import { openPdf } from "../../download";
 import { todayVN, uuid } from "../../format";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced } from "../../components/ui";
 import { gridAmount, linesFor, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
-import { batchItem, hopLeTab, newTab, orderBody, tong, totalKg, type FLine, type Tab } from "../donsi/order/model";
+import { batchItem, hopLeTab, linesToSave, newTab, orderBody, tong, totalKg, type FLine, type Tab } from "../donsi/order/model";
 import type { Cart, Line } from "../Pos";
 import type { Branch } from "./Checkout";
+import { allProductIds, branchCart, branchCount, cartsToSave, cleanByBranch, type ByBranch } from "./si-branches";
 
 /** Trạng thái đơn sỉ của MỘT tab giỏ. `on` = công tắc "Đơn sỉ (giao sau)". */
 export type SiState = {
@@ -33,6 +34,10 @@ export type SiState = {
   auto?: number;
   /** báo giá làm nguồn (gửi kèm quoteId khi lưu) — dành cho bước nạp từ báo giá */
   quoteId?: number;
+  /** nhiều chi nhánh trong MỘT tab: giỏ của các chi nhánh KHÔNG đang xem (xem si-branches.ts) */
+  byBranch?: ByBranch;
+  /** đang SỬA đơn sỉ có sẵn (`/pos?suaDon=:id`): lưu bằng PUT /b2b/orders/:id */
+  orderId?: number; orderCode?: string; orderStatus?: string;
 };
 export const newSi = (on = false, over: Partial<SiState> = {}): SiState => ({ on, addressId: "", date: todayVN(1), window: "", reason: "", vat: {}, ...over });
 
@@ -45,9 +50,28 @@ export function cleanSi(x: any): SiState | undefined {
     on: x.on === true, addressId: typeof x.addressId === "string" ? x.addressId : "", ...(typeof x.branch === "string" ? { branch: x.branch } : {}),
     date: typeof x.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.date >= todayVN(0) ? x.date : todayVN(1) /* ngày giao đã qua → mặc định lại ngày mai */, window: typeof x.window === "string" ? x.window : "",
     reason: typeof x.reason === "string" ? x.reason : "", vat, ...(Number.isInteger(x.auto) ? { auto: x.auto } : {}), ...(Number.isInteger(x.quoteId) ? { quoteId: x.quoteId } : {}),
+    ...(cleanByBranch(x.byBranch) ? { byBranch: cleanByBranch(x.byBranch) } : {}),
+    ...(Number.isInteger(x.orderId) ? { orderId: x.orderId, ...(typeof x.orderCode === "string" ? { orderCode: x.orderCode } : {}), ...(typeof x.orderStatus === "string" ? { orderStatus: x.orderStatus } : {}) } : {}),
   };
 }
 export const siOf = (c: Cart): SiState => c.si ?? newSi();
+
+/** Alt+S: bật/tắt công tắc Đơn sỉ (F1–F10 đã dùng). Dùng e.code để đúng cả khi Alt đổi ký tự (macOS). */
+export const isSiKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS";
+
+/**
+ * Khách sỉ — tiêu chí tự bật công tắc Đơn sỉ: khách có TỪ 2 CHI NHÁNH đang dùng, HOẶC có HẠN MỨC NỢ > 0.
+ * Lấy từ `/pos/customers/:id/debts` (quyền pos.sell, cùng nguồn với ô Ghi nợ / chọn chi nhánh của panel thanh toán).
+ * Không dùng "bảng giá sỉ" vì bảng giá có thể áp cho cả khách lẻ theo nhóm / khung giờ — dễ báo nhầm.
+ */
+export function useWholesale(customerId: number | null | undefined, enabled: boolean) {
+  const r = useAsync(() => (enabled && customerId ? get(`/pos/customers/${customerId}/debts`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customerId, enabled]);
+  const d: any = r.data;
+  if (!enabled || !customerId || !d || d.customer?.id !== customerId) return null;
+  const branches = Array.isArray(d.branches) ? d.branches.length : 0;
+  const limit = Number(d.customer?.creditLimit) || 0;
+  return branches >= 2 || limit > 0 ? { branches, limit } : null;
+}
 
 const factorOf = (p: ProductLite, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 
@@ -75,6 +99,8 @@ export function cartToTab(c: Cart, tpl: Map<number, GridLine>): { tab: Tab; line
   const tab = newTab({
     key: c.id, uuid: c.cartId, customerId: c.customer ? String(c.customer.id) : "", addressId: si.addressId, branch: si.branch, date: si.date, window: si.window,
     note: c.note.trim(), discount: c.discount, discountReason: si.reason.trim() || lineReason, lines, mode: "tim", modePicked: true, ...(si.quoteId ? { quoteId: si.quoteId } : {}),
+    // dòng số lượng 0 (hàng của "Theo mẫu" chưa nhập) tự bỏ khi lưu; chi nhánh không có dòng nào có số lượng thì báo "chưa nhập số lượng"
+    tplTab: true, ...(si.orderId ? { orderId: si.orderId, status: si.orderStatus } : {}),
   });
   return { tab, lines, ready };
 }
@@ -89,7 +115,7 @@ type Params = {
   cart: Cart; /** mọi tab giỏ — để cộng công nợ các tab cùng khách và "Lưu tất cả" */ tabs: Cart[];
   /** công tắc đang bật (và không phải điện thoại): chỉ khi đó mới gọi máy chủ */ enabled: boolean;
   patch: (p: Partial<SiState>) => void;
-  /** đã ghi đơn (nháp / giữ hàng / bị chặn hạn mức nhưng đơn đã lưu): xoá giỏ tab đó */ onSaved: (cartId: string) => void;
+  /** đã ghi đơn (nháp / giữ hàng / bị chặn hạn mức nhưng đơn đã lưu): bỏ giỏ đó. `cartId` có thể là mã giỏ ảo của một chi nhánh (`tab::addressId`, xem si-branches.ts); `addressId` = chi nhánh vừa lưu. */ onSaved: (cartId: string, addressId?: string) => void;
 };
 
 export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
@@ -120,12 +146,13 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
   // báo giá kênh b2b cho các hàng trong giỏ (một lệnh cho cả nhóm hàng chưa có); đổi khách → hỏi lại cả giỏ
   const [tpl, setTpl] = useState<{ for: string; m: Map<number, GridLine> }>({ for: "", m: new Map() });
   const tplKey = `${cid ?? 0}|${groupId ?? 0}`;
-  const prodKey = cart.lines.map((l) => l.product.id).join(",");
+  const prodKey = allProductIds(cart).join(","); // giá lấy một lần cho cả tab (mọi chi nhánh)
+  const allLines = [cart.lines, ...Object.values(si.byBranch ?? {}).map((b) => b.lines)].flat();
   useEffect(() => {
     if (!enabled || !cid || cd.loading) return;
     let live = true;
     const have = tpl.for === tplKey ? tpl.m : new Map<number, GridLine>();
-    const miss = [...new Map(cart.lines.filter((l) => !have.has(l.product.id)).map((l) => [l.product.id, l.product as unknown as ProductLite])).values()];
+    const miss = [...new Map(allLines.filter((l) => !have.has(l.product.id)).map((l) => [l.product.id, l.product as unknown as ProductLite])).values()];
     if (tpl.for === tplKey && !miss.length) return;
     (async () => {
       const gs = miss.length ? await linesFor(miss, { groupId, customerId: cid }) : [];
@@ -144,12 +171,27 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
   /** Giá theo bảng giá sỉ của khách (đơn vị chính) theo mã hàng — thay cho `/prices/quote` kênh quầy khi ở Đơn sỉ. */
   const listByProduct = useMemo(() => { const o: Record<number, number> = {}; tplMap.forEach((t, id) => { o[id] = listPriceOf(t); }); return o; }, [tpl, tplKey]); // eslint-disable-line
 
+  // nhiều chi nhánh trong một tab: số dòng + tiền từng chi nhánh (đang xem lấy từ `so`), tổng cả tab
+  const multi = !!si.byBranch && Object.keys(si.byBranch).length > 0;
+  const perBranch = useMemo(() => {
+    const o: Record<string, { n: number; total: number; ready: boolean }> = {};
+    if (!multi) return o;
+    for (const id of [si.addressId, ...Object.keys(si.byBranch ?? {})]) {
+      const r = cartToTab(branchCart(cart, id), tplMap);
+      o[id] = { n: r.lines.filter((l) => l.qty > 0).length, total: tong(linesToSave(r.tab), r.tab.discount).total, ready: r.ready };
+    }
+    return o;
+  }, [cart, tpl, tplKey, multi]); // eslint-disable-line
+  const grand = multi ? Object.values(perBranch).reduce((s, x) => s + x.total, 0) : so.total;
+  /** Tab (kiểu màn Đơn sỉ cũ) của một chi nhánh bất kỳ của khách — cho lưới hàng × chi nhánh. */
+  const branchTab = (addr: string): Tab => ({ ...cartToTab(branchCart(cart, addr), tplMap).tab, key: addr, addressId: addr });
+
   // công nợ chung công ty mẹ: cộng cả các tab sỉ MỚI khác của cùng khách (tab đã từng mở ở phiên này; tab chưa mở tính 0 — máy chủ vẫn chặn đúng khi lưu)
   const totalsRef = useRef(new Map<string, number>());
-  totalsRef.current.set(cart.id, so.total);
+  totalsRef.current.set(cart.id, grand);
   const sameCust = tabs.filter((x) => x.id === cart.id || (siOf(x).on && x.customer?.id === cid && x.lines.length));
   const amount = sameCust.reduce((s, x) => s + (totalsRef.current.get(x.id) ?? 0), 0);
-  const soDon = Math.max(1, sameCust.length);
+  const soDon = Math.max(1, sameCust.reduce((n, x) => n + Math.max(1, branchCount(x)), 0));
   const amountD = useDebounced(amount, 400);
   const prev = useAsync(() => (enabled && cid ? get("/b2b/credit-preview", { customerId: cid, amount: amountD }, { silent: true }).catch(() => null) : Promise.resolve(null)), [enabled, cid, amountD]);
   const cp: any = cid ? prev.data : null;
@@ -171,27 +213,40 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
     if (problem) { setErr(problem); toast(problem, "error"); return null; }
     setBusy(true); setErr("");
     try {
-      const o: any = await post("/b2b/orders", { ...orderBody(tab), clientUuid: cart.cartId, ...(opts.draft ? { draft: true } : {}) }, { silent: true });
-      toast(opts.draft ? `Đã lưu nháp ${o.code}` : `Đã lưu đơn sỉ ${o.code}`, "ok", opts.draft ? undefined : printNote([Number(o.id)], "In phiếu giao"));
-      onSaved(cart.id);
+      let o: any;
+      if (si.orderId) { // sửa đơn có sẵn: PUT; đơn nháp mà bấm "Lưu & giữ hàng" thì xác nhận sau khi lưu (như màn Đơn sỉ cũ)
+        o = await put(`/b2b/orders/${si.orderId}`, orderBody(tab), { silent: true });
+        if (!opts.draft && si.orderStatus === "draft") o = await post(`/b2b/orders/${si.orderId}/confirm`, {}, { silent: true });
+      } else o = await post("/b2b/orders", { ...orderBody(tab), clientUuid: cart.cartId, ...(opts.draft ? { draft: true } : {}) }, { silent: true });
+      toast(opts.draft ? `Đã lưu nháp ${o.code}` : si.orderId ? `Đã lưu thay đổi ${o.code}` : `Đã lưu đơn sỉ ${o.code}`, "ok", opts.draft ? undefined : printNote([Number(o.id)], "In phiếu giao"));
+      onSaved(cart.id, si.addressId);
       return { id: Number(o.id), code: o.code, status: o.status };
     } catch (ex) {
-      if (ex instanceof ApiError && ex.code === "credit_blocked") { setBlock({ ...(ex.details ?? {}), customerId: cid }); onSaved(cart.id); } // đơn đã lưu nhưng chưa giữ hàng, chờ chủ duyệt
+      if (ex instanceof ApiError && ex.code === "credit_blocked") { setBlock({ ...(ex.details ?? {}), customerId: cid }); onSaved(cart.id, si.addressId); } // đơn đã lưu nhưng chưa giữ hàng, chờ chủ duyệt
       else { const m = (ex as Error).message || "Không lưu được đơn"; setErr(m); toast(m, "error"); }
       return null;
     } finally { setBusy(false); }
   };
 
-  /** Dựng tab từ một giỏ BẤT KỲ (tab không đang mở): hỏi hồ sơ khách + báo giá rồi dựng như tab đang mở. */
-  const resolveCart = async (c: Cart): Promise<{ tab: Tab; ready: boolean }> => {
-    if (c.id === cart.id) return { tab, ready };
-    const id = c.customer?.id ?? null;
-    const cu: any = id ? await get(`/customers/${id}`, undefined, { silent: true }).catch(() => null) : null;
-    const ps = [...new Map(c.lines.map((l) => [l.product.id, l.product as unknown as ProductLite])).values()];
-    const gs = id ? await linesFor(ps, { groupId: cu?.customerGroupId ?? null, customerId: id }) : [];
-    const m = new Map<number, GridLine>(); gs.forEach((g, i) => m.set(ps[i].id, g));
-    const r = cartToTab(c, m);
-    return { tab: r.tab, ready: r.ready };
+  /**
+   * Dựng tab từ các giỏ BẤT KỲ (giỏ ảo của chi nhánh hoặc tab không đang mở): hồ sơ khách + báo giá hỏi MỘT lần cho mỗi khách
+   * (hợp các hàng của mọi giỏ cùng khách), không hỏi lại theo từng chi nhánh.
+   */
+  const resolveMany = async (cs: Cart[]): Promise<{ tab: Tab; ready: boolean }[]> => {
+    const groups = new Map<number | null, Cart[]>();
+    for (const c of cs) { const k = c.customer?.id ?? null; groups.set(k, [...(groups.get(k) ?? []), c]); }
+    const maps = new Map<number | null, Map<number, GridLine>>();
+    for (const [id, list] of groups) {
+      const m = new Map<number, GridLine>();
+      if (id) {
+        const cu: any = await get(`/customers/${id}`, undefined, { silent: true }).catch(() => null);
+        const ps = [...new Map(list.flatMap((c) => c.lines).map((l) => [l.product.id, l.product as unknown as ProductLite])).values()];
+        const gs = await linesFor(ps, { groupId: cu?.customerGroupId ?? null, customerId: id });
+        gs.forEach((g, i) => m.set(ps[i].id, g));
+      }
+      maps.set(id, m);
+    }
+    return cs.map((c) => { if (c.id === cart.id) return { tab, ready }; const r = cartToTab(c, maps.get(c.customer?.id ?? null)!); return { tab: r.tab, ready: r.ready }; });
   };
 
   /**
@@ -203,7 +258,8 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
     if (busy || !carts.length) return res;
     setBusy(true); setErr("");
     try {
-      const rs = await Promise.all(carts.map(async (c) => ({ c, ...(await resolveCart(c)) })));
+      const resolved = await resolveMany(carts);
+      const rs = carts.map((c, i) => ({ c, ...resolved[i] }));
       for (const r of rs) {
         const e = !r.ready ? "Chưa lấy được giá" : hopLeTab(r.tab);
         if (e) { const m = `${r.tab.branch ?? "Giỏ"}: ${e}`; toast(m, "error"); res.failed.push({ cartId: r.c.id, message: m }); return res; } // chưa lưu gì: sửa rồi lưu lại
@@ -218,7 +274,7 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
             res.orderIds = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
             toast(`Đã lưu ${r.orders.length} đơn sỉ · lô ${r.batchId}`, "ok", printNote(res.orderIds, `In phiếu giao cho ${res.orderIds.length} chi nhánh`));
           }
-          for (const x of rs) { res.saved.push(x.c.id); onSaved(x.c.id); }
+          for (const x of rs) { res.saved.push(x.c.id); onSaved(x.c.id, x.tab.addressId); }
         } catch (ex) {
           const aid = (ex instanceof ApiError ? (ex.details as any)?.addressId : null) as number | null;
           const bad = aid != null ? rs.find((x) => Number(x.tab.addressId) === aid) : null;
@@ -230,9 +286,9 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
       for (const x of rs) {
         try {
           const o: any = await post("/b2b/orders", { ...orderBody(x.tab), clientUuid: x.tab.uuid }, { silent: true });
-          res.saved.push(x.c.id); res.orderIds.push(Number(o.id)); onSaved(x.c.id);
+          res.saved.push(x.c.id); res.orderIds.push(Number(o.id)); onSaved(x.c.id, x.tab.addressId);
         } catch (ex) {
-          if (ex instanceof ApiError && ex.code === "credit_blocked") { res.saved.push(x.c.id); res.blocked = { ...(ex.details ?? {}), customerId: x.c.customer?.id ?? null }; onSaved(x.c.id); }
+          if (ex instanceof ApiError && ex.code === "credit_blocked") { res.saved.push(x.c.id); res.blocked = { ...(ex.details ?? {}), customerId: x.c.customer?.id ?? null }; onSaved(x.c.id, x.tab.addressId); }
           else res.failed.push({ cartId: x.c.id, message: `${x.tab.branch ?? "Đơn"}: ${(ex as Error).message || "Không lưu được"}` });
         }
       }
@@ -248,6 +304,8 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
     cust, branches, branchesLoading: cd.loading, windows: wins.data ?? [], priceListName: pls.data ?? null,
     // dòng + tiền
     tab, lines, ready, totals: so, totalOf: (id: string) => totalsRef.current.get(id), kg, rowNet, listByProduct,
+    // nhiều chi nhánh trong tab: số dòng + tiền từng chi nhánh, tổng cả tab, tab (kiểu Đơn sỉ cũ) của một chi nhánh, các giỏ cần lưu
+    perBranch, grand, branchTab, cartsToSave,
     // hạn mức, trùng đơn
     credit: cp, over, soDon, dup: dup.data ?? [],
     // lưu

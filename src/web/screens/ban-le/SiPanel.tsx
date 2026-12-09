@@ -1,5 +1,6 @@
 // Panel phải của màn Bán hàng (máy tính) khi công tắc ở "Đơn sỉ (giao sau)": thay phần thanh toán bằng giao hàng + hạn mức + giữ hàng.
 // Logic nằm ở useSiOrder.ts; ở đây chỉ vẽ. Dùng lại các lớp pk-* của PosDesk (pos-desk.css) để cùng phong cách với panel thu tiền.
+import type { ReactNode } from "react";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -8,6 +9,7 @@ import { MoneyRawInput } from "../../components/money-box";
 import { n3 } from "../donsi/order/LinesGrid";
 import { BranchPick, type Cust } from "./Checkout";
 import type { SiOrder, SiState } from "./useSiOrder";
+import type { BranchesApi } from "./useSiBranches";
 import type { Cart } from "../Pos";
 
 /** Phần "công tắc" của DeskApi: chỉ có khi người dùng có quyền b2b.write. `locked` = chỉ có quyền sỉ (không bán lẻ) → luôn ở Đơn sỉ. */
@@ -15,7 +17,10 @@ export type SiSwitchApi = { on: boolean; locked: boolean; /** lý do khoá (hi�
 /** Phần Đơn sỉ của DeskApi (có khi công tắc đang ở Đơn sỉ). */
 export type SiApi = {
   si: SiState; patch: (p: Partial<SiState>) => void; order: SiOrder;
-  /** số tab giỏ sỉ KHÁC (có hàng) → nút "Lưu tất cả" */ others: Cart[];
+  /** số tab giỏ sỉ KHÁC (có hàng) */ others: Cart[];
+  /** số đơn sẽ ghi khi bấm "Lưu tất cả": chi nhánh có hàng của tab này + các tab sỉ khác */ allCount: number;
+  /** nhiều chi nhánh trong tab (dải, chép, lưới) */ br: BranchesApi;
+  /** công cụ nhập nhanh (Theo mẫu, Ảnh · Zalo · Excel, Báo giá) */ tools: ReactNode;
   onSave: (draft: boolean) => void; onSaveAll: () => void;
   setVat: (key: string, bp: number) => void;
 };
@@ -42,6 +47,9 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
   const { totals, credit: cp, branches } = order;
   const cust = customer;
   const needBranch = !!cust && branches.length > 1 && !si.addressId;
+  const editing = !!si.orderId;
+  const multi = a.allCount >= 2;
+  const nBr = a.br.count;
   const branch = branches.find((b) => String(b.id) === si.addressId);
   const hasDisc = discount > 0 || order.lines.some((l) => l.disc > 0);
   const lim: number = cp?.creditLimit || 0;
@@ -50,7 +58,7 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
   const left = cp ? lim - cp.projected : 0;
   const pDebt = pct(debt, lim), pAdd = Math.min(100 - pDebt, pct(add, lim));
   const bad = order.over;
-  const hint = order.error || (order.problem && cust && lineCount > 0 && !needBranch ? order.problem : "");
+  const hint = order.error || (order.problem && cust && lineCount > 0 && !needBranch && !multi ? order.problem : "");
   const blocked = !!order.problem || order.busy;
   return (
     <aside className="pk-panel pk-si" data-testid="pos-si-panel" aria-label="Đơn sỉ">
@@ -58,12 +66,12 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
       <div className="pk-who"><span>Người lập: <b>{sellerName}</b></span><span className="pk-sitag">Giữ hàng · giao sau</span></div>
 
       <div className="pk-cust" data-testid="pos-customer">
-        <button type="button" className={"pk-custbtn" + (cust ? " has" : "")} aria-label={cust ? "Đổi khách" : "Gắn khách hàng"} onClick={onPickCustomer}>
+        <button type="button" className={"pk-custbtn" + (cust ? " has" : "")} aria-label={cust ? "Đổi khách" : "Gắn khách hàng"} disabled={editing} title={editing ? "Đơn đang sửa không đổi được khách" : undefined} onClick={onPickCustomer}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
           {cust ? <><b title={cust.name}>{cust.name}</b>{cust.phone ? <span className="pk-cust-ph">{cust.phone}</span> : null}</> : <span className="ph">Chọn khách sỉ (F4)</span>}
         </button>
-        {cust && <button type="button" className="pk-ibtn dark" aria-label="Bỏ khách" onClick={onClearCustomer}>×</button>}
-        <button type="button" className="pk-ibtn box" aria-label="Thêm khách mới" title="Thêm khách mới" onClick={onNewCustomer}>+</button>
+        {cust && !editing && <button type="button" className="pk-ibtn dark" aria-label="Bỏ khách" onClick={onClearCustomer}>×</button>}
+        {!editing && <button type="button" className="pk-ibtn box" aria-label="Thêm khách mới" title="Thêm khách mới" onClick={onNewCustomer}>+</button>}
       </div>
       {cust && order.cust && (
         <div className="pk-chips">
@@ -77,7 +85,7 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
           <>
             {branches.length > 1 ? (
               <BranchPick branches={branches} value={si.addressId ? Number(si.addressId) : null} placeholder="Chọn chi nhánh giao"
-                onChange={(id) => { const b = branches.find((x) => x.id === id); patch({ addressId: id ? String(id) : "", branch: b?.label }); }} plain />
+                onChange={(id) => { if (id) a.br.pick(String(id)); }} plain />
             ) : branches.length === 1 ? (
               <div className="pk-line" data-testid="pos-branch"><span>Chi nhánh giao</span><b className="pk-trunc">{branches[0].code ? `${branches[0].code} · ` : ""}{branches[0].label}</b></div>
             ) : order.branchesLoading ? <div className="pk-hint">Đang tải chi nhánh của khách…</div>
@@ -126,17 +134,22 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
         )}
         {totals.discount > 0 && <div className="pk-line sub"><span>Đã trừ chiết khấu</span><span className="num acc">−{n3(totals.discount)}</span></div>}
         <div className="pk-line"><span>Thuế GTGT</span><b className="num" data-testid="pos-si-vat">{n3(totals.vat)}</b></div>
-        <div className="pk-line big"><b>Tổng cộng</b><b className="grand num" data-testid="pos-total">{n3(totals.total)}</b></div>
+        <div className="pk-line big"><b>{nBr >= 2 || multi ? "Chi nhánh này" : "Tổng cộng"}</b><b className="grand num" data-testid="pos-total">{n3(totals.total)}</b></div>
+        {nBr >= 2 && <div className="pk-line big" data-testid="pos-si-grand-line"><b>Tất cả {nBr} chi nhánh</b><b className="grand num" data-testid="pos-si-grand">{n3(order.grand)}</b></div>}
       </div>
 
       {hint && <div className="pk-hint err" role="alert" data-testid="pos-si-problem">{hint}</div>}
-      <div className="pk-actions">
-        <button type="button" className="pk-btn ghost" data-testid="pos-si-draft" disabled={blocked} onClick={() => a.onSave(true)}>Lưu nháp</button>
-        <button type="button" className="pk-btn solid" data-testid="pos-si-save" disabled={blocked} onClick={() => a.onSave(false)}>{order.busy ? "Đang lưu…" : "Lưu & giữ hàng (F9)"}</button>
-      </div>
-      {a.others.length > 0 && (
-        <button type="button" className="pk-btn ghost all" data-testid="pos-si-save-all" disabled={order.busy} onClick={a.onSaveAll}>Lưu tất cả ({a.others.length + 1} đơn)</button>
+      {multi && (
+        <button type="button" className="pk-btn solid all" data-testid="pos-si-save-all" data-si-primary disabled={order.busy} onClick={a.onSaveAll}>
+          {order.busy ? "Đang lưu…" : `Lưu tất cả (${a.allCount} ${a.others.length ? "đơn" : "chi nhánh"}) (F9)`}
+        </button>
       )}
+      <div className="pk-actions">
+        <button type="button" className="pk-btn ghost" data-testid="pos-si-draft" disabled={blocked || (editing && si.orderStatus !== "draft")} onClick={() => a.onSave(true)}>Lưu nháp</button>
+        <button type="button" className={"pk-btn " + (multi ? "ghost" : "solid")} data-testid="pos-si-save" {...(multi ? {} : { "data-si-primary": true })} disabled={blocked} onClick={() => a.onSave(false)}>
+          {order.busy ? "Đang lưu…" : multi ? (nBr >= 2 ? "Lưu chi nhánh này" : "Lưu đơn này") : editing && si.orderStatus !== "draft" ? "Lưu thay đổi (F9)" : "Lưu & giữ hàng (F9)"}
+        </button>
+      </div>
       </div>
     </aside>
   );
