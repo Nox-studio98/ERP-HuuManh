@@ -201,7 +201,25 @@ export default function NhapHang() {
 }
 
 // ---------------------------------------------------------------- M2 + M3: tạo / sửa phiếu nhập
-type Line = { key: number; productId: number; name: string; unit: string; qty: number; docQty: number; unitCost: number; discount: number; vatRateBp: number | null; expiresAt?: string | null };
+/**
+ * Dòng phiếu nhập. `unitCost` có thể lẻ khi nhập theo thành tiền (góp ý khách 9/12/2026: "có số lượng, có thành tiền → tự tính đơn giá"):
+ * `fixTotal` = thành tiền (sau giảm giá dòng) người dùng gõ; đổi số lượng / giảm giá thì đơn giá tính lại, thành tiền giữ nguyên.
+ * Máy chủ nhận đơn giá lẻ và tính thành tiền = round(SL × đơn giá) → đúng số đã gõ.
+ */
+type Line = { key: number; productId: number; name: string; unit: string; qty: number; docQty: number; unitCost: number; discount: number; vatRateBp: number | null; expiresAt?: string | null; fixTotal?: number };
+/** Đơn giá theo đơn vị của dòng khi mở lại phiếu: đơn giá lưu đã làm tròn theo đơn vị chính; dòng nhập theo thành tiền thì lấy lại từ thành tiền đã lưu. */
+function exactCost(l: { unitCost?: number; amount?: number | null; qtyMilli?: number }, f: number) {
+  const u = Math.round((l.unitCost ?? 0) * f), qty = (l.qtyMilli ?? 0) / 1000 / f;
+  return l.amount != null && qty > 0 && Math.round(qty * u) !== l.amount ? l.amount / qty : u;
+}
+const lineNet = (l: Line) => Math.round(l.qty * l.unitCost) - l.discount;
+/** Áp thay đổi cho một dòng; dòng đang giữ thành tiền thì tính lại đơn giá = (thành tiền + giảm giá) / số lượng. */
+export function patchLine(l: Line, patch: Partial<Line>): Line {
+  const n = { ...l, ...patch };
+  if ("unitCost" in patch) delete n.fixTotal;
+  if (n.fixTotal != null) n.unitCost = n.qty > 0 ? (n.fixTotal + n.discount) / n.qty : 0;
+  return n;
+}
 type CostRow = { key: number; typeId: number; amount: number; fundId: number | null };
 let seq = 1;
 
@@ -243,7 +261,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
       setSupplierId(d.supplierId ? String(d.supplierId) : ""); setSupName(d.supplierName ?? ""); setSupplierRef(d.supplierRef ?? ""); setInvoiceDate(d.invoiceDate ?? undefined); setNote(d.note ?? "");
       setDiscount(d.discountAmount ?? 0); setPayAmt(d.payNowAmount ?? 0); setPayMethod(d.payNowMethod ?? "cash"); setPayFund(d.payNowFundId ? String(d.payNowFundId) : ""); setDupReason(d.dupRefReason ?? "");
       // số lượng lưu theo milli đơn vị chính, đơn giá theo đơn vị chính → đổi về đơn vị của dòng (1 thùng = 10 kg: factorMilli 10000)
-      setLines(d.lines.map((l: Row) => { const f = (l.factorMilli ?? 1000) / 1000; return { key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000 / f, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000 / f, unitCost: Math.round((l.unitCost ?? 0) * f), discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null, expiresAt: l.expiresAt ? String(l.expiresAt).slice(0, 10) : null }; }));
+      setLines(d.lines.map((l: Row) => { const f = (l.factorMilli ?? 1000) / 1000; return { key: seq++, productId: l.productId, name: l.productName, unit: l.unit, qty: l.qtyMilli / 1000 / f, docQty: (l.docQtyMilli ?? l.qtyMilli) / 1000 / f, unitCost: exactCost(l, f), discount: l.discount ?? 0, vatRateBp: l.vatRateBp ?? null, expiresAt: l.expiresAt ? String(l.expiresAt).slice(0, 10) : null }; }));
       setCosts(d.costs.map((c: Row) => ({ key: seq++, typeId: c.typeId, amount: c.amount, fundId: c.fundId ?? null })));
       setPreview(d.preview ?? null);
     }).catch(() => setErr("Không tải được phiếu")).finally(() => setLoading(false));
@@ -259,7 +277,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const net = gross - lineDisc - discount;
   const canTra = net + (supplierId ? supCost : 0);
   const conLai = canTra - payAmt;
-  const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? patchLine(l, patch) : l)));
   // Giá nhập lần trước: tải MỘT lần theo NCC (map productId → đơn giá / đơn vị chính), thêm hàng chỉ tra map, không gọi mạng.
   const lastCosts = useRef<{ sup: string; p: Promise<Record<string, number>> } | null>(null);
   const lastCostsFor = (sup: string) => {
@@ -349,10 +367,10 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
     { key: "docQty", header: "SL theo CT", width: pixel(104), align: "end" as const, renderCell: (l: Line) => <NumberInput label="SL theo chứng từ" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.docQty} step={0.5} onChange={(v) => upd(l.key, { docQty: v })} /> },
     { key: "qty", header: "Thực nhận", width: pixel(112), align: "end" as const, renderCell: (l: Line) => <VStack gap={0.5}><NumberInput label="SL thực nhận" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v })} />
       {l.qty !== l.docQty ? <Badge variant="warning" label={`Chênh ${(l.qty - l.docQty).toLocaleString(NUM_LOCALE)}`} /> : null}</VStack> },
-    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <MoneyBox label="Đơn giá nhập" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.unitCost} onChange={(v) => upd(l.key, { unitCost: v })} /> },
+    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <MoneyBox label="Đơn giá nhập" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={Math.round(l.unitCost)} onChange={(v) => upd(l.key, { unitCost: v })} /> },
     { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <MoneyBox label="Giảm giá dòng" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.discount} onChange={(v) => upd(l.key, { discount: v })} /> },
     { key: "vat", header: "VAT %", width: pixel(84), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Thuế suất VAT (%)" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly min={0} max={30} value={l.vatRateBp == null ? 0 : l.vatRateBp / 100} onChange={(v) => upd(l.key, { vatRateBp: v ? v * 100 : null })} /> },
-    { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Line) => <Text weight="semibold" hasTabularNumbers>{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString(NUM_LOCALE)}</Text> },
+    { key: "tt", header: "Thành tiền", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <MoneyBox label={`Thành tiền ${l.name}`} isLabelHidden size="sm" onFocus={selectAllOnFocus} value={lineNet(l)} onChange={(v) => upd(l.key, { fixTotal: Math.max(0, v ?? 0) })} /> },
     { key: "x", header: "", width: pixel(52), renderCell: (l: Line) => <IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
   ];
   const fundOpts = funds.map((f) => ({ value: String(f.id), label: f.name }));
@@ -368,9 +386,9 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
           <HStack vAlign="center"><StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem><IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /></HStack>
           <HStack gap={2}>
             <NumberInput label="Thực nhận" size="sm" value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v, ...(l.docQty === l.qty ? { docQty: v } : {}) })} />
-            <MoneyBox label="Đơn giá nhập" size="sm" value={l.unitCost} onChange={(v) => upd(l.key, { unitCost: v })} />
+            <MoneyBox label="Đơn giá nhập" size="sm" value={Math.round(l.unitCost)} onChange={(v) => upd(l.key, { unitCost: v })} />
+            <MoneyBox label="Thành tiền" size="sm" value={lineNet(l)} onChange={(v) => upd(l.key, { fixTotal: Math.max(0, v ?? 0) })} />
           </HStack>
-          <Text weight="semibold" hasTabularNumbers justify="end">{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString(NUM_LOCALE)} ₫</Text>
         </VStack></Card>))}</VStack>
         : <Table<Line> data={lines} columns={lineCols.map((c) => ({ ...c, renderCell: (l: Line) => c.renderCell(l, lines.indexOf(l) + 1) })) as any} idKey="key" density="compact" dividers="rows" verticalAlign="middle" textOverflow="truncate"
           emptyState={<Note>Chưa có dòng hàng. Gõ tên hàng vào ô tìm phía trên.</Note>} />}

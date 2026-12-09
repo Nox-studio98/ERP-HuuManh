@@ -22,7 +22,8 @@ import { useAsync } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, StatusBadge, Tien, Trang, useNarrow, vnd, BangDT } from "./kit";
 import { ZaloSheet } from "./Zalo";
 import ReturnDialog from "./Return";
-import { vatLabel } from "../b2b/OrderLines";
+import { vatLabel, sugLabel } from "../b2b/OrderLines";
+import { MoneyBox } from "../../components/money-box";
 
 const vatByRate = (lines: any[]) => {
   const m = new Map<number, number>();
@@ -114,6 +115,11 @@ export default function OrderDetail({ id }: { id: number }) {
             {blocked && <Banner data-testid="credit-blocked" status="error" title="Đơn bị chặn công nợ" description={`Đã gửi chủ duyệt${blocked.approvalId ? ` — yêu cầu #${blocked.approvalId}` : ""}. Sau khi chủ duyệt, bấm “Giữ hàng lại”.`} />}
             {stockMsg && <Banner status="error" title={stockMsg} description="Nhập thêm hàng rồi bấm “Giữ hàng lại”." />}
             {d.awaitingStock && ["confirmed", "preparing"].includes(d.status) && <Banner status="info" title="Đơn đang chờ hàng về" description="Đã giữ phần có tồn, phần thiếu được gom vào đơn đặt NCC." />}
+            {d.status !== "cancelled" && d.lines.some((l: any) => l.unitPrice === 0) && (
+              <Banner data-testid="cho-gia" status="warning" title={`Còn ${d.lines.filter((l: any) => l.unitPrice === 0).length} dòng chưa có giá (phiếu 0 đồng)`}
+                description={d.status === "completed" ? "Đơn đã giao: điền giá sẽ lập hoá đơn điều chỉnh tăng công nợ cho phần khách đã nhận." : "Điền giá khi đã chốt, không cần ghi tay lên phiếu."}
+                endContent={can("sales.price_edit") ? <Button label="Điền giá" size="sm" variant="primary" onClick={() => setMode("price")} /> : undefined} />
+            )}
             <KpiRow>
               <Kpi nhan="Giá trị đơn" gia={vnd(d.total)} />
               <Kpi nhan="Công nợ khách" gia={vnd(d.credit.balance)} />
@@ -176,6 +182,7 @@ export default function OrderDetail({ id }: { id: number }) {
       {plOpen && d ? <PriceListDialogB2b d={d} onClose={() => setPlOpen(false)} onDone={() => { setPlOpen(false); o.reload(); }} /> : null}
       {mode === "zalo" && d && <ZaloSheet orderId={id} onClose={() => setMode("")} />}
       {mode === "cancel" && d && <ReasonDialog title={`Huỷ đơn ${d.code}`} confirm="Huỷ đơn & nhả hàng" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/b2b/orders/${id}/cancel`, { reason }); toast("Đã huỷ đơn", "ok"); setMode(""); o.reload(); }} />}
+      {mode === "price" && d && <SetPriceDialog d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
       {mode === "return" && d && <ReturnDialog d={d} onClose={() => setMode("")} onDone={() => { setMode(""); o.reload(); }} />}
     </Trang>
   );
@@ -203,5 +210,59 @@ function PriceListDialogB2b({ d, onClose, onDone }: { d: any; onClose: () => voi
         <HStack gap={2} justify="end"><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Đổi bảng giá" isLoading={busy} isDisabled={!sel} onClick={save} /></HStack>
       </VStack>
     </Dialog>
+  );
+}
+
+/**
+ * Điền giá cho dòng "chờ giá" (0 đồng) — góp ý khách 9/12/2026: sếp điền giá trên máy thay vì ghi tay lên phiếu.
+ * Gợi ý sẵn giá lần trước / giá nhập + % lãi khi có. Đơn đã giao: máy chủ lập hoá đơn điều chỉnh tăng công nợ.
+ */
+function SetPriceDialog({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
+  const zero = d.lines.filter((l: any) => l.unitPrice === 0);
+  const done = d.status === "completed";
+  const [price, setPrice] = useState<Record<number, number | null>>({});
+  const [sug, setSug] = useState<Record<number, any>>({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    post("/prices/quote-batch", { productIds: [...new Set(zero.map((l: any) => l.productId))], channel: "b2b", customerId: d.customerId }, { silent: true })
+      .then((r: any) => {
+        const s: Record<number, any> = {};
+        const p: Record<number, number | null> = {};
+        for (const l of zero) { const it = r.items?.[l.productId]; if (it?.unitPrice) { s[l.id] = it; p[l.id] = it.unitPrice; } }
+        setSug(s); setPrice((old) => ({ ...p, ...old }));
+      })
+      .catch(() => {});
+  }, [d.id]);
+  const qtyOf = (l: any) => (done ? l.deliveredMilli : l.qtyMilli);
+  const filled = zero.filter((l: any) => (price[l.id] ?? 0) > 0);
+  const total = filled.reduce((s: number, l: any) => s + Math.round(((price[l.id] ?? 0) * qtyOf(l)) / 1000), 0);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r: any = await post(`/b2b/orders/${d.id}/set-prices`, { lines: filled.map((l: any) => ({ orderLineId: l.id, unitPrice: price[l.id] })) }, { silent: true });
+      toast(r.priceAdjustment ? `Đã điền giá, lập hoá đơn điều chỉnh ${r.priceAdjustment.code}` : "Đã điền giá", "ok");
+      onDone();
+    } catch (e) { toast(e instanceof ApiError ? e.message : "Không điền được giá", "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} width={560} height="hug">
+      <VStack gap={3} padding={4}>
+        <Heading level={4}>Điền giá cho đơn {d.code}</Heading>
+        <Text type="supporting" size="sm">{done ? "Đơn đã giao: hoá đơn gốc giữ nguyên, máy lập hoá đơn điều chỉnh tăng cho phần khách đã nhận (trừ phần đã trả)." : "Giá điền vào thay cho 0 đồng; phiếu in lại sẽ có giá."} Đơn giá theo đơn vị chính của hàng.</Text>
+        {zero.map((l: any) => (
+          <HStack key={l.id} gap={3} align="end" justify="between" wrap="wrap">
+            <VStack gap={0}>
+              <Text weight="semibold">{l.productName}</Text>
+              <Text type="supporting" size="xsm">{done ? `Đã giao ${l.deliveredMilli / 1000}` : `${l.qty} ${unitLabel(l.unit)}`}{sug[l.id] ? ` · ${sug[l.id].source === "price_list" ? "Theo bảng giá" : sugLabel(sug[l.id])}` : ""}</Text>
+            </VStack>
+            <MoneyBox label={`Đơn giá ${l.productName}`} isLabelHidden width={160} allowEmpty placeholder="Đơn giá" value={price[l.id] ?? null} onChange={(v: number | null) => setPrice((p) => ({ ...p, [l.id]: v }))} />
+          </HStack>
+        ))}
+        <HStack gap={2} justify="between" align="center" wrap="wrap">
+          <Text size="sm">{done ? "Tăng công nợ khoảng" : "Thêm vào đơn"}: <Text weight="semibold" hasTabularNumbers>{vnd(total)}</Text> <Text type="supporting" size="xsm">(chưa thuế)</Text></Text>
+          <HStack gap={2}><Button label="Bỏ qua" variant="ghost" onClick={onClose} /><Button variant="primary" label={`Lưu giá ${filled.length}/${zero.length} dòng`} isLoading={busy} isDisabled={!filled.length} onClick={save} /></HStack>
+        </HStack>
+      </VStack>
+    </Modal>
   );
 }

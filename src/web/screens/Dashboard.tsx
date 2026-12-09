@@ -15,7 +15,7 @@ type Dash = {
   series7d?: { day: string; revenue: number; orders: number }[];
   receivables?: Receivables;
   todo: {
-    approvalsPending?: number; onlinePending?: number; b2bDeliveries?: { dueToday: number; late: number };
+    approvalsPending?: number; onlinePending?: number; b2bDeliveries?: { dueToday: number; late: number }; b2bNoPrice?: { orders: number; editable: number };
     stock?: { lowStock: number; expiringSoon: number }; overdueDebt?: { invoices: number; amount: number };
     attendanceReview?: { corrections: number; punches: number }; customerDebtAlerts?: DebtAlerts;
   };
@@ -58,6 +58,7 @@ export default function Dashboard() {
   const rows: ReactNode[] = [];
   if (t.approvalsPending != null) rows.push(<TodoRow key="ap" n={t.approvalsPending} tone="warn" label="Phiếu chờ duyệt" hint="Giảm giá, hao hụt, chi vượt ngưỡng…" to="/approvals" />);
   if (t.onlinePending != null) rows.push(<TodoRow key="on" n={t.onlinePending} tone="warn" label="Đơn online chờ xử lý" hint="Đơn mới chưa xác nhận" to="/online-orders" />);
+  if (t.b2bNoPrice?.orders) rows.push(<TodoRow key="b2b-np" n={t.b2bNoPrice.orders} tone="warn" label="Đơn sỉ chưa có giá" hint={t.b2bNoPrice.editable < t.b2bNoPrice.orders ? `Phiếu 0 đồng · ${t.b2bNoPrice.orders - t.b2bNoPrice.editable} đơn đã soạn / giao` : "Phiếu 0 đồng — điền giá rồi sửa đơn"} to="/b2b-orders?noPrice=1" />);
   if (t.b2bDeliveries) rows.push(<TodoRow key="b2b" n={t.b2bDeliveries.dueToday + t.b2bDeliveries.late} tone={t.b2bDeliveries.late ? "danger" : "warn"} label="Đơn sỉ cần giao hôm nay" hint={t.b2bDeliveries.late ? `Trong đó ${t.b2bDeliveries.late} đơn trễ hạn` : "Đến hạn giao trong ngày"} to="/deliveries" />);
   if (t.stock) {
     rows.push(<TodoRow key="low" n={t.stock.lowStock} tone="danger" label="Hàng sắp hết" hint="Dưới mức tồn tối thiểu" to="/inventory" />);

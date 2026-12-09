@@ -12,7 +12,7 @@ import { assertStmt } from "./guard";
 import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
 import { costMaps } from "./price-data";
-import { noPriceError, resolvePricesFor, suggestFromCostMany, type CostSuggestion, type ResolvedPrice } from "./pricing";
+import { b2bPricesFor, noPriceError, type CostSuggestion, type ResolvedPrice } from "./pricing";
 import { rememberAliasStmts, unmatchedStmts, type AliasToRemember } from "./name-aliases";
 import { NUM_LOCALE } from "../lib/num";
 
@@ -63,6 +63,8 @@ export function priceOverrideAudit(c: Ctx, orderCode: string, items: PricedLine[
 export const VAT_RATES_BP = [-2, -1, 0, 500, 800, 1000] as const;
 /** Tiền thuế của một dòng, làm tròn nửa ra xa số 0 (hoá đơn điều chỉnh âm trừ đúng số thuế đã tính lúc bán). */
 export const vatAmountOf = (lineTotal: number, bp: number) => (bp > 0 ? Math.sign(lineTotal) * Math.round((Math.abs(lineTotal) * bp) / 10000) : 0);
+/** Tiền thuế NẰM TRONG giá đã gồm thuế (bán lẻ): tổng × bp / (10000 + bp). */
+export const vatIncludedOf = (grossTotal: number, bp: number) => (bp > 0 ? Math.sign(grossTotal) * Math.round((Math.abs(grossTotal) * bp) / (10000 + bp)) : 0);
 
 /** Tổng đơn: tiền hàng, thuế (cộng theo dòng đã làm tròn) và tổng thanh toán. */
 export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
@@ -116,13 +118,16 @@ export async function priceLines(
     .bind(jarr(ids))
     .all<{ product_id: number; unit: string; factor_milli: number }>();
   const umap = new Map(units.map((u) => [`${u.product_id}|${u.unit}`, u.factor_milli]));
-  const prices = quoteLines ? new Map<number, ResolvedPrice>() : await resolvePricesFor(db, { productIds: ids, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
-  // giá gợi ý từ giá nhập: cho dòng chưa có giá bảng mà có gửi giá (đúng giá gợi ý = không phải sửa giá tay)
-  const needSug = quoteLines ? [] : lines.filter((l) => l.unitPrice != null && !prices.has(l.productId)).map((l) => l.productId);
-  const sugs = needSug.length ? await suggestFromCostMany(db, needSug) : new Map<number, CostSuggestion>();
+  // giá sỉ: bảng giá của khách / nhóm / kênh sỉ → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung (b2bPricesFor).
+  // Gửi đúng giá gợi ý (hoặc không gửi giá) = không phải sửa giá tay.
+  const { prices, sugs, general } = quoteLines
+    ? { prices: new Map<number, ResolvedPrice>(), sugs: new Map<number, CostSuggestion>(), general: new Map<number, number>() }
+    : await b2bPricesFor(db, { productIds: ids, customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
   // Sửa giá tay (khác bảng giá / khác giá gợi ý): cần sales.price_edit; thấp hơn giá vốn hoặc dưới biên lãi tối thiểu cần thêm b2b.approve
   const isManual = (l: LineIn) => {
-    if (quoteLines || l.unitPrice == null) return false;
+    // giá 0 = "chờ giá" (góp ý khách 9/12/2026): chưa biết giá, in phiếu cho sếp ghi tay rồi sửa đơn — không tính là sửa giá,
+    // không chặn biên lãi; Tổng quan nhắc "Đơn sỉ chưa có giá" tới khi sửa xong
+    if (quoteLines || l.unitPrice == null || l.unitPrice === 0) return false;
     if (keepPrices?.get(l.productId) === l.unitPrice) return false;
     const r = prices.get(l.productId);
     return r ? l.unitPrice !== r.unitPrice : sugs.get(l.productId)?.suggested !== l.unitPrice;
@@ -147,13 +152,17 @@ export async function priceLines(
       unitPrice = ql.unit_price;
     } else {
       const r = prices.get(l.productId) ?? null;
-      // Chưa có giá bán sỉ: nhận đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên, hoặc giá nhập tay (sales.price_edit)
-      if (!r && l.unitPrice == null) throw noPriceError(l.productId);
+      const sg = sugs.get(l.productId)?.suggested ?? null;
+      const auto = r?.unitPrice ?? sg; // giá máy tự chọn: bảng giá, hoặc giá gợi ý
+      // Không gửi giá: máy tự lấy khi hàng có bảng giá (kể cả Giá chung đã được giá gợi ý thay); hàng chưa có giá nào thì máy khách
+      // phải gửi giá (đúng giá gợi ý, giá nhập tay của người có sales.price_edit, hoặc 0 = "chờ giá") — như trước
+      if (l.unitPrice == null && !r && !general.has(l.productId)) throw noPriceError(l.productId);
       priceListId = r?.priceListId ?? null;
-      unitPrice = l.unitPrice ?? r!.unitPrice;
+      // không gửi giá → giá máy chọn; giá 0 chỉ là "chờ giá" khi máy không có giá nào (máy khách gửi 0 vì không xem được giá)
+      unitPrice = l.unitPrice == null || (l.unitPrice === 0 && auto != null) ? auto! : l.unitPrice;
       if (isManual(l)) {
         if (!canEdit) {
-          if (!r) throw noPriceError(l.productId);
+          if (auto == null) throw noPriceError(l.productId);
           throw new AppError(403, "price_override_forbidden", "Sửa giá bán cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)", { productId: l.productId });
         }
         const cost = costs!.avg.get(l.productId) ?? costs!.last.get(l.productId) ?? null;

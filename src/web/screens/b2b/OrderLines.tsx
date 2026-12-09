@@ -16,12 +16,21 @@ export const vatLabel = (bp: number) => (bp === -2 ? "KKK" : bp < 0 ? "KCT" : `$
 const vatOf = (amount: number, bp: number) => (bp > 0 ? Math.round((amount * bp) / 10000) : 0);
 
 export type PriceSource = "price_list" | "suggested" | "none";
-export type Suggest = { suggested: number; marginBp?: number; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
+/** Gợi ý giá (hàng chưa có bảng giá sỉ): `basis` "last" = giá bán lần trước cho khách; "cost" = giá nhập gần nhất × (1 + % lãi của nhóm khách / mức chung). */
+export type Suggest = { suggested: number; basis?: "last" | "cost"; /** "Giá chung" mà giá gợi ý đã thay (đơn sỉ ưu tiên giá gợi ý) */ generalPrice?: number; lastPrice?: number; lastDate?: string; marginBp?: number; marginFrom?: "group" | "default"; groupName?: string | null; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
+const sugOf = (r: any): Suggest => ({ suggested: r.suggested, basis: r.basis, generalPrice: r.generalPrice, lastPrice: r.lastPrice, lastDate: r.lastDate, marginBp: r.marginBp, marginFrom: r.marginFrom, groupName: r.groupName, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier });
 /** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá nhập tay / dùng giá gợi ý. */
 export type GridLine = {
   key: string; product: ProductLite; unit: string; qty: number; unitPrice: number;
   listPrice: number | null; source: PriceSource; sug?: Suggest; vatRateBp: number;
 };
+
+/** Nhãn nguồn của giá gợi ý: giá bán lần trước cho khách, hoặc giá nhập + % lãi (của nhóm khách nếu nhóm có đặt). */
+export function sugLabel(s: Suggest | undefined): string {
+  if (s?.basis === "last") return s.lastDate ? `Giá lần trước (${s.lastDate.slice(8, 10)}/${s.lastDate.slice(5, 7)})` : "Giá lần trước";
+  if (s?.marginFrom === "group" && s.groupName && s.marginBp != null) return `Gợi ý từ giá nhập · lãi ${s.marginBp / 100}% nhóm ${s.groupName}`;
+  return "Gợi ý từ giá nhập";
+}
 
 const factorOfLine = (l: GridLine) => (l.unit === l.product.baseUnit ? 1000 : l.product.units?.find((u) => u.unit === l.unit)?.factorMilli ?? 1000);
 export const gridPrice = (l: GridLine) => (l.unitPrice > 0 ? l.unitPrice : l.listPrice ?? 0);
@@ -40,12 +49,14 @@ export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
   lines.map((l) => ({
     productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
     // giá nhập tay (người có quyền duyệt) hoặc giá gợi ý từ giá nhập (hàng chưa có bảng giá) mới gửi lên; còn lại server tự lấy bảng giá
-    ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}),
+    ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : l.source === "none" ? { unitPrice: 0 } : {}),
   }));
 
 let defaultVatCache: number | null = null;
 /** Ghi nhớ product.default_vat_bp từ phản hồi GET /products (mọi nơi gọi danh sách hàng đều có thể cập nhật). */
 export function noteDefaultVat(r: any) { if (typeof r?.defaultVatBp === "number") defaultVatCache = r.defaultVatBp; }
+/** Mức thuế mặc định đã ghi nhớ (null = chưa biết). */
+export const knownDefaultVat = () => defaultVatCache;
 
 /** Báo giá + thuế suất cho một mặt hàng (giá bảng sỉ, hoặc gợi ý từ giá nhập khi chưa có giá). */
 export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; customerId?: number | null }, init?: { qty?: number; unit?: string; vat?: number }): Promise<GridLine> {
@@ -56,7 +67,7 @@ export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; cu
     const r = await get("/prices/quote", { productId: p.id, channel: "b2b", customerGroupId: ctx.groupId ?? undefined, customerId: ctx.customerId ?? undefined }, { silent: true });
     listPrice = r?.unitPrice ?? null;
     vat = r?.vatRateBp ?? vat;
-    if (r?.source === "suggested") { source = "suggested"; sug = { suggested: r.suggested, marginBp: r.marginBp, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier }; } else if (listPrice != null) source = "price_list";
+    if (r?.source === "suggested") { source = "suggested"; sug = sugOf(r); } else if (listPrice != null) source = "price_list";
   } catch {
     // chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá: thuế theo hàng; hàng chưa đặt thuế riêng mà chưa biết mặc định → hỏi một lần
     if (p.vatRateBp == null && defaultVatCache == null) {
@@ -74,7 +85,7 @@ function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty
   if (r) {
     listPrice = r.unitPrice ?? null;
     vat = r.vatRateBp ?? vat;
-    if (r.source === "suggested") { source = "suggested"; sug = { suggested: r.suggested, marginBp: r.marginBp, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier }; } else if (listPrice != null) source = "price_list";
+    if (r.source === "suggested") { source = "suggested"; sug = sugOf(r); } else if (listPrice != null) source = "price_list";
   }
   return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
 }
@@ -210,7 +221,7 @@ function PriceCell({ l, upd, canPrice, canCost }: { l: GridLine; upd: (p: Partia
   const srcRef = useRef<HTMLButtonElement>(null);
   const eff = gridPrice(l);
   const typed = l.unitPrice > 0 && l.unitPrice !== (l.source === "suggested" ? l.sug?.suggested : l.listPrice);
-  const label = typed ? "Nhập tay" : l.source === "price_list" ? "Bảng giá sỉ" : l.source === "suggested" ? "Gợi ý từ giá nhập" : "Chưa có giá";
+  const label = typed ? "Nhập tay" : l.source === "price_list" ? "Bảng giá sỉ" : l.source === "suggested" ? sugLabel(l.sug) : "Chưa có giá";
   return (
     <div className="og-price">
       {canPrice && (manual || l.source === "none") ? (

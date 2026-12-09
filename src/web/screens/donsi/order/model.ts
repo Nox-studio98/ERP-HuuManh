@@ -67,7 +67,8 @@ export const hopLeTab = (t: Tab): string => {
 /** Một dòng như gửi lên máy chủ (POST /b2b/orders, PUT, batch): giá chỉ gửi khi nhập tay / giá gợi ý từ giá nhập, còn lại máy chủ tự lấy bảng giá. */
 export const lineBody = (l: FLine) => ({
   productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
-  ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}),
+  // hàng chưa có giá (không bảng giá, không gợi ý): gửi 0 = "chờ giá" — máy chủ lưu phiếu 0 đồng và nhắc ở Tổng quan
+  ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : l.source === "none" ? { unitPrice: 0 } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}),
 });
 /** Thân yêu cầu tạo / sửa MỘT đơn sỉ từ tab (không kèm clientUuid / draft — nơi gọi thêm). */
 export const orderBody = (x: Tab) => ({

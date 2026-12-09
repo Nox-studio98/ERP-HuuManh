@@ -25,6 +25,8 @@ export async function seedBase() {
     db.prepare(`INSERT INTO customer_groups(id, code, name) VALUES (1,'le','Khách lẻ'),(2,'si_1','Sỉ cấp 1')`),
     // Các test cũ giả định đơn sỉ không có thuế: đặt thuế suất mặc định = 0%. Test thuế theo dòng tự đặt thuế suất từng dòng / từng mặt hàng.
     db.prepare(`UPDATE settings SET value = '0' WHERE key = 'product.default_vat_bp'`),
+    // Các test cũ dựng giá đơn sỉ theo "Giá chung": tắt ưu tiên giá gợi ý (test/goi-y-gia-nhom.test.ts tự bật).
+    db.prepare(`UPDATE settings SET value = '0' WHERE key = 'b2b.suggest_before_general'`),
     db.prepare(`INSERT INTO price_lists(id, name, channel, kind, priority) VALUES (1,'Giá chung','all','base',0)`),
     db.prepare(`INSERT INTO product_groups(id, name) VALUES (1,'Trái cây nhập'),(2,'Trái cây nội')`),
     db.prepare(

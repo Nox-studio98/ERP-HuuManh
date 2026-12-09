@@ -12,7 +12,7 @@ import { openPdf } from "../../download";
 import { todayVN, uuid } from "../../format";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced } from "../../components/ui";
-import { gridAmount, linesFor, type GridLine } from "../b2b/OrderLines";
+import { gridAmount, linesFor, sugLabel, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import { batchItem, hopLeTab, linesToSave, newTab, orderBody, tong, totalKg, type FLine, type Tab } from "../donsi/order/model";
 import type { Cart, Line } from "../Pos";
@@ -170,6 +170,10 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
   const rowNet = useMemo(() => new Map(lines.map((l) => [l.key, gridAmount(l) - Math.round((gridAmount(l) * l.disc) / 10000)])), [lines]);
   /** Giá theo bảng giá sỉ của khách (đơn vị chính) theo mã hàng — thay cho `/prices/quote` kênh quầy khi ở Đơn sỉ. */
   const listByProduct = useMemo(() => { const o: Record<number, number> = {}; tplMap.forEach((t, id) => { o[id] = listPriceOf(t); }); return o; }, [tpl, tplKey]); // eslint-disable-line
+  /** Nhãn nguồn của giá trên (dòng gợi ý giá dưới ô đơn giá): "Bảng giá sỉ" / "Giá lần trước (dd/mm)" / "Gợi ý từ giá nhập …". */
+  /** "Giá chung" của hàng đang dùng giá gợi ý — dòng gợi ý dưới ô giá cho chọn lại. */
+  const generalByProduct = useMemo(() => { const o: Record<number, number> = {}; tplMap.forEach((t, id) => { if (t.sug?.generalPrice) o[id] = t.sug.generalPrice; }); return o; }, [tpl, tplKey]); // eslint-disable-line
+  const listLabelByProduct = useMemo(() => { const o: Record<number, string> = {}; tplMap.forEach((t, id) => { o[id] = t.source === "suggested" ? sugLabel(t.sug) : "Bảng giá sỉ"; }); return o; }, [tpl, tplKey]); // eslint-disable-line
 
   // nhiều chi nhánh trong một tab: số dòng + tiền từng chi nhánh (đang xem lấy từ `so`), tổng cả tab
   const multi = !!si.byBranch && Object.keys(si.byBranch).length > 0;
@@ -303,7 +307,7 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
     // dữ liệu khách
     cust, branches, branchesLoading: cd.loading, windows: wins.data ?? [], priceListName: pls.data ?? null,
     // dòng + tiền
-    tab, lines, ready, totals: so, totalOf: (id: string) => totalsRef.current.get(id), kg, rowNet, listByProduct,
+    tab, lines, ready, totals: so, totalOf: (id: string) => totalsRef.current.get(id), kg, rowNet, listByProduct, listLabelByProduct, generalByProduct,
     // nhiều chi nhánh trong tab: số dòng + tiền từng chi nhánh, tổng cả tab, tab (kiểu Đơn sỉ cũ) của một chi nhánh, các giỏ cần lưu
     perBranch, grand, branchTab, cartsToSave,
     // hạn mức, trùng đơn

@@ -4,7 +4,7 @@
  */
 import { AppError } from "../lib/errors";
 import { lineAmount } from "../lib/money";
-import { resolvePrice } from "./pricing";
+import { b2bUnitPrice } from "./pricing";
 import { chatUnitOf, parseChat, UNIT_TEXT, WEIGHT_TO_KG, type ChatLine, type ChatUnit } from "./chat-parse";
 import { matchNames, type MatchCandidate, type MatchStatus, type MatchVia } from "./name-match";
 
@@ -103,9 +103,9 @@ export async function fillProduct(
   out.qtyMilli = Math.round(conv.qty * factor);
   if (customer) {
     try {
-      const r = await resolvePrice(db, p.id, { channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id });
-      out.unitPrice = r.unitPrice;
-      out.lineTotal = lineAmount(r.unitPrice, out.qtyMilli);
+      const up = await b2bUnitPrice(db, p.id, customer);
+      out.unitPrice = up;
+      out.lineTotal = lineAmount(up, out.qtyMilli);
     } catch (e) {
       if (e instanceof AppError && e.code === "no_price") { out.issue = "no_price"; out.issueText = "Chưa có giá sỉ cho mặt hàng này"; }
       else throw e;

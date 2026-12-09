@@ -8,7 +8,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
 import { unitLabel, NUM_LOCALE } from "../../../format";
-import { gridPrice, type GridLine } from "../../b2b/OrderLines";
+import { gridPrice, sugLabel, type GridLine } from "../../b2b/OrderLines";
 import { MoneyBox } from "../../../components/money-box";
 
 const n3 = (n: number) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 0 }).format(Math.round(n));
@@ -17,8 +17,9 @@ const n3 = (n: number) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDig
 export function priceSourceOf(l: GridLine): { label: string; typed: boolean } {
   const ref = l.source === "suggested" ? l.sug?.suggested : l.listPrice;
   const typed = l.unitPrice > 0 && l.unitPrice !== ref;
-  return { typed, label: typed ? "Nhập tay" : l.source === "price_list" ? "Bảng giá sỉ" : l.source === "suggested" ? "Gợi ý từ giá nhập" : "Chưa có giá" };
+  return { typed, label: typed ? "Nhập tay" : l.source === "price_list" ? "Bảng giá sỉ" : l.source === "suggested" ? sugLabel(l.sug) : "Chưa có giá" };
 }
+
 
 type Props = {
   line: GridLine;
@@ -57,8 +58,9 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
 
   const opts: { key: string; label: string; price: number; value: number }[] = [];
   if (l.source === "price_list" && l.listPrice != null) opts.push({ key: "list", label: "Bảng giá sỉ", price: l.listPrice, value: 0 });
-  if (l.sug?.suggested) opts.push({ key: "sug", label: "Gợi ý từ giá nhập", price: l.sug.suggested, value: l.sug.suggested });
-  if (lastPrice != null && lastPrice > 0) opts.push({ key: "last", label: "Lần trước", price: lastPrice, value: lastPrice });
+  if (l.sug?.suggested) opts.push({ key: "sug", label: sugLabel(l.sug), price: l.sug.suggested, value: l.sug.suggested });
+  if (l.sug?.generalPrice) opts.push({ key: "general", label: "Giá chung", price: l.sug.generalPrice, value: l.sug.generalPrice });
+  if (lastPrice != null && lastPrice > 0 && !(l.sug?.basis === "last" && l.sug.suggested === lastPrice)) opts.push({ key: "last", label: "Lần trước", price: lastPrice, value: lastPrice });
   const use = (v: number) => { onPrice(v); setOpen(false); };
   const apply = () => { const v = draftRef.current; if (v != null && v > 0) use(Math.round(v)); };
   const s = l.sug;
@@ -82,7 +84,7 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
         </VStack>
       ) : null}
       {canCost && s?.lastCost != null ? (
-        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString()}%, làm tròn lên nghìn</Text>
+        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString()}%{s.marginFrom === "group" && s.groupName ? ` (nhóm ${s.groupName})` : " (mức chung)"}, làm tròn lên nghìn</Text>
       ) : null}
       <Divider />
       <HStack gap={2} vAlign="end" wrap="wrap">

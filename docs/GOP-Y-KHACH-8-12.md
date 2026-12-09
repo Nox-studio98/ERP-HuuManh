@@ -19,6 +19,9 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Hai thay đổi mặc định ảnh hưởng vận hành: **bán âm bật**, **ghi nợ POS bật**. Muốn tắt: Cài đặt → Bán hàng & giá.
 - Kiểm kê **không** đếm lô âm: hàng có thật mà chưa nhập sổ thì lập phiếu nhập để bù.
 - Đơn sỉ lúc **xác nhận** vẫn đi luồng thiếu hàng (`po.allow_short_confirm`); chỉ lúc **giao** mới xuất âm.
+- **Bổ sung 9/12 tối (PR #110):** migration **0095** (cột `customer_groups.suggest_margin_bp`, tham số `b2b.suggest_before_general` = 1).
+- Từ đó **đơn sỉ ưu tiên giá gợi ý hơn Giá chung**: giá lần trước của khách, hoặc giá nhập × % lãi. Muốn về cách cũ: Cài đặt → Bán hàng & giá → tắt "Đơn sỉ: ưu tiên giá gợi ý hơn Giá chung". Nhóm khách chưa đặt % lãi thì dùng mức chung 15%.
+- **Điền giá cho đơn sỉ đã giao** lập hoá đơn điều chỉnh **tăng** (job `einvoice.adjust`). Chưa thử với MISA thật: thử một hoá đơn trên tài khoản MISA thử nghiệm trước khi dùng thật.
 
 ## Còn lại / chưa chắc
 - Website bán hàng (`src/shop`), `QuickProduct`, `ChatMode` vẫn dùng danh sách đơn vị cứng riêng (các mã đều có trong danh mục).
@@ -26,6 +29,7 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Đơn mẫu (mục 3–4) nay mở trong giỏ Bán hàng: "Theo mẫu" đổ hàng vào các chi nhánh của CÙNG một tab (xem bên dưới).
 - Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
+- E2E chưa chạy cho đợt 9/12 tối: điền giá đơn sỉ (chưa giao / đã giao), cột thuế ở giỏ "Thu tiền ngay", nhập hàng theo thành tiền. Đã có test máy chủ và ảnh chụp tự rà.
 
 ## Bổ sung 9/12/2026: định dạng số giống KiotViet
 
@@ -67,3 +71,31 @@ Chủ chốt: bỏ màn/menu "Đơn sỉ" riêng, chỉ còn **một giỏ** ở
 - Chiết khấu cả đơn nhập bằng ₫ được quy ra % (bp) khi gửi máy chủ → có thể lệch vài đồng do làm tròn.
 - Nút chính giỏ điện thoại chưa ghi số chi nhánh (máy tính có "Lưu tất cả (n chi nhánh)").
 - `docs/UI-KIT.md` mục "Giỏ Bán hàng — Đơn sỉ" mô tả các thành phần mới.
+
+## Bổ sung 9/12/2026 (tối): gợi ý giá theo khách / nhóm khách, phiếu 0 đồng, nhập hàng theo thành tiền
+
+Góp ý của anh Mạnh qua Messenger 9/12/2026. Chủ chốt: **% lãi gợi ý đặt được theo nhóm khách, chủ tự điền sau** (để trống = mức chung).
+
+| Góp ý | Đã làm | File chính |
+|---|---|---|
+| Gợi ý giá trong màn Bán hàng: "lấy giá mua gần nhất của khách và mặt hàng đó; thứ 2 là giá nhập gần nhất × lợi nhuận" | Hàng **chưa có bảng giá sỉ**: giá gợi ý = giá bán lần gần nhất cho **đúng khách đó** (đơn đã chốt, giá > 0); khách chưa mua lần nào → giá nhập gần nhất × (1 + % lãi), làm tròn lên nghìn. Giá gợi ý **tự điền** vào dòng khi thêm hàng (giỏ Bán hàng chế độ Đơn sỉ, màn đơn sỉ cũ, nhập theo mẫu / hàng loạt), nhân viên dùng được không cần quyền sửa giá. Nhãn dưới ô giá: "Giá lần trước (dd/mm)" hoặc "Gợi ý từ giá nhập · lãi 8% nhóm …". Có bảng giá thì bảng giá vẫn thắng | `src/worker/services/pricing.ts` (`suggestFromCostMany`, `suggestMargin`), `src/worker/routes/prices.ts` (`sugView`), `src/web/screens/b2b/OrderLines.tsx` (`sugLabel`) |
+| % lãi theo nhóm khách | Cột `customer_groups.suggest_margin_bp` (NULL = mức chung `b2b.suggest_margin_bp`, mặc định 15%). Ô "% lãi gợi ý giá" trong hộp thoại Nhóm khách hàng; chỉ người có `prices.view_cost` thấy / đặt (biết % lãi + giá gợi ý là suy ra giá nhập — A11-02). Khách được tự xếp nhóm thì mức lãi đổi theo; giá đã chốt trên đơn cũ không đổi | `migrations/0095_group_suggest_margin.sql`, `src/worker/routes/customer-groups.ts`, `src/web/screens/khach-hang/Groups.tsx` |
+| Cho thành tiền bằng 0 + "để mục nhắc phiếu 0 đồng" | Đơn sỉ: hàng chưa có giá và không gợi ý được → gửi `unitPrice: 0` = **chờ giá**, máy chủ lưu (không tính là sửa giá, không chặn biên lãi). Hàng có bảng giá mà gửi 0 → lấy bảng giá. Mục nhắc **"Đơn sỉ chưa có giá"** ở Tổng quan → `/b2b-orders?noPrice=1` (danh sách lọc đơn còn dòng giá 0, nhãn "Chưa có giá"). API: `GET /b2b/orders?noPrice=1`, mỗi đơn có `noPriceLines`; `GET /dashboard` → `todo.b2bNoPrice { orders, editable }` | `src/worker/services/b2b-orders.ts`, `src/worker/routes/b2b.ts`, `src/worker/routes/dashboard.ts`, `src/web/screens/Dashboard.tsx`, `src/web/screens/donsi/OrderList.tsx` |
+| Nhập hàng tính ngược: có số lượng + thành tiền → tự ra đơn giá | Phiếu nhập: cột **Thành tiền** gõ được. Gõ thành tiền → đơn giá = (thành tiền + giảm giá dòng) / số lượng; đổi số lượng / giảm giá thì đơn giá tính lại, **thành tiền giữ đúng số đã gõ** (đơn giá gửi lên có thể lẻ, máy chủ tính `amount = round(SL × đơn giá)`). Gõ đơn giá thì về cách cũ. Mở lại phiếu: đơn giá lấy lại từ thành tiền đã lưu | `src/web/screens/giao-dich/NhapHang.tsx` (`patchLine`, `exactCost`) |
+| Đơn sỉ: giá gợi ý trước "Giá chung" (chủ chốt 9/12 tối) | Thứ tự giá sỉ: **bảng giá riêng của khách / nhóm khách (kênh sỉ)** → **giá gợi ý** (lần trước của khách → giá nhập × % lãi) → **Giá chung** (bảng giá cơ bản dùng cho mọi kênh). Ô giá hiện thêm lựa chọn "Giá chung" để chọn lại khi cần (`generalPrice` trong `/prices/quote`, `/prices/quote-batch`). Công tắc `b2b.suggest_before_general` (Cài đặt → Bán hàng & giá; migration bật = 1, tắt = cách cũ: Giá chung trước). Áp cho lập / sửa đơn, nhập theo mẫu, nhập hàng loạt, báo giá, bảng đặt hàng | `src/worker/services/pricing.ts` (`b2bPricesFor`, `b2bUnitPrice`, `isGeneralPrice`), `src/web/screens/donsi/order/PriceCell.tsx`, `src/web/screens/ban-le/price-edit.tsx` |
+| Phiếu 0 đồng: sếp điền giá trên máy, kể cả đơn đã giao | Chi tiết đơn sỉ có cảnh báo "Còn N dòng chưa có giá" + nút **Điền giá** (quyền `sales.price_edit`; giá điền sẵn theo gợi ý nếu có). `POST /b2b/orders/:id/set-prices { lines: [{ orderLineId, unitPrice }] }`, chỉ cho dòng đang 0 đồng, đơn chưa huỷ, mọi trạng thái. Đơn **chưa giao**: sửa dòng + tổng đơn. Đơn **đã giao**: hoá đơn gốc giữ nguyên, lập **hoá đơn điều chỉnh tăng** (kind `adjustment`, số lượng dương, nối `original_invoice_id`) cho phần giao − trả → công nợ tăng đúng; dòng đơn ghi `line_total` = giá × (giao − trả) để báo cáo doanh thu đúng. Cần kỳ hiện tại và kỳ hoàn tất đơn còn mở. Dưới giá vốn + biên lãi tối thiểu cần `b2b.approve`. Một batch: `assertStmt` (dòng vẫn 0 đồng, trạng thái đơn không đổi) + audit `b2b_order.set_prices` | `src/worker/routes/b2b.ts`, `src/web/screens/donsi/OrderDetail.tsx` (`SetPriceDialog`) |
+| Cột thuế suất ở Bán hàng | Chế độ **Đơn sỉ**: có từ bản gom đơn sỉ 9/12 (thuế cộng thêm trên giá). Chế độ **Thu tiền ngay** (chủ chốt 9/12 tối): thêm cột Thuế GTGT, **giá bán lẻ đã gồm thuế — tổng khách trả không đổi**. Mặc định theo mặt hàng, mặt hàng chưa đặt thì theo mức chung (`product.default_vat_bp`); thu ngân đổi được từng dòng. Máy chủ lưu `order_lines.vat_rate_bp` + `vat_amount` = tiền thuế nằm trong giá (tổng × bp / (10000 + bp)) — `POST /pos/orders` nhận `lines[].vatRateBp` (tuỳ chọn). Chưa dùng cho hoá đơn điện tử bán lẻ / phiếu in | `src/worker/routes/pos.ts`, `src/worker/services/b2b-orders.ts` (`vatIncludedOf`), `src/web/screens/ban-le/PosDesk.tsx`, `src/web/styles/pos-desk.css` (`.vat-on`) |
+
+### Giới hạn / chưa làm
+- Trả hàng tính dòng "đã trả" theo dòng hoá đơn điều chỉnh có **số lượng âm** (`il.qty_milli < 0`); hoá đơn điều chỉnh tăng giá (số lượng dương) không bị tính là trả.
+- Điền giá cho đơn chưa giao không kiểm lại hạn mức công nợ (đơn đã giữ hàng); đơn đã giao thì công nợ tăng theo hoá đơn điều chỉnh. Hoá đơn điện tử điều chỉnh tăng đi qua job `einvoice.adjust` như trả hàng — **cần thử với MISA thật trước khi phát hành**.
+- Cột thuế ở "Thu tiền ngay" chỉ có ở màn máy tính (PosDesk); giỏ điện thoại (`MobileCart`) chưa có. Đơn giao từ quầy (`/pos/delivery-orders`) chưa nhận thuế theo dòng.
+- Giỏ "Thu tiền ngay" (POS lẻ) không gợi ý giá tự động; dòng gợi ý dưới ô giá vẫn như cũ (Lần trước · Gợi ý từ giá nhập theo % của nhóm khách).
+- Chưa có nút "Áp giá gợi ý cho cả phiếu": giá gợi ý đã tự điền khi thêm hàng nên chưa cần.
+- Mẫu in phiếu chưa thiết kế lại (bên mình hứa với khách).
+- Màn nhận hàng theo đơn đặt (`NhanHangPo`) và "Nhập dòng" từ file chưa có ô thành tiền.
+
+### Kiểm thử
+- `test/goi-y-gia-nhom.test.ts` (8 ca): % lãi nhóm / mức chung, giá lần trước đứng trước giá nhập, quyền xem / đặt % lãi, đơn 0 đồng + lọc + Tổng quan + hết nhắc sau khi sửa; giá gợi ý trước Giá chung (bật / tắt công tắc, bảng giá nhóm vẫn thắng); điền giá đơn chưa giao; điền giá đơn đã giao có trả hàng → hoá đơn điều chỉnh tăng đúng phần giao − trả, số còn trả được không đổi.
+- `test/pos-thue-ban-le.test.ts` (2 ca): thuế chọn tay / theo mặt hàng / mức chung, tiền thuế tách trong giá, tổng không đổi; thuế suất sai → 422.
+- `test/helpers.ts` đặt `b2b.suggest_before_general = 0` để các bộ test cũ (dựa vào Giá chung + lô) giữ hành vi cũ.
