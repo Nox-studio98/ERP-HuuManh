@@ -54,7 +54,7 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
                   <Selector label="Chi nhánh giao" placeholder="Chọn chi nhánh giao" value={si.addressId || undefined} isRequired
                     status={needBranch ? { type: "error" } : undefined}
                     options={branches.map((b) => ({ value: String(b.id), label: `${b.code ? `${b.code} · ` : ""}${b.label}` }))}
-                    onChange={(v) => { const b = branches.find((x) => String(x.id) === v); patch({ addressId: v ?? "", branch: b?.label }); }} />
+                    onChange={(v) => { if (v) a.br.pick(v); }} />
                 </div>
               ) : branches.length === 1 ? (
                 <div className="pm-si-row" data-testid="pos-branch"><span>Chi nhánh giao</span><b>{branches[0].code ? `${branches[0].code} · ` : ""}{branches[0].label}</b></div>
@@ -109,8 +109,9 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
         <div className="pm-si-foot">
           {hint && <div className="pm-si-msg err" role="alert" data-testid="pos-si-problem">{hint}</div>}
           <div className="pm-actions">
+            {a.allCount >= 2 && <button type="button" className="pm-btn solid" data-testid="pos-si-save-all" data-si-primary disabled={order.busy} onClick={a.onSaveAll}>{order.busy ? "Đang lưu…" : `Lưu tất cả (${a.allCount} ${a.others.length ? "đơn" : "chi nhánh"})`}</button>}
             <button type="button" className="pm-btn ghost" data-testid="pos-si-draft" disabled={blocked} onClick={() => a.onSave(true)}>Lưu nháp</button>
-            <button type="button" className="pm-btn solid" data-testid="pos-si-save" disabled={blocked} onClick={() => a.onSave(false)}>{order.busy ? "Đang lưu…" : "Lưu & giữ hàng"}</button>
+            <button type="button" className={"pm-btn " + (a.allCount >= 2 ? "ghost" : "solid")} data-testid="pos-si-save" disabled={blocked} onClick={() => a.onSave(false)}>{order.busy ? "Đang lưu…" : a.allCount >= 2 ? "Lưu chi nhánh này" : "Lưu & giữ hàng"}</button>
           </div>
         </div>
       </div>

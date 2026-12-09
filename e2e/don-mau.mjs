@@ -1,6 +1,7 @@
-// E2E: đơn mẫu theo khách sỉ + "Đặt theo mẫu" nhiều chi nhánh (góp ý khách nhiều chi nhánh).
-// Khách 3 chi nhánh → tạo mẫu ở hồ sơ khách (tab "Đơn mẫu") → màn tạo đơn sỉ: Đặt theo mẫu, tìm "CN01" + chọn tất cả →
-// lưới hàng × chi nhánh, gõ bằng bàn phím, để trống vài ô → Lưu tất cả → kiểm 3 đơn đúng dòng (dòng trống đã bỏ).
+// E2E: đơn mẫu theo khách sỉ + "Theo mẫu" nhiều chi nhánh TRONG MỘT TAB của màn Bán hàng (góp ý khách nhiều chi nhánh).
+// Khách 3 chi nhánh → tạo mẫu ở hồ sơ khách (tab "Đơn mẫu") → /pos Đơn sỉ: Theo mẫu, tìm "CN01" + chọn tất cả → 1 tab 3 chi nhánh,
+// đổi chi nhánh thấy đúng đơn, quay lại thấy đơn cũ, tải lại không mất, Dạng lưới sửa ô → Lưu tất cả (batch) → kiểm 3 đơn đúng dòng + in phiếu giao.
+// Các bước cuối (Lưu thành mẫu từ đơn đang soạn, 390px) vẫn chạy trên màn Đơn sỉ cũ /b2b-orders/moi.
 // Dựng DB:  npm run build && bash scripts/e2e-db.sh .wrangler/e-donmau 9871
 // Chạy:     BASE=http://localhost:9871 SHOT_DIR=/đường/dẫn/ảnh node e2e/don-mau.mjs   (SHOTS=0 để bỏ chụp ảnh)
 import { createRequire } from "node:module";
@@ -108,9 +109,18 @@ try {
   assert(tpls.items.length === 1 && tpls.items[0].lineCount === 3, "mẫu đã lưu với 3 hàng");
   await shot(d.page, "02-1440-quan-ly-mau.png");
 
-  step("Màn tạo đơn sỉ → Đặt theo mẫu: tìm \"CN01\" + Enter, rồi Chọn tất cả");
-  await go(d.page, `/b2b-orders/moi?customerId=${cu.id}`);
-  await d.page.getByRole("button", { name: /Theo mẫu|Đặt theo mẫu/ }).click();
+  step("Bán hàng (Đơn sỉ) → Theo mẫu: tìm \"CN01\" + Enter, rồi Chọn tất cả");
+  const stripBtn = (code) => d.page.getByTestId("pos-branch-strip").getByRole("tab", { name: new RegExp(code) });
+  await go(d.page, "/pos");
+  await d.page.getByRole("heading", { name: "Mở ca bán hàng" }).or(d.page.getByLabel("Tìm sản phẩm")).first().waitFor();
+  if (await d.page.getByRole("heading", { name: "Mở ca bán hàng" }).isVisible()) {
+    await d.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
+    await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
+    await d.page.getByLabel("Tìm sản phẩm").waitFor();
+  }
+  await go(d.page, `/pos?mode=si&customerId=${cu.id}`);
+  await d.page.getByTestId("pos-si-panel").waitFor();
+  await d.page.getByTestId("pos-si-mau").click();
   const dm = dlg(d.page);
   await dm.getByText("Đơn hằng ngày", { exact: true }).waitFor();
   await dm.getByRole("textbox", { name: "Tìm chi nhánh" }).fill("cn01");
@@ -123,31 +133,56 @@ try {
   await dm.getByText("3 chi nhánh đã chọn").waitFor();
   await shot(d.page, "03-1440-chon-mau-chi-nhanh.png");
   await dm.getByRole("button", { name: "Mở 3 chi nhánh" }).click();
+  await dm.waitFor({ state: "detached" });
 
-  step("Lưới hàng × chi nhánh: gõ bằng bàn phím, để trống vài ô");
+  step("MỘT tab, 3 chi nhánh: dải chi nhánh + lưới hàng × chi nhánh tự mở");
+  await d.page.getByTestId("pos-branch-strip").waitFor();
+  assert((await d.page.getByTestId("pos-tabs").getByRole("tab").count()) === 1, "vẫn chỉ MỘT tab hoá đơn (không mở 3 tab)");
+  assert((await d.page.getByTestId("pos-branch-strip").getByRole("tab").count()) === 3, "dải có 3 chi nhánh");
+  assert((await stripBtn("CN01").getAttribute("aria-selected")) === "true", "chi nhánh đầu (CN01) đang xem");
   await cell(d.page, A.name, Q1).waitFor();
-  assert(await cell(d.page, C.name, Q3).inputValue() === "2", "SL mặc định của mẫu điền sẵn (Hành lá 2)");
-  assert(await cell(d.page, A.name, Q1).inputValue() === "", "hàng không có SL mặc định để trống");
-  await cell(d.page, A.name, Q1).click();
-  await d.page.keyboard.type("2");
-  await d.page.keyboard.press("Tab");
-  await d.page.keyboard.type("3,5");
-  await d.page.keyboard.press("Enter"); // xuống Cà chua / Quận 3 — để trống
-  assert(await cell(d.page, B.name, Q3).evaluate((el) => el === document.activeElement), "Enter đưa con trỏ xuống dòng dưới cùng cột");
+  assert((await cell(d.page, C.name, Q3).inputValue()) === "2", "SL mặc định của mẫu điền sẵn (Hành lá 2)");
+  assert((await cell(d.page, A.name, Q1).inputValue()) === "", "hàng không có SL mặc định để trống");
+  await shot(d.page, "04-1440-theo-mau-luoi.png");
+  // gõ Cải ngọt ở CN01 = 2, rồi về bảng hàng
+  await cell(d.page, A.name, Q1).fill("2");
+  await d.page.getByTestId("pos-branch-grid").click(); // Về bảng hàng
+  await d.page.getByLabel(`Số lượng ${A.name}`).waitFor();
+
+  step("Đổi chi nhánh thấy đúng đơn; quay lại chi nhánh 1 thấy đơn cũ");
+  assert((await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "2", "CN01: Cải ngọt = 2");
+  await stripBtn("CN02").click();
+  assert((await stripBtn("CN02").getAttribute("aria-selected")) === "true", "đang xem CN02");
+  assert((await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "0", "CN02: Cải ngọt chưa có số lượng (đơn riêng của chi nhánh)");
+  assert((await d.page.getByLabel(`Số lượng ${C.name}`).inputValue()) === "2", "CN02: Hành lá = 2 (mặc định mẫu)");
+  const qa = d.page.getByLabel(`Số lượng ${A.name}`);
+  await qa.fill("3,5"); await qa.press("Tab");
+  await shot(d.page, "05-1440-doi-chi-nhanh.png");
+  await stripBtn("CN01").click();
+  assert((await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "2", "quay lại CN01 vẫn thấy đơn cũ (Cải ngọt 2)");
+  await d.page.reload(); await d.page.locator("#main").waitFor();
+  await d.page.getByTestId("pos-branch-strip").waitFor();
+  await stripBtn("CN02").click();
+  assert((await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "3.5" || (await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "3,5", "tải lại trang: đơn các chi nhánh không mất (CN02 Cải ngọt 3,5)");
+
+  step("Dạng lưới sửa trực tiếp: gõ bằng bàn phím, để trống vài ô");
+  await d.page.getByTestId("pos-branch-grid").click(); // Dạng lưới
+  await cell(d.page, A.name, Q1).waitFor();
+  assert((await cell(d.page, A.name, Q3).inputValue()) === "3.5" || (await cell(d.page, A.name, Q3).inputValue()) === "3,5", "lưới thấy Cải ngọt CN02 = 3,5");
   await cell(d.page, B.name, Q1).fill("1");
   await cell(d.page, B.name, TD).fill("4");
   await cell(d.page, C.name, TD).fill(""); // Thủ Đức không lấy hành
-  await d.page.getByText("3 dòng").first().waitFor();
-  await shot(d.page, "04-1440-luoi-hang-chi-nhanh.png");
-  await d.page.getByRole("tab", { name: new RegExp(Q3) }).click();
-  await d.page.getByText("Dòng của mẫu: để trống số lượng thì tự bỏ khi lưu.").waitFor();
-  await shot(d.page, "05-1440-tab-chi-nhanh.png");
-  await d.page.getByRole("radio", { name: "Lưới hàng × chi nhánh" }).click();
-  await cell(d.page, A.name, Q1).waitFor();
+  await cell(d.page, A.name, Q1).click();
+  await d.page.keyboard.press("Enter"); // xuống Cà chua cùng cột
+  assert(await cell(d.page, B.name, Q1).evaluate((el) => el === document.activeElement), "Enter đưa con trỏ xuống dòng dưới cùng cột");
+  await shot(d.page, "06-1440-luoi-hang-chi-nhanh.png");
+  assert(/Tất cả 3 chi nhánh/.test(await d.page.getByTestId("pos-si-panel").innerText()), "panel hiện tổng cả 3 chi nhánh");
 
-  step("Lưu tất cả (3 chi nhánh) → một lô; kiểm từng đơn");
-  await d.page.getByRole("button", { name: "Lưu tất cả (3 chi nhánh)" }).click();
-  await d.page.waitForURL(/\/b2b-orders\/bulk\?tab=batches/);
+  step("Lưu tất cả (3 chi nhánh) → một lô; kiểm từng đơn; in phiếu giao");
+  await d.page.getByTestId("pos-si-save-all").click();
+  const toastEl = d.page.locator(".toast", { hasText: "Đã lưu 3 đơn" });
+  await toastEl.waitFor();
+  await shot(d.page, "07-1440-sau-luu-tat-ca-toast.png");
   const list = (await apiGet(d.ctx, `/b2b/orders?customerId=${cu.id}&limit=10`)).items;
   assert(list.length === 3, "tạo đúng 3 đơn");
   const want = { [brs[0].id]: { [A.id]: 2, [B.id]: 1, [C.id]: 2 }, [brs[1].id]: { [A.id]: 3.5, [C.id]: 2 }, [brs[2].id]: { [B.id]: 4 } };
@@ -158,6 +193,13 @@ try {
     assert(JSON.stringify(Object.keys(got).sort()) === JSON.stringify(Object.keys(exp).sort()) && Object.entries(exp).every(([k, v]) => Math.abs(got[k] - v) < 1e-9),
       `${full.code} (${full.addressLabel}): ${JSON.stringify(got)}`);
   }
+  const pdf = d.page.waitForResponse((r) => r.url().includes("/b2b/print/delivery-notes"));
+  await toastEl.getByRole("button", { name: "In phiếu giao cho 3 chi nhánh" }).click();
+  const pr = await pdf;
+  assert(pr.status() === 200 && (pr.headers()["content-type"] ?? "").includes("pdf"), "In phiếu giao cho 3 chi nhánh trả PDF");
+  assert((await d.page.getByTestId("pos-branch-strip").count()) === 0, "lưu xong: giỏ đã đóng, không còn dải chi nhánh");
+  const left = await d.page.evaluate(() => localStorage.getItem("hm_pos_tabs"));
+  assert(!/byBranch/.test(left ?? ""), "localStorage không còn đơn chi nhánh nào chờ lưu");
 
   step("Lưu thành mẫu từ đơn đang soạn (chế độ tìm từng món)");
   await go(d.page, `/b2b-orders/moi?customerId=${cu.id}`);
@@ -205,6 +247,7 @@ try {
   await shot(m.page, "12-390-quan-ly-mau.png", true);
 } catch (e) {
   fail("Lỗi: " + e.message);
+  if (SHOTS) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(DIR, "loi.png") }).catch(() => {});
 } finally {
   await browser.close();
 }

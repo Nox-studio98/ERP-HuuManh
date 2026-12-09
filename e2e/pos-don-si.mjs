@@ -223,7 +223,7 @@ try {
   await addProduct(o.page, PA);
   await attachCustomer(o.page, SI);
   await o.page.getByTestId("pos-si-panel").waitFor();
-  await o.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).click();
+  await o.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).last().click(); // toast của lần chọn khách trước có thể còn (15 giây)
   await o.page.getByTestId("pos-pay").waitFor();
   assert((await sw(o.page, "Thu tiền ngay").getAttribute("aria-checked")) === "true", "đã về \"Thu tiền ngay\"");
   await o.page.waitForTimeout(1500);

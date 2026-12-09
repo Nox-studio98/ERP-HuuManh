@@ -1,0 +1,56 @@
+/* Dải chi nhánh + lưới hàng × chi nhánh + công cụ sỉ của màn Bán hàng (đơn sỉ nhiều chi nhánh trong một tab).
+   Chỉ dùng token theme Astryx (--color-*, --spacing-*, --radius-*); cùng quy ước với pos-desk.css. */
+
+/* ---------- dải chi nhánh ---------- */
+.pk-brs { flex: none; display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-2) 0 var(--spacing-1); }
+.pk-brs-row { display: flex; align-items: stretch; gap: var(--spacing-2); min-width: 0; }
+.pk-brs-list { flex: 1; min-width: 0; display: flex; gap: var(--spacing-1-5, 0.375rem); overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.pk-br { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "c n" "s s"; column-gap: var(--spacing-1-5, 0.375rem); align-items: baseline; text-align: left; max-width: 13.5rem; min-width: 7.5rem; padding: var(--spacing-1-5, 0.375rem) var(--spacing-2-5, 0.625rem); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-element); background: var(--color-background-surface); }
+.pk-br .c { grid-area: c; font-weight: 700; font-size: .82rem; color: var(--color-text-accent); }
+.pk-br .n { grid-area: n; font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-br .s { grid-area: s; font-size: .74rem; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-br.empty { background: var(--color-background-muted); } .pk-br.empty .c, .pk-br.empty .n { color: var(--color-text-secondary); font-weight: 500; }
+.pk-br.has .s { color: var(--color-text-primary); font-weight: 600; }
+.pk-br:hover { border-color: var(--color-accent); }
+.pk-br.on { border: 2px solid var(--color-accent); background: var(--pos-soft); padding: calc(var(--spacing-1-5, 0.375rem) - 1px) calc(var(--spacing-2-5, 0.625rem) - 1px); }
+.pk-br:focus-visible, .pk-brs-act:focus-visible, .pk-brs-q:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.pk-brs-tools { flex: none; display: flex; align-items: center; gap: var(--spacing-1-5, 0.375rem); }
+.pk-brs-q { width: 5.75rem; height: 2.25rem; padding: 0 var(--spacing-2); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); }
+.pk-brs-q.wide { flex: 1; width: auto; min-width: 0; }
+.pk-brs-act { height: 2.25rem; padding: 0 var(--spacing-3); border: 1px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-accent); font-weight: 600; font-size: .82rem; white-space: nowrap; }
+.pk-brs-act:hover:not(:disabled) { background: var(--pos-soft); }
+.pk-brs-act.on { background: var(--color-accent); color: var(--color-on-accent); }
+.pk-brs-act:disabled { opacity: .45; cursor: not-allowed; }
+.pk-brs-sum { font-size: .78rem; color: var(--color-text-secondary); } .pk-brs-sum b { color: var(--color-text-accent); }
+.pk-brs-none { align-self: center; font-size: .82rem; color: var(--color-text-secondary); padding: 0 var(--spacing-2); }
+.pk-brs-copy { display: flex; flex-direction: column; gap: var(--spacing-3); min-width: 0; }
+.pk-brs-copy-top { display: flex; gap: var(--spacing-2); align-items: center; }
+.pk-brs.compact .pk-brs-row { flex-direction: column; }
+.pk-brs.compact .pk-brs-tools { width: 100%; } .pk-brs.compact .pk-brs-q { flex: 1; width: auto; }
+.pk-brs.compact .pk-br { min-width: 6.5rem; max-width: 10rem; }
+@container pk (max-width: 1100px) {
+  .pk-brs-tools { flex-wrap: wrap; justify-content: flex-end; }
+  .pk-brs-q { width: 4.75rem; }
+  .pk-brs-act { padding: 0 var(--spacing-2); }
+}
+
+/* ---------- công cụ sỉ ngay trên thanh hàng ---------- */
+.pk-sitools { flex: none; display: flex; align-items: center; gap: var(--spacing-2); flex-wrap: wrap; padding: var(--spacing-1-5, 0.375rem) 0 0; }
+.pk-sitools .lb { font-size: .78rem; font-weight: 600; color: var(--color-text-secondary); margin-right: var(--spacing-1); }
+.pk-sitool { height: 2.125rem; padding: 0 var(--spacing-3); border: 1px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-accent); font-weight: 600; font-size: .82rem; white-space: nowrap; }
+.pk-sitool:hover:not(:disabled) { background: var(--pos-soft); }
+.pk-sitool:disabled { opacity: .45; cursor: not-allowed; }
+.pk-sitool-edit { font-size: .82rem; color: var(--color-text-secondary); } .pk-sitool-edit b { color: var(--color-text-accent); }
+
+/* ---------- lưới hàng × chi nhánh trong khung giỏ ---------- */
+.pk-mx { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  --ds-ok: var(--color-accent); --ds-ok-ink: var(--color-text-accent);
+  --ds-ok-soft: color-mix(in srgb, var(--color-accent-muted) 40%, var(--color-background-surface));
+  --ds-bad: var(--color-text-error); --ds-bad-soft: color-mix(in srgb, var(--color-error-muted) 45%, var(--color-background-surface));
+  --ds-line: var(--color-border); --ds-bg: var(--color-background-muted); --ds-card: var(--color-background-surface); --ds-ink: var(--color-text-primary); --ds-sub: var(--color-text-secondary); }
+.pk-mx .ds-mx { flex: 1; min-height: 0; }
+.pk-mx .ds-mx-wrap { flex: 1; max-height: none; min-height: 0; }
+.pk-mx-foot { flex: none; padding: var(--spacing-2) var(--spacing-3); border-top: 1px solid var(--color-border); font-size: .8rem; color: var(--color-text-secondary); }
+
+/* nút chính "Lưu tất cả" của panel đơn sỉ */
+.pk-si .pk-btn.solid.all { flex: none; width: 100%; height: 3rem; }
