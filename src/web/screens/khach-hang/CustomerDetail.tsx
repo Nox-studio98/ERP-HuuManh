@@ -66,7 +66,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
-    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${c.id}`)} /> : undefined} />;
+    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?mode=si&customerId=${c.id}`)} /> : undefined} />;
   const brRows = branch ? [
     ...branch.branches.map((b: any) => ({ key: String(b.addressId), code: b.code, label: b.label, invoices: b.invoices, outstanding: b.outstanding, overdue: b.overdue, total: false })),
     ...(branch.unassigned && (branch.unassigned.outstanding || branch.unassigned.invoices) ? [{ key: "un", code: "Chưa gán chi nhánh", label: "Đơn cũ chưa có địa chỉ giao", invoices: branch.unassigned.invoices, outstanding: branch.unassigned.outstanding, overdue: branch.unassigned.overdue, total: false }] : []),
@@ -232,7 +232,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       {c.mergedInto ? <Banner status="info" title="Hồ sơ này đã được gộp vào khách khác" collapsible={false} endContent={<Button label="Mở hồ sơ đích" size="sm" onClick={() => navigate(`/khach-hang/${c.mergedInto}`)} />} /> : null}
       <HStack gap={2} wrap="wrap">
         {canDebt && can("debt.write") ? <Button label="Thu tiền" icon={<Icon icon={HandCoins} />} variant="primary" size="sm" isDisabled={anon || !owes} onClick={() => open("thu")} /> : null}
-        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
+        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/pos?mode=si&customerId=${id}`)} /> : null}
         {can("b2b.write") && !dense ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} isDisabled={!c.active} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
         <Button label="Gọi" icon={<Icon icon={Phone} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `tel:${c.phone}`} />
         <Button label="Zalo" icon={<Icon icon={MessageCircle} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `https://zalo.me/${String(c.phone).replace(/\D/g, "")}`} />

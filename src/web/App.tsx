@@ -157,6 +157,8 @@ export function SyncBadge() {
 type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; short?: string; perms?: string[] }[] };
 const SETS: TabSet[] = [
   { label: "Ca bán hàng", group: G.sales, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
+  // Hoá đơn | Đơn sỉ (gộp 9/12): mục menu hiện khi có quyền của MỘT trong hai tab; tạo đơn sỉ đi qua /pos?mode=si.
+  { label: "Hoá đơn", group: G.sales, icon: <ReceiptText size={20} />, tabs: [{ path: "/orders", label: "Hoá đơn", perms: ["orders.view"] }, { path: "/b2b-orders", label: "Đơn sỉ", perms: ["b2b.view"] }] },
   { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng", short: "Gợi ý" }, { path: "/purchase-orders", label: "Đơn đặt NCC", short: "Đơn đặt" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp", short: "Từ NCC" }] },
   { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Dịch vụ mua ngoài" }] },
