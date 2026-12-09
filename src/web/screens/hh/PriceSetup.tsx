@@ -36,6 +36,7 @@ import { groupOptions } from "./ProductForm";
 import { PriceListDialog, type PriceList } from "./PriceListDialog";
 import { CellFormula, FormulaDialog, GroupAddDialog, ImportDialog } from "./PriceTools";
 import { confirmDialog } from "../../components/confirm";
+import { MoneyBox } from "../../components/money-box";
 
 type Cell = { price: number; priceId: number } | null;
 type Row = { productId: number; sku: string; name: string; baseUnit: string; groupName?: string | null; basePrice: number | null; prices: Record<string, Cell>; avgCost?: number | null; lastCost?: number | null };
@@ -53,8 +54,15 @@ function isLow(r: Row, price: number | null | undefined, minBp: number) {
 }
 
 function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; value: number | null; label: string; onCommit: (v: number) => void; readOnly?: boolean; minBp: number }) {
-  const bad = isLow(r, value, minBp);
-  return <NumberInput label={label} isLabelHidden size="sm" width={104} min={0} value={value} onFocus={selectAllOnFocus} formatValue={(n: number) => nf(n, 0)} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined} onChange={(v: number) => { if (!readOnly && v !== value) onCommit(v); }} />;
+  // Gõ giữ ở ô nháp (chia nhóm ngay khi gõ), chốt khi rời ô — onCommit có hỏi lại và gọi API nên không chạy từng phím.
+  const [draft, setDraft] = useState(value ?? 0);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(value ?? 0); }, [value]);
+  const bad = isLow(r, focused.current ? draft : value, minBp);
+  return <MoneyBox label={label} isLabelHidden size="sm" width={104} min={0} value={draft} isReadOnly={readOnly} status={bad ? { type: "error" } : undefined}
+    onFocus={(e) => { focused.current = true; selectAllOnFocus(e); }}
+    onBlur={() => { focused.current = false; if (!readOnly && draft !== (value ?? 0)) onCommit(draft); }}
+    onChange={setDraft} />;
 }
 
 export default function PriceSetup() {
@@ -350,7 +358,7 @@ export default function PriceSetup() {
   );
 }
 
-/** Dòng "Bảng giá: 1.700.000" trên thẻ hàng (điện thoại); chạm để sửa. */
+/** Dòng "Bảng giá: 1,700,000" trên thẻ hàng (điện thoại); chạm để sửa. */
 function PriceLine({ label, value, low, locked, onClick }: { label: string; value: number | null; low: boolean; locked?: boolean; onClick?: () => void }) {
   return (
     <HStack gap={2} vAlign="center" hAlign="between">
@@ -382,7 +390,7 @@ function CellSheet({ sheet, common, minBp, onClose, onSave, onAdd, onRemove, onF
           {cur == null && list ? (
             <Button variant="primary" size="lg" label="Thêm vào bảng giá" icon={<Icon icon={Plus} />} onClick={() => onAdd(list, sheet.r)} />
           ) : (<>
-            <NumberInput label="Giá bán (₫)" width="100%" min={0} value={v} isReadOnly={!!list?.locked} status={isLow(sheet.r, v, minBp) ? { type: "error", message: "Thấp hơn giá vốn hoặc biên lãi tối thiểu" } : undefined} onChange={(x: number) => setV(x)} />
+            <MoneyBox label="Giá bán (₫)" width="100%" min={0} value={v} isReadOnly={!!list?.locked} status={isLow(sheet.r, v, minBp) ? { type: "error", message: "Thấp hơn giá vốn hoặc biên lãi tối thiểu" } : undefined} onChange={(x: number) => setV(x)} />
             {sheet.r.avgCost != null ? <Text type="supporting" size="sm">{`Giá vốn ${nf(sheet.r.avgCost, 0)}${sheet.r.lastCost != null ? ` · nhập cuối ${nf(sheet.r.lastCost, 0)}` : ""}`}</Text> : null}
             <Button variant="primary" size="lg" label="Lưu" isDisabled={v == null || v === cur || !!list?.locked || id == null} onClick={() => onSave(id!, sheet.r, v!)} />
             {list && !list.locked ? <Button variant="secondary" label="Đặt theo công thức" icon={<Icon icon={Calculator} />} onClick={() => onFormula(list, sheet.r)} /> : null}

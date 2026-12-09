@@ -8,7 +8,7 @@ import { nextCode, PREFIX } from "../lib/codes";
 import { toMilli } from "../lib/money";
 import { addDays } from "../services/debt";
 import { vnDate, vnDayRangeUtc } from "../lib/time";
-import { LOT_NOT_LOCKED_SQL, moveStatements } from "../services/stock";
+import { LOT_NOT_LOCKED_SQL, moveStatements, settleDeficitStatements } from "../services/stock";
 import { assertStmt, onceStmt } from "../services/guard";
 import { IN_J, jarr } from "../lib/sql-in";
 import { assertPeriodOpen } from "../services/period";
@@ -244,7 +244,7 @@ inventoryRoutes.post("/stock-docs/:id/lines", requirePerm("inventory.write"), as
       const { results: cand } = await db
         .prepare(
           `SELECT l.* FROM lots l WHERE l.product_id = ? AND l.location_id = ? AND l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > ?)
-              AND l.qty_on_hand_milli - l.qty_reserved_milli > 0 AND ${LOT_NOT_LOCKED_SQL}
+              AND l.is_deficit = 0 AND l.qty_on_hand_milli - l.qty_reserved_milli > 0 AND ${LOT_NOT_LOCKED_SQL}
             ORDER BY (l.expires_at IS NULL), l.expires_at, l.received_at, l.id`,
         )
         .bind(b.productId, doc.location_id, new Date().toISOString())
@@ -458,7 +458,11 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
 
   const lotIds = [...new Set(lines.filter((l) => l.lot_id).map((l) => l.lot_id as number))];
   const lots = new Map<number, any>();
+  const deficitPlanned = new Map<number, number>(); // bù lô âm đã lên kế hoạch trong phiếu này (nhiều dòng cùng mặt hàng)
   for (const id of lotIds) lots.set(id, await loadLot(db, id));
+  // Lô âm (bán khi hết tồn) là lô ảo: không kiểm kê, không xuất / chuyển / điều chỉnh trực tiếp — tự bù khi hàng về
+  for (const lot of lots.values())
+    if (lot.is_deficit) throw new AppError(422, "deficit_lot", "Lô âm (bán khi hết tồn) không dùng trong chứng từ kho — nhập hàng sẽ tự bù", { lotId: lot.id, lotCode: lot.lot_code });
 
   if (type === "receipt") {
     for (const l of lines) {
@@ -490,6 +494,8 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
           )
           .bind(doc.id, doc.created_by, tmp),
         db.prepare(`UPDATE stock_doc_lines SET lot_id = (SELECT id FROM lots WHERE lot_code = ?), expires_at = ? WHERE id = ?`).bind(tmp, expires, l.id),
+        // Bán âm trước đó: hàng về bù lô âm (docs/BAN-AM.md)
+        ...(await settleDeficitStatements(db, { productId: l.product_id, locationId: doc.location_id, source: { tmpCode: tmp }, qtyMilli: l.qty_milli, unitCost: lotCost, refType: "stock_doc", refId: doc.id, userId: doc.created_by, planned: deficitPlanned })).stmts,
         db.prepare(`UPDATE lots SET lot_code = 'HML' || substr('00000000' || id, -8) WHERE lot_code = ?`).bind(tmp),
       );
     }
@@ -522,6 +528,9 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
       if (diff !== 0) {
         diffValue += val(lot.unit_cost, diff);
         stmts.push(...moveStatements(db, lot.product_id, [{ lotId: lot.id, qtyMilli: Math.abs(diff), unitCost: lot.unit_cost }], diff > 0 ? 1 : -1, "adjust", "stock_doc", doc.id, doc.created_by));
+        // kiểm kê tăng mà mặt hàng đang âm: phần thừa bù lô âm
+        if (diff > 0)
+          stmts.push(...(await settleDeficitStatements(db, { productId: lot.product_id, locationId: lot.location_id, source: { id: lot.id }, qtyMilli: diff, unitCost: lot.unit_cost, refType: "stock_doc", refId: doc.id, userId: doc.created_by, planned: deficitPlanned })).stmts);
       }
     }
     total = diffValue;
@@ -585,7 +594,11 @@ async function planPost(c: Ctx, doc: any, approvedBy: number | null): Promise<Pl
       const alloc = [{ lotId: lot.id, qtyMilli: Math.abs(l.qty_milli), unitCost: lot.unit_cost }];
       if (type === "waste") stmts.push(...moveStatements(db, lot.product_id, alloc, -1, "waste", "stock_doc", doc.id, doc.created_by));
       else if (type === "internal_use") stmts.push(assertStmt(db, "stock_doc.internal_use.lot_active", `SELECT status = 'active' FROM lots WHERE id = ?`, [lot.id]), ...moveStatements(db, lot.product_id, alloc, -1, "internal_use", "stock_doc", doc.id, doc.created_by));
-      else if (type === "adjust") stmts.push(...moveStatements(db, lot.product_id, alloc, l.qty_milli > 0 ? 1 : -1, "adjust", "stock_doc", doc.id, doc.created_by));
+      else if (type === "adjust") {
+        stmts.push(...moveStatements(db, lot.product_id, alloc, l.qty_milli > 0 ? 1 : -1, "adjust", "stock_doc", doc.id, doc.created_by));
+        if (l.qty_milli > 0)
+          stmts.push(...(await settleDeficitStatements(db, { productId: lot.product_id, locationId: lot.location_id, source: { id: lot.id }, qtyMilli: l.qty_milli, unitCost: lot.unit_cost, refType: "stock_doc", refId: doc.id, userId: doc.created_by, planned: deficitPlanned })).stmts);
+      }
       else {
         // B-19 / EC-21: chuyển kho 2 bước — chỉ xuất khỏi lô nguồn (đang đi đường, không bán được ở đâu cả);
         // lô mới tại vị trí đích chỉ được tạo khi nhận hàng (POST /stock-docs/:id/receive)
@@ -710,6 +723,7 @@ inventoryRoutes.post("/stock-docs/:id/receive", requirePerm("inventory.write"), 
     db.prepare(`UPDATE stock_docs SET transfer_status = 'received', received_at = ?, received_by = ?, version = version + 1 WHERE id = ?`).bind(now, u.id, id),
   ];
   const summary: { lineId: number; sentMilli: number; receivedMilli: number; lostMilli: number }[] = [];
+  const deficitPlanned = new Map<number, number>();
   let lostValue = 0;
   for (const l of lines) {
     const src = await loadLot(db, l.lot_id);
@@ -749,6 +763,8 @@ inventoryRoutes.post("/stock-docs/:id/receive", requirePerm("inventory.write"), 
     }
     stmts.push(
       db.prepare(`UPDATE stock_doc_lines SET received_qty_milli = ?, received_lot_id = (SELECT id FROM lots WHERE lot_code = ?), lost_reason = ? WHERE id = ?`).bind(received, tmp, lost > 0 ? reason : null, l.id),
+      // nơi nhận đang bán âm mặt hàng này: hàng chuyển đến bù lô âm
+      ...(await settleDeficitStatements(db, { productId: l.product_id, locationId: doc.to_location_id, source: { tmpCode: tmp }, qtyMilli: received, unitCost: src.unit_cost, refType: "stock_doc", refId: id, userId: u.id, planned: deficitPlanned })).stmts,
       db.prepare(`UPDATE lots SET lot_code = 'HML' || substr('00000000' || id, -8) WHERE lot_code = ?`).bind(tmp),
     );
     summary.push({ lineId: l.id, sentMilli: l.qty_milli, receivedMilli: received, lostMilli: lost });
@@ -775,6 +791,7 @@ inventoryRoutes.post("/lots/:id/quarantine", requirePerm("inventory.write"), asy
     .bind(lotId)
     .first<any>();
   if (!lot) throw notFound("not_found", "Không tìm thấy lô hàng");
+  if (lot.is_deficit) throw new AppError(422, "deficit_lot", "Lô âm (bán khi hết tồn) không cách ly được");
   if (lot.status !== "active") throw conflict("lot_not_active", "Chỉ cách ly được lô đang hoạt động", { status: lot.status });
   const now = new Date().toISOString();
   await db.batch([
@@ -821,6 +838,7 @@ inventoryRoutes.post("/lots/bulk-quarantine", requirePerm("inventory.write"), as
   const byId = new Map(lots.map((l) => [l.id, l]));
   const missing = ids.filter((id) => !byId.has(id));
   if (missing.length) throw new AppError(404, "not_found", "Không tìm thấy lô hàng", { lotIds: missing });
+  if (lots.some((l) => l.is_deficit)) throw new AppError(422, "deficit_lot", "Lô âm (bán khi hết tồn) không cách ly được");
   const bad = lots.filter((l) => l.status !== "active");
   if (bad.length) throw conflict("lot_not_active", `Chỉ cách ly được lô đang hoạt động: ${bad.map((l) => l.lot_code).join(", ")}`, { lots: bad.map((l) => ({ lotId: l.id, lotCode: l.lot_code, status: l.status })) });
   const now = new Date().toISOString();

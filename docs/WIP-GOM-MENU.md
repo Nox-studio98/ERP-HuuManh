@@ -1,5 +1,28 @@
 # Màn gom theo menu mới: phần chưa khớp concept (sửa sau)
 
+> **Kết quả đợt sửa (8/12/2026, nhánh `ccr-1c3e028f-qcg7fr`) — đã xong cả 9 mục còn lỗi + lỗi ₫:**
+> - [x] Khung tab (`App.tsx`): mọi bộ tab con lên hàng tiêu đề khi màn ≥ **1024px** (dưới 1024px — máy tính bảng dọc, điện thoại — tab vẫn nằm dưới thanh trên). Ô tìm Cài đặt xuống dòng riêng trên PC. Tab "Thu chi" → **"Tiền mặt"**.
+> - [x] Nhãn tab điện thoại: chữ 14px, đệm hẹp, **nhãn ngắn** khi ở dưới thanh trên (Gợi ý / Đơn đặt / Từ NCC, SePay, Chung, Mẫu Zalo, Excel); tab tràn thì cuộn ngang + mép mờ phải (chỉ khi còn tab bị khuất), tự cuộn tab đang chọn vào khung.
+> - [x] Chữ bị cắt 1440: Dịch vụ mua ngoài (mã đủ, hiện cột Đã trả), Gợi ý đặt hàng (tên NCC tối đa 3 dòng; nút khoá có nền/viền rõ), Hoá đơn đầu vào (₫ không rớt dòng — `Money` nowrap), Cài đặt (gợi ý "Tìm cài đặt (vd. tăng ca, thuế)").
+> - [x] In báo cáo (Tổng hợp, Bán hàng, Tài chính; Cuối ngày dùng `PrintDoc` sẵn có): đầu trang có tên cửa hàng, tên báo cáo + mục chọn, kỳ, giờ in; lề 14mm; ẩn nút/ô nhập/mũi tên sắp xếp; nhãn biểu đồ đầy đủ khi in. Biểu đồ SVG cố định cao 220px khi in — trước đó Chrome chia trang sai làm **mất dòng cuối** tràn sang trang 2.
+> - [x] "Áp khung chung cho màn chưa có concept": coi là xong nhờ khung tab chung ở trên.
+> - Kiểm: tsc sạch; vitest 1797/1797; **E2E đủ 30 bộ đạt** trên bản gộp (`khach-si` lần đầu chập chờn, chạy lại đạt; `hr` cần `ATTENDANCE_QR_SECRET` trong `.dev.vars` — đã ghi chú ở `scripts/e2e-db.sh`).
+> - Chưa chắc: tiêu đề cột bảng dài không lặp ở trang 2 khi in; Gợi ý đặt hàng với tên NCC rất dài vẫn có thể 3 dòng ở 1440.
+
+> **Lựa chọn của chủ (8/12/2026)** — trang duyệt artifact không mở được từ tài khoản hiện tại nên chủ trả lời trực tiếp trong phiên. **Chọn "Sửa" tất cả**, không mục nào bỏ:
+> - Chữ bị cắt ở 1440: Chi phí đầu vào (tên người bán), Dịch vụ mua ngoài (mã phiếu, cột Đã trả), Gợi ý đặt hàng (tên NCC, nút bị khoá tương phản thấp), Cài đặt (gợi ý ô tìm). Sổ quỹ đã xong 6/12.
+> - Khung chung `App.tsx`: tab con lên hàng tiêu đề trên PC cho mọi bộ tab; nhãn tab không bị cắt trên điện thoại.
+> - Lệch concept: tab "Thu chi" → "Tiền mặt"; gộp "Khung giờ giao" vào màn Website trên điện thoại; áp khung chung cho các màn chưa có concept.
+> - Kiểm tra: sửa `e2e/gaps2.mjs` bước "Thiết lập giá"; chạy đủ E2E trên `main`; in thử báo cáo thật.
+>
+> **Đối chiếu trước khi sửa (8/12/2026, `main` = v1.3.1, ảnh 1440/390 với dữ liệu mẫu của `scripts/shots-nhom1/3/5.mjs`):**
+> - ✅ Đã xong, không cần sửa: Chi phí đầu vào — tên người bán xuống 2 dòng, không còn cắt; Website điện thoại — "Khung giờ giao" đã nằm cùng một màn với khu vực (`Zones.tsx`); `gaps2` — chạy trên DB mới đạt toàn bộ, bước "Thiết lập giá" qua.
+> - ❌ Còn lỗi: Dịch vụ mua ngoài — mã phiếu cắt "MDV-20261208-0…", cột "Đã trả" vẫn ẩn; Gợi ý đặt hàng — cột NCC cắt "Công ty …", hai nút "Tạo phiếu nhập nháp" / "Tạo đơn đặt NCC" khi khoá rất nhạt; Cài đặt — chữ gợi ý ô tìm cắt "…duyệt, th"; tab con lên hàng tiêu đề PC — mới có Ca bán hàng và Khách hàng (`inHeader`), 8 bộ tab còn lại vẫn nằm dưới; nhãn tab điện thoại — "Từ nhà c…" bị cắt; tab "Thu chi" chưa đổi "Tiền mặt".
+> - ⚠️ Mới thấy: Chi phí đầu vào 1440 — số tiền dài ("12.800.000 ₫", "36.500.000 ₫") rớt ký hiệu ₫ xuống dòng ở cột Tiền hàng / VAT.
+> - ⚠️ In báo cáo (bấm nút "In" → PDF A4 thật): ra được nội dung, nhưng thiếu tiêu đề báo cáo, tên cửa hàng và ngày in; không có lề trang (chữ dòng đầu sát mép, bị cắt); vẫn in nút "Xuất CSV" và mũi tên sắp xếp; nhãn biểu đồ cắt "Chủ cửa …".
+> - Chưa rõ phạm vi: "áp khung chung cho các màn chưa có concept" — các màn này đã dùng `SetTabs`/`PageHeader` chung; cần chủ chỉ màn cụ thể nếu muốn đổi thêm.
+> - Chưa chạy: E2E đủ các bộ (để chạy sau khi sửa xong).
+
 > **Cập nhật 3/12/2026 (tối):**
 > - Chủ quyết **bỏ đợt audit UX/UI theo nhóm** (Hàng hoá, Khách hàng, Giao dịch & NCC, Website). PR nháp #59, #60, #61 đã đóng, không gộp; không làm lại các sửa trong đó.
 > - Đã đối chiếu ảnh chụp trên `main` với danh sách dưới: mục nào thực tế đã có thì đánh [x] kèm "Đã xong".

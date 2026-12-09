@@ -158,7 +158,7 @@ async function countTemplate(c: Ctx) {
   const { results } = await c.env.DB
     .prepare(
       `SELECT l.lot_code, p.sku, p.name, p.base_unit, l.qty_on_hand_milli FROM lots l JOIN products p ON p.id = l.product_id
-        WHERE l.location_id = ? AND l.status <> 'closed' AND l.qty_on_hand_milli > 0 ORDER BY p.name, l.received_at, l.id LIMIT ?`,
+        WHERE l.location_id = ? AND l.status <> 'closed' AND l.is_deficit = 0 AND l.qty_on_hand_milli > 0 ORDER BY p.name, l.received_at, l.id LIMIT ?`,
     )
     .bind(d.location_id, IMPORT_MAX_ROWS)
     .all<any>();

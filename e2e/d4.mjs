@@ -23,7 +23,7 @@ const step = (t) => console.log(`\n[${String(++stepNo).padStart(2, "0")}] ${t}`)
 const ok = (t) => console.log("  ✓ " + t);
 function assert(c, m) { if (!c) { fail("ASSERT: " + m); throw new Error("assert: " + m); } ok(m); }
 const digits = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
-const vnd = (n) => new Intl.NumberFormat("vi-VN").format(n);
+const vnd = (n) => new Intl.NumberFormat("en-US").format(n);
 
 // ---- phản hồi 4xx/5xx CHỦ ĐÍCH mong đợi (mỗi lần gọi cho phép đúng một phản hồi) ----
 const allowed = [];
@@ -448,7 +448,7 @@ try {
   await toastOk(cp, /Đã lưu ngân sách/);
   await cp.locator(".barrow", { hasText: "Doanh thu" }).first().waitFor();
   const rb = await cp.locator(".barrow", { hasText: "Doanh thu" }).first().innerText();
-  assert(/[1-9]/.test(rb.replace(/10\.000\.000/, "")), "thanh ngân sách doanh thu có số thực tế khác 0");
+  assert(/[1-9]/.test(rb.replace(/10,000,000/, "")), "thanh ngân sách doanh thu có số thực tế khác 0");
   await cp.getByRole("tab", { name: "Lãi lỗ theo kênh" }).click();
   await cp.locator(".kpi:has(.l:text-is(\"Doanh thu\"))").waitFor();
   await noHScroll(cp, "Báo cáo tài chính (desktop)");

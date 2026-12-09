@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { foldLike } from "../lib/fold";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
@@ -556,7 +557,7 @@ priceRoutes.get("/prices/compare", requirePerm("prices.view_sell"), async (c) =>
   const binds: unknown[] = [cursor];
   const groupId = Number(c.req.query("groupId")) || null;
   if (groupId) { const gids = await groupIdsWithChildren(db, groupId); where.push(`p.group_id ${IN_J}`); binds.push(jarr(gids)); }
-  if (q) { where.push(`(p.name LIKE ? OR p.sku LIKE ?)`); binds.push(`%${q}%`, `%${q}%`); }
+  if (q) { where.push(`(p.name_fold LIKE ? ESCAPE '\\' OR p.sku LIKE ?)`); binds.push(foldLike(q), `%${q}%`); }
   const lists = (await db.prepare(`SELECT id, name, kind FROM price_lists WHERE id ${IN_J} ORDER BY priority DESC, id`).bind(jarr(listIds)).all<any>()).results;
   const now = new Date().toISOString();
   const items: any[] = [];

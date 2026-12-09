@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, post, setUnauthorizedHandler } from "./api";
 
-export type User = { id: number; username: string; fullName: string; role: string; storeId?: number; storeName?: string | null; permissions: string[] };
+export type User = { id: number; username: string; fullName: string; role: string; storeId?: number; storeName?: string | null; permissions: string[]; allowNegativeStock?: boolean };
 type Auth = { status: "loading" | "in" | "out"; user: User | null; mustChange: boolean };
 let state: Auth = { status: "loading", user: null, mustChange: false };
 const subs = new Set<() => void>();
@@ -9,6 +9,12 @@ const set = (s: Partial<Auth>) => { state = { ...state, ...s }; subs.forEach((f)
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export const useAuth = () => useSyncExternalStore(subscribe, () => state);
 export const can = (p: string) => !!state.user?.permissions.includes(p);
+/** Cài đặt stock.allow_negative (docs/BAN-AM.md): bật thì bán vượt tồn được, phần thiếu ghi tồn âm. */
+export const useAllowNegative = () => !!useAuth().user?.allowNegativeStock;
+/** Như useAllowNegative nhưng đọc trực tiếp (dùng trong hàm render con / memo; cờ chỉ đổi khi tải lại /me). */
+export const allowNegativeNow = () => !!state.user?.allowNegativeStock;
+/** Nhãn cảnh báo dòng vượt tồn: cờ bật = không chặn, sẽ ghi tồn âm; tắt = sẽ bị chặn khi thanh toán. */
+export const overStockText = (allowNegative: boolean) => (allowNegative ? "vượt tồn — sẽ ghi tồn âm" : "vượt tồn");
 export const useCan = () => { const a = useAuth(); return (...p: string[]) => p.some((x) => a.user?.permissions.includes(x)); };
 
 const mcp = () => { try { return sessionStorage.getItem("hm_mcp") === "1"; } catch { return false; } };

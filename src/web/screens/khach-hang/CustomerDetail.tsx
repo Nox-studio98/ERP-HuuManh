@@ -1,5 +1,5 @@
 // Hồ sơ khách hàng — MỘT màn cho mọi khách (PR 4a "Bỏ phân biệt lẻ/sỉ"): trang /khach-hang/:id và bản trong ngăn kéo điện thoại.
-// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Công nợ & hạn mức, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
+// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Đơn mẫu (quyền b2b.view), Công nợ & hạn mức, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
 // Thao tác mà máy chủ còn chặn theo loại đã lưu (tạo đơn sỉ / báo giá, gộp, ẩn danh) chỉ hiện khi máy chủ cho phép, kèm ghi chú (gỡ ở PR 4b).
 import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
@@ -26,13 +26,14 @@ import { get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
-import { fmtDateTime, CHANNELS, ORDER_STATUS } from "../../format";
+import { fmtDateTime, CHANNELS, ORDER_STATUS, NUM_LOCALE } from "../../format";
 import { downloadFile } from "../../download";
 import { Kpi, StatusBadge, ErrorBanner, LoadingRows, useCompact, useLoad, vnd, ymd } from "./kit";
 import { getCustomer } from "./data";
 import { PhanTich } from "./analysis";
 import { ThuTienDialog, DieuChinhDialog, DieuChinhDiemDialog, QrDialog, SuaKhachDialog, HanMucDialog, LyDoDialog, XoaKhachDialog } from "./dialogs";
 import { ChiNhanhDialog, LienHeDialog, GiaRiengDialog } from "./si-dialogs";
+import { TemplateList } from "../donsi/order/TemplateManager";
 
 const KIND: Record<string, string> = { earn: "Tích điểm", redeem: "Đổi điểm", reverse: "Hoàn / thu hồi", adjust: "Điều chỉnh", expire: "Hết hạn" };
 const GENDER: Record<string, string> = { male: "Nam", female: "Nữ", other: "Khác" };
@@ -65,7 +66,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
-    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/b2b-orders/moi?customerId=${c.id}`)} /> : undefined} />;
+    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?mode=si&customerId=${c.id}`)} /> : undefined} />;
   const brRows = branch ? [
     ...branch.branches.map((b: any) => ({ key: String(b.addressId), code: b.code, label: b.label, invoices: b.invoices, outstanding: b.outstanding, overdue: b.overdue, total: false })),
     ...(branch.unassigned && (branch.unassigned.outstanding || branch.unassigned.invoices) ? [{ key: "un", code: "Chưa gán chi nhánh", label: "Đơn cũ chưa có địa chỉ giao", invoices: branch.unassigned.invoices, outstanding: branch.unassigned.outstanding, overdue: branch.unassigned.overdue, total: false }] : []),
@@ -182,7 +183,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
     ...(can("b2b.approve") && !anon ? [{ label: "Xoá khách hàng", icon: Trash2, ghost: true, danger: true, run: () => open("xoa") }] : []),
   ] as { label: string; icon: any; disabled?: boolean; ghost?: boolean; danger?: boolean; run: () => void }[];
   const tabs = [
-    ["info", "Thông tin"], ["branches", "Chi nhánh"], ["prices", "Bảng giá"], ...(canDebt ? [["debt", "Công nợ"]] : []), ["points", "Điểm"], ["orders", "Lịch sử đơn"], ["analysis", "Phân tích"], ...(accounts.length ? [["web", "Web"]] : []),
+    ["info", "Thông tin"], ["branches", "Chi nhánh"], ["prices", "Bảng giá"], ...(can("b2b.view") ? [["templates", "Đơn mẫu"]] : []), ...(canDebt ? [["debt", "Công nợ"]] : []), ["points", "Điểm"], ["orders", "Lịch sử đơn"], ["analysis", "Phân tích"], ...(accounts.length ? [["web", "Web"]] : []),
   ] as [string, string][];
 
   const brCols: TableColumn<any>[] = dense ? [
@@ -231,7 +232,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       {c.mergedInto ? <Banner status="info" title="Hồ sơ này đã được gộp vào khách khác" collapsible={false} endContent={<Button label="Mở hồ sơ đích" size="sm" onClick={() => navigate(`/khach-hang/${c.mergedInto}`)} />} /> : null}
       <HStack gap={2} wrap="wrap">
         {canDebt && can("debt.write") ? <Button label="Thu tiền" icon={<Icon icon={HandCoins} />} variant="primary" size="sm" isDisabled={anon || !owes} onClick={() => open("thu")} /> : null}
-        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/b2b-orders/moi?customerId=${id}`)} /> : null}
+        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/pos?mode=si&customerId=${id}`)} /> : null}
         {can("b2b.write") && !dense ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} isDisabled={!c.active} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
         <Button label="Gọi" icon={<Icon icon={Phone} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `tel:${c.phone}`} />
         <Button label="Zalo" icon={<Icon icon={MessageCircle} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `https://zalo.me/${String(c.phone).replace(/\D/g, "")}`} />
@@ -244,7 +245,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           <Grid columns={{ minWidth: 150, max: 4 }} gap={3}>
             <Kpi label="Tổng bán" value={vnd(c.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
             <Kpi label="Công nợ" value={vnd(used)} sub={d.overdueAmount ? `Quá hạn ${vnd(d.overdueAmount)}` : limit ? `Hạn mức ${vnd(limit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt hạn mức"} tone={d.overdueAmount ? "error" : owes ? "warning" : undefined} />
-            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString("vi-VN")} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
+            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
             {dense ? null : <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} sub={c.lastPurchaseAt ? undefined : "Chưa có đơn"} />}
           </Grid>
           {limit > 0 && used > 0 ? <ProgressBar label={`Hạn mức đã dùng: ${vnd(used)} / ${vnd(limit)}`} value={Math.min(used, limit)} max={limit} variant={used / limit > 0.8 ? "warning" : "accent"} /> : null}
@@ -253,7 +254,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         <VStack gap={3}>
           <Grid columns={{ minWidth: 150, max: 4 }} gap={3}>
             <Kpi label="Tổng bán" value={vnd(c.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
-            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString("vi-VN")} />
+            <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} />
             <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} />
           </Grid>
           <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Công nợ, hạn mức và tab Công nợ được ẩn." collapsible={false} />
@@ -327,6 +328,8 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           )}
         </VStack>
       ) : null}
+
+      {tab === "templates" && can("b2b.view") ? <TemplateList customerId={String(id)} /> : null}
 
       {tab === "debt" && canDebt ? (
         <VStack gap={4}>

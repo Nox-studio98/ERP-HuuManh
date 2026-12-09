@@ -29,7 +29,7 @@ function Pnl({ kind }: { kind: ReactNode }) {
   return (
     <div className="stack">
       <PageHeader subtitle={`${from === to ? fmtDay(from) : `${fmtDay(from)} → ${fmtDay(to)}`} · nhóm theo ${by === "day" ? "ngày" : by === "channel" ? "kênh bán" : "nhóm hàng"}`} actions={<>
-        <PrintReportButton disabled={r.loading} />
+        <PrintReportButton disabled={r.loading} title="Báo cáo tổng hợp" period={`Kỳ báo cáo: ${from === to ? fmtDay(from) : `${fmtDay(from)} → ${fmtDay(to)}`}`} />
         <ExportButton filename={`lai-lo-${from}_${to}`} rows={rows} columns={[{ label: by === "day" ? "Ngày" : by === "channel" ? "Kênh" : "Nhóm", value: (x) => lab(x.label) }, { label: "Doanh thu", value: (x) => x.revenue }, { label: "Giá vốn", value: (x) => x.cogs }, { label: "Lãi gộp", value: (x) => x.gross }]} />
         <a className="btn ghost sm" href={downloadHref(`/reports/export/orders.csv?from=${from}&to=${to}`)} download="orders.csv">Xuất CSV đơn hàng</a>
         <a className="btn ghost sm" href={downloadHref(`/reports/export/pnl.csv?from=${from}&to=${to}&groupBy=${by}`)} download="pnl.csv">Xuất CSV lãi lỗ</a>
@@ -95,7 +95,7 @@ function Inv({ kind }: { kind: ReactNode }) {
   return (
     <div className="stack">
       <PageHeader subtitle={`Tồn kho tính đến ${asOf} · ${rows.length}/${all.length} mặt hàng`} actions={<>
-        <PrintReportButton disabled={r.loading} />
+        <PrintReportButton disabled={r.loading} title="Báo cáo tổng hợp" period={`Tồn kho tính đến ngày ${fmtDay(asOf)}`} />
         <ExportButton filename={`ton-kho-${asOf}`} rows={rows} columns={[{ label: "Hàng", value: (x) => x.name }, { label: "Tồn đầu (milli)", value: (x) => x.openingMilli }, { label: "Nhập (milli)", value: (x) => x.inMilli }, { label: "Xuất bán (milli)", value: (x) => x.soldMilli }, { label: "Hao hụt (milli)", value: (x) => x.wasteMilli }, { label: "Xuất dùng nội bộ (milli)", value: (x) => x.internalUseMilli }, { label: "Tồn cuối (milli)", value: (x) => x.onHandMilli }, ...(hasVal ? [{ label: "Giá trị", value: (x: any) => x.stockValue }] : [])]} />
         <a className="btn ghost sm" href={downloadHref(`/reports/export/inventory.csv?asOf=${asOf}`)} download="inventory.csv">Xuất CSV tồn kho</a></>} />
       <ReportShell side={<>

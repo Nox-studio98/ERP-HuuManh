@@ -220,8 +220,8 @@ try {
 
   step("Một tab bị chặn (Láng Hạ: chiết khấu cả đơn vượt tiền hàng) → không lưu đơn nào, nhảy đúng tab, báo rõ chi nhánh");
   await tab(BR[1]).click();
-  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).fill("5000000");
-  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).blur(); // NumberInput (Astryx) chỉ ghi số khi rời ô / Enter
+  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).fill("5000000");
+  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).blur();
   await d.page.getByLabel("Lý do chiết khấu").fill("Khách quen lâu năm");
   await tab(BR[0]).click();
   allowN(422, /\/b2b\/orders\/batch$/);
@@ -238,8 +238,8 @@ try {
   await shot(d.page, "h-desktop-tab-bi-chan.png");
 
   step("Sửa tab Láng Hạ (bỏ chiết khấu) → Lưu tất cả → một lô 3 đơn, đúng chi nhánh, tổng đúng theo số đã duyệt");
-  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).fill("");
-  await d.page.getByRole("spinbutton", { name: "Chiết khấu cả đơn (₫)" }).blur();
+  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).fill("");
+  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).blur();
   await saveAll.click();
   await d.page.waitForURL(/\/b2b-orders\/bulk\?tab=batches&open=LO-/);
   const batches = (await apiGet(d.ctx, `/bulk-import/batches?customerId=${cu.id}`)).items;

@@ -13,6 +13,8 @@ import { sysAuditStmt } from "./sysaudit";
 import { enqueueJobStmt } from "./outbox";
 import { unitFactor } from "./http";
 import { allocateReceivedToShortages, fillShortagesFromStock, linkCoveredShortages, sweepDeadShortagesStmt } from "./shortages";
+import { settleDeficitStatements } from "./stock";
+import { NUM_LOCALE } from "../lib/num";
 
 import { IN_J, NOT_IN_J, jarr } from "../lib/sql-in";
 /**
@@ -483,7 +485,7 @@ export async function approvePo(db: D1Database, c: Ctx, poId: number, version?: 
       assertStmt(db, "po.request_approval", `SELECT status = 'draft' AND version = ? FROM purchase_orders WHERE id = ?`, [po.version, poId]),
       db
         .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('purchase_order.approve','purchase_order',?,?,?,?)`)
-        .bind(String(poId), JSON.stringify({ code: po.code, supplierName: po.supplier_name }), unpriced > 0 ? `PO còn ${unpriced} dòng chưa có giá, cần chủ duyệt` : `PO vượt ngưỡng ${threshold.toLocaleString("vi-VN")} đ`, user.id),
+        .bind(String(poId), JSON.stringify({ code: po.code, supplierName: po.supplier_name }), unpriced > 0 ? `PO còn ${unpriced} dòng chưa có giá, cần chủ duyệt` : `PO vượt ngưỡng ${threshold.toLocaleString(NUM_LOCALE)} đ`, user.id),
       db.prepare(`UPDATE purchase_orders SET status = 'pending_approval', approval_id = (SELECT MAX(id) FROM approvals WHERE type = 'purchase_order.approve' AND ref_id = ? AND status = 'pending'), version = version + 1 WHERE id = ? AND status = 'draft'`).bind(String(poId), poId),
       audit(db, a, { action: "po.request_approval", entityId: poId, before: { status: "draft" }, after: { status: "pending_approval", total: po.total, threshold, unpricedLines: unpriced } }),
     ]);
@@ -753,6 +755,7 @@ export async function receivePo(db: D1Database, c: Ctx, poId: number, input: Rec
       .bind(docCode, loc.store_id, loc.id, po.supplier_id, ref, `Nhận hàng theo ${po.code}`, input.note ?? null, total, user.id, nowIso, vat, poId),
     db.prepare(`INSERT INTO stock_doc_post_guard(doc_id) SELECT id FROM stock_docs WHERE code = ?`).bind(docCode),
   ];
+  const deficitPlanned = new Map<number, number>();
   for (const r of rows) {
     const tmp = `TMP-${crypto.randomUUID()}`;
     const base = r.pl.base_unit as string;
@@ -775,6 +778,8 @@ export async function receivePo(db: D1Database, c: Ctx, poId: number, input: Rec
       db
         .prepare(`UPDATE stock_doc_lines SET lot_id = (SELECT id FROM lots WHERE lot_code = ?) WHERE doc_id = ${docId} AND product_id = ? AND lot_id IS NULL`)
         .bind(tmp, docCode, r.pl.product_id),
+      // bán âm trước khi hàng về: bù lô âm (docs/BAN-AM.md)
+      ...(await settleDeficitStatements(db, { productId: r.pl.product_id, locationId: loc.id, source: { tmpCode: tmp }, qtyMilli: r.qty, unitCost: r.cost, refType: "purchase_order", refId: poId, userId: user.id, planned: deficitPlanned })).stmts,
       db.prepare(`UPDATE lots SET lot_code = 'HML' || substr('00000000' || id, -8) WHERE lot_code = ?`).bind(tmp),
       db.prepare(`UPDATE purchase_order_lines SET received_milli = received_milli + ? WHERE id = ? AND po_id = ?`).bind(r.qty, r.pl.id, poId),
     );

@@ -15,7 +15,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnPeriod } from "../lib/time";
-import { allocateFefo, allocationCost, LOT_NOT_LOCKED_SQL, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, LOT_NOT_LOCKED_SQL, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice } from "../services/pricing";
 import { assertStmt, onceStmt } from "../services/guard";
 import { assertPeriodOpen } from "../services/period";
@@ -100,7 +100,7 @@ async function nearestLot(db: D1Database, productId: number, storeId: number) {
     .prepare(
       `SELECT l.id, l.unit_cost FROM lots l JOIN locations loc ON loc.id = l.location_id
         WHERE l.product_id = ? AND loc.store_id = ? AND loc.sellable = 1 AND l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > ?) AND ${LOT_NOT_LOCKED_SQL}
-        ORDER BY (l.expires_at IS NULL), l.expires_at, l.received_at, l.id LIMIT 1`,
+        ORDER BY l.is_deficit, (l.expires_at IS NULL), l.expires_at, l.received_at, l.id LIMIT 1`, // lô âm chỉ khi không còn lô thường: hàng trả giảm phần âm
     )
     .bind(productId, storeId, new Date().toISOString())
     .first<{ id: number; unit_cost: number }>();
@@ -414,7 +414,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
           alloc.push({ lotId: a.lotId, unitCost: a.unitCost, qtyMilli: take });
           remaining -= take;
         }
-      if (remaining > 0) alloc.push(...(await allocateFefo(db, pid, remaining, storeId)));
+      if (remaining > 0) alloc.push(...(await allocateForSale(db, pid, remaining, storeId)));
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }

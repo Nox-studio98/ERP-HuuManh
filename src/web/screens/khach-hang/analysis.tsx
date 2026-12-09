@@ -14,11 +14,11 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { BarChart3 } from "lucide-react";
 import { get } from "../../api";
-import { fmtDate } from "../../format";
+import { fmtDate, NUM_LOCALE } from "../../format";
 import { Bar, ErrorBanner, LoadingRows, useLoad, vnd } from "./kit";
 
 const CHANNEL: Record<string, string> = { pos: "Tại quầy", online: "Website", b2b: "Đơn sỉ", fresco: "Fresco", social: "Mạng xã hội" };
-const mil = (n: number) => `${(n / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr`;
+const mil = (n: number) => `${(n / 1_000_000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })} tr`;
 const monthLabel = (m: string) => `${m.slice(5)}/${m.slice(0, 4)}`;
 
 export function PhanTich({ id, si = false, branches = [] }: { id: number; si?: boolean; branches?: { addressId: number; code: string; label: string }[] }) {
@@ -51,7 +51,7 @@ export function PhanTich({ id, si = false, branches = [] }: { id: number; si?: b
             <MetadataList columns={1} label={{ position: "top" }}><MetadataListItem label="Khách từ">{a.customerSince ? fmtDate(a.customerSince) : "—"}</MetadataListItem></MetadataList>
             <MetadataList columns={1} label={{ position: "top" }}><MetadataListItem label="Mua lần cuối">{a.lastPurchaseAt ? fmtDate(a.lastPurchaseAt) : "Chưa mua"}</MetadataListItem></MetadataList>
             <MetadataList columns={1} label={{ position: "top" }}><MetadataListItem label="Tổng mua / trả hàng">{`${vnd(a.purchases.bought)} / ${vnd(a.purchases.returned)}`}</MetadataListItem></MetadataList>
-            <MetadataList columns={1} label={{ position: "top" }}><MetadataListItem label="Tỷ lệ trả hàng">{`${(a.purchases.returnRateBp / 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`}</MetadataListItem></MetadataList>
+            <MetadataList columns={1} label={{ position: "top" }}><MetadataListItem label="Tỷ lệ trả hàng">{`${(a.purchases.returnRateBp / 100).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })}%`}</MetadataListItem></MetadataList>
           </Grid>
           <Grid columns={{ minWidth: 340, max: 2 }} gap={5}>
             <VStack gap={2}>

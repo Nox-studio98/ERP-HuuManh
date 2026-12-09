@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { AppBindings } from "../env";
 import { requirePerm } from "../lib/rbac";
 import { AppError } from "../lib/errors";
@@ -17,6 +18,7 @@ import { IN_J, jarr } from "../lib/sql-in";
 import { listAppliesAt } from "../lib/price-schedule";
 import { resolvePricesFor, suggestFromCostMany } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
+import { NUM_LOCALE } from "../lib/num";
 
 /** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước hạn mức, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
 export const b2bExtraRoutes = new Hono<AppBindings>();
@@ -197,7 +199,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
     for (const u of us) (units.get(u.product_id) ?? units.set(u.product_id, []).get(u.product_id)!).push({ unit: u.unit, factorMilli: u.factor_milli });
     // cùng định nghĩa tồn khả dụng với danh sách hàng (coverFor)
     const { results: st } = await db
-      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
+      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND (qty_on_hand_milli > 0 OR is_deficit = 1) AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
       .bind(jarr(pids), now)
       .all<{ product_id: number; q: number }>();
     for (const r of st) stock.set(r.product_id, r.q);
@@ -282,16 +284,16 @@ b2bExtraRoutes.get("/b2b/pick-list", requirePerm("b2b.view"), async (c) => {
 
 /** Tìm đơn theo mã hàng/tên hàng, số HĐ… được gom ở GET /b2b/orders (xem routes/b2b.ts); đây chỉ giữ helper chung. */
 export const orderSearchSql = (q: string, withPhone: boolean) => ({
-  sql: `(o.code LIKE ? ESCAPE '\\' OR cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR ${withPhone ? "cu.phone" : "''"} LIKE ? ESCAPE '\\' OR o.note LIKE ? ESCAPE '\\'
+  sql: `(o.code LIKE ? ESCAPE '\\' OR cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR ${withPhone ? "cu.phone" : "''"} LIKE ? ESCAPE '\\' OR o.note LIKE ? ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM customer_addresses ad WHERE ad.id = o.address_id AND (ad.code LIKE ? ESCAPE '\\' OR ad.label LIKE ? ESCAPE '\\'))
-        OR EXISTS (SELECT 1 FROM order_lines l2 JOIN products p2 ON p2.id = l2.product_id WHERE l2.order_id = o.id AND (p2.name LIKE ? ESCAPE '\\' OR p2.sku LIKE ? ESCAPE '\\' OR p2.barcode LIKE ? ESCAPE '\\'))
+        OR EXISTS (SELECT 1 FROM order_lines l2 JOIN products p2 ON p2.id = l2.product_id WHERE l2.order_id = o.id AND (p2.name_fold LIKE ? ESCAPE '\\' OR p2.sku LIKE ? ESCAPE '\\' OR p2.barcode LIKE ? ESCAPE '\\'))
         OR EXISTS (SELECT 1 FROM invoices iv WHERE iv.order_id = o.id AND iv.code LIKE ? ESCAPE '\\'))`,
-  binds: Array.from({ length: 11 }, () => likeOf(q)),
+  binds: Array.from({ length: 11 }, (_, i) => (i === 1 || i === 7 ? foldLike(q) : likeOf(q))), // [1] tên khách, [7] tên hàng: so theo name_fold
 });
 
 // ---------------------------------------------------------------- mẫu tin Zalo (N14)
 
-const vnd = (n: number) => `${Math.round(n).toLocaleString("vi-VN")}đ`;
+const vnd = (n: number) => `${Math.round(n).toLocaleString(NUM_LOCALE)}đ`;
 const dmy = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
 
 async function templateText(db: D1Database, key: string, fallback: string) {

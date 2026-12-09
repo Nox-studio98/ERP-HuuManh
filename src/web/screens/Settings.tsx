@@ -3,7 +3,7 @@ import { ApiError, api, get, post, put } from "../api";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
-import { fmtDateTime, money, num } from "../format";
+import { fmtDateTime, money, num, NUM_LOCALE } from "../format";
 import { useCan } from "../store";
 import { SkeletonCardGrid, SkeletonRows } from "../components/skeleton";
 
@@ -15,7 +15,7 @@ type Item = {
 type Data = { groups: { group: string; items: Item[] }[]; unknown: { key: string; value: string; note: string | null }[]; pendingCount: number; canWrite: boolean };
 
 const camel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
-const pct = (bp: number) => `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(bp / 100)}%`;
+const pct = (bp: number) => `${new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 2 }).format(bp / 100)}%`;
 const parsePit = (v: string | null): [number | null, number][] => { try { const a = JSON.parse(v ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
 
 /** Hiển thị giá trị theo kiểu: ₫, %, ngày/giờ/phút, Bật/Tắt... */
@@ -72,7 +72,8 @@ function Editor({ it, value, onChange }: { it: Item; value: string; onChange: (v
   switch (it.type) {
     case "vnd": return <MoneyInput label={lbl} value={Number.isFinite(n) ? n : 0} onChange={(x) => onChange(String(x))} hint={it.min != null && it.max != null ? `Từ ${money(it.min)} đến ${money(it.max)}` : undefined} />;
     case "bp": return <DecInput label={`${lbl} (%)`} value={Number.isFinite(n) ? n / 100 : 0} onChange={(p) => onChange(String(Math.round(p * 100)))} />;
-    case "int": return <Input label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} type="number" inputMode="numeric" min={it.min ?? undefined} max={it.max ?? undefined} value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "int": if (/vnd|₫/i.test(it.unit ?? "") && (it.min == null || it.min >= 0)) return <MoneyInput label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} value={Number.isFinite(n) ? n : 0} onChange={(x) => onChange(String(it.max != null ? Math.min(x, it.max) : x))} />;
+      return <Input label={`${lbl}${it.unit ? ` (${it.unit})` : ""}`} type="number" inputMode="numeric" min={it.min ?? undefined} max={it.max ?? undefined} value={value} onChange={(e) => onChange(e.target.value)} />;
     case "bool": return <label className="row" style={{ minHeight: 44 }}><input type="checkbox" style={{ width: 22, height: 22 }} checked={value === "1"} onChange={(e) => onChange(e.target.checked ? "1" : "0")} /> {lbl}: {value === "1" ? "Bật" : "Tắt"}</label>;
     case "enum": return <Select label={lbl} value={value} onChange={(e) => onChange(e.target.value)}>{it.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>;
     case "multi": {
@@ -225,7 +226,7 @@ function Params() {
     <div className="settings-layout">
       <TabBarSlot>
       <div className="set-tools">
-        <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt… (vd. tăng ca, duyệt, thuế)" />
+        <SearchInput value={q} onSearch={setQ} delay={150} label="Tìm cài đặt" placeholder="Tìm cài đặt (vd. tăng ca, thuế)" />
         <label className="row set-pend">
           <input type="checkbox" style={{ width: 20, height: 20 }} checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
           Chỉ mục cần xác nhận <Badge tone="warn">{data.pendingCount}</Badge>

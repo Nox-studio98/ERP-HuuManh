@@ -1,5 +1,5 @@
 import { todayVN, uuid } from "../../../format";
-import { gridAmount, type GridLine } from "../../b2b/OrderLines";
+import { gridAmount, gridPrice, type GridLine } from "../../b2b/OrderLines";
 
 /** Dòng trong tab đơn: dòng lưới + chiết khấu dòng (bp), ghi chú dòng, cờ "cần xem" (khớp tên chưa chắc, từ ảnh/Excel). */
 export type FLine = GridLine & { disc: number; note: string; review?: boolean; /** dòng điền sẵn từ "Nhập theo bảng" (số lượng 0 = bỏ khi lưu) */ fromSheet?: boolean };
@@ -18,6 +18,8 @@ export type Tab = {
   modePicked?: boolean;
   /** Mã khách đã trộn bảng hàng vào tab (tránh trộn lại khi tải lại). */
   sheetFor?: string;
+  /** Tab mở từ "Đặt theo mẫu" (mỗi chi nhánh một tab): dòng số lượng trống/0 tự bỏ khi lưu ở mọi cách nhập; tab không có dòng nào thì bỏ qua khi lưu tất cả. */
+  tplTab?: boolean;
 };
 export const newTab = (over: Partial<Tab> = {}): Tab => ({ key: Math.random().toString(36).slice(2, 8), customerId: "", addressId: "", date: todayVN(1), window: "", note: "", discount: 0, discountReason: "", lines: [], uuid: uuid(), ...over });
 
@@ -39,7 +41,8 @@ export function tong(lines: FLine[], orderDiscount: number) {
 /** Phần thiếu tồn của dòng (đơn vị gốc, milli); 0 nếu đủ / dịch vụ / chưa biết tồn. */
 export function shortMilli(l: FLine): number {
   if (l.product.kind === "service" || l.product.availableMilli == null || !(l.qty > 0)) return 0;
-  return Math.max(0, Math.round(l.qty * factor(l)) - l.product.availableMilli);
+  const q = Math.round(l.qty * factor(l));
+  return Math.max(0, q - Math.max(0, l.product.availableMilli)); // tồn âm: thiếu tối đa bằng số đặt
 }
 
 /** Tổng khối lượng (kg) các dòng tính theo kg. */
@@ -47,16 +50,34 @@ export const totalKg = (lines: FLine[]) => lines.reduce((s, l) => s + (l.product
 
 export const modeOf = (t: Tab): Mode => t.mode ?? "tim";
 
-/** Dòng sẽ gửi khi lưu: chế độ "Nhập theo bảng" bỏ mọi dòng số lượng 0; chế độ tìm từng món giữ nguyên (dòng 0 bị chặn ở hopLeTab). */
-export const linesToSave = (t: Tab): FLine[] => (modeOf(t) === "bang" ? t.lines.filter((l) => l.qty > 0) : t.lines);
+/** Dòng sẽ gửi khi lưu: chế độ "Nhập theo bảng" và tab đặt theo mẫu bỏ mọi dòng số lượng 0; chế độ tìm từng món giữ nguyên (dòng 0 bị chặn ở hopLeTab). */
+export const linesToSave = (t: Tab): FLine[] => (modeOf(t) === "bang" || t.tplTab ? t.lines.filter((l) => l.qty > 0) : t.lines);
 
 /** Ghi chú đơn đã gửi kèm body khi tạo / sửa; dùng chung cho lưu lẻ và lưu cả lô. */
 export const hopLeTab = (t: Tab): string => {
   if (!t.customerId) return "Chọn khách hàng";
   if (!t.addressId) return "Chọn chi nhánh giao";
   const ls = linesToSave(t);
-  if (!ls.length) return modeOf(t) === "bang" && t.lines.length ? "Chưa nhập số lượng cho mặt hàng nào — gõ số lượng vào bảng hàng" : "Chưa có hàng trong đơn";
+  if (!ls.length) return t.tplTab ? "Chưa nhập số lượng cho chi nhánh này" : modeOf(t) === "bang" && t.lines.length ? "Chưa nhập số lượng cho mặt hàng nào — gõ số lượng vào bảng hàng" : "Chưa có hàng trong đơn";
   if (ls.some((l) => !(l.qty > 0))) return "Có dòng chưa nhập số lượng";
   if ((ls.some((l) => l.disc > 0) || t.discount > 0) && t.discountReason.trim().length < 3) return "Chiết khấu cần ghi lý do";
   return "";
 };
+
+/** Một dòng như gửi lên máy chủ (POST /b2b/orders, PUT, batch): giá chỉ gửi khi nhập tay / giá gợi ý từ giá nhập, còn lại máy chủ tự lấy bảng giá. */
+export const lineBody = (l: FLine) => ({
+  productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
+  ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}),
+});
+/** Thân yêu cầu tạo / sửa MỘT đơn sỉ từ tab (không kèm clientUuid / draft — nơi gọi thêm). */
+export const orderBody = (x: Tab) => ({
+  customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
+  lines: linesToSave(x).map(lineBody),
+  ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
+});
+/** Một phần tử của `orders` trong POST /b2b/orders/batch (khách + ngày giao dùng chung cả lô). */
+export const batchItem = (x: Tab) => ({
+  addressId: Number(x.addressId), lines: linesToSave(x).map(lineBody),
+  ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
+  ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
+});

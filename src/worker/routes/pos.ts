@@ -10,7 +10,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
-import { allocateFefo, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
 import { IN_J, jarr } from "../lib/sql-in";
 import { getSettingInt } from "../services/settings";
@@ -258,6 +258,7 @@ posRoutes.post("/shifts/:id/close", requirePerm("pos.shift"), async (c) => {
 const checkoutSchema = z.object({
   clientUuid: z.string().min(8).max(64),
   customerId: z.number().int().positive().optional(),
+  addressId: z.number().int().positive().optional(), // chi nhánh giao / ghi nợ của khách (customer_addresses) — chỉ khi có customerId
   priceListId: z.number().int().positive().optional(), // người bán chọn tay bảng giá (hợp lệ theo kênh + khung giờ, nếu hàng không có giá ở bảng đó thì tự chọn)
   lines: z
     .array(
@@ -432,6 +433,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     customer = await db.prepare(`SELECT id, customer_group_id, type, name, phone, credit_limit, payment_terms_days FROM customers WHERE id = ? AND active = 1`).bind(body.customerId).first<any>();
     if (!customer) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
   }
+  if (body.addressId) {
+    const okAddr = customer ? await db.prepare(`SELECT 1 AS x FROM customer_addresses WHERE id = ? AND customer_id = ? AND active = 1`).bind(body.addressId, customer.id).first() : null;
+    if (!okAddr) throw new AppError(422, "address_invalid", "Chi nhánh không thuộc khách đã chọn");
+  }
 
   // Bước A: quy đổi đơn vị, giá, số tiền (không phụ thuộc phân bổ lô)
   const items = [] as {
@@ -578,7 +583,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }
@@ -612,10 +617,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   try {
     const r = await db
       .prepare(
-        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, status, note, created_by, seller_id, source_code)
-         VALUES (?,?,?,?,?,?,?,'draft',?,?,?,'quay')`,
+        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, address_id, status, note, created_by, seller_id, source_code)
+         VALUES (?,?,?,?,?,?,?,?,'draft',?,?,?,'quay')`,
       )
-      .bind(code, body.clientUuid, "pos", "sale", storeId, shift.id, body.customerId ?? null, body.note ?? null, user.id, sellerId)
+      .bind(code, body.clientUuid, "pos", "sale", storeId, shift.id, body.customerId ?? null, body.addressId ?? null, body.note ?? null, user.id, sellerId)
       .run();
     orderId = r.meta.last_row_id as number;
   } catch (e) {
@@ -683,7 +688,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       stmts.push(
         db.prepare(`INSERT INTO payments(order_id, method, amount, fund_id, status) VALUES (?, 'credit', ?, NULL, 'confirmed')`).bind(orderId, creditAmount),
         creditInvoiceStmt(db, {
-          code: creditInvCode, orderId, customerId: customer.id, customerName: customer.name, amount: creditAmount,
+          code: creditInvCode, orderId, customerId: customer.id, customerName: customer.name, amount: creditAmount, addressId: body.addressId ?? null,
           termsDays: creditTermsDays(customer.payment_terms_days, creditCfg.defaultTermsDays), userId: user.id,
         }),
       );
@@ -817,62 +822,6 @@ posRoutes.get("/orders/cashiers", requirePerm("orders.view"), async (c) => {
 
 /** Danh sách người bán chọn được ở POS và màn Đơn hàng — chỉ id và tên. */
 posRoutes.get("/pos/sellers", requirePerm("pos.sell"), async (c) => c.json({ items: await listSellers(c.env.DB) }));
-
-/** Số dòng tối đa của bảng hàng quầy ("Nhập theo bảng"); vượt thì trả `truncated: true`. */
-export const POS_SHEET_MAX = 5000;
-
-/**
- * POS "Nhập theo bảng": mọi hàng đang bán (kể cả dịch vụ) theo nhóm hàng rồi tên, giá lẻ quầy (kênh pos — cùng giá với GET /products),
- * tồn khả dụng, đơn vị quy đổi. `customerId` / `priceListId` (không bắt buộc): thêm `quote` = giá theo khách / bảng giá chọn tay
- * (cùng quy tắc với GET /prices/quote mà giỏ dùng). KHÔNG có giá vốn / giá nhập. Số lệnh D1 cố định, không phụ thuộc số dòng.
- */
-posRoutes.get("/pos/price-sheet", requirePerm("pos.sell"), async (c) => {
-  const db = c.env.DB;
-  const q = z.object({ customerId: z.coerce.number().int().positive().optional(), priceListId: z.coerce.number().int().positive().optional() }).parse(c.req.query());
-  const now = new Date().toISOString();
-  const { results: prods } = await db
-    .prepare(
-      `SELECT p.id, p.sku, p.barcode, p.name, p.base_unit, p.sell_by_weight, p.vat_rate_bp, p.kind, p.group_id, g.name AS group_name, g.sort_order AS group_sort
-         FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
-        WHERE p.active = 1 AND p.merged_into IS NULL
-        ORDER BY p.group_id IS NULL, g.sort_order, g.name, p.name, p.id LIMIT ?`,
-    )
-    .bind(POS_SHEET_MAX + 1)
-    .all<any>();
-  const truncated = prods.length > POS_SHEET_MAX;
-  const rows = prods.slice(0, POS_SHEET_MAX);
-  const vi = new Intl.Collator("vi");
-  rows.sort((a, b) =>
-    Number(a.group_id == null) - Number(b.group_id == null) || (a.group_sort ?? 0) - (b.group_sort ?? 0) || vi.compare(String(a.group_name ?? ""), String(b.group_name ?? "")) ||
-    vi.compare(String(a.name), String(b.name)) || a.id - b.id);
-  const pids = rows.map((p) => p.id as number);
-  const units = new Map<number, { unit: string; factorMilli: number; barcode?: string }[]>();
-  const stock = new Map<number, number>();
-  if (pids.length) {
-    const { results: us } = await db.prepare(`SELECT product_id, unit, factor_milli, barcode FROM product_units WHERE product_id ${IN_J} ORDER BY factor_milli, unit`).bind(jarr(pids)).all<any>();
-    for (const u of us) (units.get(u.product_id) ?? units.set(u.product_id, []).get(u.product_id)!).push({ unit: u.unit, factorMilli: u.factor_milli, ...(u.barcode ? { barcode: u.barcode } : {}) });
-    // cùng định nghĩa tồn khả dụng với GET /products (coverFor)
-    const { results: st } = await db
-      .prepare(`SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) q FROM lots WHERE product_id ${IN_J} AND status = 'active' AND qty_on_hand_milli > 0 AND (expires_at IS NULL OR expires_at > ?) GROUP BY product_id`)
-      .bind(jarr(pids), now)
-      .all<{ product_id: number; q: number }>();
-    for (const r of st) stock.set(r.product_id, r.q);
-  }
-  const seePrice = can(c.get("user").role, "prices.view_sell");
-  const base = seePrice ? await resolvePricesFor(db, { productIds: pids, channel: "pos", at: now }) : null;
-  const quote = seePrice && (q.customerId || q.priceListId) ? await resolvePricesFor(db, { productIds: pids, channel: "pos", customerId: q.customerId ?? null, priceListId: q.priceListId ?? null, at: now }) : null;
-  const items = rows.map((p) => {
-    const service = (p.kind ?? "goods") === "service";
-    return {
-      id: p.id, sku: p.sku, barcode: p.barcode ?? null, name: p.name, baseUnit: p.base_unit, sellByWeight: !!p.sell_by_weight, kind: service ? "service" : "goods",
-      vatRateBp: p.vat_rate_bp ?? null, groupId: p.group_id ?? null, groupName: p.group_name ?? null, units: units.get(p.id) ?? [],
-      availableMilli: service ? null : stock.get(p.id) ?? 0,
-      ...(base ? { price: base.get(p.id)?.unitPrice ?? null } : {}),
-      ...(quote ? { quote: quote.get(p.id)?.unitPrice ?? null } : {}),
-    };
-  });
-  return c.json({ truncated, items });
-});
 
 // ===================== Sửa thông tin đơn (người bán, ghi chú) — A4 =====================
 
@@ -1313,7 +1262,7 @@ posRoutes.post("/orders/:id/exchange", requirePerm("pos.return", "pos.sell"), as
     const lineAllocs: LotAllocation[][] = new Array(items.length);
     const productAllocs = new Map<number, LotAllocation[]>();
     for (const [pid, idxs] of byProduct) {
-      const alloc = await allocateFefo(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
+      const alloc = await allocateForSale(db, pid, idxs.reduce((s, i) => s + items[i].qtyMilli, 0), storeId);
       productAllocs.set(pid, alloc);
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }

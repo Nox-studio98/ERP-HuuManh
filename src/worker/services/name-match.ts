@@ -9,6 +9,7 @@
  *   4. so gần đúng: chứa từ, tiền tố, sai chính tả nhẹ (Levenshtein ≤ 2, tên ≥ 4 ký tự) — KHÔNG BAO GIỜ tự `ok`
  * Chỉ xét sản phẩm đang hoạt động và chưa bị gộp mã (merged_into IS NULL).
  */
+import { foldVi } from "../lib/fold";
 
 export type MatchStatus = "ok" | "guess" | "choose" | "missing";
 export type MatchVia = "customer_alias" | "alias" | "rule" | "fuzzy";
@@ -56,8 +57,7 @@ export async function loadRules(db: D1Database): Promise<MatchRules> {
 // ---------------------------------------------------------------- chuẩn hoá chuỗi
 
 /** Bỏ dấu tiếng Việt, đ → d, chữ thường. */
-export const foldVi = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase();
+export { foldVi };
 
 /** Dạng chuẩn hoá để lưu/tra: bỏ dấu, chữ thường, ký tự lạ → khoảng trắng, gộp khoảng trắng. */
 export const normName = (s: string) => foldVi(s).replace(/[^a-z0-9]+/g, " ").trim();

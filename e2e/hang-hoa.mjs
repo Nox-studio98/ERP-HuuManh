@@ -143,8 +143,8 @@ try {
   await page.getByRole("menuitem", { name: "Dịch vụ" }).click();
   await shot("m4-form-dich-vu-1440");
   await page.getByLabel("Tên dịch vụ (bắt buộc)").fill(`Phí giao hàng ${RUN}`);
-  await page.getByRole("spinbutton", { name: "Giá bán (₫)" }).fill("15000");
-  await page.getByRole("spinbutton", { name: "Giá bán (₫)" }).blur();
+  await page.getByRole("textbox", { name: "Giá bán (₫)" }).fill("15000");
+  await page.getByRole("textbox", { name: "Giá bán (₫)" }).blur();
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
   await toastOk(/Đã lưu dịch vụ/);
   const sv = (await api("GET", `/products?q=${encodeURIComponent("Phí giao hàng " + RUN)}`)).body.items[0];
@@ -166,6 +166,36 @@ try {
   await page.getByRole("button", { name: "Xoá hàng" }).click();
   await toastOk(/Đã xoá hàng/);
   assert((await api("GET", `/products/${sv.id}`)).status === 404, "hàng chưa có chứng từ xoá được");
+
+  step("Danh mục đơn vị: thêm đơn vị mới ngay trong form hàng hoá, thêm dòng quy đổi, màn quản lý đơn vị");
+  await goProducts();
+  await page.getByRole("button", { name: "Thêm mới" }).click();
+  await page.getByRole("menuitem", { name: "Hàng hoá" }).click();
+  await page.getByLabel("Tên hàng (bắt buộc)").fill(`Hàng đơn vị ${RUN}`);
+  await page.getByRole("combobox", { name: "Đơn vị chính" }).click();
+  await page.getByRole("option", { name: "+ Thêm đơn vị mới…" }).click();
+  const nu = page.getByRole("dialog", { name: "Thêm đơn vị mới" });
+  await nu.getByLabel("Tên hiển thị").fill(`Bịch ${RUN}`);
+  const code = (await nu.getByLabel("Mã đơn vị").inputValue());
+  assert(/^bich_[a-z0-9]+$/.test(code), `mã đơn vị tự sinh không dấu: ${code}`);
+  await nu.getByRole("button", { name: "Thêm đơn vị", exact: true }).click();
+  await toastOk(/Đã thêm đơn vị/);
+  await nu.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Thêm đơn vị", exact: true }).click(); // dòng quy đổi
+  await page.getByRole("spinbutton", { name: /^1 .* = \? / }).fill("5");
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await toastOk(/Đã lưu hàng hoá/);
+  const pu = (await api("GET", `/products?q=${encodeURIComponent("Hàng đơn vị " + RUN)}`)).body.items[0];
+  assert(pu && pu.baseUnit === code, "hàng lưu với đơn vị chính vừa tạo");
+  assert((pu.units ?? []).length >= 2, "hàng có thêm dòng đơn vị quy đổi");
+  const catalog = (await api("GET", "/units")).body.items;
+  assert(catalog.some((u) => u.code === code && u.name === `Bịch ${RUN}` && u.usedCount >= 1), "danh mục /units có đơn vị mới, đếm số chỗ đang dùng");
+  assert((await api("DELETE", `/units/${code}`)).status >= 404, "không có đường xoá đơn vị");
+  await goProducts();
+  await page.getByRole("button", { name: "Đơn vị tính" }).click();
+  await page.getByText(`Mã: ${code}`).first().waitFor();
+  ok("màn quản lý đơn vị liệt kê đơn vị mới");
+  await page.keyboard.press("Escape");
 
   step("Chọn nhiều + thao tác hàng loạt (đổi nhóm), nhóm hàng, xuất file, in tem");
   await goProducts();
@@ -244,10 +274,10 @@ try {
   const regrid = page.waitForResponse((r) => r.url().includes("/price-setup/grid") && r.request().method() === "GET");
   await page.getByRole("button", { name: new RegExp(`^Thêm Cà rốt vào Giờ vàng ${RUN}`) }).click();
   await regrid; // lưới tải lại sau khi thêm hàng; chờ xong kẻo dữ liệu về muộn làm ô giá vừa gõ bị dựng lại (gõ nối vào số cũ)
-  await page.getByRole("spinbutton", { name: new RegExp(`^Giờ vàng ${RUN} — Cà rốt`) }).first().waitFor();
+  await page.getByRole("textbox", { name: new RegExp(`^Giờ vàng ${RUN} — Cà rốt`) }).first().waitFor();
   ok("nút + thêm hàng vào bảng giá, giá tự tính theo công thức");
   await shot("m13-thiet-lap-gia-bang-gio-vang-1440");
-  const cin = page.getByRole("spinbutton", { name: /^Giá chung — Cà rốt/ }).first();
+  const cin = page.getByRole("textbox", { name: /^Giá chung — Cà rốt/ }).first();
   const resp = page.waitForResponse((r) => r.url().includes("/price-setup/cells") && r.request().method() === "POST");
   await cin.fill("45000"); // gõ nhanh ngay sau khi vào ô: phải thay hết số cũ, không nối
   await cin.blur();

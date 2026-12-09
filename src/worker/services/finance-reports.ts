@@ -50,6 +50,7 @@ export async function shrinkage(db: D1Database, fromIso: string, toIso: string) 
  *  - internalUse: xuất dùng nội bộ (move_type='internal_use') theo giá vốn lô → chi phí "Xuất dùng nội bộ"
  *  - voucherIncome: phiếu thu có dòng P&L other_income (vd chênh lệch đối soát thừa), trừ phiếu đảo
  *  - purchaseVariance: chênh lệch giá mua (B-09) của phần đã bán khi chốt hoá đơn tạm khác giá, tính vào ngày chốt
+ *    + chênh lệch giá vốn của hàng bán âm (deficit_settlements: giá thật − giá tạm, tính vào ngày hàng về bù lô âm — docs/BAN-AM.md)
  *  - otherReceipts: phiếu thu các khoản mục còn lại có dòng P&L (vd THU_KHAC 'other'), trừ phiếu đảo (B-11); khoản mục transfer/revenue/cogs bị loại
  * return_credit / offset / opening_balance không đi vào P&L. Điều chỉnh công nợ theo ngày ghi sổ posted_at (ngày duyệt; dòng cũ thiếu thì created_at); các mục khác theo created_at (UTC) đã quy đổi qua fromIso/toIso của ngày VN.
  */
@@ -90,7 +91,10 @@ export async function pnlAdjustments(db: D1Database, fromIso: string, toIso: str
     .first<{ surplus: number; other: number }>();
   // B-09: chênh lệch giá mua của lô đã bán khi chốt hoá đơn tạm khác giá (dương = mua đắt hơn tạm tính = chi phí)
   const pv = await db
-    .prepare(`SELECT COALESCE(SUM(cogs_amount),0) AS s FROM purchase_cost_adjustments WHERE created_at >= ? AND created_at < ?`)
+    .prepare(
+      `SELECT (SELECT COALESCE(SUM(cogs_amount),0) FROM purchase_cost_adjustments WHERE created_at >= ?1 AND created_at < ?2)
+            + (SELECT COALESCE(SUM(cogs_diff),0) FROM deficit_settlements WHERE created_at >= ?1 AND created_at < ?2) AS s`,
+    )
     .bind(fromIso, toIso)
     .first<{ s: number }>();
   return {

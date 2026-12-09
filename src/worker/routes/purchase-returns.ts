@@ -155,7 +155,7 @@ purchaseReturnRoutes.post("/purchase-returns", requirePerm("inventory.write"), a
     const lot = await db.prepare(`SELECT l.*, p.base_unit FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id = ?`).bind(l.lotId).first<any>();
     if (quick) {
       // DX-9: trả nhanh — lô phải là lô của chính NCC này (giá = giá vốn lô), còn tồn
-      if (!lot || lot.supplier_id !== supplierId) throw new AppError(422, "lot_not_of_supplier", "Lô không phải hàng nhập từ nhà cung cấp này", { lotId: l.lotId });
+      if (!lot || lot.is_deficit || lot.supplier_id !== supplierId) throw new AppError(422, "lot_not_of_supplier", "Lô không phải hàng nhập từ nhà cung cấp này", { lotId: l.lotId });
     } else if (!lot || lot.receipt_doc_id !== doc.id) throw new AppError(422, "lot_not_in_receipt", "Lô không thuộc phiếu nhập này", { lotId: l.lotId });
     const unit = l.unit ?? lot.base_unit;
     const qty = toMilli(l.qty, await unitFactor(db, lot.product_id, unit));

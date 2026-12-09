@@ -39,7 +39,7 @@ describe("N14 mẫu tin Zalo", () => {
     expect(r.body.text).toContain("Nhà hàng Sen");
     expect(r.body.text).toContain("06:00-08:00");
     expect(r.body.text).toContain("CN Quảng An");
-    expect(r.body.text).toContain("100.000đ");
+    expect(r.body.text).toContain("100,000đ");
     expect(r.body.text).not.toContain("{");
     const edited = await api("manager", "POST", `${V}/b2b/message-templates/render`, { template: "order_confirm", orderId: o.body.id, text: "Đơn {ma_don} sẽ giao sớm" });
     expect(edited.body.text).toBe(`Đơn ${o.body.code} sẽ giao sớm`);

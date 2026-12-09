@@ -1,5 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { AppError } from "../lib/errors";
+import { foldKey } from "../lib/fold";
 
 /**
  * Đọc file nhập liệu (.xlsx hoặc .csv UTF-8) thành bảng chuỗi. Không bao giờ thực thi/tính công thức:
@@ -176,8 +177,7 @@ export function parseImportFile(bytes: Uint8Array, filename: string): ParsedShee
 }
 
 /** Chuẩn hoá tiêu đề cột để so khớp: bỏ dấu, chữ thường, chỉ giữ chữ-số. */
-export const normHeader = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const normHeader = foldKey;
 
 /** Ô bắt đầu bằng ký tự mà Excel/Sheets hiểu là công thức. */
 export const looksLikeFormula = (s: string) => !/^[+-]?[\d\s().,-]+$/.test(s) && /^[=+\-@\t\r]/.test(s); // số / SĐT dạng +84... không phải công thức

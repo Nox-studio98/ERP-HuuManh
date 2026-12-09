@@ -1,13 +1,15 @@
 // Sửa giá bán tay tại quầy (quyền sales.price_edit: chủ, quản lý) và dòng gợi ý giá dưới ô đơn giá:
-// "Bảng giá 35.000 · Lần trước 33.000 · Gợi ý từ giá nhập 38.000". Gợi ý từ giá nhập chỉ có khi máy chủ trả (người có prices.view_cost).
+// "Bảng giá 35,000 · Lần trước 33,000 · Gợi ý từ giá nhập 38,000". Gợi ý từ giá nhập chỉ có khi máy chủ trả (người có prices.view_cost).
 // Dùng chung cho giỏ máy tính (PosDesk) và thẻ sửa dòng trên điện thoại (MobileCart). Giá ở đây theo ĐƠN VỊ ĐANG CHỌN của dòng.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { reformat } from "../../money-caret";
+import { NUM_LOCALE } from "../../format";
 
 /** Gợi ý từ POST /prices/quote-batch { hints: true } — giá theo đơn vị chính. */
 export type PriceHint = { lastPrice?: number; lastDate?: string; costSuggested?: number };
 export type HintItem = { key: "list" | "last" | "cost"; label: string; price: number };
 
-const nf = new Intl.NumberFormat("vi-VN");
+const nf = new Intl.NumberFormat(NUM_LOCALE);
 export const vnd0 = (n: number) => nf.format(Math.round(n) || 0);
 
 /** Các mục gợi ý của một dòng, quy theo đơn vị đang chọn (factor = milli đơn vị chính / 1 đơn vị). */
@@ -49,6 +51,8 @@ export function PriceInput({ value, edited, label, onCommit, className = "pk-pri
   const [txt, setTxt] = useState(vnd0(value));
   const focused = useRef(false);
   const cancel = useRef(false);
+  const caretRef = useRef<{ el: HTMLInputElement; caret: number } | null>(null);
+  useLayoutEffect(() => { const c = caretRef.current; if (c) { caretRef.current = null; try { c.el.setSelectionRange(c.caret, c.caret); } catch { /* bỏ qua */ } } });
   useEffect(() => { if (!focused.current) setTxt(vnd0(value)); }, [value]);
   const commit = () => {
     const digits = txt.replace(/\D/g, "");
@@ -60,9 +64,14 @@ export function PriceInput({ value, edited, label, onCommit, className = "pk-pri
     <input className={className + (edited ? " edited" : "")} inputMode="numeric" autoComplete="off" aria-label={label} title={edited ? "Giá đã sửa tay — xoá trống để về giá bảng giá" : "Sửa đơn giá"}
       value={txt}
       onFocus={(e) => { focused.current = true; e.target.select(); }}
-      onChange={(e) => setTxt(e.target.value.replace(/[^\d.]/g, ""))}
+      onChange={(e) => { const el = e.target; const r = reformat(el.value, el.selectionStart ?? el.value.length); caretRef.current = { el, caret: r.caret }; setTxt(r.text); }}
       onBlur={() => { focused.current = false; if (cancel.current) { cancel.current = false; setTxt(vnd0(value)); } else commit(); }}
       onKeyDown={(e) => {
+        const el = e.currentTarget, s = el.selectionStart;
+        if (s != null && s === el.selectionEnd) {
+          if (e.key === "Backspace" && s > 0 && el.value[s - 1] === ",") el.setSelectionRange(s - 1, s - 1);
+          else if (e.key === "Delete" && el.value[s] === ",") el.setSelectionRange(s + 1, s + 1);
+        }
         if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
         else if (e.key === "Escape") { e.preventDefault(); cancel.current = true; (e.target as HTMLInputElement).blur(); }
       }} />

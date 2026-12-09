@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { AppBindings } from "../env";
 import { productRoutes } from "./products";
+import { unitRoutes } from "./units";
 import { productExtRoutes } from "./products-ext";
 import { inventoryRoutes } from "./inventory";
 import { inventoryExtRoutes } from "./inventory-ext";
@@ -58,6 +59,7 @@ import { receiptImportRoutes } from "./receipt-import";
 import { posDeliveryRoutes } from "./pos-delivery";
 import { giftRoutes } from "./gift-designer";
 import { bulkBatchRoutes } from "./bulk-batch";
+import { orderTemplateRoutes } from "./order-templates";
 import { bulkImageRoutes } from "./bulk-image";
 import { shopInfoRoutes } from "./shop-info";
 
@@ -68,6 +70,7 @@ import { shopInfoRoutes } from "./shop-info";
 export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", productExtRoutes); // trước productRoutes: /products/summary, /products/export… đứng trước /products/:id
   v1.route("/", productRoutes);
+  v1.route("/", unitRoutes);
   v1.route("/", inventoryExtRoutes); // trước inventoryRoutes: /stock-docs/merge-count đứng trước các đường /stock-docs/:id
   v1.route("/", inventoryRoutes);
   v1.route("/", priceRoutes);
@@ -122,6 +125,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", posDeliveryRoutes);
   v1.route("/", giftRoutes);
   v1.route("/", bulkBatchRoutes); // nhập đơn hàng loạt (lô nhiều chi nhánh)
+  v1.route("/", orderTemplateRoutes); // đơn mẫu theo khách sỉ
   v1.route("/", bulkImageRoutes); // nhập đơn hàng loạt: đọc ảnh bảng bằng Workers AI + mẫu vạch cột
   v1.route("/", shopInfoRoutes); // thông tin cửa hàng cho mẫu tin nhắn Zalo
 }

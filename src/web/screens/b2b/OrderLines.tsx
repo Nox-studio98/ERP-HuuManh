@@ -6,12 +6,13 @@ import { money, parseDec, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
 import { fallbackVatBp } from "./vat-default";
 import { SkeletonRows } from "../../components/skeleton";
+import { MoneyRawInput } from "../../components/money-box";
 
-/** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT). */
+/** Thuế suất GTGT theo dòng (bp). -1 = Không chịu thuế (KCT); -2 = Không kê khai thuế (KKK): tiền thuế 0, gửi HĐĐT mã KKKNT. */
 export const VAT_OPTIONS: { v: number; label: string }[] = [
-  { v: 0, label: "0%" }, { v: 500, label: "5%" }, { v: 800, label: "8%" }, { v: 1000, label: "10%" }, { v: -1, label: "KCT" },
+  { v: 0, label: "0%" }, { v: 500, label: "5%" }, { v: 800, label: "8%" }, { v: 1000, label: "10%" }, { v: -1, label: "KCT" }, { v: -2, label: "KKK" },
 ];
-export const vatLabel = (bp: number) => (bp < 0 ? "KCT" : `${bp / 100}%`);
+export const vatLabel = (bp: number) => (bp === -2 ? "KKK" : bp < 0 ? "KCT" : `${bp / 100}%`);
 const vatOf = (amount: number, bp: number) => (bp > 0 ? Math.round((amount * bp) / 10000) : 0);
 
 export type PriceSource = "price_list" | "suggested" | "none";
@@ -37,7 +38,7 @@ export function gridTotals(lines: GridLine[]) {
 }
 export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
   lines.map((l) => ({
-    productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp,
+    productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
     // giá nhập tay (người có quyền duyệt) hoặc giá gợi ý từ giá nhập (hàng chưa có bảng giá) mới gửi lên; còn lại server tự lấy bảng giá
     ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}),
   }));
@@ -101,7 +102,7 @@ export async function productsByIds(ids: number[]): Promise<Map<number, ProductL
     try {
       const r: any = await get("/products", { ids: part.join(","), limit: 100 }, { silent: true });
       noteDefaultVat(r);
-      for (const pr of items<any>(r)) out.set(pr.id, { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind });
+      for (const pr of items<any>(r)) out.set(pr.id, { id: pr.id, name: pr.name, sku: pr.sku, baseUnit: pr.baseUnit, units: pr.units, vatRateBp: pr.vatRateBp, availableMilli: pr.availableMilli, kind: pr.kind, groupId: pr.groupId ?? null, active: pr.active !== false });
     } catch { /* dùng thông tin tối thiểu ở nơi gọi */ }
   }
   return out;
@@ -160,9 +161,9 @@ export function MultiProductPicker({ open, onClose, onAdd, have, subtitle }: { o
 
 /* ---------------- ô số lượng ---------------- */
 function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number; onChange: (n: number) => void; idx: number; big?: boolean; label: string; onEnter: () => void }) {
-  const [txt, setTxt] = useState(value ? String(value).replace(".", ",") : "");
+  const [txt, setTxt] = useState(value ? String(value) : "");
   const last = useRef(value);
-  useEffect(() => { if (value !== last.current) { setTxt(value ? String(value).replace(".", ",") : ""); last.current = value; } }, [value]);
+  useEffect(() => { if (value !== last.current) { setTxt(value ? String(value) : ""); last.current = value; } }, [value]);
   return (
     <input className={"input num og-qty" + (big ? " big" : "")} inputMode="decimal" data-og-qty={idx} aria-label={label} placeholder="Nhập SL" value={txt}
       onChange={(e) => { setTxt(e.target.value); const n = parseDec(e.target.value); last.current = n; onChange(n); }}
@@ -175,7 +176,7 @@ function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number;
 function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: { l: GridLine; canCost: boolean; canPrice: boolean; anchor: HTMLElement | null; onUse: (n: number) => void; onManual: () => void; onClose: () => void }) {
   const s = l.sug!;
   const mbp = s.marginBp ?? 0;
-  const pct = (mbp / 100).toString().replace(".", ",");
+  const pct = (mbp / 100).toString();
   // vẽ ra document.body (bảng có overflow nên không cắt được); đóng khi cuộn / đổi cỡ cửa sổ
   useEffect(() => { const f = () => onClose(); window.addEventListener("resize", f); document.addEventListener("scroll", f, true); return () => { window.removeEventListener("resize", f); document.removeEventListener("scroll", f, true); }; }, []); // eslint-disable-line
   const r = anchor?.getBoundingClientRect();
@@ -192,7 +193,7 @@ function SuggestPop({ l, canCost, canPrice, anchor, onUse, onManual, onClose }: 
           <div><span className="muted">Giá nhập gần nhất</span><b>{money(s.lastCost)}/{unitLabel(l.product.baseUnit)}</b></div>
           <div><span className="muted">Lô · nhà cung cấp</span><span>{s.lot?.receivedAt ? s.lot.receivedAt.slice(8, 10) + "/" + s.lot.receivedAt.slice(5, 7) : "—"}{s.supplier ? ` · ${s.supplier}` : ""}</span></div>
           <div><span className="muted">Lãi gợi ý</span><span>{pct}% (đổi ở Cài đặt)</span></div>
-          <div className="small muted">{money(s.lastCost)} × {(1 + mbp / 10000).toString().replace(".", ",")} = {money(Math.round(s.lastCost * (1 + mbp / 10000)))} → làm tròn lên nghìn</div>
+          <div className="small muted">{money(s.lastCost)} × {(1 + mbp / 10000).toString()} = {money(Math.round(s.lastCost * (1 + mbp / 10000)))} → làm tròn lên nghìn</div>
         </div>
       )}
       <div className="og-pop-sug"><span className="muted">Gợi ý</span><b>{money(s.suggested)}</b><span className="muted small">/{unitLabel(l.product.baseUnit)}</span></div>
@@ -213,8 +214,8 @@ function PriceCell({ l, upd, canPrice, canCost }: { l: GridLine; upd: (p: Partia
   return (
     <div className="og-price">
       {canPrice && (manual || l.source === "none") ? (
-        <input className="input num og-priceinp" inputMode="numeric" aria-label={`Đơn giá ${l.product.name}`} placeholder="Nhập giá" value={l.unitPrice ? new Intl.NumberFormat("vi-VN").format(l.unitPrice) : ""}
-          onChange={(e) => upd({ unitPrice: parseInt(e.target.value.replace(/\D/g, "") || "0", 10) })} />
+        <MoneyRawInput className="input num og-priceinp" aria-label={`Đơn giá ${l.product.name}`} placeholder="Nhập giá" value={l.unitPrice}
+          onValue={(n) => upd({ unitPrice: n })} />
       ) : (
         <b className={"money" + (l.source === "none" ? " muted" : "")}>{eff ? money(eff) : "—"}</b>
       )}

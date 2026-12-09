@@ -15,7 +15,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import { toast } from "../../../components/toast";
-import { money, unitLabel, uuid } from "../../../format";
+import { money, unitLabel, uuid, NUM_LOCALE } from "../../../format";
 import { navigate } from "../../../router";
 import { useCan } from "../../../store";
 import { type ProductLite } from "../kit";
@@ -55,7 +55,7 @@ interface Row {
   origStatus: Row["status"];
 }
 
-const nf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
+const nf = new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 3 });
 const needs = (r: Row) => !r.skip && (r.status === "choose" || r.status === "missing" || r.status === "unparsed" || !!r.issue);
 const rank = (r: Row) => (r.origStatus === "choose" || r.origStatus === "unparsed" ? 0 : r.origStatus === "missing" ? 1 : 2);
 const PRODUCT_FIELDS = ["productId", "productName", "baseUnit", "unit", "qty", "qtyMilli", "unitPrice", "lineTotal", "issue", "issueText"] as const;

@@ -1,39 +1,50 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text } from "@astryxdesign/core/Text";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
-import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Dialog } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
+import { ClipboardList, ImageUp, FileText, ListPlus, Menu, Plus, Search } from "lucide-react";
 import { ApiError, get, items, post, put } from "../../api";
-import { todayVN, fmtDay } from "../../format";
+import { openPdf } from "../../download";
+import { todayVN, fmtDay, uuid, NUM_LOCALE } from "../../format";
 import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { toast } from "../../components/toast";
 import { useAsync, useDebounced, useListNav } from "../../components/ui";
-import { gridPrice, lineFor, linesFor, productsByIds } from "../b2b/OrderLines";
+import { lineFor, linesFor, productsByIds } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import Nguon from "./Nguon";
 import { FormDialog, HStack, VStack, useNarrow } from "./kit";
 import LinesGrid, { n3 } from "./order/LinesGrid";
 import SheetGrid, { type SheetMeta } from "./order/SheetGrid";
 import { CreditCard, DeliveryCard, FrequentCard, TotalsCard } from "./order/Side";
-import { hopLeTab, linesToSave, modeOf, newTab, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
+import { batchItem, hopLeTab, linesToSave, modeOf, newTab, orderBody, tong, totalKg, type FLine, type Mode, type Tab } from "./order/model";
 import { peekHandoff, setHandoff, type Handoff } from "./order/handoff";
+import { posCartLines, takePosCart } from "./order/from-pos";
 import { applySheet } from "./order/sheet-merge";
+import DatTheoMau, { type MauApplied } from "./order/DatTheoMau";
+import BranchMatrix from "./order/BranchMatrix";
+import MauBar from "./order/MauBar";
+import { SaveAsTemplate } from "./order/TemplateManager";
+import { setCellQty, skipNote, splitEmpty } from "./order/templates";
 import "./order/order.css";
+import "./order/mau.css";
+import { MoneyBox } from "../../components/money-box";
+import Blocked from "./order/Blocked";
 
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
 type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
 
-const tr = (n: number) => `${(n / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}tr`;
+const tr = (n: number) => `${(n / 1_000_000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })}tr`;
 
-export default function OrderForm({ editId }: { editId?: number }) {
+/** Dựng trong màn Bán hàng (chế độ Đơn sỉ, ban-le/PosSi.tsx): Huỷ thì mở đơn trống mới tại chỗ thay vì về danh sách;
+ *  `modeSwitch` = ô chọn chế độ hiện trên thanh xanh ở điện thoại. */
+export type Embedded = { onCancel: () => void; modeSwitch?: ReactNode };
+
+export default function OrderForm({ editId, embedded }: { editId?: number; embedded?: Embedded }) {
   const can = useCan();
   const nho = useNarrow();
   const search = new URLSearchParams(location.search);
@@ -53,6 +64,11 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [anh, setAnh] = useState(false);
   const [dupBatch, setDupBatch] = useState<any[] | null>(null);
+  /** Đặt theo mẫu: tên mẫu, mã lô (lưu tất cả nguyên tử), mã chi nhánh theo addressId; `luoi` = đang xem lưới hàng × chi nhánh. */
+  const [mau, setMau] = useState<{ name: string; uuid: string; codes: Record<string, string | null> } | null>(null);
+  const [luoi, setLuoi] = useState(false);
+  const [datMau, setDatMau] = useState(false);
+  const [luuMau, setLuuMau] = useState(false);
   const loaded = useRef(false);
 
   // khách vừa chọn trong ô tìm (có nhóm khách ngay, trước khi hồ sơ chi tiết tải xong)
@@ -92,6 +108,19 @@ export default function OrderForm({ editId }: { editId?: number }) {
       // (trước đây làm lệch các dòng đang sao chép); vẫn chuyển sang bảng được bằng nút "Nhập theo bảng".
       setTabs([newTab({ customerId: String(o.customerId), addressId: String(o.addressId), branch: o.addressLabel ?? undefined, date: editId ? o.deliveryDate : todayVN(1), window: o.deliveryWindow ?? "", note: o.note ?? "", lines, ...(editId ? { orderId: o.id, status: o.status, uuid: "" } : { mode: "tim" as Mode, modePicked: true }) })]);
     })().catch(() => toast("Không tải được đơn", "error"));
+  }, []); // eslint-disable-line
+
+  // Từ POS "Chuyển thành đơn sỉ": giỏ quầy điền sẵn tab đầu (khách, chi nhánh, dòng hàng)
+  useEffect(() => {
+    if (loaded.current || search.get("from") !== "pos") return;
+    const c = takePosCart();
+    if (!c) return;
+    loaded.current = true;
+    (async () => {
+      const cu: any = c.customerId ? await get(`/customers/${c.customerId}`, undefined, { silent: true }).catch(() => null) : null;
+      const lines = await posCartLines(c, cu?.customerGroupId);
+      setTabs([newTab({ customerId: c.customerId ? String(c.customerId) : "", ...(c.addressId ? { addressId: String(c.addressId) } : {}), date: todayVN(1), lines, mode: "tim" as Mode, modePicked: true })]);
+    })().catch(() => toast("Không mang được giỏ từ quầy sang đơn sỉ", "error"));
   }, []); // eslint-disable-line
 
   // Từ "Nhập từ ảnh · Excel": mỗi chi nhánh một tab, điền sẵn dòng hàng
@@ -233,12 +262,16 @@ export default function OrderForm({ editId }: { editId?: number }) {
     set({ mode: m, modePicked: true, sheetFor: undefined });
   };
 
-  const tabName = (x: Tab, i: number) => (x.bulkTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
-  const bodyOf = (x: Tab) => ({
-    customerId: Number(x.customerId), addressId: Number(x.addressId), deliveryDate: x.date, ...(x.quoteId ? { quoteId: x.quoteId } : {}), deliveryWindow: x.window || undefined, note: x.note || undefined,
-    lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
-    ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
-  });
+  /** "Đặt theo mẫu": thay các tab trống bằng mỗi chi nhánh một tab (giữ tab đang sửa đơn / đã nhập hàng), mở lưới hàng × chi nhánh. */
+  const apMau = (r: MauApplied) => {
+    setDatMau(false);
+    const keep = tabs.filter((x) => x.orderId || (!x.tplTab && linesToSave(x).length > 0));
+    setTabs([...keep, ...r.tabs]); setCur(keep.length); setErrs({});
+    setMau({ name: r.tplName, uuid: uuid(), codes: r.codes }); setLuoi(r.tabs.length > 1);
+    toast(`Đã mở ${r.tabs.length} chi nhánh theo mẫu “${r.tplName}”${r.dropped ? ` · bỏ ${r.dropped} hàng đã ngừng bán` : ""}`, "ok");
+  };
+  const tabName = (x: Tab, i: number) => (x.bulkTab || x.tplTab ? x.branch ?? `Chi nhánh ${i + 1}` : `Đơn ${i + 1}${x.branch ? " · " + x.branch : ""}`);
+  const bodyOf = orderBody;
   const closeTab = (key: string) => { setTabs((a) => { const n = a.filter((x) => x.key !== key); return n.length ? n : [newTab()]; }); setCur(0); setErrs((e) => { const { [key]: _, ...r } = e; return r; }); };
   const setErr = (key: string, msg: string) => setErrs((e) => ({ ...e, [key]: msg }));
 
@@ -265,34 +298,38 @@ export default function OrderForm({ editId }: { editId?: number }) {
     } finally { setBusy(false); }
   };
 
-  /** Mọi tab còn nguyên là đơn MỚI từ bảng đã nhập, cùng khách + cùng ngày giao + khác chi nhánh → lưu thành MỘT lô nguyên tử. */
-  const batchable = !!bulk && tabs.length > 0 && tabs.every((x) => x.bulkTab && !x.orderId && x.customerId === tabs[0].customerId && x.date === tabs[0].date)
-    && new Set(tabs.map((x) => x.addressId)).size === tabs.length;
+  /** Đặt theo mẫu: chi nhánh không nhập số lượng nào thì bỏ qua khi lưu tất cả (không tạo đơn rỗng). */
+  const { send: guiDi, empty: boQua } = splitEmpty(tabs);
+  /** Mọi tab còn nguyên là đơn MỚI từ bảng đã nhập / đặt theo mẫu, cùng khách + cùng ngày giao + khác chi nhánh → lưu thành MỘT lô nguyên tử. */
+  const batchable = (!!bulk || !!mau) && guiDi.length > 0 && guiDi.every((x) => (x.bulkTab || x.tplTab) && !x.orderId && x.customerId === guiDi[0].customerId && x.date === guiDi[0].date)
+    && new Set(guiDi.map((x) => x.addressId)).size === guiDi.length;
+  const ixOf = (x: Tab) => tabs.indexOf(x);
+  const chuaDatGi = () => { toast("Chưa nhập số lượng cho chi nhánh nào", "error"); setCur(0); };
 
   const luuLo = async (allowDuplicate = false) => {
+    const tabs = guiDi;
+    if (!tabs.length) return chuaDatGi();
     for (let i = 0; i < tabs.length; i++) {
       const e = hopLeTab(tabs[i]);
-      if (e) { setCur(i); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], i)}: ${e}`, "error"); return; }
+      if (e) { setCur(ixOf(tabs[i])); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], ixOf(tabs[i]))}: ${e}`, "error"); return; }
     }
-    const b = bulk!;
+    // lô từ mẫu: nguồn "sheet" (bảng hàng × chi nhánh), không có ghép cột / tên riêng cần nhớ
+    const b: Bulk = bulk ?? { source: "sheet", clientUuid: mau!.uuid, title: `Mẫu ${mau!.name}`, columnsToRemember: [], aliasesToRemember: [], unmatchedNames: [] };
+    const bo = skipNote(boQua.length);
     setBusy(true);
     try {
       const r: any = await post("/b2b/orders/batch", {
         customerId: Number(tabs[0].customerId), deliveryDate: tabs[0].date, source: b.source, clientUuid: b.clientUuid, allowDuplicate,
-        orders: tabs.map((x) => ({
-          addressId: Number(x.addressId),
-          // giá do máy chủ tính từ bảng giá; chỉ gửi giá với hàng chưa có giá bán sỉ (giá gợi ý từ giá nhập)
-          // giá gợi ý từ giá nhập, hoặc giá sửa tay (máy chủ chỉ giữ giá sửa tay của người có sales.price_edit)
-          lines: linesToSave(x).map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp < 0 ? null : l.vatRateBp, ...(l.unitPrice > 0 || l.source === "suggested" ? { unitPrice: gridPrice(l) } : {}), ...(l.disc ? { discountBp: l.disc } : {}), ...(l.note ? { note: l.note } : {}) })),
-          ...(x.window ? { deliveryWindow: x.window } : {}), ...(x.note ? { note: x.note } : {}),
-          ...(x.discount > 0 ? { orderDiscount: x.discount } : {}), ...(x.discountReason ? { discountReason: x.discountReason } : {}),
-        })),
+        orders: tabs.map(batchItem),
         columnsToRemember: b.columnsToRemember,
         ...(b.aliasesToRemember.length ? { aliasesToRemember: b.aliasesToRemember } : {}), ...(b.unmatchedNames.length ? { unmatchedNames: b.unmatchedNames } : {}),
       }, { silent: true });
       setDupBatch(null); setHandoff(null);
       if (r.creditBlocked) { setBlock({ approvalId: r.approvalId, batchId: r.batchId }); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
-      else { toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}`, "ok"); navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
+      else {
+        const ids: number[] = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
+        toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}${bo ? ` · ${bo}` : ""}`, "ok", ids.length ? { label: `In phiếu giao cho ${ids.length} chi nhánh`, onClick: () => { void openPdf("/b2b/print/delivery-notes", { orderIds: ids, withPrice: false }, "phieu-giao.pdf"); } } : undefined);
+        navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
     } catch (ex) {
       if (ex instanceof ApiError && ex.code === "duplicate_batch") setDupBatch(ex.details?.batches ?? []);
       else {
@@ -300,7 +337,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         const aid = (ex instanceof ApiError ? (ex.details as any)?.addressId : null) as number | null;
         const at = aid != null ? tabs.findIndex((x) => Number(x.addressId) === aid) : -1;
         const m = (ex as Error).message || "Không lưu được lô đơn";
-        if (at >= 0) { setCur(at); setErr(tabs[at].key, m); toast(`Chưa lưu đơn nào — ${tabName(tabs[at], at)}: ${m}`, "error"); }
+        if (at >= 0) { setCur(ixOf(tabs[at])); setErr(tabs[at].key, m); toast(`Chưa lưu đơn nào — ${tabName(tabs[at], ixOf(tabs[at]))}: ${m}`, "error"); }
         else toast(`Chưa lưu đơn nào: ${m}`, "error");
       }
     } finally { setBusy(false); }
@@ -308,10 +345,13 @@ export default function OrderForm({ editId }: { editId?: number }) {
 
   /** Các tab không thuộc một lô (khác khách / ngày giao, đơn đang sửa…): lưu độc lập từng tab, báo kết quả từng tab, tab lỗi giữ lại. */
   const luuTungTab = async () => {
+    const tabs = guiDi;
+    if (!tabs.length) return chuaDatGi();
     for (let i = 0; i < tabs.length; i++) {
       const e = hopLeTab(tabs[i]);
-      if (e) { setCur(i); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], i)}: ${e}`, "error"); return; }
+      if (e) { setCur(ixOf(tabs[i])); setErr(tabs[i].key, e); toast(`${tabName(tabs[i], ixOf(tabs[i]))}: ${e}`, "error"); return; }
     }
+    const bo = skipNote(boQua.length);
     setBusy(true);
     const done: string[] = [], fail: string[] = [];
     let blocked: any = null;
@@ -327,9 +367,9 @@ export default function OrderForm({ editId }: { editId?: number }) {
       }
     }
     setBusy(false);
-    setTabs((a) => { const n = a.filter((x) => !done.includes(x.key)); return n.length ? n : [newTab()]; }); setCur(0);
+    setTabs((a) => { const n = a.filter((x) => !done.includes(x.key) && !boQua.some((e) => e.key === x.key)); return n.length ? n : [newTab()]; }); setCur(0);
     if (blocked) setBlock(blocked);
-    if (!fail.length && !blocked) { toast(`Đã lưu ${done.length} đơn`, "ok"); setHandoff(null); navigate("/b2b-orders"); }
+    if (!fail.length && !blocked) { toast(`Đã lưu ${done.length} đơn${bo ? ` · ${bo}` : ""}`, "ok"); setHandoff(null); navigate("/b2b-orders"); }
     else if (fail.length) toast(`Đã lưu ${done.length}/${tabs.length} đơn. Chưa lưu được: ${fail.join("; ")}`, "error");
   };
 
@@ -349,9 +389,9 @@ export default function OrderForm({ editId }: { editId?: number }) {
     <div className="ds-tabs" role="tablist" aria-label="Các đơn đang soạn">
       {tabs.map((x, i) => (
         <span key={x.key} className="ds-tabwrap">
-          <button type="button" role="tab" aria-selected={i === cur} className="ds-tab" onClick={() => setCur(i)} title={errs[x.key] || undefined}>
+          <button type="button" role="tab" aria-selected={i === cur} className="ds-tab" onClick={() => { setCur(i); setLuoi(false); }} title={errs[x.key] || undefined}>
             {tabName(x, i)}
-            {x.bulkTab || modeOf(x) === "bang" ? <span className="n">{linesToSave(x).length} hàng</span> : null}
+            {x.bulkTab || x.tplTab || modeOf(x) === "bang" ? <span className="n">{linesToSave(x).length} hàng</span> : null}
             {reviewN(x) ? <span className="rev">{reviewN(x)} cần xem</span> : null}
             {errs[x.key] ? <span className="rev err">lỗi</span> : null}
           </button>
@@ -385,6 +425,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       </label>
       <button type="button" className="ds-bbtn" onClick={() => setPicker(true)}><ListPlus size={15} aria-hidden="true" />Chọn nhiều</button>
       <button type="button" className="ds-bbtn" onClick={() => navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`)}><ImageUp size={15} aria-hidden="true" /><span className="full">Nhập từ ảnh · Zalo · Excel</span><span className="short">Ảnh · Zalo · Excel</span></button>
+      <button type="button" className="ds-bbtn" onClick={() => setDatMau(true)}><ClipboardList size={15} aria-hidden="true" /><span className="full">Đặt theo mẫu · nhiều chi nhánh</span><span className="short">Theo mẫu</span></button>
       <button type="button" className="ds-bbtn opt" onClick={() => setNguon(true)}><FileText size={15} aria-hidden="true" /><span className="full">Từ báo giá · đơn cũ · đơn lặp</span><span className="short">Báo giá · đơn cũ · lặp</span></button>
     </div>
   );
@@ -398,6 +439,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
         <b>{t.orderId ? "Sửa đơn sỉ" : "Đơn sỉ mới"}</b>
         <button type="button" className="ds-ghostwhite" onClick={() => setMenu(true)}>Nhập nhanh</button>
       </div>
+      {embedded?.modeSwitch}
       <button type="button" className="ds-mcust" aria-expanded={moRong || !t.customerId} aria-label={`Khách và giao hàng: ${cust?.name ?? "chưa chọn khách"}. Bấm để ${moRong ? "thu gọn" : "sửa"}`} onClick={() => setMoRong(!moRong)}>
         <b>{cust?.name ?? "Chọn khách sỉ"}{t.branch ? ` · ${t.branch}` : ""}</b>
         <span>Giao {fmtDay(t.date).slice(0, 5)}{t.window ? ` · ${t.window}` : ""}{pls.data ? ` · ${pls.data}` : ""}</span>
@@ -419,15 +461,18 @@ export default function OrderForm({ editId }: { editId?: number }) {
   const errNow = errs[t.key];
   const multi = tabs.length > 1;
   const allTotal = totals.reduce((s, x) => s + x, 0);
-  const allLabel = batchable ? `Lưu tất cả (${tabs.length} chi nhánh)` : `Lưu tất cả (${tabs.length} đơn)`;
+  const allLabel = batchable ? `Lưu tất cả (${guiDi.length} chi nhánh)` : `Lưu tất cả (${guiDi.length} đơn)`;
   const totalsCard = (
     <TotalsCard goods={so.goods} vat={so.vat} total={so.total} discount={so.discount} allTotal={allTotal} n={tabs.length} allLabel={allLabel} busy={busy}
       edit={!!t.orderId} isDraftOrder={t.status === "draft"} draftOk={!t.orderId || t.status === "draft"} multi={multi} nho={nho}
-      onDraft={() => luu(true)} onSave={() => (multi ? luu(false) : luuChinh())} onSaveAll={luuTatCa} onCancel={() => { setHandoff(null); navigate("/b2b-orders"); }} />
+      onDraft={() => luu(true)} onSave={() => (multi ? luu(false) : luuChinh())} onSaveAll={luuTatCa} onCancel={() => { setHandoff(null); if (embedded) embedded.onCancel(); else navigate("/b2b-orders"); }} />
   );
 
+  const mauTabs = mau ? tabs.filter((x) => x.tplTab) : [];
+  const xemLuoi = luoi && mauTabs.length > 1;
   const left = (
     <section className="ds-left" aria-label="Các dòng hàng của đơn">
+      {mau && mauTabs.length ? <MauBar name={mau.name} n={mauTabs.length} blank={boQua.length} luoi={xemLuoi} onLuoi={setLuoi} /> : null}
       {bulk ? (
         <div className="ds-banner">
           <ImageUp size={18} aria-hidden="true" />
@@ -436,30 +481,33 @@ export default function OrderForm({ editId }: { editId?: number }) {
         </div>
       ) : null}
       {errNow ? <div className="ds-err" role="alert">{errNow}</div> : null}
-      {(dup.data ?? []).length > 0 && (
+      {!xemLuoi && (dup.data ?? []).length > 0 && (
         <div className="ds-warnbar" role="status">
           <span>Chi nhánh này đã có đơn giao {fmtDay(t.date)}: {dup.data!.map((d: any) => `${d.code} (${d.lines} dòng, ${d.minutesAgo} phút trước)`).join("; ")}</span>
           <Button label="Mở đơn đó" size="sm" onClick={() => navigate(`/b2b-orders/${dup.data![0].id}${dup.data![0].editable ? "/sua" : ""}`)} />
         </div>
       )}
+      {xemLuoi ? <BranchMatrix tabs={mauTabs} codes={mau!.codes} nho={nho} onQty={(k, row, q) => setTabs((a) => setCellQty(a, k, row, q))} onOpen={(k) => { setCur(tabs.findIndex((x) => x.key === k)); setLuoi(false); }} /> : <>
       {t.customerId ? (
         <div className="ds-modebar">
           <SegmentedControl label="Cách nhập hàng" value={modeOf(t)} onChange={(v) => doiCach(v as Mode)} size="sm">
             <SegmentedControlItem value="bang" label="Nhập theo bảng" /><SegmentedControlItem value="tim" label="Tìm từng món" />
           </SegmentedControl>
-          <span className="ds-modehint">{bang ? "Gõ số lượng, Enter xuống dòng. Dòng để trống tự bỏ khi lưu. Chiết khấu, thuế, ghi chú từng dòng: chuyển sang “Tìm từng món”." : "Tìm hàng ở ô phía trên (F2) hoặc “Chọn nhiều”, số lượng nhập trên từng dòng."}</span>
+          <span className="ds-modehint">{bang ? "Gõ số lượng, Enter xuống dòng. Dòng để trống tự bỏ khi lưu. Chiết khấu, thuế, ghi chú từng dòng: chuyển sang “Tìm từng món”." : t.tplTab ? "Dòng của mẫu: để trống số lượng thì tự bỏ khi lưu." : "Tìm hàng ở ô phía trên (F2) hoặc “Chọn nhiều”, số lượng nhập trên từng dòng."}</span>
+          {can("b2b.write") && t.lines.some((l) => l.qty > 0 || !l.fromSheet) ? <Button label="Lưu thành mẫu" size="sm" variant="ghost" onClick={() => setLuuMau(true)} /> : null}
         </div>
       ) : null}
       {bang
         ? <SheetGrid lines={t.lines} meta={sheetMeta} nho={nho} loading={sheet.loading} filter={loc} onFilter={setLoc} onlyEntered={chiDaNhap} onOnlyEntered={setChiDaNhap} group={nhom} onGroup={setNhom} reveal={focusKey.current} onQty={onQty} onUnit={onUnit} canEditPrice={canEditPrice} canCost={canCost} onPrice={onPrice} />
         : <LinesGrid lines={t.lines} last={lastMap} nho={nho} onSet={dat} onRemove={bo} canEditPrice={canEditPrice} canCost={canCost} />}
+      </>}
       <span className="ds-spacer" />
-      <div className="ds-foot">
-        <NumberInput label="Chiết khấu cả đơn (₫)" hasClear value={t.discount || undefined} min={0} step={1000} onChange={(v: number | null) => set({ discount: Math.round(v || 0) })} width={170} />
+      {xemLuoi ? null : <div className="ds-foot">
+        <MoneyBox label="Chiết khấu cả đơn (₫)" hasClear value={t.discount || undefined} min={0} onChange={(v: number | null) => set({ discount: Math.round(v || 0) })} width={170} />
         {(t.discount > 0 || t.lines.some((l) => l.disc > 0)) && <TextInput label="Lý do chiết khấu" value={t.discountReason} onChange={(v) => set({ discountReason: v })} placeholder="Bắt buộc khi có chiết khấu" width={230} />}
         <span className="grow"><TextInput label="Ghi chú đơn" value={t.note} onChange={(v) => set({ note: v })} placeholder="Ghi chú đơn / ghi chú in phiếu giao" width="100%" /></span>
         <span className="sum">{linesToSave(t).length} dòng{kg ? ` · ${n3(kg)} kg` : ""}</span>
-      </div>
+      </div>}
     </section>
   );
 
@@ -472,7 +520,7 @@ export default function OrderForm({ editId }: { editId?: number }) {
       <div className="row2"><b>Tổng cộng (gồm VAT)</b><b className="ds-total">{n3(so.total)}</b></div>
       <div className="ds-actions">
         {multi ? (
-          <><Button label="Lưu tab này" size="lg" onClick={() => luu(false)} isDisabled={busy} width="100%" /><span className="ds-save"><Button label={`Lưu tất cả (${tabs.length})`} aria-label={allLabel} size="lg" variant="primary" onClick={luuTatCa} isDisabled={busy} width="100%" /></span></>
+          <><Button label="Lưu tab này" size="lg" onClick={() => luu(false)} isDisabled={busy} width="100%" /><span className="ds-save"><Button label={`Lưu tất cả (${guiDi.length})`} aria-label={allLabel} size="lg" variant="primary" onClick={luuTatCa} isDisabled={busy} width="100%" /></span></>
         ) : (
           <>{(!t.orderId || t.status === "draft") && <Button label="Lưu nháp" size="lg" onClick={() => luu(true)} isDisabled={busy} width="100%" />}<span className="ds-save"><Button label={t.orderId && t.status !== "draft" ? "Lưu thay đổi" : "Lưu và giữ hàng"} size="lg" variant="primary" onClick={luuChinh} isDisabled={busy} width="100%" /></span></>
         )}
@@ -518,10 +566,13 @@ export default function OrderForm({ editId }: { editId?: number }) {
           <VStack gap={2}>
             <Button label="Nhập từ ảnh · Zalo · Excel" icon={<ImageUp size={16} />} onClick={() => { setMenu(false); navigate(`/b2b-orders/bulk?customerId=${t.customerId}&date=${t.date}`); }} />
             <Button label="Từ báo giá · đơn cũ · đơn lặp" icon={<FileText size={16} />} onClick={() => { setMenu(false); setNguon(true); }} />
+            {!t.orderId ? <Button label="Đặt theo mẫu · nhiều chi nhánh" icon={<ClipboardList size={16} />} onClick={() => { setMenu(false); setDatMau(true); }} /> : null}
             {!t.orderId ? <Button label="Thêm đơn cho chi nhánh khác" icon={<Plus size={16} />} onClick={() => { setMenu(false); themTab(); }} /> : null}
           </VStack>
         </BottomSheet>
       )}
+      {datMau && <DatTheoMau customerId={t.customerId} date={t.date} onClose={() => setDatMau(false)} onApply={apMau} />}
+      {luuMau && <SaveAsTemplate customerId={t.customerId} lines={t.lines} onClose={() => setLuuMau(false)} />}
       {anh && bulk?.imageSrc && (
         <FormDialog title="Ảnh bảng gốc" subtitle={bulk.title} onClose={() => setAnh(false)} width={920} tall footer={<HStack justify="end"><Button label="Đóng" onClick={() => setAnh(false)} /></HStack>}>
           <img src={bulk.imageSrc} alt="Ảnh bảng khách gửi" style={{ maxWidth: "100%", height: "auto" }} />
@@ -587,26 +638,6 @@ function PickMany({ open, onClose, onAdd, have }: { open: boolean; onClose: () =
       </VStack>
     </FormDialog>
   );
-}
-
-function Blocked({ info, onClose, customerId, cp }: { info: any; onClose: () => void; customerId: string; cp: any }) {
-  const nho = useNarrow();
-  if (!info) return null;
-  const lo = !!info.batchId;
-  const noi = (
-    <VStack gap={3} data-testid="credit-blocked">
-      <Heading level={4}>{lo ? "Lô đã lưu nhưng chưa giữ hàng" : "Đơn đã lưu nhưng chưa giữ hàng"}</Heading>
-      <Banner status="error" title="Vượt hạn mức hoặc có nợ quá hạn" description={`${lo ? "Cả lô" : "Đơn"} đã gửi chủ duyệt${info.approvalId ? ` (yêu cầu #${info.approvalId})` : ""}. Sau khi chủ duyệt, mở ${lo ? "lô" : "đơn"} và bấm “Giữ hàng${lo ? " cả lô" : " lại"}”.`} />
-      {cp?.branches?.length ? <Text type="supporting" size="xsm">Dư nợ theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${n3(b.outstanding)}`).join(" · ")}</Text> : null}
-      <HStack gap={2} wrap="wrap">
-        <Button label="Thu bớt nợ bằng QR" variant="primary" onClick={() => navigate(`/debts?customer=${customerId}&qr=1`)} />
-        {info.orderId ? <Button label="Mở đơn" onClick={() => navigate(`/b2b-orders/${info.orderId}`)} /> : null}
-        {lo ? <Button label="Mở lô" onClick={() => navigate(`/b2b-orders/bulk?tab=batches&open=${info.batchId}`)} /> : null}
-        <Button label="Đóng" variant="ghost" onClick={onClose} />
-      </HStack>
-    </VStack>
-  );
-  return nho ? <BottomSheet isOpen onOpenChange={(o) => !o && onClose()} label="Vượt hạn mức" height="tall" padding={4}>{noi}</BottomSheet> : <Dialog isOpen onOpenChange={(o) => !o && onClose()} width={560}>{noi}</Dialog>;
 }
 
 /** Thêm dòng từ nguồn (báo giá / đơn lặp): dòng bảng cùng hàng chưa nhập số lượng thì thay tại chỗ, còn lại nối cuối. */

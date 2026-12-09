@@ -22,6 +22,7 @@ import { toast } from "../../components/toast";
 import { fmtDate, qtyText, todayVN, unitLabel } from "../../format";
 import { Dot, nf, type Product } from "./kit";
 import { ScanField } from "./ScanField";
+import { MoneyBox } from "../../components/money-box";
 
 export const REASONS: [string, string][] = [["dap", "Dập"], ["heo", "Héo"], ["het_han", "Hết hạn"], ["hao_can", "Hao cân"], ["khac", "Khác"]];
 const remain = (l: any) => l.qtyOnHandMilli ?? l.onHandMilli ?? l.remainingMilli ?? l.availableMilli;
@@ -105,7 +106,7 @@ export function LineAdder({ type, docId, docLocationId, onDone, onCancel }: { ty
               {type === "receipt" ? (<>
                 <Grid columns={{ minWidth: 180 }} gap={3}>
                   <NumberInput label="Số lượng theo chứng từ NCC" value={docQty} onChange={setDocQty} min={0} />
-                  <NumberInput label={`Giá nhập / ${unitLabel(u)} (₫)`} value={cost} onChange={setCost} min={0} isIntegerOnly formatValue={(v) => nf(v, 0)} />
+                  <MoneyBox label={`Giá nhập / ${unitLabel(u)} (₫)`} value={cost} onChange={setCost} min={0} />
                   <DateInput label="Hạn sử dụng" value={exp as never} onChange={(v) => setExp(v as string | undefined)} min={todayVN() as never} />
                 </Grid>
                 {docQty != null && n > 0 && docQty !== n ? <Banner status="warning" title={`Chênh lệch ${qtyText(Math.round((n - docQty) * 1000), u)} so với chứng từ`} container="section" collapsible={false} /> : null}

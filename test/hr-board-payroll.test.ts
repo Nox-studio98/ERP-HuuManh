@@ -44,8 +44,8 @@ describe("phạt/thưởng → lương", () => {
     expect(item.bonus).toBe(20000);
     expect(item.net).toBe(200000 + 20000 - 40000);
     const labels = item.lines.map((l: any) => l.label);
-    expect(labels).toContain("Phạt: Đi muộn không lý do × 2 = 40.000 (03/03)");
-    expect(labels).toContain("Thưởng: Chuyên cần × 1 = 20.000 (04/03)");
+    expect(labels).toContain("Phạt: Đi muộn không lý do × 2 = 40,000 (03/03)");
+    expect(labels).toContain("Thưởng: Chuyên cần × 1 = 20,000 (04/03)");
 
     // thêm một phạt sau khi tính → dữ liệu đầu vào đổi → duyệt bị chặn; huỷ nó → hash về như cũ → duyệt được
     const extra = await call("manager", "POST", `${V}/attendance/incidents`, { employeeId: 970, workDate: "2025-03-05", typeId: 901, times: 1 });

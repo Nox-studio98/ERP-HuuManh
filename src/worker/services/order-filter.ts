@@ -1,4 +1,5 @@
 import { AppError } from "../lib/errors";
+import { foldLike } from "../lib/fold";
 import { vnDayRangeUtc } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 
@@ -39,12 +40,12 @@ export function buildOrderFilter(q: Record<string, string>, pii: boolean) {
   const like = (v: string) => `%${v.trim().replace(/[%_\\]/g, (m) => "\\" + m)}%`;
   if (q.code?.trim()) { conds.push(`o.code LIKE ? ESCAPE '\\'`); params.push(like(q.code)); }
   if (q.product?.trim()) {
-    conds.push(`EXISTS (SELECT 1 FROM order_lines al JOIN products ap ON ap.id = al.product_id WHERE al.order_id = o.id AND (ap.name LIKE ? ESCAPE '\\' OR ap.sku LIKE ? ESCAPE '\\'))`);
-    params.push(like(q.product), like(q.product));
+    conds.push(`EXISTS (SELECT 1 FROM order_lines al JOIN products ap ON ap.id = al.product_id WHERE al.order_id = o.id AND (ap.name_fold LIKE ? ESCAPE '\\' OR ap.sku LIKE ? ESCAPE '\\'))`);
+    params.push(foldLike(q.product), like(q.product));
   }
   if (q.customer?.trim()) {
-    const parts = [`cu.name LIKE ? ESCAPE '\\'`, `cu.code LIKE ? ESCAPE '\\'`, `o.receiver_name LIKE ? ESCAPE '\\'`];
-    const ps: unknown[] = [like(q.customer), like(q.customer), like(q.customer)];
+    const parts = [`cu.name_fold LIKE ? ESCAPE '\\'`, `cu.code LIKE ? ESCAPE '\\'`, `o.receiver_name LIKE ? ESCAPE '\\'`];
+    const ps: unknown[] = [foldLike(q.customer), like(q.customer), like(q.customer)];
     if (pii) { parts.push(`cu.phone LIKE ? ESCAPE '\\'`, `o.receiver_phone LIKE ? ESCAPE '\\'`); ps.push(like(q.customer), like(q.customer)); }
     conds.push(`(${parts.join(" OR ")})`);
     params.push(...ps);
@@ -64,10 +65,11 @@ export function buildOrderFilter(q: Record<string, string>, pii: boolean) {
   if (term) {
     const like = `%${term.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
     const parts = [
-      `o.code LIKE ? ESCAPE '\\'`, `cu.name LIKE ? ESCAPE '\\'`, `o.receiver_name LIKE ? ESCAPE '\\'`, `o.note LIKE ? ESCAPE '\\'`,
-      `EXISTS (SELECT 1 FROM order_lines ql JOIN products qp ON qp.id = ql.product_id WHERE ql.order_id = o.id AND (qp.name LIKE ? ESCAPE '\\' OR qp.sku LIKE ? ESCAPE '\\'))`,
+      `o.code LIKE ? ESCAPE '\\'`, `cu.name_fold LIKE ? ESCAPE '\\'`, `o.receiver_name LIKE ? ESCAPE '\\'`, `o.note LIKE ? ESCAPE '\\'`,
+      `EXISTS (SELECT 1 FROM order_lines ql JOIN products qp ON qp.id = ql.product_id WHERE ql.order_id = o.id AND (qp.name_fold LIKE ? ESCAPE '\\' OR qp.sku LIKE ? ESCAPE '\\'))`,
     ];
-    const ps: unknown[] = [like, like, like, like, like, like];
+    const fl = foldLike(term);
+    const ps: unknown[] = [like, fl, like, like, fl, like];
     if (pii) { parts.push(`cu.phone LIKE ? ESCAPE '\\'`, `o.receiver_phone LIKE ? ESCAPE '\\'`); ps.push(like, like); }
     conds.push(`(${parts.join(" OR ")})`);
     params.push(...ps);

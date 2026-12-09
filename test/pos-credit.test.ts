@@ -376,3 +376,37 @@ describe("B1: kỳ đã khoá sổ", () => {
     await db().prepare(`UPDATE periods SET locked_at = NULL WHERE period = ?`).bind(vnPeriod()).run();
   });
 });
+
+describe("Gộp bán lẻ/sỉ: chi nhánh giao + bật ghi nợ mặc định", () => {
+  const addr = async (customerId: number, label: string, code: string, active = 1) =>
+    (await db().prepare(`INSERT INTO customer_addresses(customer_id, label, address, code, is_default, active) VALUES (?, ?, ?, ?, 0, ?) RETURNING id`).bind(customerId, label, `Số ${label}`, code, active).first<{ id: number }>())!.id;
+
+  it("mặc định (không có dòng cài đặt) bán nợ được bật; /pos/customers/:id/debts trả danh sách chi nhánh", async () => {
+    await db().prepare(`DELETE FROM settings WHERE key = 'pos.retail_credit_enabled'`).run();
+    expect((await api("cashier", "GET", `${V}/pos/credit-config`)).body.enabled).toBe(true);
+    await set("pos.retail_credit_enabled", "1");
+    const cu = await retail();
+    const a = await addr(cu, "CN Quận 1", "KL-X-CN01");
+    await addr(cu, "CN Cũ", "KL-X-CN02", 0);
+    const r = await api("cashier", "GET", `${V}/pos/customers/${cu}/debts`);
+    expect(r.body.branches.map((b: any) => b.id)).toEqual([a]);
+    expect(r.body.branches[0]).toMatchObject({ code: "KL-X-CN01", label: "CN Quận 1" });
+  });
+
+  it("ghi nợ kèm addressId: lưu vào đơn + hoá đơn ghi nợ; chi nhánh của khách khác / đã tắt / không có khách → 422 address_invalid", async () => {
+    const cu = await retail();
+    const a = await addr(cu, "CN A", "KL-Y-CN01");
+    const ok = await sell("cashier", { customerId: cu, addressId: a, payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
+    expect(ok.status).toBe(201);
+    expect((await db().prepare(`SELECT address_id FROM orders WHERE id = ?`).bind(ok.body.id).first<any>()).address_id).toBe(a);
+    expect((await invoiceOf(ok.body.id)).address_id).toBe(a);
+    const other = await retail();
+    const b = await addr(other, "CN B", "KL-Z-CN01");
+    const off = await addr(cu, "CN tắt", "KL-Y-CN02", 0);
+    for (const bad of [{ customerId: cu, addressId: b }, { customerId: cu, addressId: off }, { addressId: a }]) {
+      const r = await sell("cashier", { ...bad, payments: [{ method: "cash", amount: 200000 }] });
+      expect(r.status).toBe(422);
+      expect(r.body.error.code).toBe("address_invalid");
+    }
+  });
+});

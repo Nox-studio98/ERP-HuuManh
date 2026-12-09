@@ -1,6 +1,9 @@
 /** Xếp kết quả tìm hàng theo độ khớp với từ khoá (dùng cho ô gợi ý: gõ "củ cải" thì "Củ Cải" lên đầu). */
 
-const norm = (s: string | null | undefined) => (s ?? "").normalize("NFC").toLocaleLowerCase("vi").replace(/\s+/g, " ").trim();
+import { foldText } from "./fold";
+
+/** Chuẩn hoá bỏ dấu + hoa/thường: gõ "dau" khớp "Đậu". */
+const norm = foldText;
 
 /** Điểm khớp: càng nhỏ càng khớp. 0 trùng hẳn tên/mã · 1 tên bắt đầu bằng từ khoá · 2 một chữ trong tên bắt đầu bằng từ khoá · 3 tên chứa từ khoá · 4 mã bắt đầu bằng từ khoá · 5 khớp chỗ khác (mã vạch, ghi chú…). */
 export function matchScore(q: string, name: string | null | undefined, sku?: string | null): number {

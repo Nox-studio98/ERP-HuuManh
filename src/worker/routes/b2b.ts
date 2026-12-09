@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { foldLike } from "../lib/fold";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
@@ -12,7 +13,8 @@ import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { categoryId, createPayment, voucherStmt } from "../services/debt-ledger";
 import { bankFundId } from "../services/online-payments";
 import { releaseOrderStmts, consumeForDeliveryStmts } from "../services/reservations";
-import { allocateFefo, allocationCost, moveStatements, type LotAllocation } from "../services/stock";
+import { allocateForSale, allocationCost, allowNegativeStock, moveStatements, type LotAllocation } from "../services/stock";
+import { IN_J, jarr } from "../lib/sql-in";
 import { kickJobs } from "../services/outbox";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { getSettingInt } from "../services/settings";
@@ -26,6 +28,7 @@ import { mergeOrders } from "../services/b2b-merge";
 import { orderSearchSql } from "./b2b-extra";
 import { enqueueJobByInvoiceCode, invoiceStmts } from "../services/b2b-invoice";
 import { assertPeriodOpen } from "../services/period";
+import { renderDeliveryNotesPdf, renderInvoicesPdf } from "../services/pdf";
 import { closeOrderShortagesStmt, deleteOrderShortagesStmts, fillShortagesFromStock, linkCoveredShortages, openShortByLine, openShortLinesFor } from "../services/shortages";
 
 export const b2bRoutes = new Hono<AppBindings>();
@@ -43,7 +46,7 @@ const lineIn = z.object({
   qty: z.number().positive().max(1_000_000),
   unitPrice: z.number().int().min(0).max(10_000_000_000).optional(),
   // Thuế GTGT của dòng (bp): 0/500/800/1000; null hoặc -1 = không chịu thuế (KCT, lưu -1). Bỏ trống = theo mặt hàng rồi tham số mặc định.
-  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
+  vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
   /** Chiết khấu dòng (bp, 0–10000). Cần discountReason ở cấp đơn. */
   discountBp: z.number().int().min(0).max(10000).optional(),
   note: z.string().trim().max(200).optional(),
@@ -558,6 +561,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   // K-PO1b: nếu kho đã có tồn tự do phủ phần thiếu (nhập thường, đơn khác huỷ...) thì giữ luôn cho đơn trước khi kiểm
   await fillShortagesFromStock(db, { orderId: order.id, actorUserId: user.id });
   const awaiting = await openShortByLine(db, order.id);
+  // Bán khi hết tồn (stock.allow_negative): phần chờ hàng vẫn giao được — xuất từ lô âm, tự bù khi hàng về (docs/BAN-AM.md)
+  const allowNegative = await allowNegativeStock(db);
+  const filledByDeficit: number[] = [];
 
   const per = olines.map((l) => {
     const e = b.lines.find((x) => x.orderLineId === l.id);
@@ -565,7 +571,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
     const rejected = e?.rejectedQty ? Math.round(e.rejectedQty * l.factor) : 0;
     if (delivered + rejected > l.qty_milli) throw new AppError(422, "over_delivery", "Số giao + từ chối vượt số đặt", { orderLineId: l.id });
     const awaitingMilli = awaiting.get(l.id) ?? 0;
-    if (awaitingMilli > 0 && delivered + rejected > l.qty_milli - awaitingMilli)
+    if (allowNegative) {
+      if (awaitingMilli > 0 && delivered > l.qty_milli - awaitingMilli) filledByDeficit.push(l.id);
+    } else if (awaitingMilli > 0 && delivered + rejected > l.qty_milli - awaitingMilli)
       throw conflict("awaiting_stock", "Phần chưa có hàng (chờ hàng về) không giao được, chỉ giao phần đã giữ", { orderLineId: l.id, awaitingMilli, deliverableMilli: l.qty_milli - awaitingMilli });
     if (rejected > 0 && !e?.rejectReason) throw new AppError(422, "reject_reason_required", "Hàng bị từ chối cần ghi lý do", { orderLineId: l.id });
     return { line: l, delivered, rejected, reason: e?.rejectReason ?? null };
@@ -598,7 +606,7 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
   }
   const storeId = order.store_id ?? (await storeIdOf(c));
   for (const [productId, parts] of shortByProduct) {
-    const alloc = await allocateFefo(db, productId, parts.reduce((s, x) => s + x.qty, 0), storeId);
+    const alloc = await allocateForSale(db, productId, parts.reduce((s, x) => s + x.qty, 0), storeId);
     stmts.push(...moveStatements(db, productId, alloc, -1, "sale", "delivery", did, user.id));
     const pool = alloc.map((a) => ({ ...a }));
     for (const part of parts) {
@@ -659,6 +667,9 @@ b2bRoutes.post("/deliveries/:id/confirm", requirePerm("b2b.deliver"), async (c) 
       ...bl.map((l) => orderLineInsert(db, backorderCode!, l)),
     );
   }
+  // phần chờ hàng đã giao bằng tồn âm: đóng là "đã đủ" (không phải huỷ) — hàng về vẫn cần để bù lô âm
+  if (filledByDeficit.length)
+    stmts.push(db.prepare(`UPDATE so_shortages SET status = 'filled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE order_id = ? AND status = 'open' AND order_line_id ${IN_J}`).bind(order.id, jarr(filledByDeficit)));
   stmts.push(
     closeOrderShortagesStmt(db, order.id), // đơn hoàn tất: phần chưa giao (nếu có) thành đơn bổ sung, không còn chờ hàng
     db.prepare(`UPDATE deliveries SET status='delivered', delivered_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), receiver_name=? WHERE id=? AND status IN ('ready','shipping')`).bind(b.receiverName, did),
@@ -921,7 +932,7 @@ const recurSchema = z.object({
   customerId: z.number().int().positive(),
   addressId: z.number().int().positive(),
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
-  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000), vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional() })).min(1).max(100),
+  lines: z.array(z.object({ productId: z.number().int().positive(), unit: z.string().min(1), qty: z.number().positive().max(1_000_000), vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional() })).min(1).max(100),
   active: z.boolean().optional(),
 });
 
@@ -1010,13 +1021,13 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const term = q.q?.trim();
   if (term) {
     const like = `%${term.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
-    where.push(`(x.code LIKE ? ESCAPE '\\' OR x.customer_name LIKE ? ESCAPE '\\' OR COALESCE(x.einvoice_no,'') LIKE ? ESCAPE '\\')`);
-    binds.push(like, like, like);
+    where.push(`(x.code LIKE ? ESCAPE '\\' OR x.customer_name_fold LIKE ? ESCAPE '\\' OR COALESCE(x.einvoice_no,'') LIKE ? ESCAPE '\\')`);
+    binds.push(like, foldLike(term), like);
   }
   const baseWhere = where.length ? "WHERE " + where.join(" AND ") : "";
   const baseBinds = [...binds];
   if (cursor) (where.push("x.id < ?"), binds.push(cursor));
-  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
+  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, cu.name_fold AS customer_name_fold, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
                   COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
                              LEFT JOIN debt_payments ap ON ap.id = a.payment_id LEFT JOIN debt_adjustments ad ON ad.id = a.adjustment_id
                             WHERE a.invoice_id = i.id AND (ap.status = 'posted' OR ad.status = 'posted')), 0) AS paid,
@@ -1127,6 +1138,27 @@ b2bRoutes.post("/invoices/bulk-einvoice", requirePerm("invoices.issue"), async (
     }
   }
   return c.json({ ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results }, 202);
+});
+
+// ---- in hàng loạt: một PDF, mỗi chứng từ bắt đầu ở trang mới
+const pdfResponse = (bytes: Uint8Array, filename: string, count: number, skipped: number) =>
+  new Response(bytes as unknown as BodyInit, {
+    headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${filename}"`, "x-print-count": String(count), "x-print-skipped": String(skipped), "cache-control": "no-store" },
+  });
+
+/** Phiếu giao hàng nhiều đơn sỉ. `withPrice` chỉ có hiệu lực khi người dùng được xem giá bán; không bao giờ in giá vốn. */
+b2bRoutes.post("/b2b/print/delivery-notes", requirePerm("b2b.view"), async (c) => {
+  const b = await parse(c, z.object({ orderIds: z.array(z.number().int().positive()).min(1).max(100), withPrice: z.boolean().optional() }));
+  const withPrice = !!b.withPrice && can(c.get("user").role, "prices.view_sell");
+  const r = await renderDeliveryNotesPdf(c.env, b.orderIds, { withPrice });
+  return pdfResponse(r.bytes, `phieu-giao-${vnDate()}.pdf`, r.count, r.skipped);
+});
+
+/** Hoá đơn bán hàng nhiều hoá đơn — cùng quyền với xem PDF từng hoá đơn. */
+b2bRoutes.post("/invoices/print", requirePerm("debt.view"), async (c) => {
+  const b = await parse(c, z.object({ invoiceIds: z.array(z.number().int().positive()).min(1).max(100) }));
+  const r = await renderInvoicesPdf(c.env, b.invoiceIds);
+  return pdfResponse(r.bytes, `hoa-don-${vnDate()}.pdf`, r.count, r.skipped);
 });
 
 b2bRoutes.get("/invoices/:id/pdf", requirePerm("debt.view"), async (c) => {

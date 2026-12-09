@@ -20,9 +20,11 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { dmy, Note, useCompact, vnd } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
+import { MoneyBox } from "../../components/money-box";
+import { NUM_LOCALE } from "../../format";
 
 type Row = Record<string, any>;
-const qty = (m: number) => (m / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+const qty = (m: number) => (m / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 });
 
 export default function NhanHangPo({ poId, onClose, onDone }: { poId?: number; onClose: () => void; onDone?: () => void }) {
   const [pick, setPick] = useState<number | null>(poId ?? null);
@@ -116,7 +118,7 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
     { key: "r", header: "Còn phải nhận", width: pixel(112), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{qty(l.remainingMilli)}</Text> },
     { key: "q", header: "Thực nhận", width: pixel(124), align: "end" as const, renderCell: (l: Row) => <NumberInput label="Thực nhận" isLabelHidden size="sm" min={0} step={0.5} value={val(l)} onChange={(v) => setQtyIn((x) => ({ ...x, [l.id]: v }))} status={Math.round(val(l) * 1000) > l.remainingMilli ? { type: "error", message: "Vượt phần còn lại của PO" } : undefined} /> },
     { key: "h", header: "Hạn dùng", width: pixel(150), renderCell: (l: Row) => <DateInput label="Hạn dùng" isLabelHidden size="sm" value={exp[l.id] as any} onChange={(v) => setExp((x) => ({ ...x, [l.id]: v }))} hasClear /> },
-    ...(costVisible ? [{ key: "g", header: "Đơn giá", width: pixel(124), align: "end" as const, renderCell: (l: Row) => <NumberInput label="Đơn giá" isLabelHidden size="sm" isIntegerOnly value={costOf(l) ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> }] : []),
+    ...(costVisible ? [{ key: "g", header: "Đơn giá", width: pixel(124), align: "end" as const, renderCell: (l: Row) => <MoneyBox label="Đơn giá" isLabelHidden size="sm" value={costOf(l) ?? 0} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> }] : []),
   ];
   const form = (
     <VStack gap={3}>
@@ -126,7 +128,7 @@ function ReceiveForm({ id, onBack, onClose, onDone }: { id: number; onBack?: () 
       {compact ? (
         <VStack gap={2}>{lines.map((l) => (
           <Card key={l.id} padding={3} variant="muted"><VStack gap={2}><Text weight="semibold">{l.productName}</Text><Note>Còn phải nhận {qty(l.remainingMilli)} / chốt {qty(l.targetMilli)} {l.baseUnit}</Note>
-            <HStack gap={2}><NumberInput label="Thực nhận" size="sm" min={0} step={0.5} value={val(l)} onChange={(v) => setQtyIn((x) => ({ ...x, [l.id]: v }))} />{costVisible ? <NumberInput label="Đơn giá" size="sm" isIntegerOnly value={costOf(l) ?? 0} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> : null}</HStack>
+            <HStack gap={2}><NumberInput label="Thực nhận" size="sm" min={0} step={0.5} value={val(l)} onChange={(v) => setQtyIn((x) => ({ ...x, [l.id]: v }))} />{costVisible ? <MoneyBox label="Đơn giá" size="sm" value={costOf(l) ?? 0} onChange={(v) => setCost((x) => ({ ...x, [l.id]: v }))} /> : null}</HStack>
             <DateInput label="Hạn dùng (tuỳ chọn)" size="sm" value={exp[l.id] as any} onChange={(v) => setExp((x) => ({ ...x, [l.id]: v }))} hasClear />
           </VStack></Card>))}</VStack>
       ) : <Table<Row> data={lines} idKey="id" columns={lineCols as any} density="compact" dividers="rows" verticalAlign="middle" emptyState={<Note>PO đã nhận đủ.</Note>} />}

@@ -1,0 +1,69 @@
+# Góp ý khách 8/12/2026 — 11 mục (nhánh `ccr-1c3e028f-qcg7fr`)
+
+Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở một worktree riêng rồi gộp vào nhánh.
+
+| # | Góp ý | Đã làm | File chính |
+|---|---|---|---|
+| 1 | Tồn âm không tạo được đơn | Công tắc `stock.allow_negative` (mặc định **bật**), áp cả POS lẫn đơn sỉ. Phần thiếu ghi vào **lô âm** (`lots.is_deficit=1`), giá vốn tạm = bình quân → giá nhập gần nhất → 0. Hàng về tự bù lô âm, chênh lệch giá vốn vào dòng "Chênh lệch giá mua" trên lãi lỗ. Chi tiết + quyết định thiết kế: `docs/BAN-AM.md` | `migrations/0091_ban_am.sql`, `src/worker/services/stock.ts`, `test/ban-am.test.ts` |
+| 2 | Tìm hàng phân biệt hoa/thường | Cột `name_fold` (chữ thường, bỏ dấu, đ→d) cho `products` và `customers`, tự tính bằng trigger SQL, tìm bằng `name_fold LIKE`. Gõ "dau" ra "Đậu" | `migrations/0090_name_fold_vat_kkk.sql`, `src/worker/lib/fold.ts` |
+| 3–4 | Đơn mẫu hay đặt; chọn mã chi nhánh, nhập 1 lần ~10 chi nhánh | Đơn mẫu theo khách (`order_templates`), quản lý ở hồ sơ khách (tab "Đơn mẫu") và trên màn tạo đơn sỉ. Nút "Theo mẫu": chọn mẫu + nhiều chi nhánh (gõ "CN01" Enter), **lưới hàng × chi nhánh** gõ như bảng tính; ô trống tự bỏ, chi nhánh không đặt gì bỏ qua | `migrations/0093_order_templates.sql`, `src/worker/routes/order-templates.ts`, `src/web/screens/donsi/order/{DatTheoMau,BranchMatrix,MauBar,TemplateManager}.tsx`, `e2e/don-mau.mjs` |
+| 5 | In hàng loạt cho từng chi nhánh | Một PDF nhiều trang: phiếu giao (`POST /b2b/print/delivery-notes`) và hoá đơn (`POST /invoices/print`). Nút ở danh sách đơn sỉ, danh sách hoá đơn, chi tiết đơn, và toast sau "Lưu tất cả". Bản "có giá" chỉ khi có quyền xem giá bán | `src/worker/services/pdf.ts`, `e2e/in-hang-loat.mjs` |
+| 6–7 | Bán lẻ không có công nợ, gộp sỉ/lẻ; bỏ nhập theo bảng ở bán lẻ | Bật ghi nợ ở POS (`pos.retail_credit_enabled`=1, migration 0092), chọn chi nhánh khi ghi nợ, báo rõ khi khách chưa có hạn mức. Bỏ chế độ "Nhập theo bảng" POS (+ route `/pos/price-sheet`). **Từ 9/12/2026: MỘT giỏ, MỘT luồng** (máy chủ giữ nguyên 2 luồng, xem mục "Bổ sung 9/12/2026: gom đơn sỉ vào Bán hàng" bên dưới) | `migrations/0092_pos_credit_on.sql`, `src/web/App.tsx`, `src/web/screens/Pos.tsx`, `src/web/screens/ban-le/*`, `e2e/pos-don-si.mjs` |
+| 8 | Danh mục đơn vị, đơn vị quy đổi | Bảng `units`, API `/units`, nút "Đơn vị tính" ở màn Hàng hoá; trong form hàng có "+ Thêm đơn vị mới…" | `migrations/0094_units_catalog.sql`, `src/worker/routes/units.ts`, `src/web/screens/hh/UnitsDialog.tsx` |
+| 9 | Thuế "Không kê khai" | Mã thuế suất **-2** ("KKK"): tiền thuế 0, báo cáo thuế hiện dòng riêng, HĐĐT MISA gửi "KKKNT" | migration 0090 (dựng lại bảng `products` để nới CHECK) |
+| 12 | Popup thêm khách sỉ / chi nhánh không cuộn | `Modal` (khách hàng) có thân cuộn, chân nút luôn thấy | `src/web/screens/khach-hang/kit.tsx` |
+| 13 | Tối ưu báo giá, chọn nhóm hàng | "Thêm theo nhóm hàng", "Chọn nhiều hàng", sửa giá tại chỗ, xếp theo nhóm (PDF có tiêu đề nhóm), "Lưu & gửi khách", nút chính theo trạng thái, "Sao chép báo giá" | `src/web/screens/donsi/{Quotes,QuoteAddGoods,Lines}.tsx` |
+
+## Trước khi phát hành production — đọc kỹ
+- Migration **0090** dựng lại bảng `products`, **0091** dựng lại bảng `lots` (để nới ràng buộc CHECK). Đã thử trên D1 local có dữ liệu, `foreign_key_check` sạch. **Nên chụp bản sao D1 production (Time Travel / export) ngay trước khi deploy.**
+- Hai thay đổi mặc định ảnh hưởng vận hành: **bán âm bật**, **ghi nợ POS bật**. Muốn tắt: Cài đặt → Bán hàng & giá.
+- Kiểm kê **không** đếm lô âm: hàng có thật mà chưa nhập sổ thì lập phiếu nhập để bù.
+- Đơn sỉ lúc **xác nhận** vẫn đi luồng thiếu hàng (`po.allow_short_confirm`); chỉ lúc **giao** mới xuất âm.
+
+## Còn lại / chưa chắc
+- Website bán hàng (`src/shop`), `QuickProduct`, `ChatMode` vẫn dùng danh sách đơn vị cứng riêng (các mã đều có trong danh mục).
+- Người chỉ có quyền sỉ (`b2b.write`, không `pos.sell`) vào "Bán hàng" thì công tắc khoá ở "Đơn sỉ" (hiện chưa có vai trò nào như vậy).
+- Đơn mẫu (mục 3–4) nay mở trong giỏ Bán hàng: "Theo mẫu" đổ hàng vào các chi nhánh của CÙNG một tab (xem bên dưới).
+- Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
+- In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
+
+## Bổ sung 9/12/2026: định dạng số giống KiotViet
+
+- Cả ERP dùng **phẩy chia nghìn, chấm thập phân**: tiền `1,300,000 ₫`, số lẻ `1.5 kg`, áp dụng cho màn hình, PDF hoá đơn / phiếu giao / báo giá và tin nhắn. Helper chung: `src/web/format.ts` (`grp`, `money`, `num`, `fmtNum`, `NUM_LOCALE`) và `src/worker/lib/num.ts`. Ngày giờ vẫn theo `dd/mm/yyyy`.
+- Mọi ô nhập tiền tự thêm dấu phẩy ngay khi gõ, giữ đúng vị trí con trỏ: `MoneyBox` (`src/web/components/money-box.tsx`), `MoneyInput`, `MoneyField`. Ô số lượng nhận cả `1,5` lẫn `1.5`.
+- Website bán hàng (`src/shop`) **vẫn dùng dấu chấm**, đổi sau nếu chủ muốn.
+- Phần đọc file Excel / ảnh nhập không đổi, vẫn nhận cả hai kiểu dấu.
+- Đã sửa thêm: gợi ý tiền khách đưa ở POS tự xuống dòng khi số lớn; báo giá khoá nút khi nhóm đã chọn không có hàng.
+
+## Bổ sung 9/12/2026: gom đơn sỉ vào Bán hàng — một giỏ, một luồng
+
+Chủ chốt: bỏ màn/menu "Đơn sỉ" riêng, chỉ còn **một giỏ** ở màn Bán hàng. **Máy chủ không đổi** (không migration, không route mới): đơn sỉ vẫn lưu qua `POST /b2b/orders`, lưu nhiều chi nhánh qua `POST /b2b/orders/batch`, sửa qua `PUT /b2b/orders/:id`, xem trước hạn mức `/b2b/credit-preview`; luồng giữ hàng → soạn → giao → hoá đơn giữ nguyên.
+
+### Hành vi
+- Panel phải của giỏ (máy tính) và giỏ điện thoại có công tắc **"Thu tiền ngay | Đơn sỉ (giao sau)"**, chỉ hiện với người có `b2b.write`.
+- Chọn **khách sỉ** (≥ 2 chi nhánh hoặc hạn mức nợ > 0) → công tắc **tự bật** Đơn sỉ, toast có nút gạt về "Thu tiền ngay" (khách lấy luôn, vẫn ghi nợ tại quầy được). Alt+S bật/tắt; F9 = "Lưu & giữ hàng" khi ở Đơn sỉ.
+- Ở Đơn sỉ: giá theo bảng giá của khách (giữ giá sửa tay), cột **Thuế GTGT**, ô số lượng nhận số lẻ (3.5); panel phải thay phần thanh toán bằng chi nhánh giao, ngày giao (mặc định ngày mai), khung giờ, công nợ / hạn mức, chiết khấu cả đơn + lý do, cảnh báo đơn trùng cùng chi nhánh + ngày; nút "Lưu nháp", "Lưu & giữ hàng". Khuyến mãi, voucher, điểm, thu khác, phương thức thanh toán ẩn đi.
+- Lưu xong: giỏ xoá, **vẫn ở màn Bán hàng**, toast có "In phiếu giao" và "Xem đơn". Vượt hạn mức (`credit_blocked`): hộp thoại như màn cũ; đơn được tạo ở trạng thái `new` (chờ duyệt) và chi nhánh đó rời khỏi giỏ.
+- **Nhiều chi nhánh trong MỘT tab** (chỉ Đơn sỉ, khách ≥ 2 chi nhánh): dải nút chi nhánh trên bảng hàng (`CN01 · Bếp Quận 1 — 3 dòng · 1,250,000`, gõ mã để nhảy). Đổi chi nhánh → thấy đơn của chi nhánh đó; quay lại → đơn cũ còn nguyên. "Chép đơn này sang…" (hỏi trước khi ghi đè), "Dạng lưới" (hàng × chi nhánh), "Lưu tất cả (n chi nhánh)" → một lệnh batch + in phiếu giao cho cả lô. Lưu trong `localStorage` (`hm_pos_tabs`) như giỏ lẻ, tải lại trang không mất.
+- Thanh công cụ sỉ trên ô tìm hàng: **Theo mẫu** (đổ vào các chi nhánh trong cùng tab), **Ảnh · Zalo · Excel** (mở `/b2b-orders/bulk`), **Báo giá / đơn cũ** (nạp dòng, gửi kèm `quoteId`).
+- Điện thoại (390): công tắc và dải chi nhánh trong giỏ; nút chính mở bottom sheet "Đơn sỉ" (`MobileSiSheet`) thay màn thanh toán.
+
+### Menu và đường dẫn
+- Bỏ mục menu "Đơn sỉ". Mục "Hoá đơn" thành bộ tab **Hoá đơn | Đơn sỉ** (`/orders`, `/b2b-orders` — danh sách, bộ lọc, thao tác hàng loạt giữ nguyên).
+- `/pos?mode=si`, Ctrl K "Tạo đơn sỉ", nút tạo đơn ở hồ sơ khách, `/b2b-orders/moi?customerId=…[&date=…]` → mở `/pos` ở Đơn sỉ (giữ `customerId`, `date`, `quoteId`).
+- `/b2b-orders/:id/sua` trên máy tính → `/pos?suaDon=:id` (nạp đơn vào một tab, chỉ đơn nháp / mới / đã xác nhận). **Điện thoại vẫn dùng màn sửa cũ.**
+- Màn đơn sỉ cũ `donsi/OrderForm.tsx` **còn giữ** cho: sao chép đơn, đơn từ "Ảnh · Zalo · Excel" (`from=bulk`), sửa đơn trên điện thoại. Có tham số lạ khác (vd. `manCu=1`) thì `/b2b-orders/moi` không chuyển hướng — `e2e/b2b.mjs` dùng cách này để kiểm màn cũ.
+- Đã xoá `ban-le/PosSi.tsx` (chế độ Đơn sỉ dạng tab cũ) và nút "Chuyển thành đơn sỉ".
+
+### File chính
+`src/web/screens/ban-le/`: `useSiOrder.ts` (trạng thái `Cart.si`, dựng payload, lưu, batch, hạn mức, đơn trùng; `useWholesale`, `isSiKey`), `SiPanel.tsx` (công tắc + panel phải), `si-branches.ts` (hàm thuần nhiều chi nhánh, test `test/si-branches.test.ts`), `useSiBranches.ts`, `BranchStrip.tsx`, `SiTools.tsx`, `MobileSiSheet.tsx`; `PosDesk.tsx`, `MobileCart.tsx`, `Pos.tsx`; `donsi/order/model.ts` (`lineBody`, `orderBody`, `batchItem` dùng chung với màn cũ), `donsi/order/Blocked.tsx`; CSS `styles/pos-si-branch.css`, `styles/pos-desk.css`.
+
+### Kiểm thử
+- `tsc`, `npm run build`, vitest 1855/1855 (gồm 11 ca `si-branches`) — đạt.
+- E2E đã viết lại theo luồng mới: `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`; cập nhật `e2e/b2b.mjs`, `e2e/sidebar.mjs`, `e2e/khach-si.mjs`. **Chỉ `b2b` đã chạy đạt trên bản gộp cuối.** Theo yêu cầu chủ, **chưa chạy lại** các bộ: `pos-don-si`, `don-mau`, `pos-kv`, `pos-kv-b`, `khach-si`, `sidebar`, `in-hang-loat`, `smoke`. **Phải chạy đủ trước khi phát hành production** (lệnh ở `docs/WIP-UX-PC.md`, mỗi bộ một DB mới, chạy `smoke` trước `pos-don-si` / `don-mau`).
+
+### Còn lại / chưa chắc
+- Sửa đơn có sẵn trong giỏ: mọi dòng hiện nhãn "sửa tay" (giá lấy theo đơn đã lưu).
+- Chiết khấu cả đơn nhập bằng ₫ được quy ra % (bp) khi gửi máy chủ → có thể lệch vài đồng do làm tròn.
+- Nút chính giỏ điện thoại chưa ghi số chi nhánh (máy tính có "Lưu tất cả (n chi nhánh)").
+- `docs/UI-KIT.md` mục "Giỏ Bán hàng — Đơn sỉ" mô tả các thành phần mới.

@@ -25,9 +25,9 @@ describe("poMessage", () => {
   });
   it("kèm giá nhập khi có quyền và bật công tắc; tiền định dạng vi-VN", () => {
     const t = poMessage(po, { allowCost: true, withPrice: true, shop });
-    expect(t).toContain("1. Xoài cát Hoà Lộc — 20 kg x 60.000 ₫/kg = 1.200.000 ₫");
-    expect(t).toContain("2. Thanh long ruột đỏ — 5 thùng (50 kg) x 45.000 ₫/kg = 2.250.000 ₫");
-    expect(t).toContain("Tổng: 3.450.000 ₫");
+    expect(t).toContain("1. Xoài cát Hoà Lộc — 20 kg x 60,000 ₫/kg = 1,200,000 ₫");
+    expect(t).toContain("2. Thanh long ruột đỏ — 5 thùng (50 kg) x 45,000 ₫/kg = 2,250,000 ₫");
+    expect(t).toContain("Tổng: 3,450,000 ₫");
   });
   it("không có quyền giá: không bao giờ có giá dù bật công tắc", () => {
     const t = poMessage(po, { allowCost: false, withPrice: true, shop });
@@ -62,10 +62,10 @@ describe("b2bOrderMessage", () => {
       ],
     };
     const t = b2bOrderMessage(vo, shop);
-    expect(t).toContain("Tổng tiền hàng: 961.000 ₫");
-    expect(t).toContain("Thuế GTGT 5%: 21.450 ₫");
-    expect(t).toContain("Thuế GTGT 8%: 37.280 ₫");
-    expect(t).toContain("Tổng cộng: 1.019.730 ₫");
+    expect(t).toContain("Tổng tiền hàng: 961,000 ₫");
+    expect(t).toContain("Thuế GTGT 5%: 21,450 ₫");
+    expect(t).toContain("Thuế GTGT 8%: 37,280 ₫");
+    expect(t).toContain("Tổng cộng: 1,019,730 ₫");
     expect(t).not.toContain("Phí khác");
     expect(t).not.toMatch(/vốn|lãi/i);
     expect(t.indexOf("Tổng tiền hàng")).toBeLessThan(t.indexOf("Thuế GTGT 5%"));
@@ -80,10 +80,10 @@ describe("b2bOrderMessage", () => {
     const t = b2bOrderMessage(order, shop);
     expect(t).toContain("xác nhận đơn SO-0042 — Nhà hàng Hoa Sen");
     expect(t).toContain("Giao: 01/12/2026 tại Chi nhánh 2 — 45 Lê Lợi, Q.3");
-    expect(t).toContain("1. Dưa hấu — 10 kg x 20.000 ₫/kg = 200.000 ₫");
-    expect(t).toContain("2. Cam sành — 2 thùng x 550.000 ₫/thùng = 1.100.000 ₫");
-    expect(t).toContain("Phí khác: 30.000 ₫");
-    expect(t).toContain("Tổng cộng: 1.330.000 ₫");
+    expect(t).toContain("1. Dưa hấu — 10 kg x 20,000 ₫/kg = 200,000 ₫");
+    expect(t).toContain("2. Cam sành — 2 thùng x 550,000 ₫/thùng = 1,100,000 ₫");
+    expect(t).toContain("Phí khác: 30,000 ₫");
+    expect(t).toContain("Tổng cộng: 1,330,000 ₫");
     expect(t).toContain("thanh toán trong 15 ngày");
     expect(t).toContain("Liên hệ: 0909 123 456");
   });
@@ -106,7 +106,7 @@ describe("quoteMessage", () => {
     const t = quoteMessage(q, shop);
     expect(t).toContain("báo giá BG-0005");
     expect(t).toContain("Hiệu lực đến: 10/12/2026");
-    expect(t).toContain("1. Ổi lê — 35.000 ₫/kg (SL 30 kg)");
+    expect(t).toContain("1. Ổi lê — 35,000 ₫/kg (SL 30 kg)");
     expect(t).toContain("Điều kiện: Giao tối thiểu 20 kg/lần");
     expect(t).toContain(WEIGHT_NOTE);
     expect(t).toContain("0909 123 456");
@@ -123,12 +123,12 @@ describe("debtReminderMessage", () => {
   it("tổng nợ, quá hạn trước, sắp đến hạn, chưa đến hạn gộp, chuyển khoản", () => {
     const t = debtReminderMessage({ customerName: "Cty ABC", docs, shop, today: "2026-11-29" });
     expect(t).toContain("Kính gửi Cty ABC,");
-    expect(t).toContain("Số dư nợ hiện tại: 2.700.000 ₫");
-    expect(t).toContain("- HD-001 (ngày 01/11/2026): 1.500.000 ₫ — hạn 20/11/2026, quá hạn 9 ngày");
-    expect(t).toContain("HD-002 (ngày 25/11/2026): 800.000 ₫ — hạn 02/12/2026, còn 3 ngày");
+    expect(t).toContain("Số dư nợ hiện tại: 2,700,000 ₫");
+    expect(t).toContain("- HD-001 (ngày 01/11/2026): 1,500,000 ₫ — hạn 20/11/2026, quá hạn 9 ngày");
+    expect(t).toContain("HD-002 (ngày 25/11/2026): 800,000 ₫ — hạn 02/12/2026, còn 3 ngày");
     expect(t.indexOf("HD-001")).toBeLessThan(t.indexOf("HD-002"));
     expect(t).not.toContain("HD-003");
-    expect(t).toContain("Các khoản chưa đến hạn: 400.000 ₫");
+    expect(t).toContain("Các khoản chưa đến hạn: 400,000 ₫");
     expect(t).toContain("Chuyển khoản: Vietcombank — 0123456789 — NGUYEN VAN A");
   });
   it("chưa cấu hình ngân hàng thì bỏ dòng chuyển khoản", () => {
@@ -163,9 +163,9 @@ describe("quoteMessage: báo giá có thuế", () => {
       lines: [{ productName: "Táo", unit: "kg", unitPrice: 50_000, qty: 2, vatRateBp: 500, vatAmount: 5_000 }],
     };
     const t = quoteMessage(q, shop);
-    expect(t).toContain("Tổng tiền hàng: 100.000 ₫");
-    expect(t).toContain("Thuế GTGT 5%: 5.000 ₫");
-    expect(t).toContain("Tổng cộng: 105.000 ₫");
+    expect(t).toContain("Tổng tiền hàng: 100,000 ₫");
+    expect(t).toContain("Thuế GTGT 5%: 5,000 ₫");
+    expect(t).toContain("Tổng cộng: 105,000 ₫");
     expect(quoteMessage({ ...q, vatByLine: false }, shop)).not.toContain("Thuế GTGT");
   });
 });

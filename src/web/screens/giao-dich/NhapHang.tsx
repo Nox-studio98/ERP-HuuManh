@@ -5,6 +5,7 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Badge } from "@astryxdesign/core/Badge";
+import { NUM_LOCALE } from "../../format";
 
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -31,6 +32,7 @@ import NhapDongDialog, { type ImportedLine, type ImportMeta } from "./NhapDong";
 import { Meta, Check as Chk, Col, dmy, FilterGroup, KV, ListScreen, Money, Note, StatusBadge, useCompact, vnd, Pick } from "./kit";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
 import { confirmDialog } from "../../components/confirm";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 
@@ -54,11 +56,11 @@ function PhieuDetail({ r, reload, onCopy }: { r: Row; reload: () => void; onCopy
         <VStack gap={3}>
           <Table<Row> data={d.lines} idKey="id" density="compact" dividers="rows" columns={[
             { key: "ten", header: "Hàng", width: proportional(2, { minWidth: 120 }), renderCell: (l) => <Text>{l.productName}</Text> },
-            { key: "sl", header: "SL nhận (kg)", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
+            { key: "sl", header: "SL nhận (kg)", width: pixel(110), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString(NUM_LOCALE)}</Text> },
             ...(cost ? [
-              { key: "gia", header: "Đơn giá", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.unitCost ?? 0).toLocaleString("vi-VN")}</Text> },
-              { key: "von", header: "Giá vốn lô", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.landedUnitCost ?? l.unitCost ?? 0).toLocaleString("vi-VN")}</Text> },
-              { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{((l.amount ?? 0) - (l.discount ?? 0)).toLocaleString("vi-VN")}</Text> },
+              { key: "gia", header: "Đơn giá", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.unitCost ?? 0).toLocaleString(NUM_LOCALE)}</Text> },
+              { key: "von", header: "Giá vốn lô", width: pixel(100), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{(l.landedUnitCost ?? l.unitCost ?? 0).toLocaleString(NUM_LOCALE)}</Text> },
+              { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Row) => <Text hasTabularNumbers>{((l.amount ?? 0) - (l.discount ?? 0)).toLocaleString(NUM_LOCALE)}</Text> },
             ] : []),
             { key: "hsd", header: "HSD · lô", width: pixel(130), renderCell: (l) => <Text type="supporting" size="xsm">{dmy(l.expiresAt)} · {l.lotCode ?? "—"}</Text> },
           ]} />
@@ -342,15 +344,15 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
   const lineCols = [
     { key: "stt", header: "#", width: pixel(40), renderCell: (_: Line, i?: number) => <Text>{i ?? ""}</Text> },
     { key: "ten", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: Line) => <VStack gap={0.5}><Text weight="semibold" maxLines={1}>{l.name}</Text>
-      {warnFor(l.productId).map((w: Row) => <Badge key={w.code} variant="warning" label={w.code === "price_change" ? `Giá ${w.pct > 0 ? "tăng" : "giảm"} ${Math.abs(w.pct).toString().replace(".", ",")}% so với lần trước` : w.code === "margin_low" ? "Giá bán thấp hơn giá vốn + biên tối thiểu" : "Giá vốn bằng 0"} />)}
+      {warnFor(l.productId).map((w: Row) => <Badge key={w.code} variant="warning" label={w.code === "price_change" ? `Giá ${w.pct > 0 ? "tăng" : "giảm"} ${Math.abs(w.pct).toString()}% so với lần trước` : w.code === "margin_low" ? "Giá bán thấp hơn giá vốn + biên tối thiểu" : "Giá vốn bằng 0"} />)}
       <Text size="xsm" color="secondary">ĐVT {l.unit}</Text></VStack> },
     { key: "docQty", header: "SL theo CT", width: pixel(104), align: "end" as const, renderCell: (l: Line) => <NumberInput label="SL theo chứng từ" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.docQty} step={0.5} onChange={(v) => upd(l.key, { docQty: v })} /> },
     { key: "qty", header: "Thực nhận", width: pixel(112), align: "end" as const, renderCell: (l: Line) => <VStack gap={0.5}><NumberInput label="SL thực nhận" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v })} />
-      {l.qty !== l.docQty ? <Badge variant="warning" label={`Chênh ${(l.qty - l.docQty).toLocaleString("vi-VN")}`} /> : null}</VStack> },
-    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Đơn giá nhập" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} /> },
-    { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Giảm giá dòng" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly value={l.discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { discount: v })} /> },
+      {l.qty !== l.docQty ? <Badge variant="warning" label={`Chênh ${(l.qty - l.docQty).toLocaleString(NUM_LOCALE)}`} /> : null}</VStack> },
+    { key: "cost", header: "Đơn giá nhập", width: pixel(124), align: "end" as const, renderCell: (l: Line) => <MoneyBox label="Đơn giá nhập" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.unitCost} onChange={(v) => upd(l.key, { unitCost: v })} /> },
+    { key: "disc", header: "Giảm giá", width: pixel(108), align: "end" as const, renderCell: (l: Line) => <MoneyBox label="Giảm giá dòng" isLabelHidden size="sm" onFocus={selectAllOnFocus} value={l.discount} onChange={(v) => upd(l.key, { discount: v })} /> },
     { key: "vat", header: "VAT %", width: pixel(84), align: "end" as const, renderCell: (l: Line) => <NumberInput label="Thuế suất VAT (%)" isLabelHidden size="sm" onFocus={selectAllOnFocus} isIntegerOnly min={0} max={30} value={l.vatRateBp == null ? 0 : l.vatRateBp / 100} onChange={(v) => upd(l.key, { vatRateBp: v ? v * 100 : null })} /> },
-    { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Line) => <Text weight="semibold" hasTabularNumbers>{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString("vi-VN")}</Text> },
+    { key: "tt", header: "Thành tiền", width: pixel(110), align: "end" as const, renderCell: (l: Line) => <Text weight="semibold" hasTabularNumbers>{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString(NUM_LOCALE)}</Text> },
     { key: "x", header: "", width: pixel(52), renderCell: (l: Line) => <IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
   ];
   const fundOpts = funds.map((f) => ({ value: String(f.id), label: f.name }));
@@ -366,9 +368,9 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
           <HStack vAlign="center"><StackItem size="fill"><Text weight="semibold">{l.name}</Text></StackItem><IconButton label={`Xoá ${l.name}`} icon={<Icon icon={Trash2} />} variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /></HStack>
           <HStack gap={2}>
             <NumberInput label="Thực nhận" size="sm" value={l.qty} step={0.5} onChange={(v) => upd(l.key, { qty: v, ...(l.docQty === l.qty ? { docQty: v } : {}) })} />
-            <NumberInput label="Đơn giá nhập" size="sm" isIntegerOnly value={l.unitCost} step={1000} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => upd(l.key, { unitCost: v })} />
+            <MoneyBox label="Đơn giá nhập" size="sm" value={l.unitCost} onChange={(v) => upd(l.key, { unitCost: v })} />
           </HStack>
-          <Text weight="semibold" hasTabularNumbers justify="end">{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString("vi-VN")} ₫</Text>
+          <Text weight="semibold" hasTabularNumbers justify="end">{(Math.round(l.qty * l.unitCost) - l.discount).toLocaleString(NUM_LOCALE)} ₫</Text>
         </VStack></Card>))}</VStack>
         : <Table<Line> data={lines} columns={lineCols.map((c) => ({ ...c, renderCell: (l: Line) => c.renderCell(l, lines.indexOf(l) + 1) })) as any} idKey="key" density="compact" dividers="rows" verticalAlign="middle" textOverflow="truncate"
           emptyState={<Note>Chưa có dòng hàng. Gõ tên hàng vào ô tìm phía trên.</Note>} />}
@@ -387,7 +389,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
       <Divider />
       <KV k={`Tiền hàng (${lines.length} dòng)`} v={vnd(gross)} />
       {lineDisc ? <KV k="Giảm giá theo dòng" v={`− ${vnd(lineDisc)}`} /> : null}
-      <NumberInput label="Giảm giá cả phiếu" size="sm" isIntegerOnly value={discount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setDiscount} units="₫" />
+      <MoneyBox label="Giảm giá cả phiếu" size="sm" value={discount} onChange={setDiscount} />
       <VStack gap={2}>
         <HStack vAlign="center"><StackItem size="fill"><Text type="label" weight="semibold">Chi phí nhập hàng</Text></StackItem>
           {types.length ? <Button label="+ Chi phí" size="sm" variant="ghost" onClick={() => setCosts((c) => [...c, { key: seq++, typeId: types[0].id, amount: 0, fundId: null }])} /> : null}</HStack>
@@ -398,7 +400,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
               <HStack gap={2}><StackItem size="fill"><Pick label="Loại chi phí" isLabelHidden size="sm" value={String(c.typeId)} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, typeId: Number(v) } : x)))}
                 options={types.map((x) => ({ value: String(x.id), label: x.name, description: x.payer === "supplier" ? "NCC thu hộ, cộng vào nợ" : "Ta trả bên thứ ba" }))} /></StackItem>
                 <IconButton label="Bỏ chi phí" icon={<Icon icon={X} />} variant="ghost" size="sm" onClick={() => setCosts((cs) => cs.filter((x) => x.key !== c.key))} /></HStack>
-              <NumberInput label="Số tiền" size="sm" isIntegerOnly value={c.amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, amount: v } : x)))} units="₫" />
+              <MoneyBox label="Số tiền" size="sm" value={c.amount} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, amount: v } : x)))} />
               {t?.payer === "third_party" && fundOpts.length ? <Pick label="Chi từ quỹ (để trống = chi sau)" size="sm" hasClear value={c.fundId ? String(c.fundId) : null} options={fundOpts} onChange={(v) => setCosts((cs) => cs.map((x) => (x.key === c.key ? { ...x, fundId: v ? Number(v) : null } : x)))} /> : null}
             </VStack></Card>
           );
@@ -409,7 +411,7 @@ function PhieuEditor({ id, tabs, active, onSelectTab, onNewTab, registerSave, on
       <KV k="Cần trả NCC" v={vnd(canTra)} bold />
       {funds.length && supplierId ? (
         <VStack gap={2}>
-          <NumberInput label="Trả NCC lần này (F8)" containerClassName="gd-pay" size="sm" isIntegerOnly value={payAmt} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayAmt} units="₫" />
+          <MoneyBox label="Trả NCC lần này (F8)" containerClassName="gd-pay" size="sm" value={payAmt} onChange={setPayAmt} />
           {payAmt > 0 ? <HStack gap={2}>
             <Pick label="Hình thức" size="sm" value={payMethod} onChange={(v) => setPayMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, ...(can("debt.write") ? [{ value: "transfer", label: "Chuyển khoản" }] : [])]} />
             <Pick label="Quỹ" size="sm" value={payFund || null} onChange={(v) => setPayFund(v ?? "")} options={fundOpts} />

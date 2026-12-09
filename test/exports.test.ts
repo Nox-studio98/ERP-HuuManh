@@ -137,9 +137,9 @@ describe("pdf", () => {
     quoteId = (await db.prepare(`SELECT id FROM quotes WHERE code='BG-X-1'`).first<{ id: number }>())!.id;
   });
 
-  it("formats VND with dots", () => {
-    expect(fmtVnd(1234567)).toBe("1.234.567");
-    expect(fmtVnd(-5000)).toBe("-5.000");
+  it("formats VND with comma thousands", () => {
+    expect(fmtVnd(1234567)).toBe("1,234,567");
+    expect(fmtVnd(-5000)).toBe("-5,000");
     expect(fmtVnd(0)).toBe("0");
   });
 
@@ -163,6 +163,24 @@ describe("pdf", () => {
     expect(ascii(q.slice(0, 5))).toBe("%PDF-");
     await expect(renderInvoicePdf(testEnv, 999999)).rejects.toMatchObject({ status: 404 });
     await expect(renderQuotePdf(testEnv, 999999)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("renders a quote whose lines are grouped by product group (group headings)", async () => {
+    await testEnv.FILES.put(FONT_KEYS.regular, fromDataUri(regularFont));
+    await testEnv.FILES.put(FONT_KEYS.bold, fromDataUri(boldFont));
+    const db = testEnv.DB;
+    const cid = (await db.prepare(`SELECT id FROM customers WHERE code='KH-X1'`).first<{ id: number }>())!.id;
+    await db.batch([
+      db.prepare(`INSERT INTO product_groups(id, name, target_margin_bp) VALUES (9401,'Nhóm PDF A',3000),(9402,'Nhóm PDF B',3000)`),
+      db.prepare(`INSERT INTO products(id, sku, name, base_unit, group_id) VALUES (9411,'PDFA1','Hàng A1','kg',9401),(9412,'PDFA2','Hàng A2','kg',9401),(9413,'PDFB1','Hàng B1','kg',9402)`),
+      db.prepare(`INSERT INTO quotes(code, customer_id, valid_from, valid_until, subtotal, created_by) VALUES ('BG-X-GRP',?,'2026-11-23','2026-11-30',90000,1)`).bind(cid),
+      db.prepare(`INSERT INTO quote_lines(quote_id, product_id, unit, qty_milli, list_price, unit_price) SELECT q.id, p.id,'kg',1000,30000,30000 FROM quotes q, products p WHERE q.code='BG-X-GRP' AND p.id IN (9411,9412,9413)`),
+    ]);
+    const id = (await db.prepare(`SELECT id FROM quotes WHERE code='BG-X-GRP'`).first<{ id: number }>())!.id;
+    const plain = await renderQuotePdf(testEnv, quoteId);
+    const grouped = await renderQuotePdf(testEnv, id);
+    expect(ascii(grouped.slice(0, 5))).toBe("%PDF-");
+    expect(grouped.length).toBeGreaterThan(plain.length - 2000); // có thêm dòng tiêu đề nhóm, vẫn hợp lệ
   });
 
   it("renders many lines across pages", async () => {

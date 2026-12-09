@@ -1,11 +1,21 @@
 const TZ = "Asia/Ho_Chi_Minh";
-const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
-const numFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
+/** Định dạng số của cả app (chủ chốt 8/12/2026, giống KiotViet): phẩy chia nghìn, chấm thập phân — 1,300,000 ₫ · 1.5 kg. Ngày giờ vẫn theo vi-VN. */
+export const NUM_LOCALE = "en-US";
+const intFmt = new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 0 });
+const numFmt = new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 3 });
+/** Số nguyên có phẩy chia nghìn: 1300000 → "1,300,000". */
+export const grp = (n: number) => intFmt.format(Math.round(n) || 0);
+/** Số có tối đa `d` chữ số thập phân: 1250.5 → "1,250.5". */
+export const fmtNum = (n: number, d = 3) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: d }).format(n);
+/** Chữ hiện trong ô nhập tiền khi đang gõ (0 → rỗng để thấy placeholder). */
+export const moneyInputText = (n: number | null | undefined) => (n ? grp(n) : "");
+/** Đọc ô nhập tiền: bỏ mọi ký tự không phải số, tối đa 12 chữ số. */
+export const parseMoneyInput = (s: string) => parseInt(String(s).replace(/\D/g, "").slice(0, 12) || "0", 10);
 const dt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const dOnly = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
 const tOnly = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
 
-export const money = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : vnd.format(Math.round(n) || 0).replace(/ /g, " "));
+export const money = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : `${grp(n)}\u00a0₫`);
 export const num = (n: number | null | undefined) => (n == null ? "—" : numFmt.format(n));
 export const qtyText = (milli: number | null | undefined, unit?: string) => (milli == null ? "—" : `${numFmt.format(milli / 1000)}${unit ? " " + unitLabel(unit) : ""}`);
 export const fmtDateTime = (iso?: string | null) => (iso ? dt.format(new Date(iso)) : "—");
@@ -19,7 +29,7 @@ export const todayVN = (offsetDays = 0) => {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 };
 export const parseNum = (s: string) => {
-  const v = parseFloat(String(s).replace(/\./g, "").replace(",", "."));
+  const v = parseFloat(String(s).replace(/,/g, ""));
   return Number.isFinite(v) ? v : 0;
 };
 /** Chuỗi nhập thập phân (cho phép dấu , hoặc .) → số */
@@ -28,8 +38,10 @@ export const parseDec = (s: string) => {
   return Number.isFinite(v) ? v : 0;
 };
 const UNITS: Record<string, string> = { kg: "kg", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", g: "g", bo: "bó", tui: "túi", mo: "mớ", bia: "bìa", goi: "gói", vi: "vỉ", chai: "chai", lon: "lon", cai: "cái", qua: "quả" };
-export const unitLabel = (u: string) => UNITS[u] ?? u;
-export const UNIT_OPTIONS = ["kg", "trai", "khay", "hop", "thung", "tui", "bo"];
+/** Tên đơn vị lấy từ danh mục /units (units.ts nạp vào đây); bảng UNITS chỉ là dự phòng trước khi tải xong. */
+let unitNames: Map<string, string> | null = null;
+export const setUnitNames = (m: Map<string, string>) => { unitNames = m; };
+export const unitLabel = (u: string) => unitNames?.get(u) ?? UNITS[u] ?? u;
 export const METHODS: Record<string, string> = { cash: "Tiền mặt", transfer: "Chuyển khoản", qr: "QR", card: "Thẻ", ewallet: "Ví điện tử", cod: "COD", marketplace: "Sàn", credit: "Công nợ" };
 export const CHANNELS: Record<string, string> = { pos: "Tại quầy", online: "Website", b2b: "Sỉ", fresco: "Fresco", social: "Mạng xã hội" };
 export const ROLES: Record<string, string> = { owner: "Chủ", manager: "Quản lý", cashier: "Thu ngân", warehouse: "Thủ kho", accountant: "Kế toán", online_staff: "NV online", staff: "Nhân viên" };

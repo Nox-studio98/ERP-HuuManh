@@ -154,7 +154,7 @@ try {
   const T1 = temCan(1, 1250);
   await o.page.keyboard.type(T1, { delay: 5 });
   await o.page.keyboard.press("Enter");
-  await toastOk(o.page, /Đã thêm: Táo Envy · 1,25/);
+  await toastOk(o.page, /Đã thêm: Táo Envy · 1\.25/);
   const qtyInput = o.page.getByLabel("Số lượng Táo Envy").last();
   assert(/^1[,.]25$/.test(await qtyInput.inputValue()), "dòng Táo Envy có khối lượng 1,25 kg từ tem");
   await shot(o.page, "tem-can-1440.png");
@@ -173,7 +173,7 @@ try {
   await swallow(o.page);
   await o.page.keyboard.type(temCan(1, 500), { delay: 5 });
   await o.page.keyboard.press("Enter");
-  await toastOk(o.page, /Đã thêm: Táo Envy · 0,5/);
+  await toastOk(o.page, /Đã thêm: Táo Envy · 0\.5/);
   const qtys = await o.page.locator('input[aria-label="Số lượng Táo Envy"]').evaluateAll((els) => els.map((e) => parseFloat(e.value.replace(",", "."))).filter((n) => !Number.isNaN(n)));
   assert(Math.abs(qtys.reduce((a, b) => a + b, 0) - 1.75) < 1e-9, `tổng khối lượng Táo Envy trong giỏ = 1,75 (${qtys.join(" + ")})`);
 

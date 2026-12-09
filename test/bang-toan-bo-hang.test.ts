@@ -1,6 +1,6 @@
-// "Nhập theo bảng" với TOÀN BỘ hàng đang bán: bảng đơn sỉ (GET /b2b/customers/:id/order-sheet) và bảng POS (GET /pos/price-sheet).
+// "Nhập theo bảng" của đơn sỉ với TOÀN BỘ hàng đang bán: bảng đơn sỉ (GET /b2b/customers/:id/order-sheet).
 // Khách mới chưa có lịch sử vẫn thấy mọi hàng (kể cả > 500 hàng), hàng hay đặt đứng đầu, giá khớp resolvePrice, không lộ giá vốn,
-// số lệnh D1 cố định; POS: 403 khi thiếu quyền bán, giá quầy khớp GET /products.
+// số lệnh D1 cố định.
 import { beforeAll, describe, expect, it } from "vitest";
 import { api, login, testEnv } from "./helpers";
 import { app } from "../src/worker/index";
@@ -136,57 +136,5 @@ describe("GET /b2b/customers/:id/order-sheet — toàn bộ hàng đang bán", (
     const cu = await newCustomer({}, 1);
     expect((await api("cashier", "GET", `${V}/b2b/customers/${cu.id}/order-sheet`)).status).toBe(403);
     expect((await api("warehouse", "GET", `${V}/b2b/customers/${cu.id}/order-sheet`)).status).toBe(403);
-  });
-});
-
-describe("GET /pos/price-sheet — bảng hàng quầy", () => {
-  it("mọi hàng đang bán, giá quầy khớp GET /products, theo nhóm → tên, không lộ giá vốn, số lệnh D1 cố định", async () => {
-    const r = await counted("cashier", `${V}/pos/price-sheet`);
-    expect(r.status).toBe(200);
-    expect(r.n).toBeLessThanOrEqual(8);
-    const items = r.body.items as any[];
-    expect(items.length).toBe(activeCount);
-    expect(r.body.truncated).toBe(false);
-    const by = new Map(items.map((x) => [x.id, x]));
-    expect(by.has(P0 + 1) || by.has(P0 + 3)).toBe(false);
-    expect(by.get(P0 + 5)).toMatchObject({ kind: "service", availableMilli: null });
-    expect(by.get(P0 + 9)).toMatchObject({ sellByWeight: true, baseUnit: "kg", groupId: G1 });
-    expect(by.get(941)).toMatchObject({ price: 8000, availableMilli: expect.any(Number) });
-    const sortOf = (g: number | null) => (g === G1 ? 5 : g === G2 ? 1 : 0);
-    expect(sortedByGroup(items.filter((x) => x.id >= P0), sortOf)).toBe("");
-    // cùng giá với danh sách hàng của POS
-    const ids = [P0, P0 + 2, P0 + 4, P0 + 6, P0 + 7, 940, 941];
-    const pr = await api("cashier", "GET", `${V}/products?ids=${ids.join(",")}&limit=50`);
-    for (const p of pr.body.items as any[]) expect(by.get(p.id)?.price ?? null, `hàng ${p.id}`).toBe(p.price ?? null);
-    expect(by.get(P0 + 7).price).toBeNull(); // chưa có giá lẻ — không suy từ giá nhập
-    expect(JSON.stringify(r.body)).not.toMatch(COST);
-    // chủ (có prices.view_cost) cũng không nhận giá vốn ở bảng này
-    const o = await api("owner", "GET", `${V}/pos/price-sheet`);
-    expect(JSON.stringify(o.body)).not.toMatch(COST);
-  });
-
-  it("customerId / priceListId: thêm `quote` khớp resolvePrice kênh pos (cùng quy tắc với giỏ)", async () => {
-    const cu = await newCustomer({ customerGroupId: 1 }, 1);
-    const d = db();
-    await d.batch([
-      d.prepare(`INSERT INTO price_lists(id, name, channel, customer_id, kind, priority) VALUES (953, 'Giá riêng quầy', 'pos', ?, 'customer', 30)`).bind(cu.id),
-      d.prepare(`INSERT INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES (953, ${P0}, 7777, '2020-01-01T00:00:00Z', 'active', 1), (953, 941, 6666, '2020-01-01T00:00:00Z', 'active', 1)`),
-    ]);
-    const r = await api("cashier", "GET", `${V}/pos/price-sheet?customerId=${cu.id}`);
-    expect(r.status).toBe(200);
-    const by = new Map((r.body.items as any[]).map((x) => [x.id, x]));
-    for (const pid of [P0, 941, 940, P0 + 2]) {
-      let exp: number | null = null;
-      try { exp = (await resolvePrice(testEnv.DB, pid, { channel: "pos", customerId: cu.id })).unitPrice; } catch { exp = null; }
-      expect(by.get(pid).quote, `hàng ${pid}`).toBe(exp);
-    }
-    expect(by.get(P0)).toMatchObject({ quote: 7777, price: 10000 });
-    expect(by.get(941)).toMatchObject({ quote: 6666, price: 8000 });
-    expect((await api("cashier", "GET", `${V}/pos/price-sheet?customerId=abc`)).status).toBeGreaterThanOrEqual(400);
-  });
-
-  it("403 khi thiếu quyền bán POS", async () => {
-    expect((await api("warehouse", "GET", `${V}/pos/price-sheet`)).status).toBe(403);
-    expect((await api("online_staff", "GET", `${V}/pos/price-sheet`)).status).toBe(403);
   });
 });

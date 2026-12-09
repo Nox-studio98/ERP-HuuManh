@@ -4,6 +4,7 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
+import { NUM_LOCALE } from "../../format";
 
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -20,6 +21,7 @@ import { useCan } from "../../store";
 import { FormDialog, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SkeletonDetail } from "../../components/skeleton";
 import { ProductPicker, SupplierPicker, productsByIds } from "../../components/pickers";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 const SRC: Record<string, string> = { manual: "Nhập tay", xml: "XML", image: "Ảnh" };
@@ -43,7 +45,7 @@ function InvoiceDetail({ r, reload }: { r: Row; reload: () => void }) {
         { key: "k", header: "Hàng trong kho", width: proportional(1, { minWidth: 180 }), renderCell: (l) => d.status !== "new" || !handle ? <Text weight="semibold">{l.productName ?? "—"}</Text> :
           <ProductPicker label="Khớp hàng" isLabelHidden size="sm" placeholder="Tìm hàng để khớp" hasClear={false} showPrice={false} value={l.productId ?? null} onChange={(p) => void setProduct(l.id, p ? String(p.id) : null)} /> },
         { key: "p", header: "Điểm", width: pixel(76), align: "end", renderCell: (l) => l.matchScore == null ? <Text color="secondary">—</Text> : <Badge variant={l.matchScore > 80 ? "success" : "warning"} label={`${l.matchScore}%`} /> },
-        { key: "q", header: "SL", width: pixel(80), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString("vi-VN")}</Text> },
+        { key: "q", header: "SL", width: pixel(80), align: "end", renderCell: (l) => <Text hasTabularNumbers>{(l.qtyMilli / 1000).toLocaleString(NUM_LOCALE)}</Text> },
         { key: "t", header: "Thành tiền", width: pixel(120), align: "end", renderCell: (l) => <Money n={l.amount} /> },
       ]} />
       <HStack gap={2} wrap="wrap">
@@ -82,10 +84,10 @@ export default function HoaDonDauVao() {
   };
   const cols: Col<Row>[] = [
     { key: "so", header: "Ký hiệu / số · ngày", width: 156, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{[r.series, r.invoiceNo].filter(Boolean).join(" ")}</Text><Note>{dmy(r.invoiceDate)}</Note></VStack> },
-    { key: "ncc", header: "Người bán · MST", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text maxLines={2}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
-    { key: "tien", header: "Tiền hàng", width: 112, align: "end", render: (r) => <Money n={r.subtotal} /> },
-    { key: "vat", header: "VAT", width: 100, align: "end", render: (r) => <Money n={r.vatAmount} /> },
-    { key: "tong", header: "Tổng", width: 124, align: "end", render: (r) => <Money bold n={r.total} /> },
+    { key: "ncc", header: "Người bán · MST", fill: 2, min: 160, render: (r) => <VStack gap={0}><Text maxLines={2}>{r.supplierName ?? r.sellerName ?? "Chưa khớp NCC"}</Text><Note>{r.sellerTaxCode ? `MST ${r.sellerTaxCode}` : "Không có MST"}</Note></VStack> },
+    { key: "tien", header: "Tiền hàng", width: 128, align: "end", render: (r) => <Money n={r.subtotal} /> },
+    { key: "vat", header: "VAT", width: 116, align: "end", render: (r) => <Money n={r.vatAmount} /> },
+    { key: "tong", header: "Tổng", width: 132, align: "end", render: (r) => <Money bold n={r.total} /> },
     { key: "nguon", header: "Nguồn", width: 100, off: true, render: (r) => <Text>{SRC[r.source] ?? r.source}</Text> },
     { key: "tt", header: "Trạng thái", width: 140, render: (r) => <StatusBadge s={r.status} /> },
   ];
@@ -143,8 +145,8 @@ function InvoiceForm({ initial, onClose }: { initial?: Row; onClose: (changed: b
         <HStack gap={2} wrap="wrap"><TextInput label="Ký hiệu" value={f.series} onChange={(v) => setF({ ...f, series: v })} /><TextInput label="Số hoá đơn" value={f.invoiceNo} onChange={(v) => setF({ ...f, invoiceNo: v })} /></HStack>
         <DateInput label="Ngày hoá đơn" value={f.invoiceDate as any} onChange={(v) => setF({ ...f, invoiceDate: v })} />
         <HStack gap={2} wrap="wrap">
-          <NumberInput label="Tiền hàng" isIntegerOnly value={f.subtotal} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, subtotal: v })} units="₫" />
-          <NumberInput label="VAT" isIntegerOnly value={f.vat} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={(v) => setF({ ...f, vat: v })} units="₫" />
+          <MoneyBox label="Tiền hàng" value={f.subtotal} onChange={(v) => setF({ ...f, subtotal: v })} />
+          <MoneyBox label="VAT" value={f.vat} onChange={(v) => setF({ ...f, vat: v })} />
         </HStack>
         {initial?.lines?.length ? <Note>{initial.lines.length} dòng hàng từ tệp XML sẽ được khớp tên với danh mục hàng.</Note> : null}
     </FormDialog>

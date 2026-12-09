@@ -10,6 +10,7 @@ import { normName } from "./name-match";
 import { DEFAULT_WHOLESALE_GROUP_CODE } from "./customer-groups";
 import { nextBranchCode } from "./branch-code";
 import { looksLikeFormula, normHeader, type ParsedSheet } from "./import-parse";
+import { NUM_LOCALE } from "../lib/num";
 
 /**
  * Nhập hàng loạt từ Excel/CSV (go-live nạp danh mục): hàng hoá, khách sỉ, nhà cung cấp.
@@ -124,7 +125,7 @@ export const sampleRows = (cols: ColDef[]) => {
   return Array.from({ length: n }, (_, i) => cols.map((c) => c.example[i] ?? ""));
 };
 export const templateRows = (def: KindDef) => ({ header: def.columns.map((c) => c.header), rows: sampleRows(def.columns) });
-const fmt = (n: number) => n.toLocaleString("vi-VN");
+const fmt = (n: number) => n.toLocaleString(NUM_LOCALE);
 
 // ---------------------------------------------------------------- HÀNG HOÁ
 const PRODUCT_COLS: ColDef[] = [

@@ -18,6 +18,7 @@ import { vnDayRangeUtc } from "../lib/time";
 
 import { IN_J, jarr } from "../lib/sql-in";
 import { rankByMatch } from "../lib/search-rank";
+import { foldLike, foldLikePrefix } from "../lib/fold";
 export const productRoutes = new Hono<AppBindings>();
 
 const unitSchema = z.object({
@@ -41,8 +42,8 @@ const productBody = z.object({
   kind: z.enum(["goods", "service"]).optional(),
   description: z.string().trim().max(2000).nullish(),
   defaultLocationId: z.number().int().positive().nullish(),
-  /** Thuế suất GTGT riêng (bp): 0/500/800/1000, -1 = không chịu thuế (KCT); null = theo tham số product.default_vat_bp. Bỏ trống khi sửa = giữ nguyên. */
-  vatRateBp: z.union([z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
+  /** Thuế suất GTGT riêng (bp): 0/500/800/1000, -1 = không chịu thuế (KCT), -2 = không kê khai thuế (KKKNT); null = theo tham số product.default_vat_bp. Bỏ trống khi sửa = giữ nguyên. */
+  vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
   units: z.array(unitSchema).default([]),
 });
 
@@ -115,9 +116,10 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   const text = q("q");
   if (text) {
     const like = `%${text.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    const foldedLike = foldLike(text); // tên đã bỏ dấu/hoa-thường (cột name_fold, migration 0090)
     const fields = (q("searchIn") ?? "name,sku,barcode").split(",");
     const parts: string[] = [];
-    if (fields.includes("name")) parts.push(`p.name LIKE ${P(like)} ESCAPE '\\'`);
+    if (fields.includes("name")) parts.push(`p.name_fold LIKE ${P(foldedLike)} ESCAPE '\\'`);
     if (fields.includes("sku")) parts.push(`p.sku LIKE ${P(like)} ESCAPE '\\'`);
     if (fields.includes("barcode")) parts.push(`p.barcode = ${P(text)}`, `EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ${P(text)})`);
     if (fields.includes("note")) parts.push(`p.description LIKE ${P(like)} ESCAPE '\\'`);
@@ -182,7 +184,7 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   const relevance = !!text && c.req.query("sort") === "relevance";
   if (!relevance) f.where.push(`p.id > ${f.P(cursor)}`);
   const { results } = await db
-    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY ${relevance ? `p.name LIKE ${f.P(text!.replace(/[\\%_]/g, (m) => "\\" + m) + "%")} ESCAPE '\\' DESC, length(p.name), ` : ""}p.id LIMIT ${f.P(relevance ? RELEVANCE_POOL : limit + 1)}`)
+    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY ${relevance ? `p.name_fold LIKE ${f.P(foldLikePrefix(text!))} ESCAPE '\\' DESC, length(p.name), ` : ""}p.id LIMIT ${f.P(relevance ? RELEVANCE_POOL : limit + 1)}`)
     .bind(...f.binds)
     .all<any>();
   const rows = relevance ? rankByMatch(text!, results).slice(0, limit) : results.slice(0, limit);

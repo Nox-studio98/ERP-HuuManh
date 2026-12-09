@@ -4,7 +4,7 @@ import { Banner, Button, EmptyState, Segmented, Sheet, useAsync } from "../../co
 import { SearchInput, useMedia } from "../../components/list";
 import { downloadCsv } from "../../csv";
 import { toast } from "../../components/toast";
-import { todayVN } from "../../format";
+import { todayVN, NUM_LOCALE } from "../../format";
 import { useCan } from "../../store";
 import Attendance from "./Attendance";
 import { AddToShiftSheet, BulkEditSheet, CellSheet, ScheduleSheet } from "./BoardSheets";
@@ -257,7 +257,7 @@ export default function Board() {
   ) : null;
   /** Tổng giờ làm + số ca của mỗi nhân viên trong khoảng đang xem (không có tiền). */
   const totals = useMemo(() => { const m = new Map<number, { min: number; n: number }>(); for (const c of b?.cells ?? []) { const t = m.get(c.employeeId) ?? { min: 0, n: 0 }; t.min += c.workedMinutes; if (c.workedMinutes > 0) t.n++; m.set(c.employeeId, t); } return m; }, [b]);
-  const hours = (min: number) => (Math.round((min / 60) * 10) / 10).toLocaleString("vi-VN");
+  const hours = (min: number) => (Math.round((min / 60) * 10) / 10).toLocaleString(NUM_LOCALE);
 
   /* ---------- PC: lưới theo ca / nhân viên / tháng ---------- */
   const dayHead = (d: string) => (

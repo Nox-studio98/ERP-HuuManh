@@ -22,6 +22,7 @@ import { useCan } from "../../store";
 import { useSearchChange } from "../../router";
 import { FormDialog, Meta, Check as Chk, Col, dmy, FilterGroup, ListScreen, Money, Note, StatusBadge, vnd, Pick } from "./kit";
 import { SupplierPicker } from "../../components/pickers";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 const state = (r: Row) => (r.status === "cancelled" ? "cancelled" : r.outstanding <= 0 ? "paid" : r.dueDate && r.dueDate < new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10) ? "overdue" : "owing");
@@ -70,7 +71,7 @@ function PayForm({ r, onClose }: { r: Row; onClose: (changed: boolean) => void }
     <Dialog isOpen onOpenChange={(o) => { if (!o) onClose(false); }} width={440} purpose="form">
       <DialogHeader title={`Thanh toán ${r.code}`} subtitle={`Còn nợ ${vnd(r.outstanding)}`} onOpenChange={(o) => { if (!o) onClose(false); }} />
       <VStack gap={3} padding={4}>
-        <NumberInput label="Số tiền trả" isIntegerOnly min={1} max={r.outstanding} value={amount} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setAmount} units="₫" />
+        <MoneyBox label="Số tiền trả" min={1} max={r.outstanding} value={amount} onChange={setAmount} />
         <Pick label="Hình thức" value={method} onChange={(v) => setMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />
         <Pick label="Quỹ" value={fund || null} onChange={(v) => setFund(v ?? "")} options={funds.map((f) => ({ value: String(f.id), label: f.name }))} />
         <HStack gap={2} justify="end"><Button label="Đóng" variant="secondary" onClick={() => onClose(false)} /><Button label="Tạo phiếu chi" variant="primary" isLoading={busy} isDisabled={!fund || amount <= 0} onClick={async () => {
@@ -92,12 +93,12 @@ export default function MuaDichVu() {
   useEffect(() => { const m = /[?&]invoice=(\d+)/.exec(location.search); if (m) setForm({ invoiceId: Number(m[1]) }); }, []);
   useSearchChange((p, changed) => { if (changed("invoice") && Number(p.get("invoice"))) setForm({ invoiceId: Number(p.get("invoice")) }); });
   const cols: Col<Row>[] = [
-    { key: "code", header: "Mã MDV · ngày", width: 176, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
-    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 190, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },
-    { key: "tong", header: "Tổng", width: 120, align: "end", render: (r) => <Money n={r.total} bold /> },
-    { key: "da", header: "Đã trả", width: 120, align: "end", off: true, render: (r) => <Money n={r.paid} /> },
-    { key: "no", header: "Còn nợ", width: 120, align: "end", render: (r) => <Money n={r.outstanding} bold={r.outstanding > 0} /> },
-    { key: "tt", header: "Trạng thái", width: 136, render: (r) => <StatusBadge s={state(r)} /> },
+    { key: "code", header: "Mã MDV · ngày", width: 196, render: (r) => <VStack gap={0}><Text weight="semibold" hasTabularNumbers>{r.code}</Text><Note>{dmy(r.serviceDate)}</Note></VStack> },
+    { key: "loai", header: "Loại chi · NCC / đối tượng", fill: 2, min: 160, render: (r) => <VStack gap={0}><Text weight="semibold" maxLines={1}>{r.categoryName}</Text><Note>{[r.supplierName, r.invoiceRef ? `HĐ ${r.invoiceRef}` : ""].filter(Boolean).join(" · ")}</Note></VStack> },
+    { key: "tong", header: "Tổng", width: 116, align: "end", render: (r) => <Money n={r.total} bold /> },
+    { key: "da", header: "Đã trả", width: 116, align: "end", render: (r) => <Money n={r.paid} /> },
+    { key: "no", header: "Còn nợ", width: 116, align: "end", render: (r) => <Money n={r.outstanding} bold={r.outstanding > 0} /> },
+    { key: "tt", header: "Trạng thái", width: 128, render: (r) => <StatusBadge s={state(r)} /> },
   ];
   return (
     <>
@@ -156,11 +157,11 @@ function SvcForm({ init, onClose }: { init: Row; onClose: (changed: boolean) => 
         <HStack gap={2} wrap="wrap"><TextInput label="Số hoá đơn đầu vào" value={ref} onChange={setRef} /><DateInput label="Ngày hoá đơn" value={invDate as any} onChange={setInvDate} hasClear /></HStack>
         <DateInput label="Ngày phát sinh" value={svcDate as any} onChange={setSvcDate} hasClear description="Để trống = hôm nay" />
         <HStack gap={2} wrap="wrap">
-          <NumberInput label="Tiền dịch vụ (chưa VAT)" isIntegerOnly value={subtotal} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setSubtotal} units="₫" />
-          <NumberInput label="VAT" isIntegerOnly value={vat} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setVat} units="₫" />
+          <MoneyBox label="Tiền dịch vụ (chưa VAT)" value={subtotal} onChange={setSubtotal} />
+          <MoneyBox label="VAT" value={vat} onChange={setVat} />
         </HStack>
         <Text weight="semibold">Cần thanh toán: {vnd(total)}</Text>
-        <NumberInput label="Thanh toán ngay" isIntegerOnly value={payNow} formatValue={(v) => v.toLocaleString("vi-VN")} onChange={setPayNow} units="₫" />
+        <MoneyBox label="Thanh toán ngay" value={payNow} onChange={setPayNow} />
         {payNow > 0 ? <HStack gap={2}><Pick label="Hình thức" value={method} onChange={(v) => setMethod(v ?? "cash")} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} /><Pick label="Quỹ" value={fund || null} onChange={(v) => setFund(v ?? "")} options={funds.map((f) => ({ value: String(f.id), label: f.name }))} /></HStack> : null}
         <Switch label="Lặp hằng tháng (nhắc sao chép)" value={recurring} onChange={setRecurring} size="sm" />
     </FormDialog>

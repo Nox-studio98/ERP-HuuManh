@@ -121,7 +121,7 @@ export interface Payslip {
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-const fmt = (n: number) => n.toLocaleString("en-US").replaceAll(",", ".");
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** Thuế luỹ tiến từng phần: Σ (min(thu nhập, trần) − trần trước) × bp/10000, làm tròn một lần ở cuối. */
 export function progressiveTax(taxable: number, brackets: [number | null, number][]): number {

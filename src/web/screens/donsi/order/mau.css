@@ -1,0 +1,46 @@
+/*
+ * Đặt theo mẫu nhiều chi nhánh: thanh mẫu + lưới "hàng × chi nhánh" (gõ như bảng tính). Cùng quy ước với order.css:
+ * màu / khoảng cách / bo góc lấy từ token Astryx; lưới cần bảng HTML thật (cột đầu dính khi cuộn ngang, ô nhập gọn 1 dòng,
+ * di chuyển bằng Tab / Enter / mũi tên) — Table của Astryx chưa có ô nhập dày đặc kiểu này.
+ */
+.ds-mau { padding: var(--spacing-2) var(--spacing-3); background: var(--ds-ok-soft); border-bottom: 1px solid var(--ds-line); display: flex; align-items: center; gap: var(--spacing-2) var(--spacing-3); flex-wrap: wrap; font-size: 0.85rem; }
+.ds-mau > .t { flex: 1 1 16rem; min-width: 0; display: flex; align-items: center; gap: var(--spacing-2); }
+.ds-mau > .t svg { color: var(--ds-ok-ink); flex: none; }
+
+.ds-mx { display: flex; flex-direction: column; min-height: 0; }
+.ds-mx-wrap { overflow: auto; max-height: calc(100dvh - 16rem); min-height: 10rem; }
+.ds-mx-t { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; min-width: 100%; }
+.ds-mx-t th, .ds-mx-t td { border-bottom: 1px solid var(--ds-line); padding: 0; background: var(--ds-card); }
+.ds-mx-t thead th { position: sticky; top: 0; z-index: 2; background: var(--ds-bg); color: var(--ds-sub); font-weight: 600; font-size: 0.76rem; }
+.ds-mx-t tfoot th, .ds-mx-t tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--ds-bg); border-top: 1px solid var(--ds-line); }
+.ds-mx-name { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 13rem; max-width: 18rem; padding: var(--spacing-1-5) var(--spacing-2-5, 0.625rem) !important; border-right: 1px solid var(--ds-line); }
+.ds-mx-t thead .ds-mx-name, .ds-mx-t tfoot .ds-mx-name { z-index: 3; }
+.ds-mx-name .n { display: block; font-weight: 600; color: var(--ds-ink); overflow-wrap: anywhere; }
+.ds-mx-name .u { display: block; font-weight: 400; color: var(--ds-sub); font-size: 0.75rem; }
+.ds-mx-t tfoot .ds-mx-name { color: var(--ds-sub); font-weight: 600; font-size: 0.78rem; }
+.ds-mx-col { width: 5.75rem; min-width: 5.75rem; text-align: center; border-right: 1px solid var(--ds-line); }
+.ds-mx-head { width: 100%; border: 0; background: transparent; cursor: pointer; padding: var(--spacing-1-5) var(--spacing-1); display: flex; flex-direction: column; align-items: center; gap: 0; font: inherit; color: inherit; }
+.ds-mx-head b { color: var(--ds-ok-ink); font-size: 0.82rem; }
+.ds-mx-head span { font-weight: 400; font-size: 0.72rem; max-width: 5.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-mx-head:hover b { text-decoration: underline; }
+.ds-mx-head:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.ds-mx-in { width: 100%; height: 2.375rem; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ds-ink); padding: 0 var(--spacing-1); }
+.ds-mx-in::placeholder { color: var(--ds-line); }
+.ds-mx-in.has { background: var(--ds-ok-soft); font-weight: 600; color: var(--ds-ok-ink); }
+.ds-mx-in.bad { background: var(--ds-bad-soft); color: var(--ds-bad); }
+.ds-mx-in:focus { outline: 2px solid var(--color-accent); outline-offset: -2px; background: var(--ds-card); }
+.ds-mx-t tbody tr:hover th, .ds-mx-t tbody tr:hover td { background: color-mix(in srgb, var(--ds-warn-soft) 40%, var(--ds-card)); }
+.ds-mx-t tbody tr:hover .ds-mx-in.has { background: var(--ds-ok-soft); }
+.ds-mx-sum { width: 5.5rem; min-width: 5.5rem; text-align: right; padding: 0 var(--spacing-2-5, 0.625rem) !important; font-variant-numeric: tabular-nums; color: var(--ds-sub); }
+.ds-mx-t tfoot td.ds-mx-col { padding: var(--spacing-1-5) var(--spacing-1); }
+.ds-mx-t tfoot .k { display: block; font-size: 0.74rem; color: var(--ds-sub); }
+.ds-mx-t tfoot .v { display: block; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 0.8rem; }
+.ds-mx-t tfoot .off .k { color: var(--ds-warn); font-weight: 600; }
+
+@container (max-width: 640px) {
+  .ds-mx-name { min-width: 8.5rem; max-width: 9.5rem; }
+  .ds-mx-col { width: 4.5rem; min-width: 4.5rem; }
+  .ds-mx-head span { max-width: 4.25rem; }
+  .ds-mx-in { height: 2.75rem; font-size: 1rem; }
+  .ds-mx-wrap { max-height: none; }
+}

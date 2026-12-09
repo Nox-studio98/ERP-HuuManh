@@ -7,6 +7,7 @@
 import { VN_BANKS, bankOptionLabel } from "../lib/vn-banks";
 import { parseWorkdayTiers } from "./hr-common";
 import { unknownVars } from "./message-templates";
+import { NUM_LOCALE } from "../lib/num";
 
 export type SettingType = "vnd" | "bp" | "int" | "bool" | "enum" | "multi" | "intlist" | "text" | "pit";
 
@@ -64,7 +65,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "purchase.price_alert_pct", group: "Công nợ", label: "Cảnh báo giá nhập lệch so với lần nhập trước", help: "Khi giá nhập một mặt hàng lệch hơn mức % này so với lần nhập gần nhất, phiếu nhập báo ngay ở dòng (vẫn ghi sổ được).", type: "int", unit: "%", min: 0, max: 1000 },
   { key: "purchase.provisional_alert_days", group: "Công nợ", label: "Cảnh báo hoá đơn mua tạm tính quá", help: "Phiếu nhập chưa có số hoá đơn NCC (tạm tính) quá số ngày này thì báo nhắc chốt hoá đơn.", type: "int", unit: "ngày", min: 1, max: 365 },
   { key: "purchase.warehouse_cash_limit_vnd", group: "Công nợ", label: "Hạn mức thủ kho trả tiền mặt cho NCC mỗi ngày", help: "Thủ kho được ghi \"đã trả tiền mặt cho NCC\" ngay khi nhập hàng (ở chợ) tới mức này mỗi ngày; kế toán đối soát sau. 0 = không cho thủ kho trả. [Cần xác nhận]", type: "vnd", min: 0, max: 10_000_000_000 },
-  { key: "pos.retail_credit_enabled", group: "Công nợ", label: "Cho phép bán nợ tại quầy", help: "Bật: thu ngân ghi nợ phần còn thiếu cho khách đã được đặt hạn mức nợ. Hạn mức dùng chung với đơn sỉ (nợ hoá đơn + đơn sỉ đang mở). Mặc định tắt.", type: "bool" },
+  { key: "pos.retail_credit_enabled", group: "Công nợ", label: "Cho phép bán nợ tại quầy", help: "Bật: thu ngân ghi nợ phần còn thiếu cho khách đã được đặt hạn mức nợ. Hạn mức dùng chung với đơn sỉ (nợ hoá đơn + đơn sỉ đang mở). Mặc định bật; khách chưa có hạn mức thì POS báo đặt hạn mức.", type: "bool" },
   { key: "pos.retail_credit_default_limit", group: "Công nợ", label: "Hạn mức nợ mặc định của khách mới", help: "Áp cho khách tạo mới khi không nhập hạn mức. 0 = phải đặt hạn mức riêng cho từng khách ở hồ sơ khách.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "pos.retail_credit_default_terms_days", group: "Công nợ", label: "Kỳ hạn nợ mặc định khi bán nợ tại quầy", help: "Số ngày khách phải trả kể từ ngày mua, dùng khi khách chưa được đặt kỳ hạn riêng.", type: "int", unit: "ngày", min: 0, max: 365 },
   { key: "customers.debt_alert_enabled", group: "Công nợ", label: "Cảnh báo khách nợ trên Tổng quan", help: "Bật: Tổng quan hiện danh sách khách nợ vượt hạn mức hoặc quá hạn (chỉ người có quyền xem công nợ). Chỉ cảnh báo, không chặn bán hàng.", type: "bool" },
@@ -77,6 +78,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "b2b.suggest_margin_bp", group: "Bán hàng & giá", label: "Gợi ý giá sỉ: % lãi cộng vào giá nhập", help: "Hàng chưa có giá bán sỉ được gợi ý = giá nhập gần nhất × (1 + % này), làm tròn lên nghìn đồng. Chỉ là gợi ý, nhân viên sửa được.", type: "bp", min: 0, max: 10000 },
   { key: "recurring.auto_generate", group: "Bán hàng & giá", label: "Tự sinh đơn sỉ lặp lại", help: "Bật: hệ thống tự tạo đơn sỉ định kỳ cho ngày mai lúc 08:00.", type: "bool" },
   { key: "reorder.lookback_days", group: "Bán hàng & giá", label: "Gợi ý đặt hàng: số ngày tính tốc độ bán", help: "Tốc độ bán được tính trên số ngày gần nhất này.", type: "int", unit: "ngày", min: 1, max: 365 },
+  { key: "stock.allow_negative", group: "Bán hàng & giá", label: "Cho phép bán khi hết tồn (tồn âm)", help: "Bật: bán lẻ (POS), giao đơn sỉ, giao đơn online vẫn xuất được khi kho hết; phần thiếu ghi tồn âm với giá vốn tạm (bình quân hiện tại) và tự bù khi nhập hàng, chênh lệch giá vốn vào báo cáo lãi lỗ. Tắt: thiếu tồn thì chặn như cũ.", type: "bool" },
   { key: "po.allow_short_confirm", group: "Bán hàng & giá", label: "Cho xác nhận đơn khi thiếu hàng (chờ hàng về)", help: "Bật: đơn sỉ / đơn online đặt trước giao ngày sau vẫn xác nhận được, giữ phần có tồn và ghi phần thiếu để đặt NCC. Tắt: thiếu hàng thì chặn như cũ.", type: "bool" },
   { key: "po.cutoff_time", group: "Bán hàng & giá", label: "Giờ chốt đêm gom phần thiếu thành đơn đặt NCC", help: "Giờ Việt Nam, dạng HH:MM. Đơn nhập trước giờ này (kể cả sau nửa đêm) thuộc ngày chốt của buổi tối hôm trước. Có nút \"Chốt ngay\" nếu nhập đơn xong sớm.", type: "text", maxLen: 5 },
   { key: "po.horizon_days", group: "Bán hàng & giá", label: "Đơn đặt NCC: gom phần thiếu của đơn giao trong N ngày tới", help: "Chỉ phần thiếu của đơn có ngày giao trong số ngày này (tính cả hôm nay) mới vào đơn đặt NCC.", type: "int", unit: "ngày", min: 0, max: 30 },
@@ -244,8 +246,8 @@ export type PitBracket = [number | null, number];
 export function validateSetting(def: SettingDef, raw: unknown): { value: string } | { error: string } {
   const s = typeof raw === "boolean" ? (raw ? "1" : "0") : String(raw ?? "").trim();
   const range = (n: number) => {
-    if (def.min !== undefined && n < def.min) return `Phải từ ${def.min.toLocaleString("vi-VN")} trở lên`;
-    if (def.max !== undefined && n > def.max) return `Không được vượt ${def.max.toLocaleString("vi-VN")}`;
+    if (def.min !== undefined && n < def.min) return `Phải từ ${def.min.toLocaleString(NUM_LOCALE)} trở lên`;
+    if (def.max !== undefined && n > def.max) return `Không được vượt ${def.max.toLocaleString(NUM_LOCALE)}`;
     return null;
   };
   switch (def.type) {

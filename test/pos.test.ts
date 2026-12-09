@@ -2,6 +2,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { api, seedBase, testEnv } from "./helpers";
 import { lotQty, seedSales } from "./seed-sales";
 
+// File này kiểm chế độ chặn bán vượt tồn (stock.allow_negative = 0); chế độ mặc định (bật) ở test/ban-am.test.ts.
+beforeAll(async () => { await testEnv.DB.prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run(); });
+
 beforeAll(async () => {
   await seedBase();
   await seedSales();

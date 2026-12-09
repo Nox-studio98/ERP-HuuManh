@@ -47,7 +47,7 @@ export function ShiftIndicator({ path, mobile }: { path: string; mobile?: boolea
   const cls = mobile ? "tb-shift-m badge" : "tb-shift badge";
   return shift
     ? <button type="button" className={cls + " ok"} style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/shift-close")} aria-label={`Ca #${shift.id} đang mở từ ${at}, bấm để chốt ca`} title={`Ca đang mở từ ${at} — bấm để chốt ca`}>{mobile ? `● Ca #${shift.id}` : `Ca #${shift.id} · mở ${at}`}</button>
-    : <button type="button" className={cls + " warn"} style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/pos")}>Chưa mở ca</button>;
+    : <button type="button" className={cls + " warn"} style={{ border: 0, cursor: "pointer" }} onClick={() => navigate("/pos?mode=le")}>Chưa mở ca</button>;
 }
 
 /* ---------------- Chuông thông báo ---------------- */

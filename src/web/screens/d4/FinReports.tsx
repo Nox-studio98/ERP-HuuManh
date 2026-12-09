@@ -3,7 +3,7 @@ import { ApiError, get, items, put } from "../../api";
 import { Badge, Banner, Button, Card, EmptyState, Input, MoneyInput, Segmented, Select, Sheet, useAsync } from "../../components/ui";
 import { DateRangeFilter, FilterBar, PageHeader, PrintReportButton, ReportChart, ReportSec, ReportShell, ReportTabs, rangeOf, useWide, type DateRange } from "../../components/list";
 import { toast } from "../../components/toast";
-import { CHANNELS, money, todayVN } from "../../format";
+import { CHANNELS, fmtDay, money, todayVN } from "../../format";
 import { useCan } from "../../store";
 import { Tile, bpPct, downloadCsv } from "./shared";
 import { SkeletonPage, SkeletonRows } from "../../components/skeleton";
@@ -20,7 +20,7 @@ export default function FinReports() {
   const ranged = tab === "cash" || tab === "pnl";
   return (
     <div className="stack d4">
-      <PageHeader subtitle={TAB_SUB[tab]} actions={<PrintReportButton />} />
+      <PageHeader subtitle={TAB_SUB[tab]} actions={<PrintReportButton title="Báo cáo tài chính" period={ranged ? `Kỳ báo cáo: ${from === to ? fmtDay(from) : `${fmtDay(from)} → ${fmtDay(to)}`}` : `Kỳ báo cáo: tháng ${period.slice(5)}/${period.slice(0, 4)}`} />} />
       <ReportShell views={ranged} side={<>
         <ReportSec title="Mối quan tâm"><ReportTabs label="Mối quan tâm" value={tab} onChange={setTab} options={[{ v: "cash", label: "Dòng tiền" }, { v: "pnl", label: "Lãi lỗ theo kênh" }, { v: "vat", label: "Thuế GTGT" }, { v: "budget", label: "Ngân sách & thực tế" }]} /></ReportSec>
         <ReportSec title={ranged ? "Thời gian" : "Kỳ"}>{ranged ? <DateRangeFilter value={range} onChange={setRange} /> : <Input label="Kỳ (tháng)" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />}</ReportSec>
@@ -55,7 +55,7 @@ function GroupBars({ labels, series, height = 200 }: { labels: string[]; series:
   const Y = (v: number) => p.t + ((max - v) / (max - min)) * (height - p.t - p.b);
   const gw = (W - p.l - p.r) / Math.max(1, labels.length);
   const bw = Math.min(wide ? 44 : 40, (gw * 0.8) / series.length);
-  const fmt = (n: number) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + "tr" : Math.round(n / 1000) + "k");
+  const fmt = (n: number) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "tr" : Math.round(n / 1000) + "k");
   return (
     <div className="stack" style={{ gap: 6 }}>
       <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`Biểu đồ cột theo ${labels.join(", ")}`}>
@@ -187,7 +187,7 @@ function Vat({ period }: { period: string }) {
       <div className="tiles"><Tile label="Thuế đầu ra" value={money(d.output.vat)} sub={`${d.output.count} hoá đơn bán`} /><Tile label="Thuế đầu vào" value={money(d.input.vat)} sub={`${d.input.count} hoá đơn mua`} /><Tile label={d.payable >= 0 ? "Tạm tính phải nộp" : "Được khấu trừ"} value={money(Math.abs(d.payable))} tone={d.payable >= 0 ? "warn" : "ok"} /><Tile label="Doanh thu chịu thuế" value={money(d.output.base)} /></div>
       <Card title="Đầu ra theo thuế suất">
         {d.output.byRate.length === 0 ? <div className="muted">Không có hoá đơn bán trong kỳ.</div> : <div className="scrollx"><table className="tbl"><thead><tr><th>Thuế suất</th><th className="r">Số HĐ</th><th className="r">Doanh thu</th><th className="r">Thuế</th></tr></thead>
-          <tbody>{d.output.byRate.map((x: any) => <tr key={x.rateBp}><td>{x.rateBp < 0 ? "Không chịu thuế" : bpPct(x.rateBp)}</td><td className="r">{x.count}</td><td className="r">{money(x.base)}</td><td className="r">{money(x.vat)}</td></tr>)}</tbody></table></div>}
+          <tbody>{d.output.byRate.map((x: any) => <tr key={x.rateBp}><td>{x.rateBp === -2 ? "Không kê khai thuế" : x.rateBp < 0 ? "Không chịu thuế" : bpPct(x.rateBp)}</td><td className="r">{x.count}</td><td className="r">{money(x.base)}</td><td className="r">{money(x.vat)}</td></tr>)}</tbody></table></div>}
       </Card>
       <Card title="Đầu vào (hoá đơn nhà cung cấp)"><div className="totals"><div><span className="muted">Tổng giá trị</span><span className="money">{money(d.input.total)}</span></div><div><span className="muted">Thuế GTGT đầu vào</span><span className="money">{money(d.input.vat)}</span></div></div></Card>
       <Banner tone="info">{d.notice}</Banner>

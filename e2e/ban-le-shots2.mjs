@@ -49,8 +49,8 @@ async function addLines(page, mob) {
   await page.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
   await page.locator('button.ptile[aria-label="Thêm Dưa lưới Đài Loan"]').click();
   await page.locator(`button.ptile[aria-label="Thêm ${WEIGH}"]`).click();
-  await page.getByRole("button", { name: "1,5 kg" }).first().click();
-  await page.getByRole("button", { name: /^Thêm 1,5 kg/ }).click();
+  await page.getByRole("button", { name: "1.5 kg" }).first().click();
+  await page.getByRole("button", { name: /^Thêm 1[.,]5 kg/ }).click();
   if (mob) await page.getByRole("button", { name: /^Xem giỏ/ }).click();
 }
 

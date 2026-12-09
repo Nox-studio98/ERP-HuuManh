@@ -30,11 +30,11 @@ import { Search, Columns3, Inbox, Filter, ChevronLeft, ChevronRight } from "luci
 import { MetadataList } from "@astryxdesign/core/MetadataList";
 import * as stylex from "@stylexjs/stylex";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { money } from "../../format";
+import { money, NUM_LOCALE } from "../../format";
 
 export const useCompact = () => useMediaQuery("(max-width: 768px)");
-export const vnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + "\u00a0₫");
-export const kg = (milli: number | null | undefined) => (milli == null ? "—" : (milli / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 }));
+export const vnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(NUM_LOCALE) + "\u00a0₫");
+export const kg = (milli: number | null | undefined) => (milli == null ? "—" : (milli / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 }));
 export const dmy = (iso?: string | null) => {
   if (!iso) return "—";
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T00:00:00+07:00") : new Date(iso);
@@ -59,9 +59,10 @@ export function StatusBadge({ s, label }: { s: string; label?: string }) {
 export function Money({ n, bold, warn }: { n: number | null | undefined; bold?: boolean; warn?: boolean }) {
   if (n == null) return <Text color="secondary" justify="end">—</Text>;
   if (warn && n > 0) return <Badge variant="error" label={vnd(n)} />;
-  return <Text hasTabularNumbers weight={bold ? "semibold" : "normal"} justify="end">{vnd(n)}</Text>;
+  return <Text hasTabularNumbers weight={bold ? "semibold" : "normal"} justify="end" xstyle={moneyStyle.nowrap}>{vnd(n)}</Text>;
 }
 
+const moneyStyle = stylex.create({ nowrap: { whiteSpace: "nowrap" } });
 const tones = stylex.create({ red: { color: colorVars["--color-text-red"] }, green: { color: colorVars["--color-text-green"] } });
 /** Chữ có màu theo dấu tiền: xanh = thu / tăng, đỏ = chi / giảm. */
 export function Tone({ tone, children, bold, strike }: { tone?: "red" | "green"; children: ReactNode; bold?: boolean; strike?: boolean }) {

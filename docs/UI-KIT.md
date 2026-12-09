@@ -9,6 +9,7 @@ Giữ nguyên ngôn ngữ thị giác hiện có (xanh thương hiệu, `Card`, 
 - Thanh trên: tên cửa hàng, chỉ báo ca, tìm nhanh `Ctrl+K`, chuông thông báo (`GET /notifications`), menu người dùng (đổi mật khẩu, đăng xuất).
 - Sidebar: nhóm gập được (nhớ trong `localStorage`: `hm_nav_closed`, `hm_nav_fav`, `hm_sb_collapsed`), ghim mục (ngôi sao), thu gọn còn icon.
 - Thêm màn mới: thêm 1 dòng vào mảng `NAV` (path, label, group, perms, icon, el). Màn tự có mặt trong sidebar và Ctrl+K.
+- Nhóm **Bán hàng** gộp bán lẻ + bán sỉ (8/12/2026). Màn Bán hàng có thanh chế độ dùng chung `ModeButtons` (`screens/ban-le/PosDesk.tsx`): ⚡ Bán nhanh · Bán thường · Bán giao hàng · Đơn sỉ. Màn khác muốn mở thẳng chế độ thì dùng URL: `/pos?mode=si` (Đơn sỉ, kèm `customerId` / `from=pos` như `/b2b-orders/moi`), `/pos?mode=le` (ép bán lẻ — dùng cho nút "Mở ca", "Bán hàng" ở các màn khác). `/pos` trơn = chế độ chọn gần nhất (`localStorage hm_pos_view`).
 - Deep-link: `navigate("/orders?q=ABC")` / `?open=ID`; shell **remount** màn khi query đổi (key theo `location.search`), màn chỉ cần đọc `new URLSearchParams(location.search)` ở state khởi tạo. Đổi query không thêm lịch sử: `setQuery({ q: "x" })` (`router.ts`).
 
 ## Thành phần (`src/web/components/list.tsx`, `ui.tsx`)
@@ -110,3 +111,16 @@ Máy chủ trả tối đa 200 dòng/lần, nên **không** tải "tất cả" h
 - `SupplierPicker`, `CustomerPicker` — giá trị là id dạng chuỗi (`""` = chưa chọn / tất cả); bấm vào hiện sẵn 20 mục đầu.
 - Giá trị đang chọn luôn hiện đúng tên: thiếu trong đệm thì tải theo `?ids=` (gom lô ≤ 100 id/lệnh). `useProductsByIds(ids)` lấy tên các dòng đã có trên chứng từ.
 - Bản đồ đơn vị (`useUnitMap`) lấy từ `GET /products/units` (mọi hàng, không giá), một promise dùng chung cả phiên, tự xoá khi sửa hàng.
+
+## Ô nhập tiền (`src/web/components/money-box.tsx`)
+Mọi ô nhập TIỀN (₫) dùng `MoneyBox` (bọc Astryx `TextInput`) thay cho `NumberInput`: chia nhóm bằng dấu phẩy ngay khi gõ (1300000 → 1,300,000), giữ đúng vị trí con trỏ (hàm thuần `reformat` ở `src/web/money-caret.ts`, có test `test/money-box.test.ts`), Backspace/Delete cạnh dấu phẩy xoá luôn chữ số. Props chính: `value`, `onChange(n)`, `min`/`max` (max kẹp khi gõ, min kẹp khi rời ô), `allowNegative`, `allowEmpty` (ô trống ↔ `null`). Với `<input>` tự viết trong dòng lặp dùng `MoneyRawInput`; trong form `ui.tsx` dùng `MoneyInput`. `onChange` chạy từng phím: nếu việc chốt giá trị có tác dụng phụ (gọi API, hỏi xác nhận) thì giữ giá trị nháp ở state và chốt trong `onBlur` (xem `hh/PriceSetup.tsx`, `ban-le/MobileCart.tsx`). Ô số lượng, %, ngày, điểm vẫn dùng `NumberInput`.
+
+## Giỏ Bán hàng — Đơn sỉ (`src/web/screens/ban-le/`, 9/12/2026)
+Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Cart.si` của tab giỏ (xem `docs/GOP-Y-KHACH-8-12.md`).
+
+- `SiSwitch` (`SiPanel.tsx`) — công tắc "Thu tiền ngay | Đơn sỉ (giao sau)", props `sw: { on, locked, lockedWhy?, onChange }`. Đặt đầu panel phải (máy tính) / đầu giỏ (điện thoại).
+- `SiPanel` — panel phải khi ở Đơn sỉ: khách, chi nhánh, ngày giao, khung giờ, công nợ, tổng, nút lưu. Lấy dữ liệu từ hook `useSiOrder` (dùng chung máy tính + điện thoại; không gọi API trực tiếp trong thành phần).
+- `BranchStrip` — dải nút chi nhánh: `items` (`{ id, code, label, lines, total }`), `activeId`, `onPick`, `onCopy(targets)`, `overwrite(ids)` (danh sách sẽ bị ghi đè để hỏi lại), `gridOn`/`onGrid`, `compact` (điện thoại). Lấy props từ `useSiBranches({ cart, order, setCart }).strip`. Chỉ hiện khi khách có ≥ 2 chi nhánh.
+- `SiTools` — thanh "Nhập nhanh" trên bảng hàng: Theo mẫu, Ảnh · Zalo · Excel, Báo giá / đơn cũ.
+- `MobileSiSheet` — bottom sheet "Đơn sỉ" (390px), chân nút dính đáy.
+- Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.

@@ -97,7 +97,7 @@ export async function analyzeCountImport(c: Ctx, doc: CountDoc, sheet: ParsedShe
   };
   const candidates = async (productId: number) => {
     if (!lotsOfProduct.has(productId)) {
-      const { results } = await db.prepare(`SELECT * FROM lots WHERE product_id = ? AND location_id = ? AND status <> 'closed' AND qty_on_hand_milli > 0 ORDER BY received_at, id`).bind(productId, doc.location_id).all<any>();
+      const { results } = await db.prepare(`SELECT * FROM lots WHERE product_id = ? AND location_id = ? AND status <> 'closed' AND is_deficit = 0 AND qty_on_hand_milli > 0 ORDER BY received_at, id`).bind(productId, doc.location_id).all<any>();
       lotsOfProduct.set(productId, results);
     }
     return lotsOfProduct.get(productId)!;

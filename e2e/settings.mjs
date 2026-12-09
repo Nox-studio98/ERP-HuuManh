@@ -109,7 +109,7 @@ try {
   await o.page.getByLabel(/Chỉ mục cần xác nhận/).check();
   await row(o.page, "approval.cash_out_vnd").waitFor();
   assert((await row(o.page, "approval.cash_out_vnd").innerText()).includes("Cần xác nhận"), "badge hiện ở ngưỡng chi");
-  assert((await row(o.page, "approval.cash_out_vnd").getByTestId("val-approval.cash_out_vnd").innerText()).includes("5.000.000"), "hiển thị 5.000.000 ₫");
+  assert((await row(o.page, "approval.cash_out_vnd").getByTestId("val-approval.cash_out_vnd").innerText()).includes("5,000,000"), "hiển thị 5.000.000 ₫");
   await shot(o.page, "settings-02-pending-filter-mobile.png");
   await row(o.page, "approval.cash_out_vnd").getByRole("button", { name: "Sửa Phiếu chi cần chủ duyệt khi vượt" }).click();
   await row(o.page, "approval.cash_out_vnd").getByRole("textbox").fill("8000000");
@@ -120,7 +120,7 @@ try {
   assert((await o.page.locator(".set-bar").innerText()).includes("2"), "thanh 2 thay đổi chưa lưu");
   await btn(o.page, "Lưu cài đặt").click();
   const d = dlg(o.page);
-  assert((await d.getByTestId("diff-approval.cash_out_vnd").innerText()).includes("8.000.000"), "diff ngưỡng chi 5tr → 8tr");
+  assert((await d.getByTestId("diff-approval.cash_out_vnd").innerText()).includes("8,000,000"), "diff ngưỡng chi 5tr → 8tr");
   assert((await d.getByTestId("diff-hr.ot_weekday_bp").innerText()).includes("160%"), "diff hệ số 150% → 160%");
   await shot(o.page, "settings-03-diff-confirm-mobile.png");
   await btn(d, "Xác nhận lưu 2 thay đổi").click();

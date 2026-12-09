@@ -6,14 +6,15 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { MoreHorizontal, Trash2 } from "lucide-react";
-import { fmtDay, unitLabel, num } from "../../../format";
+import { fmtDay, unitLabel, num, NUM_LOCALE } from "../../../format";
 import { gridPrice, VAT_OPTIONS } from "../../b2b/OrderLines";
 import { q3 } from "../../b2b/kit";
 import { focusNextField } from "../../../components/ui";
 import { lineNet, shortMilli, type FLine } from "./model";
 import PriceCell from "./PriceCell";
+import { allowNegativeNow } from "../../../store";
 
-export const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
+export const n3 = (n: number) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 0 }).format(Math.round(n));
 
 type Last = { unitPrice: number; date: string } | undefined;
 type Props = {
@@ -30,7 +31,7 @@ function meta(l: FLine, last: Last) {
   else if (l.product.availableMilli != null) {
     bits.push(`Tồn ${q3(l.product.availableMilli / 1000)} ${unitLabel(l.product.baseUnit)}`);
     const sh = shortMilli(l);
-    if (sh > 0) { bits.push(`thiếu ${q3(sh / 1000)} ${unitLabel(l.product.baseUnit)} — chờ hàng về`); warn = true; }
+    if (sh > 0) { bits.push(`thiếu ${q3(sh / 1000)} ${unitLabel(l.product.baseUnit)} — ${allowNegativeNow() ? "vượt tồn, giao vẫn được (sẽ ghi tồn âm)" : "chờ hàng về"}`); warn = true; }
   }
   if (last) {
     const g = gridPrice(l);

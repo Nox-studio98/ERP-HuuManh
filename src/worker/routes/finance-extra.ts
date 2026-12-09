@@ -104,7 +104,7 @@ financeExtraRoutes.put("/cost-allocation-rules", requirePerm("finance.write"), a
 financeExtraRoutes.get("/reports/vat", requirePerm("reports.view"), async (c) => {
   const period = periodParam(c.req.query("period"));
   const db = c.env.DB;
-  // Hoá đơn cũ: một thuế suất ở cấp hoá đơn. Hoá đơn đơn sỉ tính thuế theo dòng (vat_by_line = 1): tách theo thuế suất từng dòng (-1 = KCT).
+  // Hoá đơn cũ: một thuế suất ở cấp hoá đơn. Hoá đơn đơn sỉ tính thuế theo dòng (vat_by_line = 1): tách theo thuế suất từng dòng (-1 = KCT; -2 = Không kê khai thuế: tiền thuế 0, hiện thành dòng riêng ở byRate để đối chiếu, không phải một thuế suất kê khai).
   const outRows = `SELECT vat_rate_bp AS rateBp, id AS invId, subtotal AS base, vat_amount AS vat
              FROM invoices WHERE status <> 'cancelled' AND is_opening = 0 AND substr(issue_date,1,7) = ?1 AND vat_by_line = 0
               AND NOT EXISTS (SELECT 1 FROM orders po WHERE po.id = invoices.order_id AND po.channel = 'pos')

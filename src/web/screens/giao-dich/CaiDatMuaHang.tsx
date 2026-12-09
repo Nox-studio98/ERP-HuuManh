@@ -19,6 +19,7 @@ import { ApiError, del, get, items, post, put } from "../../api";
 import { toast } from "../../components/toast";
 import { useCan } from "../../store";
 import { Col, dmy, KpiRow, LoadingBody, Money, Note, PageShell, Pick, StatusBadge, vnd } from "./kit";
+import { MoneyBox } from "../../components/money-box";
 
 type Row = Record<string, any>;
 const PAYER = { supplier: "NCC thu hộ (cộng vào nợ)", third_party: "Ta trả bên thứ ba (phiếu chi)" };
@@ -161,7 +162,7 @@ function Params() {
   if (!vals) return <LoadingBody />;
   return (
     <VStack gap={3}>
-      {KEYS.map(([k, label, help]) => <NumberInput key={k} label={label} description={help} isIntegerOnly min={0} value={vals[k] ?? 0} formatValue={(v) => v.toLocaleString("vi-VN")} isDisabled={!can("settings.manage")} onChange={(v) => setVals((x) => ({ ...x, [k]: v }))} />)}
+      {KEYS.map(([k, label, help]) => <MoneyBox key={k} label={label} description={help} min={0} value={vals[k] ?? 0} isDisabled={!can("settings.manage")} onChange={(v) => setVals((x) => ({ ...x, [k]: v }))} />)}
       {can("settings.manage") ? <HStack><Button label="Lưu tham số" variant="primary" isLoading={busy} onClick={async () => { setBusy(true); try { await put("/settings", { settings: Object.fromEntries(KEYS.map(([k]) => [k, String(vals[k] ?? 0)])), confirm: ["purchase.warehouse_cash_limit_vnd"] }); toast("Đã lưu tham số mua hàng", "ok"); } catch { /* toast */ } finally { setBusy(false); } }} /></HStack> : <Note>Chỉ chủ cửa hàng đổi được tham số.</Note>}
     </VStack>
   );

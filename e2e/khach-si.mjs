@@ -119,7 +119,7 @@ const findOrder = async (ctx, code) => {
 
 const dlg = (page) => page.getByRole("dialog").last();
 const fillNum = async (loc, v) => { await loc.fill(v); await loc.press("Tab"); };
-const vnd = (n) => n.toLocaleString("vi-VN");
+const vnd = (n) => n.toLocaleString("en-US");
 
 try {
   step("Chuẩn bị (API): kho Táo Envy, hàng Dịch vụ + giá, khách sỉ 2 chi nhánh, bật SePay + tài khoản nhận tiền");
@@ -144,10 +144,10 @@ try {
   const [a1, a2] = cd.addresses.map((a) => a.id);
   assert(cd.addresses.length === 2, `khách ${cd.code} có 2 chi nhánh`);
 
-  step("Chi tiết khách sỉ → nút \"Tạo đơn\" → /b2b-orders/moi?customerId=… (đúng khách, không về route cũ)");
+  step("Chi tiết khách sỉ → nút \"Tạo đơn\" → /pos?mode=si&customerId=… (đúng khách, không về route cũ)");
   await go(o.page, `/khach-hang/${cust.id}`);
   await o.page.getByRole("button", { name: "Tạo đơn sỉ", exact: true }).first().click();
-  await o.page.waitForURL(new RegExp(`/b2b-orders/moi\\?customerId=${cust.id}$`));
+  await o.page.waitForURL(new RegExp(`/pos\\?mode=si&customerId=${cust.id}$`));
   await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).filter({ visible: true }).first().waitFor();

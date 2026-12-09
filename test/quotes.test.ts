@@ -130,4 +130,23 @@ describe("quotes", () => {
     expect(u.body.subtotal).toBe(200000);
     expect(u.body.lines).toHaveLength(1);
   });
+  it("chi tiết có nhóm hàng của dòng; danh sách + chi tiết báo mã đơn sau khi chuyển; có thông tin nhóm", async () => {
+    for (const st of [
+      db().prepare(`INSERT INTO product_groups(id, name, target_margin_bp) VALUES (9301,'Nhóm BG nội',3000),(9302,'Nhóm BG nhập',3000)`),
+      db().prepare(`INSERT INTO products(id, sku, name, base_unit, group_id) VALUES (9311,'Q9311','Xoài cát','kg',9301),(9312,'Q9312','Nho Mỹ','kg',9302)`),
+      db().prepare(`INSERT INTO lots(id, lot_code, product_id, location_id, received_at, expires_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES (9311,'LOT-9311',9311,1,?1,?2,30000,100000,100000),(9312,'LOT-9312',9312,1,?1,?2,60000,100000,100000)`).bind(new Date().toISOString(), new Date(Date.now() + 20 * 86400_000).toISOString()),
+      db().prepare(`INSERT INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES (1,9311,40000,'2020-01-01T00:00:00Z','active',1),(1,9312,90000,'2020-01-01T00:00:00Z','active',1)`),
+    ]) await st.run();
+    const r = await mk([{ productId: 9311, unit: "kg", qty: 2 }, { productId: 9312, unit: "kg", qty: 1 }]);
+    expect(r.status).toBe(201);
+    expect(r.body.lines.map((l: any) => l.groupName)).toEqual(["Nhóm BG nội", "Nhóm BG nhập"]);
+    expect(r.body.orderCode).toBeNull();
+    const conv = await api("manager", "POST", `/api/v1/quotes/${r.body.id}/convert`, { addressId: addr, deliveryDate: addDays(vnDate(), 1), clientUuid: "quote-group-conv-1" });
+    expect([200, 201]).toContain(conv.status);
+    const det = await api("manager", "GET", `/api/v1/quotes/${r.body.id}`);
+    expect(det.body.status).toBe("accepted");
+    expect(det.body.orderCode).toMatch(/^DS-/);
+    const list = await api("manager", "GET", `/api/v1/quotes?customerId=${cust}`);
+    expect(list.body.items.find((x: any) => x.id === r.body.id).orderCode).toBe(det.body.orderCode);
+  });
 });

@@ -10,8 +10,9 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { Send, FileText, ShieldCheck } from "lucide-react";
+import { Send, FileText, ShieldCheck, Printer } from "lucide-react";
 import { get, items, post } from "../../api";
+import { openPdf } from "../../download";
 import { downloadHref, fmtDay, todayVN, qtyText } from "../../format";
 import { navigate, useSearch, useSearchChange } from "../../router";
 import { useCan } from "../../store";
@@ -145,6 +146,14 @@ export default function Invoices() {
     } catch (e) { fail.push((e as Error).message); }
     toast(`Đã xếp hàng phát hành ${ok}/${chon.length} hoá đơn${fail.length ? `. Lỗi: ${fail.slice(0, 2).join("; ")}` : ""}`, fail.length ? "error" : "ok"); setSel(new Set()); list.reload();
   };
+  const [dangIn, setDangIn] = useState(false);
+  const inHoaDon = async () => {
+    setDangIn(true);
+    try {
+      const r = await openPdf("/invoices/print", { invoiceIds: chon.map((x) => Number(x.id)) }, "hoa-don.pdf");
+      if (r?.skipped) toast(`Đã in ${r.count} hoá đơn; bỏ qua ${r.skipped} hoá đơn đã huỷ`, "info");
+    } finally { setDangIn(false); }
+  };
   const loc = (
     <VStack gap={5}>
       <Nhom tieuDe="Thời gian"><Selector label="Thời gian" isLabelHidden value={period} onChange={setPeriod} options={[{ value: "month", label: "Tháng này" }, { value: "week", label: "7 ngày qua" }, { value: "all", label: "Tất cả" }]} /></Nhom>
@@ -164,7 +173,10 @@ export default function Invoices() {
           {nho ? <VStack gap={2}>{rows.map((r: any) => (
             <Card key={r.id} padding={3} onClick={() => navigate(`/invoices?id=${r.id}`)}><VStack gap={1}><HStack justify="between"><Text weight="semibold">{r.code}</Text><Badge variant={einvVariant(r.einvoiceStatus)} label={EINVOICE[r.einvoiceStatus] ?? r.einvoiceStatus} /></HStack><Text maxLines={1}>{r.customerName}</Text><HStack justify="between"><Text type="supporting" size="xsm">{r.addressLabel ?? ""} · hạn {fmtDay(r.dueDate)}</Text><Text hasTabularNumbers weight="semibold">{vnd(r.outstanding ?? r.total)}</Text></HStack></VStack></Card>))}</VStack> : (
             <VStack gap={2}>
-              {can("invoices.issue") && <TableSelectionToolbar selection={selectionState} label="Thao tác hàng loạt" renderSelectionLabel={(n: number) => `Đã chọn ${n} hoá đơn`} clearLabel="Bỏ chọn" startContent={<Button label="Phát hành HĐĐT hàng loạt" size="sm" icon={<ShieldCheck size={16} />} onClick={phatHanh} />} />}
+              {(can("invoices.issue") || can("debt.view")) && <TableSelectionToolbar selection={selectionState} label="Thao tác hàng loạt" renderSelectionLabel={(n: number) => `Đã chọn ${n} hoá đơn`} clearLabel="Bỏ chọn" startContent={<HStack gap={1} wrap="wrap">
+                {can("debt.view") && <Button label={`In hoá đơn (${chon.length})`} size="sm" icon={<Printer size={16} />} isDisabled={dangIn || !chon.length} onClick={inHoaDon} />}
+                {can("invoices.issue") && <Button label="Phát hành HĐĐT hàng loạt" size="sm" icon={<ShieldCheck size={16} />} onClick={phatHanh} />}
+              </HStack>} />}
               <Table<Row> data={sortedData} columns={cols} idKey="id" density="compact" hasHover textOverflow="truncate" plugins={{ selection, sort, expansion } as any} emptyState={<Text>Không có hoá đơn.</Text>} />
             </VStack>
           )}

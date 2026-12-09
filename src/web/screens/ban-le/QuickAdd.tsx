@@ -13,7 +13,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { ApiError, get, items, post } from "../../api";
 import { useAsync } from "../../components/ui";
 import { toast } from "../../components/toast";
-import { UNIT_OPTIONS, money, unitLabel } from "../../format";
+import { money, unitLabel } from "../../format";
+import { useUnitCatalog } from "../../units";
 import { useCan } from "../../store";
 import { Dlg, MoneyField } from "./kit";
 import type { Cust } from "./Checkout";
@@ -24,6 +25,7 @@ const slug = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/
 
 export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach", onCustomer, onProduct }: { isOpen: boolean; setOpen: (v: boolean) => void; seed?: string; initialTab?: "khach" | "hang"; onCustomer: (c: Cust) => void; onProduct: (p: Created) => void }) {
   const can = useCan();
+  const unitCat = useUnitCatalog();
   const [tab, setTab] = useState<string>(initialTab);
   // khách
   const [phone, setPhone] = useState(""), [name, setName] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
@@ -55,7 +57,7 @@ export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach
     setBusy(true); setErr("");
     try {
       const sku = `NH${slug(pname) || "HANG"}${Date.now().toString(36).toUpperCase().slice(-4)}`;
-      const body = { sku, name: pname.trim(), baseUnit: unit, sellByWeight: byWeight && unit === "kg", ...(groupId ? { groupId: Number(groupId) } : {}), ...(barcode.trim() ? { barcode: barcode.trim() } : {}) };
+      const body = { sku, name: pname.trim(), baseUnit: unit, sellByWeight: byWeight && unitCat.isWeight(unit), ...(groupId ? { groupId: Number(groupId) } : {}), ...(barcode.trim() ? { barcode: barcode.trim() } : {}) };
       const p: any = await post("/products", body, { silent: true });
       let note = "";
       if (price > 0 && can("prices.write")) {
@@ -101,10 +103,10 @@ export function QuickAddDialog({ isOpen, setOpen, seed = "", initialTab = "khach
           <Grid columns={{ minWidth: 240, max: 2 }} gap={3}>
             <TextInput label="Tên hàng" isRequired value={pname} onChange={setPname} />
             <Selector label="Nhóm hàng" value={groupId} placeholder="Không chọn" onChange={(v) => setGroupId(String(v ?? ""))} options={(groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }))} />
-            <Selector label="Đơn vị" value={unit} onChange={(v) => setUnit(String(v ?? "kg"))} options={UNIT_OPTIONS.map((u) => ({ value: u, label: unitLabel(u) }))} />
+            <Selector label="Đơn vị" value={unit} onChange={(v) => setUnit(String(v ?? "kg"))} options={unitCat.options(unit)} />
             <MoneyField label={`Giá bán (₫/${unitLabel(unit)})`} value={price} onChange={setPrice} isDisabled={!can("prices.write")} description={can("prices.write") ? undefined : "Cần quyền đặt giá — nhờ quản lý"} />
             <TextInput label="Mã vạch (không bắt buộc)" value={barcode} onChange={setBarcode} />
-            {unit === "kg" ? <Switch label="Bán theo cân (kg, 3 chữ số lẻ)" value={byWeight} onChange={setByWeight} /> : null}
+            {unitCat.isWeight(unit) ? <Switch label={`Bán theo cân (${unitLabel(unit)}, 3 chữ số lẻ)`} value={byWeight} onChange={setByWeight} /> : null}
           </Grid>
           <Text type="supporting" color="secondary">Hàng mới chưa có tồn kho và giá vốn — cần nhập kho trước khi bán. Mã hàng tự sinh.</Text>
         </>

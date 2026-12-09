@@ -16,7 +16,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
 import { ApiError, api, get, items, post } from "../api";
 import { toast } from "../components/toast";
 import { useCan } from "../store";
-import { CHANNELS } from "../format";
+import { CHANNELS, NUM_LOCALE } from "../format";
 import { useNarrow } from "./hh/kit";
 import { ErrorBody, LoadingBody, Note, PageShell, Pick, StatusBadge } from "./giao-dich/kit";
 
@@ -55,7 +55,7 @@ export default function NguonDon() {
             <List hasDividers>
               {rows.map((r, i) => (
                 <ListItem key={r.code} itemKey={r.code} label={r.name} onClick={canEdit ? () => setEdit(r) : undefined}
-                  description={<Text type="supporting" size="xsm" color="secondary">{`${r.channel ? CHANNELS[r.channel] ?? r.channel : "—"} · ${r.orderCount.toLocaleString("vi-VN")} đơn${r.isBuiltin ? " · hệ thống" : ""}`}</Text>}
+                  description={<Text type="supporting" size="xsm" color="secondary">{`${r.channel ? CHANNELS[r.channel] ?? r.channel : "—"} · ${r.orderCount.toLocaleString(NUM_LOCALE)} đơn${r.isBuiltin ? " · hệ thống" : ""}`}</Text>}
                   endContent={<HStack gap={1} vAlign="center">
                     {!r.active ? <Badge variant="neutral" label="Đã ẩn" /> : null}
                     {canEdit ? <IconButton label={`Đưa ${r.name} lên`} icon={<Icon icon={ArrowUp} />} variant="ghost" size="sm" isDisabled={i === 0} onClick={() => void move(i, -1)} /> : null}
@@ -65,7 +65,7 @@ export default function NguonDon() {
           ) : <Table<OrderSource> data={rows} idKey="code" density="balanced" dividers="rows" verticalAlign="middle" emptyState={<Note>Chưa có nguồn đơn nào.</Note>} columns={[
             { key: "n", header: "Nguồn đơn", width: proportional(2, { minWidth: 150 }), renderCell: (r) => <VStack gap={0}><Text weight="semibold">{r.name}</Text><Text type="supporting" size="xsm" color="secondary">{r.code}{r.isBuiltin ? " · nguồn hệ thống" : ""}</Text></VStack> },
             { key: "c", header: "Kênh xử lý", width: pixel(130), renderCell: (r) => <Text>{r.channel ? CHANNELS[r.channel] ?? r.channel : "—"}</Text> },
-            { key: "o", header: "Số đơn", width: pixel(90), align: "end", renderCell: (r) => <Text hasTabularNumbers>{r.orderCount.toLocaleString("vi-VN")}</Text> },
+            { key: "o", header: "Số đơn", width: pixel(90), align: "end", renderCell: (r) => <Text hasTabularNumbers>{r.orderCount.toLocaleString(NUM_LOCALE)}</Text> },
             { key: "a", header: "Trạng thái", width: pixel(110), renderCell: (r) => <StatusBadge s={r.active ? "active" : "inactive"} label={r.active ? "Đang dùng" : "Đã ẩn"} /> },
             ...(canEdit ? [{ key: "x", header: "", width: pixel(150), renderCell: (r: OrderSource) => {
               const i = rows.indexOf(r);

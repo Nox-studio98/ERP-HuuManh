@@ -169,8 +169,8 @@ button.pk-uline { cursor: pointer; border: 0; border-bottom: 1px solid var(--col
 .pk-radio { display: inline-flex; align-items: center; gap: 0.375rem; padding: 2px 0; border: 0; background: none; }
 .pk-radio i { width: 0.9375rem; height: 0.9375rem; border: 2px solid var(--color-text-secondary); border-radius: 50%; display: inline-block; }
 .pk-radio.on i { border-color: var(--color-accent); background: radial-gradient(circle, var(--color-accent) 0 45%, transparent 50%); } .pk-radio.on { font-weight: 600; }
-.pk-denoms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.375rem; padding: var(--spacing-2); border-radius: var(--radius-element); background: var(--color-background-body); }
-.pk-denom { height: 2.125rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-full); background: var(--color-background-surface); font-size: .84rem; white-space: nowrap; }
+.pk-denoms { display: flex; flex-wrap: wrap; gap: 0.375rem; padding: var(--spacing-2); border-radius: var(--radius-element); background: var(--color-background-body); }
+.pk-denom { flex: 1 1 auto; min-width: 4.5rem; padding: 0 .625rem; height: 2.125rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-full); background: var(--color-background-surface); font-size: .84rem; white-space: nowrap; }
 .pk-denom.on { border-color: var(--color-accent); background: var(--pos-soft); color: var(--color-text-accent); font-weight: 600; }
 .pk-btnrow { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .pk-mini { min-width: 2rem; height: 1.875rem; padding: 0 0.625rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); font-size: .8rem; } .pk-mini:disabled { opacity: .4; cursor: not-allowed; }
@@ -229,7 +229,8 @@ button.pk-uline { cursor: pointer; border: 0; border-bottom: 1px solid var(--col
   .pk-row > .pk-hint { grid-column: 3 / -2; }
   .pk-search { width: 17.5rem; }
   .pk-tab-main .long { display: none; } .pk-tab-main .short { display: inline; } .pk-tab-main { padding-left: 0.625rem; gap: 0.375rem; }
-  .pk-denoms { grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); }
+  .pk-denoms { gap: 0.375rem; }
+  .pk-denom { min-width: 5.5rem; }
   .pk-methods { gap: 0.375rem 0.625rem; font-size: .8rem; }
   .pk-chip-t { display: none; }
   .pk-line .grand { font-size: 1.5rem; }
@@ -357,47 +358,99 @@ body.pos-m-on .main { padding: 0; }
 .pm-btn.solid { flex: 2; border: 0; background: var(--color-accent); color: var(--color-on-accent); font-size: 1rem; letter-spacing: .02em; text-transform: uppercase; }
 .pm-btn:disabled { opacity: .45; cursor: not-allowed; }
 
-/* ---------- "Nhập theo bảng" (ban-le/PosSheet.tsx): máy tính trong .pk-main, điện thoại trong .pm ---------- */
-.pk-sheetbox { display: flex; flex-direction: column; }
-.pos-sheet { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--color-background-surface); }
-.pos-sheet-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-3); padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-border-emphasized); }
-.pos-sheet-filter { flex: 1 1 14rem; max-width: 22rem; min-width: 0; }
-.pos-sheet-count { margin-left: auto; color: var(--color-text-secondary); font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pos-sheet-count b { color: var(--color-text-accent); }
-.pos-sheet-table { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.pos-sheet-rows { flex: 1 1 0; min-height: 0; overflow-y: auto; }
-.pos-sheet-row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 4.5rem 8.5rem 8rem 6.5rem; align-items: center; column-gap: var(--spacing-2); min-height: 2.875rem; padding: var(--spacing-1) var(--spacing-3); border-bottom: 1px solid var(--color-background-body); }
-.pos-sheet-row.head { flex: none; min-height: 2.375rem; color: var(--color-text-secondary); font-size: .76rem; font-weight: 600; background: var(--color-background-body); border-bottom: 1px solid var(--color-border-emphasized); }
-.pos-sheet-row .r { text-align: right; } .pos-sheet-row .c { text-align: center; }
-.pos-sheet-row.has, .pos-sheet-card.has { background: var(--pos-soft); }
-.pos-sheet-no { color: var(--color-text-secondary); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.pos-sheet-name { display: flex; flex-direction: column; min-width: 0; }
-.pos-sheet-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pos-sheet-meta { color: var(--color-text-secondary); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pos-sheet-u { color: var(--color-text-secondary); }
-.pos-sheet-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
-.pos-sheet-stock { text-align: right; color: var(--color-text-secondary); font-size: .85rem; }
-.pos-sheet-stock.over, .pos-sheet-warn { color: var(--color-text-error); }
-.pos-sheet-stock small { display: block; font-size: .7rem; }
-.pos-sheet-q { justify-self: center; }
-.pos-sheet-noprice { color: var(--pos-warn); font-size: .8rem; }
-.pos-sheet-qty { width: 5.5rem; height: 2.125rem; padding: 0 var(--spacing-2); text-align: right; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
-.pos-sheet-qty:focus { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
-.pos-sheet-qty::placeholder { color: var(--color-text-secondary); font-weight: 400; }
-.pos-sheet-empty { margin: 0; padding: 3rem var(--spacing-4); text-align: center; color: var(--color-text-secondary); }
-.pk-sheetbox > .pk-promo { flex: none; }
-@container pk (max-width: 60rem) {
-  .pos-sheet-row { grid-template-columns: 1.75rem minmax(0, 1fr) 3.5rem 7rem 6rem 5.5rem; }
-  .pos-sheet-qty { width: 4.75rem; }
+/* =====================================================================================================================
+   Màn Bán hàng 2 chế độ (góp ý khách 8/12): từ 9/12 Đơn sỉ là trạng thái của giỏ (ban-le/SiPanel.tsx); các lớp .pk-si còn dùng cho chọn chi nhánh.
+   ===================================================================================================================== */
+/* máy tính: màn đơn sỉ (OrderForm, tiền tố ds-) chiếm phần trên, thanh chế độ cố định dưới cùng như bán lẻ */
+.pos-si-body { flex: 1; min-height: 0; overflow: auto; }
+.pos-si-body .ds-inner { min-height: 100%; }
+/* "Đơn sỉ" là luồng khác (giữ hàng → giao → hoá đơn): tách khỏi các chế độ bán lẻ bằng một vạch mảnh */
+.pk-mode.si { position: relative; margin-left: var(--spacing-3); }
+.pk-mode.si::before { content: ""; position: absolute; left: calc(-1 * var(--spacing-2)); top: 0.375rem; bottom: 0.375rem; border-left: 1px solid var(--color-border-emphasized); }
+/* điện thoại: ô chọn chế độ trên thanh xanh của màn đơn sỉ */
+.pm-kenh { display: flex; justify-content: stretch; padding: var(--spacing-0-5); border-radius: var(--radius-element); background: var(--color-background-surface); }
+.pm-kenh > * { flex: 1; min-width: 0; }
+/* bán lẻ điện thoại: ô chọn chế độ có Đơn sỉ xuống dòng riêng (cạnh "Chọn nhiều" không đủ chỗ cho 3 lựa chọn) */
+.pos-filter-end:has(.pm-modeseg) { flex-wrap: wrap; }
+.pm-modeseg { flex: 1 1 100%; min-width: 0; display: flex; }
+.pm-modeseg > * { flex: 1; min-width: 0; }
+/* dải gợi ý khách sỉ: không chặn, ẩn được */
+.pk-sihint, .pm-sihint { display: flex; align-items: center; gap: var(--spacing-2) var(--spacing-3); flex-wrap: wrap; font-size: .85rem; color: var(--color-text-primary); }
+.pk-sihint { flex: none; padding: 0.3125rem var(--spacing-3) 0.3125rem 0.875rem; background: color-mix(in srgb, var(--color-accent-muted) 42%, var(--color-background-surface)); border-bottom: 1px solid var(--color-border); }
+.pm-sihint { padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) var(--spacing-3); border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border)); background: color-mix(in srgb, var(--color-accent-muted) 35%, var(--color-background-surface)); }
+:where(.pk-sihint, .pm-sihint) .t { flex: 1 1 14rem; min-width: 0; }
+:where(.pk-sihint, .pm-sihint) .t b { color: var(--color-text-accent); }
+:where(.pk-sihint, .pm-sihint) .why { color: var(--color-text-secondary); }
+:where(.pk-sihint, .pm-sihint) .go { flex: none; height: 2rem; padding: 0 var(--spacing-3); border: 1px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-accent); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+:where(.pk-sihint, .pm-sihint) .go:hover { background: var(--color-accent); color: var(--color-on-accent); }
+:where(.pk-sihint, .pm-sihint) .x { flex: none; width: 2rem; height: 2rem; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 1.1rem; cursor: pointer; }
+.pm-sihint .go, .pm-sihint .x { height: 2.5rem; }
+.pm-sihint .x { width: 2.5rem; }
+
+/* =====================================================================================================================
+   Đơn sỉ trong cùng giỏ (gom 2 luồng thành 1): công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" + cột Thuế GTGT + panel đơn sỉ.
+   Logic: ban-le/useSiOrder.ts; panel: ban-le/SiPanel.tsx.
+   ===================================================================================================================== */
+.pk-siswitch { flex: none; display: flex; } .pk-siswitch > * { flex: 1; min-width: 0; }
+.pk-sitag { padding: 2px 0.625rem; border-radius: var(--radius-full); background: var(--pos-soft); color: var(--color-text-accent); font-size: .74rem; font-weight: 600; white-space: nowrap; }
+/* thêm cột Thuế GTGT (sau Đơn giá) cho bảng giỏ ở Đơn sỉ; bỏ cột Mã hàng (mã hiện dưới tên) để cột tên còn đủ chỗ — trừ khung rất rộng */
+.pk-in.si-on { --pk-cols: 1.75rem 1.75rem minmax(0, 1fr) 8rem 6.5rem 4.75rem 7.375rem 6.25rem 1.75rem; }
+.pk-in.si-on .c-sku { display: none; } .pk-in.si-on .c-sku-in { display: inline; }
+.pk-in.si-on .pk-row > .pk-hint { grid-column: 3 / -2; }
+.pk-vat { width: 100%; height: 1.875rem; padding: 0 var(--spacing-1); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .82rem; }
+.pk-vat:focus { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
+.pk-select { max-width: 11rem; height: 1.875rem; padding: 0 var(--spacing-2); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }
+.pk-si .pk-line > select { max-width: 11rem; }
+.pk-si [data-testid="pos-branch"] select { height: 1.875rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }
+.pk-si [data-testid="pos-branch"] { gap: var(--spacing-2); } .pk-si [data-testid="pos-branch"] select { flex: 1; min-width: 0; max-width: 15rem; }
+.pk-si [data-testid="pos-branch"][data-need="1"] select { border-color: var(--color-border-error); }
+.pk-trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.pk-si-date { width: auto; flex: none; }
+.pk-dim { color: var(--color-text-secondary); font-weight: 400; } .pk-dim.err { color: var(--color-text-error); font-weight: 600; }
+.pk-uline.wide { width: 11.5rem; max-width: 100%; text-align: left; }
+.pk-credit-card { display: flex; flex-direction: column; gap: var(--spacing-1-5, 0.375rem); padding: 0.625rem 0.75rem; border-radius: var(--radius-inner); background: var(--color-background-body); }
+.pk-credit-card.is-bad { box-shadow: inset 0 0 0 1px var(--color-border-error); }
+.pk-meter { display: flex; height: 0.5rem; border-radius: var(--radius-full); background: var(--color-background-surface); overflow: hidden; }
+.pk-meter .debt { background: var(--color-text-accent); opacity: .55; } .pk-meter .add { background: var(--pos-warn); }
+.pk-credit-card.is-bad .pk-meter .add { background: var(--color-text-error); }
+.pk-si .pk-btn.solid { font-size: .95rem; padding: 0 var(--spacing-2); }
+.pk-btn.ghost.all { flex: none; width: 100%; height: 2.5rem; }
+@container pk (max-width: 81.1875rem) {
+  .pk-in.si-on { --pk-panel: 21rem; --pk-cols: 1.5rem 1.75rem minmax(8.5rem, 1fr) 6.75rem 5.25rem 4rem 5.75rem 1.5rem; }
+  .pk-in.si-on .c-disc { display: none; } /* giảm giá dòng: dùng ⋮ → "Giảm giá theo % + lý do" */
+  .pk-in.si-on .pk-qtycell { min-width: 0; } .pk-in.si-on .pk-unit { max-width: 3.25rem; }
 }
-/* điện thoại: danh sách thẻ có ô số lượng, không tràn ngang */
-.pos-sheet.nho { background: transparent; }
-.pos-sheet.nho .pos-sheet-tools { padding: var(--spacing-2) 0; border-bottom: 0; }
-.pos-sheet.nho .pos-sheet-filter { flex-basis: 100%; max-width: none; }
-.pos-sheet-cards { list-style: none; margin: 0; padding: 0; background: var(--color-background-surface); border-radius: var(--radius-element); overflow: hidden; }
-.pos-sheet-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--spacing-2); padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-background-body); }
-.pos-sheet-card .pos-sheet-name b { white-space: normal; overflow-wrap: anywhere; }
-.pos-sheet-card .pos-sheet-meta { white-space: normal; }
-.pos-sheet-in { display: flex; align-items: center; gap: var(--spacing-1); }
-.pos-sheet-in .pos-sheet-qty { width: 4.5rem; height: 2.5rem; font-size: 1rem; }
-.pos-sheet-unit { color: var(--color-text-secondary); font-size: .85rem; min-width: 2rem; }
+@container pk (min-width: 106.25rem) {
+  .pk-in.si-on { --pk-cols: 2.5rem 2rem 8.25rem minmax(0, 1fr) 11rem 8.125rem 5.5rem 9.375rem 8.75rem 2rem; }
+  .pk-in.si-on .c-sku { display: inline; } .pk-in.si-on .c-sku-in { display: none; }
+  .pk-in.si-on .pk-row > .pk-hint { grid-column: 4 / -2; }
+}
+
+/* panel Đơn sỉ: phần giữa cuộn, tổng tiền + nút Lưu dính đáy (luôn thấy ở 1024×768) */
+.pk-si { padding-bottom: 0; }
+.pk-sifoot { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--spacing-2); padding: var(--spacing-2) 0 0.875rem; background: var(--color-background-surface); box-shadow: 0 -0.5rem 0.5rem -0.25rem var(--color-background-surface); }
+.pk-si .pk-line { min-width: 0; }
+.pk-si .pk-cust-ph { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-si .pk-custbtn b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-si .pk-line label { white-space: nowrap; }
+
+/* ---------- điện thoại: công tắc + bottom sheet Đơn sỉ (ban-le/MobileCart.tsx, MobileSiSheet.tsx) ---------- */
+.pm-siswitch { padding: 0.25rem; }
+.pm-sibranch { display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-background-body); }
+.pm-si { display: flex; flex-direction: column; min-height: 100%; }
+.pm-si-body { display: flex; flex-direction: column; gap: var(--spacing-3); padding: var(--spacing-4) var(--spacing-4) var(--spacing-3); }
+.pm-si-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: var(--spacing-2); margin-top: auto; padding: var(--spacing-3) var(--spacing-4) calc(var(--spacing-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--color-border-emphasized); background: var(--color-background-surface); }
+.pm-si-foot .pm-btn { width: auto; min-width: 0; flex: 1 1 0; white-space: nowrap; font-size: .9375rem; }
+.pm-si-foot .pm-btn.solid { flex: 1.5 1 0; letter-spacing: 0; text-transform: none; }
+.pm-si-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-3); font-size: .9rem; }
+.pm-si-row > span { color: var(--color-text-secondary); } .pm-si-row > b { text-align: right; overflow-wrap: anywhere; }
+.pm-si-row.sub { font-size: .8125rem; } .pm-si-row.big { font-size: 1rem; } .pm-si-row .err { color: var(--color-text-error); }
+.pm-si-note { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); color: var(--color-text-secondary); font-size: .8125rem; }
+.pm-si-note.err, .pm-si-msg.err { color: var(--color-text-error); }
+.pm-si-msg { font-size: .8125rem; color: var(--color-text-secondary); }
+.pm-si-credit { display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-3); border-radius: var(--radius-element); background: var(--color-background-body); }
+.pm-si-credit.is-bad { outline: 1px solid var(--color-text-error); }
+.pm-si-meter { display: flex; height: 0.5rem; border-radius: var(--radius-full); background: var(--color-background-surface); overflow: hidden; }
+.pm-si-meter .debt { background: var(--color-text-accent); opacity: .55; } .pm-si-meter .add { background: var(--pos-warn); }
+.pm-si-credit.is-bad .pm-si-meter .add { background: var(--color-text-error); }
+.pm-si-sums { display: flex; flex-direction: column; gap: var(--spacing-1); padding-top: var(--spacing-2); border-top: 1px solid var(--color-background-body); }

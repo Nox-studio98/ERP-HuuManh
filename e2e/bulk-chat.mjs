@@ -122,11 +122,11 @@ try {
   await shot(o.page, "02-doc-tin-nhan-1440.png", true);
   const dauRow = o.page.getByRole("row").filter({ hasText: "Đậu : 6 bìa" });
   await dauRow.getByRole("button", { name: "Đậu phụ" }).click();
-  await dauRow.getByText("30.000").first().waitFor();
+  await dauRow.getByText("30,000").first().waitFor();
   ok("\"Đậu\" cần chọn (Đậu phụ / Dâu tây…) → chọn Đậu phụ: 6 bìa × 5.000 = 30.000");
   const tao = o.page.getByRole("row").filter({ hasText: "Táo : 2kg" });
   await tao.getByRole("button", { name: "Táo Gala" }).click();
-  await tao.getByText("180.000").first().waitFor();
+  await tao.getByText("180,000").first().waitFor();
   ok("chọn Táo Gala → 2kg × 90.000 = 180.000");
   const chip = o.page.getByRole("row").filter({ hasText: "Cải chip : 3kg" });
   await chip.getByRole("button", { name: /Tạo nhanh|\+ Tạo SP/ }).click(); // "Tạo nhanh …" (thiếu SP) hoặc "+ Tạo SP …" (có gợi ý gần giống)
@@ -136,7 +136,7 @@ try {
   await qp.getByLabel(/^Giá sỉ/).blur();
   await shot(o.page, "03-tao-nhanh-sp-1440.png");
   await qp.getByRole("button", { name: "Tạo & chọn" }).click();
-  await chip.getByText("36.000").first().waitFor();
+  await chip.getByText("36,000").first().waitFor();
   ok("tạo nhanh SP \"Cải chíp\" giá 12.000 → 3kg = 36.000");
   // Rau ngọt: chưa có SP, bỏ dòng (sẽ vào "Tên chưa nhận ra")
   await o.page.getByRole("row").filter({ hasText: "Rau ngọt : 1 bó" }).getByRole("button", { name: "Bỏ dòng" }).click();
@@ -197,7 +197,7 @@ try {
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("cải bắp 3 kí");
   await o.page.getByTestId("try-result").getByText(/Chưa nhận ra|Cần chọn|Bắp/).first().waitFor();
   await o.page.getByLabel("Gõ một dòng khách nhắn").fill("xả 3 lạng");
-  await o.page.getByTestId("try-result").getByText(/Sả cây · 0,3 kg/).waitFor();
+  await o.page.getByTestId("try-result").getByText(/Sả cây · 0\.3 kg/).waitFor();
   ok("Thử nhận dạng: \"xả 3 lạng\" → Sả cây · 0,3 kg, kèm lý do khớp");
   const sw = o.page.getByRole("switch", { name: "Đảo thứ tự từ" });
   assert(await sw.isChecked(), "4 công tắc quy tắc tự hiểu, đang bật");

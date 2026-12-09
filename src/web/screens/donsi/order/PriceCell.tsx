@@ -7,10 +7,11 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Text } from "@astryxdesign/core/Text";
-import { unitLabel } from "../../../format";
+import { unitLabel, NUM_LOCALE } from "../../../format";
 import { gridPrice, type GridLine } from "../../b2b/OrderLines";
+import { MoneyBox } from "../../../components/money-box";
 
-const n3 = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.round(n));
+const n3 = (n: number) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 0 }).format(Math.round(n));
 
 /** Nguồn giá của dòng: "Nhập tay" khi giá khác bảng giá sỉ / giá gợi ý. */
 export function priceSourceOf(l: GridLine): { label: string; typed: boolean } {
@@ -81,12 +82,11 @@ export default function PriceCell({ line: l, lastPrice, canEdit, canCost, onPric
         </VStack>
       ) : null}
       {canCost && s?.lastCost != null ? (
-        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString().replace(".", ",")}%, làm tròn lên nghìn</Text>
+        <Text type="supporting" color="secondary">Giá nhập gần nhất {n3(s.lastCost)}{s.supplier ? ` (${s.supplier})` : ""} · lãi gợi ý {((s.marginBp ?? 0) / 100).toString()}%, làm tròn lên nghìn</Text>
       ) : null}
       <Divider />
       <HStack gap={2} vAlign="end" wrap="wrap">
-        <NumberInput label={`Nhập giá khác (₫/${unit})`} value={draft} min={0} max={10_000_000_000} isIntegerOnly hasAutoFocus={!nho} formatValue={(n) => n3(n)} width={nho ? "100%" : 196}
-          onChange={(n) => { const v = Number.isFinite(n) ? n : null; draftRef.current = v; setDraft(v); }} onEnter={() => setTimeout(apply, 0)} />
+        <MoneyBox label={`Nhập giá khác (₫/${unit})`} value={draft} min={0} max={10_000_000_000} hasAutoFocus={!nho} width={nho ? "100%" : 196} onChange={(n) => { const v = Number.isFinite(n) ? n : null; draftRef.current = v; setDraft(v); }} onEnter={() => setTimeout(apply, 0)} />
         <Button label="Áp dụng" variant="primary" width={nho ? "100%" : undefined} onClick={() => setTimeout(apply, 0)} />
       </HStack>
       <Text type="supporting" color="secondary">Giá chỉ áp cho đơn này. Thấp hơn giá vốn hoặc biên lãi tối thiểu cần người có quyền duyệt đơn sỉ.</Text>

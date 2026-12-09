@@ -137,7 +137,7 @@ export default function MobileOrders() {
       ) : null}
       <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); stopPicking(); }} />
       {bulkOpen ? <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} /> : null}
-      {can("pos.sell") && !picking ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos")} /></span> : null}
+      {can("pos.sell") && !picking ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos?mode=le")} /></span> : null}
       <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã hoá đơn"><Scanner onCode={(c) => { setQ(c); setQuery({ q: c }); setScan(false); }} /></Sheet>
     </MScreen>
   );

@@ -12,6 +12,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { SkeletonRows } from "../../components/skeleton";
@@ -102,13 +103,13 @@ export function Bar({ label, value, max, text }: { label: string; value: number;
 }
 
 const fx = stylex.create({ noShrink: { flexShrink: 0 } });
+// Khung Dialog là cột flex bị cắt (overflow hidden) ở maxHeight: thân phải tự cuộn, chân không co → nút luôn thấy dù form dài (nhiều chi nhánh).
+const md = stylex.create({
+  body: { flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: "auto" },
+  foot: { flexShrink: 0 },
+});
 const qr = stylex.create({
   sticky: { position: "sticky", bottom: "calc(-1 * var(--container-padding-block-end, 0px))", backgroundColor: colorVars["--color-background-surface"], zIndex: 1 },
-  bleed: {
-    marginInlineStart: "calc(-1 * var(--container-padding-inline-start, 0px))",
-    marginInlineEnd: "calc(-1 * var(--container-padding-inline-end, 0px))",
-    marginBlockStart: "calc(-1 * var(--container-padding-block-start, 0px))",
-  },
 });
 
 /** Hộp thoại ở máy tính, ngăn kéo đáy ở điện thoại. */
@@ -125,10 +126,10 @@ export function Modal({ isOpen, onOpenChange, title, subtitle, width = 560, foot
       </BottomSheet>
     );
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={width} maxHeight="90dvh">
-      <DialogHeader title={title} subtitle={subtitle} onOpenChange={onOpenChange} xstyle={qr.bleed} />
-      <Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section>
-      <Section variant="transparent" padding={4} dividers={["top"]} xstyle={qr.sticky}><HStack gap={2} justify="end" wrap="wrap">{footer}</HStack></Section>
+    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={width} maxHeight="90dvh" padding={0}>
+      <VStack gap={0} xstyle={md.foot}><VStack gap={0} padding={4} paddingBlockEnd={3}><DialogHeader title={title} subtitle={subtitle} onOpenChange={onOpenChange} /></VStack><Divider /></VStack>
+      <VStack gap={0} xstyle={md.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
+      <VStack gap={0} xstyle={md.foot}><Section variant="transparent" padding={4} dividers={["top"]}><HStack gap={2} justify="end" wrap="wrap">{footer}</HStack></Section></VStack>
     </Dialog>
   );
 }

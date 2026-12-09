@@ -81,7 +81,14 @@ const showCart = async (page) => {
 /** Máy tính: panel thanh toán luôn hiện bên phải (không có hộp thoại); điện thoại: màn P3. */
 const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
 const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
-async function openPay(page) { if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click(); return payScope(page); }
+async function openPay(page) {
+  // khách có hạn mức công nợ → giỏ tự chuyển sang "Đơn sỉ (giao sau)" (cả máy tính lẫn điện thoại); các bước bán tại quầy gạt về "Thu tiền ngay"
+  const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
+  if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
+  if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
+  if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click();
+  return payScope(page);
+}
 /** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */
 async function pickMethod(page, k, label) { if (await isDesk(page)) await page.getByTestId(`pos-method-${k}`).click(); else await page.getByTestId("m-checkout").getByRole("button", { name: label, exact: true }).click(); }
 const payButton = async (page, re) => ((await isDesk(page)) ? page.getByTestId("pos-pay") : page.getByTestId("m-checkout").getByRole("button", { name: re }));
@@ -151,7 +158,7 @@ try {
   await shot(o.page, "pos-kv-b-1440-khach-le-han-muc.png");
   await cs.getByRole("button", { name: "Lưu", exact: true }).click();
   await toastOk(o.page, /Đã lưu hạn mức|gửi chủ duyệt/);
-  await o.page.getByText(/Hạn mức 2\.000\.000/).first().waitFor();
+  await o.page.getByText(/Hạn mức 2,000,000/).first().waitFor();
   assert(true, "chi tiết khách: hạn mức 2.000.000đ hiện trên thẻ Công nợ");
   const dA = await apiGet(o.ctx, "/retail-customers/" + custA.id);
   assert(dA.creditLimit === 2000000 && dA.paymentTermsDays === 10, "API: creditLimit 2.000.000, terms 10");
@@ -230,7 +237,7 @@ try {
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh2.getByTestId("pos-credit").waitFor();
   const total2 = digits(await sh2.getByTestId("pos-total").innerText());
-  assert(/2\.000\.000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
+  assert(/2,000,000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
   await sh2.getByTestId("pos-credit-all").click();
   await sh2.getByTestId("pos-credit-row").waitFor();
   assert(digits(await sh2.getByTestId("pos-credit-row").innerText()) === total2, `Ghi nợ = toàn bộ ${total2}`);
@@ -241,7 +248,7 @@ try {
   await r2.getByTestId("receipt-credit-qr").waitFor();
   const code2 = await receiptCode(r2);
   const credTxt = await r2.getByTestId("receipt-credit").innerText();
-  assert(/CÒN NỢ/.test(credTxt) && digits(credTxt.match(/CÒN NỢ\s*([\d.]+)/)?.[1]) === total2, `phiếu in: CÒN NỢ ${total2}`);
+  assert(/CÒN NỢ/.test(credTxt) && digits(credTxt.match(/CÒN NỢ\s*([\d.,]+)/)?.[1]) === total2, `phiếu in: CÒN NỢ ${total2}`);
   assert(/HDS\d{8}/.test(credTxt), "phiếu in: mã thanh toán HDS…");
   assert(/Công nợ/.test(await r2.locator(".receipt").innerText()), "phiếu in: dòng thanh toán 'Công nợ'");
   await shot(o.page, "pos-kv-b-1440-phieu-no-qr.png");
@@ -278,7 +285,7 @@ try {
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh4.getByTestId("pos-credit").waitFor();
   await sh4.getByTestId("pos-credit-all").click();
-  await sh4.getByText(/Khách chưa được đặt hạn mức nợ/).waitFor();
+  await sh4.getByText(/Khách chưa có hạn mức nợ — đặt hạn mức/).waitFor();
   assert(await (await payButton(o.page, /^Ghi nợ & hoàn tất/)).isDisabled(), "nút Ghi nợ & hoàn tất bị khoá khi vượt hạn mức (0)");
   await shot(o.page, "pos-kv-b-1440-vuot-han-muc.png");
   await o.page.keyboard.press("Escape");
@@ -319,7 +326,7 @@ try {
   await o.page.getByText("Theo hình thức thanh toán").first().waitFor();
   await o.page.getByText(/gồm thu khác/).first().waitFor();
   const dailyText = await o.page.locator("#main").innerText();
-  assert(/Công nợ/.test(dailyText) && /gồm thu khác 27\.000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
+  assert(/Công nợ/.test(dailyText) && /gồm thu khác 27,000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
   const daily = await apiGet(o.ctx, "/reports/daily");
   const credRow = daily.byPayment.find((p) => p.method === "credit");
   assert(credRow.sold === total2 + (total3 - 40000), "byPayment: Công nợ = tổng phần ghi nợ");
@@ -369,7 +376,7 @@ try {
   const mr = m.page.getByRole("dialog", { name: "Hoá đơn" });
   await mr.getByTestId("receipt-credit-qr").waitFor();
   const mcode = await receiptCode(mr);
-  assert(digits((await mr.getByTestId("receipt-credit").innerText()).match(/CÒN NỢ\s*([\d.]+)/)?.[1]) === mtotal, `390: phiếu in CÒN NỢ ${mtotal} + QR`);
+  assert(digits((await mr.getByTestId("receipt-credit").innerText()).match(/CÒN NỢ\s*([\d.,]+)/)?.[1]) === mtotal, `390: phiếu in CÒN NỢ ${mtotal} + QR`);
   await noOverflow(m.page, "phiếu in có QR");
   await shot(m.page, "pos-kv-b-390-phieu-no-qr.png");
   await mr.getByRole("button", { name: "Đơn mới" }).click();

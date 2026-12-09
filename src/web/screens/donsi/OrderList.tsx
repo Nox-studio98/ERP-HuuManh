@@ -17,13 +17,14 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge } from "lucide-react";
+import { Settings2, Plus, ImageUp, FileSpreadsheet, MessageSquareText, Send, CalendarClock, Download, ListChecks, ClipboardList, Columns3, Merge, Printer } from "lucide-react";
 import { get, items, post } from "../../api";
 import { downloadCsv } from "../../csv";
 import { fmtDay, todayVN } from "../../format";
 import { navigate } from "../../router";
 import { useAuth, useCan } from "../../store";
 import { toast } from "../../components/toast";
+import { openPdf } from "../../download";
 import { usePagedList } from "../../components/list";
 import { useAsync, useDebounced } from "../../components/ui";
 import { HStack, VStack, Gate, Kpi, KpiRow, Nhom, StatusBadge, Tien, Trang, useNarrow, vnd, ORDER_TT } from "./kit";
@@ -169,6 +170,14 @@ export default function OrderList() {
       toast(`Đã gộp ${chon.length} đơn thành ${m.code}`, "ok"); setGopMo(false); setSel(new Set()); navigate(`/b2b-orders/${m.id}`);
     } catch { /* api đã hiện lỗi */ } finally { setGopBusy(false); }
   };
+  const [dangIn, setDangIn] = useState(false);
+  const inPhieu = async (withPrice: boolean) => {
+    setDangIn(true);
+    try {
+      const r = await openPdf("/b2b/print/delivery-notes", { orderIds: chon.map((x) => Number(x.id)), withPrice }, "phieu-giao.pdf");
+      if (r?.skipped) toast(`Đã in ${r.count} phiếu; bỏ qua ${r.skipped} đơn (đã huỷ hoặc không phải đơn sỉ)`, "info");
+    } finally { setDangIn(false); }
+  };
   const xuat = () => downloadCsv("don-si", ["Mã đơn", "Khách", "Chi nhánh", "Ngày giao", "Khung giờ", "Trạng thái", "Tổng tiền", "Đã thu", "Còn nợ"],
     (chon.length ? chon : rows).map((r: any) => [r.code, r.customerName, r.addressLabel, r.deliveryDate, r.deliveryWindow ?? "", ORDER_TT[r.status]?.label ?? r.status, r.total, r.paid ?? "", r.outstanding ?? ""]));
 
@@ -189,6 +198,7 @@ export default function OrderList() {
     </VStack>
   );
 
+  const taoDon = () => navigate("/pos?mode=si" + (cust ? `&customerId=${cust}` : ""));
   const actions = (
     <HStack gap={2} wrap="wrap">
       {!nho && (
@@ -207,7 +217,7 @@ export default function OrderList() {
         { label: "Từ ảnh bảng đặt hàng (AI đọc)", icon: <ImageUp size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=image") },
         { label: "Từ tin nhắn Zalo", icon: <MessageSquareText size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=chat") },
         { label: "Từ file Excel / bảng dán", icon: <FileSpreadsheet size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=sheet") }]} />}
-      {can("b2b.write") && <Button label="Tạo đơn" variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/b2b-orders/moi")} />}
+      {can("b2b.write") && <Button label="Tạo đơn" variant="primary" icon={<Plus size={16} />} onClick={taoDon} />}
     </HStack>
   );
 
@@ -219,7 +229,7 @@ export default function OrderList() {
 
   return (
     <Trang title="Đơn bán sỉ" hint="Mỗi chi nhánh một đơn riêng; công nợ và hạn mức tính chung cho công ty mẹ." actions={actions} loc={loc}>
-      <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={() => navigate("/b2b-orders/moi")} /> : undefined}>
+      <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={taoDon} /> : undefined}>
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" align="center">
             <VStack width="100%" maxWidth={720}><TextInput label="Tìm đơn" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Tìm mã đơn, mã/tên hàng, mã/tên khách, mã chi nhánh, số hoá đơn, ghi chú" /></VStack>
@@ -266,6 +276,8 @@ export default function OrderList() {
                 startContent={<HStack gap={1} wrap="wrap">
                   <Button label="Soạn hàng" size="sm" icon={<ListChecks size={16} />} onClick={() => navigate("/deliveries")} />
                   <Button label="Phiếu soạn gộp" size="sm" icon={<ClipboardList size={16} />} onClick={() => navigate(`/deliveries?tab=gop&date=${(chon[0] as any)?.deliveryDate ?? todayVN(1)}`)} />
+                  <Button label={`In phiếu giao (${chon.length})`} size="sm" icon={<Printer size={16} />} isDisabled={dangIn || !chon.length} onClick={() => inPhieu(false)} />
+                  {can("prices.view_sell") && <Button label="In có giá" size="sm" isDisabled={dangIn || !chon.length} onClick={() => inPhieu(true)} />}
                   <Button label="Gửi Zalo" size="sm" icon={<Send size={16} />} onClick={() => chon[0] && setZalo(chon[0].id)} />
                   {can("b2b.write") && <Button label="Gộp đơn" size="sm" icon={<Merge size={16} />} isDisabled={chon.length < 2} onClick={() => setGopMo(true)} />}
                   <Button label="Đổi ngày giao" size="sm" icon={<CalendarClock size={16} />} onClick={() => setNgay(true)} />

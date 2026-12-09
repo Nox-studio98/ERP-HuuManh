@@ -1,4 +1,5 @@
 import { DEBT_CTE } from "./customer-query";
+import { foldLike } from "../lib/fold";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 import { likeOf } from "./http";
 import type { XlsxSheet } from "./xlsx";
@@ -23,14 +24,14 @@ export interface SummaryQuery { group: "company" | "branch"; q?: string; overdue
 const daysSince = (today: string, d: string | null) => (d ? Math.max(0, Math.round((Date.parse(today) - Date.parse(d)) / 86400_000)) : 0);
 
 /** Điều kiện tìm: tên / mã / MST công ty, hoặc mã / tên cơ sở. Bind: like ×5. */
-const Q_COMPANY = `(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR REPLACE(COALESCE(cu.tax_code,''),' ','') LIKE ? ESCAPE '\\'
+const Q_COMPANY = `(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR REPLACE(COALESCE(cu.tax_code,''),' ','') LIKE ? ESCAPE '\\'
   OR EXISTS (SELECT 1 FROM customer_addresses qa WHERE qa.customer_id = cu.id AND (qa.code LIKE ? ESCAPE '\\' OR qa.label LIKE ? ESCAPE '\\')))`;
-const Q_BRANCH = `(cu.name LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR REPLACE(COALESCE(cu.tax_code,''),' ','') LIKE ? ESCAPE '\\'
+const Q_BRANCH = `(cu.name_fold LIKE ? ESCAPE '\\' OR cu.code LIKE ? ESCAPE '\\' OR REPLACE(COALESCE(cu.tax_code,''),' ','') LIKE ? ESCAPE '\\'
   OR COALESCE(a.code,'') LIKE ? ESCAPE '\\' OR COALESCE(a.label,'') LIKE ? ESCAPE '\\')`;
 const likes = (q: string) => {
   const l = likeOf(q);
   const t = likeOf(q.replace(/\s/g, ""));
-  return [l, l, t, l, l];
+  return [foldLike(q), l, t, l, l];
 };
 
 /** MST trùng với một khách KHÁC đang hoạt động (chưa gộp). */

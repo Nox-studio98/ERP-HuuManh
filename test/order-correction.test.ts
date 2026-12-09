@@ -6,6 +6,9 @@ import { salesSummary } from "../src/worker/services/salesreport";
 import { loadCommissionLines } from "../src/worker/services/commission";
 import { vnPeriod } from "../src/worker/lib/time";
 
+// File này kiểm chế độ chặn bán vượt tồn (stock.allow_negative = 0); chế độ mặc định (bật) ở test/ban-am.test.ts.
+beforeAll(async () => { await testEnv.DB.prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run(); });
+
 // G9 Việc 2 — Sửa chi tiết hoá đơn POS đã lập: phiếu trả toàn bộ + đơn mới trong MỘT batch, khoản đã thu chuyển sang đơn mới
 const V = "/api/v1";
 const db = () => testEnv.DB;

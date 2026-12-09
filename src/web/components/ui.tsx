@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLA
 import { createPortal } from "react-dom";
 import { fmtDateTime, parseDec } from "../format";
 import { LoadingBar, SkeletonTable } from "./skeleton";
+import { useMoneyText } from "./money-box";
 
 export function Button({ variant = "primary", size, block, loading, className = "", children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "soft" | "ghost" | "danger"; size?: "sm" | "lg"; block?: boolean; loading?: boolean }) {
   const v = variant === "primary" ? "" : variant;
@@ -32,19 +33,20 @@ export function TextArea({ label, ...p }: React.TextareaHTMLAttributes<HTMLTextA
   return <Field label={label}><textarea {...p} className="input" /></Field>;
 }
 /** Ô nhập tiền: hiển thị phân cách nghìn, giá trị số nguyên */
-export function MoneyInput({ label, value, onChange, hint }: { label: string; value: number; onChange: (n: number) => void; hint?: string }) {
+export function MoneyInput({ label, value, onChange, hint, allowEmpty }: { label: string; value: number | null; onChange: (n: any) => void; hint?: string; allowEmpty?: boolean }) {
+  const m = useMoneyText({ value, onValue: onChange, allowEmpty });
   return (
     <Field label={label} hint={hint}>
-      <input className="input num" inputMode="numeric" value={value ? new Intl.NumberFormat("vi-VN").format(value) : ""} placeholder="0"
-        onChange={(e) => onChange(parseInt(e.target.value.replace(/\D/g, "") || "0", 10))} />
+      <input className="input num" inputMode="numeric" autoComplete="off" value={m.text} placeholder="0"
+        onChange={(e) => m.change(e.target.value, e.target)} onKeyDown={m.keyDown} />
     </Field>
   );
 }
 /** Ô nhập số thập phân (kg) */
 export function DecInput({ label, value, onChange, ...p }: { label: string; value: number | ""; onChange: (n: number) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
-  const [txt, setTxt] = useState(value === "" ? "" : String(value).replace(".", ","));
+  const [txt, setTxt] = useState(value === "" ? "" : String(value));
   const last = useRef(value);
-  useEffect(() => { if (value !== last.current && parseDec(txt) !== value) setTxt(value === "" ? "" : String(value).replace(".", ",")); last.current = value; }, [value]); // eslint-disable-line
+  useEffect(() => { if (value !== last.current && parseDec(txt) !== value) setTxt(value === "" ? "" : String(value)); last.current = value; }, [value]); // eslint-disable-line
   return (
     <Field label={label}>
       <input {...p} className="input num" inputMode="decimal" value={txt} onChange={(e) => { setTxt(e.target.value); last.current = parseDec(e.target.value); onChange(parseDec(e.target.value)); }} />
@@ -81,8 +83,8 @@ export function useListNav<T>(list: T[], q: string, onPick: (x: T) => void, onEs
 }
 
 export function QtyStepper({ value, onChange, step = 1, min = 0, decimal, label, qtyKey, onEnter }: { value: number; onChange: (n: number) => void; step?: number; min?: number; decimal?: boolean; label: string; /** gắn data-qty-key để nơi khác tìm và focus ô */ qtyKey?: string; /** Enter trong ô số lượng */ onEnter?: () => void }) {
-  const [txt, setTxt] = useState(String(value).replace(".", ","));
-  useEffect(() => { if (parseDec(txt) !== value) setTxt(String(value).replace(".", ",")); }, [value]); // eslint-disable-line
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => { if (parseDec(txt) !== value) setTxt(String(value)); }, [value]); // eslint-disable-line
   const round = (n: number) => Math.round(n * 1000) / 1000;
   return (
     <div className="qty" role="group" aria-label={label}>

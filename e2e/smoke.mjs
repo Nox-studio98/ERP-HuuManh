@@ -68,7 +68,7 @@ const shot = async (page, name) => {
   await page.screenshot({ path: join(DIR, name) });
 };
 const toastOk = (page, re) => page.locator(".toast, [role=status], [role=alert]").filter({ hasText: re }).first().waitFor();
-const vnd = (n) => new Intl.NumberFormat("vi-VN").format(n);
+const vnd = (n) => new Intl.NumberFormat("en-US").format(n);
 const parseVnd = (s) => parseInt(String(s).replace(/[^\d-]/g, ""), 10);
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/api/v1" + path, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${path} ${r.status()}`); return r.json(); };
@@ -138,7 +138,7 @@ try {
     await dlg.getByLabel("Số chứng từ NCC").fill("NCC-" + RUN);
     await dlg.getByRole("button", { name: "Tạo phiếu nháp" }).click();
     const exp = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }); await f.fill(String(v).replace(".", ",")); await f.blur(); };
+    const num = async (name, v) => { const f = dlg.getByRole("spinbutton", { name }).or(dlg.getByRole("textbox", { name, exact: true })); await f.fill((String(name).includes("Giá nhập") ? String(v) : String(v).replace(".", ","))); await f.blur(); };
     const addLine = async (search, pick, qty, unitLabel, cost, docQty) => {
       const open = dlg.getByRole("button", { name: "Thêm dòng (quét / tìm)" });
       const find = dlg.getByRole("textbox", { name: "Tìm hàng" });
@@ -186,7 +186,7 @@ try {
   assert(cur > 0, `Dưa lưới đã có giá bán hiện hành (${vnd(cur)})`);
   const newPrice = (cur / 1000) % 2 ? cur + 1000 : cur - 1000; // dao động để chạy lại nhiều lần không trôi giá
   await priceBtn.click();
-  const priceInput = o.page.getByRole("spinbutton", { name: "Giá bán (₫)" });
+  const priceInput = o.page.getByRole("textbox", { name: "Giá bán (₫)" });
   await priceInput.fill(String(newPrice));
   await priceInput.blur(); // ô số Astryx ghi nhận giá trị khi rời ô
   const saved = o.page.waitForResponse((r) => r.url().includes("/api/v1/price-setup/cells") && r.request().method() === "POST");
@@ -247,8 +247,8 @@ try {
   const rcpt = c.page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
   const rtxt = await rcpt.locator(".receipt").innerText();
-  assert(/1,25 kg/.test(rtxt), "hoá đơn ghi 1,25 kg");
-  assert(/Tiền thừa[\s\S]*50\.000/.test(rtxt), "hoá đơn ghi tiền thừa 50.000");
+  assert(/1[.,]25 kg/.test(rtxt), "hoá đơn ghi 1,25 kg");
+  assert(/Tiền thừa[\s\S]*50,000/.test(rtxt), "hoá đơn ghi tiền thừa 50.000");
   assert(/QR/.test(rtxt) && /Tiền mặt/.test(rtxt), "hoá đơn ghi cả Tiền mặt và QR");
   const orderCode = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
   await shot(c.page, "hoa-don-m.png");
@@ -259,7 +259,7 @@ try {
   await go(c.page, "/orders");
   // điện thoại: danh sách hoá đơn + màn chi tiết riêng (ban-le/MobileOrders, MobileOrderView); trả hàng mở từ menu ⋯
   await c.page.getByTestId("m-orders-list").getByText(orderCode).first().click();
-  await c.page.getByTestId("m-order-lines").getByText(/1,25 kg/).first().waitFor();
+  await c.page.getByTestId("m-order-lines").getByText(/1[.,]25 kg/).first().waitFor();
   ok("chi tiết đơn hiển thị 1,25 kg");
   const openReturn = async () => { await c.page.getByTestId("m-order-menu").getByRole("button").click(); await c.page.getByRole("menuitem", { name: "Trả hàng" }).click(); };
   await openReturn();

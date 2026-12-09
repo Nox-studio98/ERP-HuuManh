@@ -70,6 +70,7 @@ const apiGet = async (ctx, path) => { const r = await ctx.request.get(BASE + "/a
 const apiPost = async (ctx, path, data) => { const r = await ctx.request.post(BASE + "/api/v1" + path, { headers: hdr, data }); if (!r.ok()) throw new Error(`POST ${path} ${r.status()} ${await r.text()}`); return r.json(); };
 const fillNum = async (loc, v) => { await loc.fill(v); await loc.press("Tab"); };
 const go = async (page, path) => { await page.goto(BASE + path); await page.locator("#main").waitFor(); };
+// Từ 9/12/2026 "/b2b-orders/moi?customerId=" chuyển sang màn Bán hàng (một giỏ). Bộ này kiểm màn đơn sỉ cũ (vẫn dùng cho sao chép đơn, nhập hàng loạt) → thêm tham số lạ `manCu=1` để không bị chuyển hướng.
 // Đơn sỉ mới (PR #93): khách có bảng giá / lịch sử mua → form tự chọn "Nhập theo bảng" khi bảng hàng tải xong.
 // Các bước dưới dùng cách nhập cũ (tìm từng món, ghi chú / chiết khấu từng dòng) → chờ bảng tải rồi chuyển "Tìm từng món".
 const timTungMon = async (page) => {
@@ -108,12 +109,12 @@ try {
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click(); // điện thoại: AppShell Astryx mở menu dạng ngăn kéo
   ok("điện thoại có nút mở menu (thay thanh dưới cũ)");
   // nhóm trong ngăn kéo là nút thu gọn (Astryx SideNavItem, #69): tìm theo vai trò để không trùng nhãn ẩn của nhóm
-  for (const t of ["Bán sỉ", "Tài chính"]) await o.page.getByRole("dialog").getByRole("button", { name: t, exact: true }).waitFor();
+  for (const t of ["Bán hàng", "Tài chính"]) await o.page.getByRole("dialog").getByRole("button", { name: t, exact: true }).waitFor();
   // #69: nhóm mặc định thu gọn (chỉ mở nhóm đang xem) → mở nhóm Tài chính rồi mới thấy Công nợ
   { const tc = o.page.getByRole("dialog").getByRole("button", { name: "Tài chính", exact: true });
     if ((await tc.getAttribute("aria-expanded")) !== "true") await tc.click(); }
   await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).waitFor();
-  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán sỉ / Tài chính, có Công nợ");
+  assert(await o.page.getByRole("dialog").getByRole("link", { name: "Công nợ" }).isVisible(), "menu điện thoại gom nhóm Bán hàng (gộp lẻ + sỉ) / Tài chính, có Công nợ");
   await o.page.keyboard.press("Escape");
 
   // ============ 2. Khách sỉ ============
@@ -173,7 +174,11 @@ try {
   assert((await o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }).inputValue()) === "", "báo giá: dòng mới có số lượng TRỐNG");
   assert(await o.page.getByRole("button", { name: "Lưu báo giá" }).isDisabled(), "chưa nhập số lượng → khoá Lưu báo giá");
   await fillNum(o.page.getByRole("spinbutton", { name: "Số lượng Táo Envy" }), "10");
-  await o.page.getByText("143.000").first().waitFor();
+  // chủ được sửa giá tại chỗ: giá bảng sỉ nằm trong ô "Đơn giá" (người không có quyền duyệt thì chỉ thấy chữ)
+  const giaIn = o.page.getByRole("textbox", { name: "Đơn giá Táo Envy" });
+  await giaIn.waitFor();
+  for (let k = 0; k < 40 && !/143[.,]?000/.test(await giaIn.inputValue()); k++) await o.page.waitForTimeout(250);
+  assert(/143[.,]?000/.test(await giaIn.inputValue()), "ô Đơn giá hiện 143.000");
   assert(true, "hiện giá bảng sỉ cấp 1 = 143.000 ₫/kg khi chọn hàng");
   await o.page.getByRole("button", { name: "Lưu báo giá" }).click();
   const qHead = await o.page.getByRole("dialog").getByRole("heading", { name: /^Báo giá BG-/ }).innerText();
@@ -273,7 +278,7 @@ try {
   const inv = o.page.getByTestId("invoice-result");
   await inv.waitFor();
   const invCode = (await inv.innerText()).match(/HDB-\d+-\d+/)[0];
-  assert(parseVnd((await inv.innerText()).match(/Tổng tiền\s*([\d.]+)/)[1]) === 1144000, "hoá đơn = 8 kg × 143.000 = 1.144.000 (không tính 2 kg từ chối)");
+  assert(parseVnd((await inv.innerText()).match(/Tổng tiền\s*([\d.,]+)/)[1]) === 1144000, "hoá đơn = 8 kg × 143.000 = 1.144.000 (không tính 2 kg từ chối)");
   const orderAfter = await apiGet(o.ctx, `/b2b/orders/${orderId}`);
   const invoiceId = orderAfter.invoiceId;
   assert(orderAfter.status === "completed" && invoiceId, `đơn hoàn tất, có hoá đơn #${invoiceId} (${invCode})`);
@@ -316,10 +321,10 @@ try {
     await typeNum(o.page, d.getByLabel("Số tiền thu"), 1500000);
     await d.getByText("Chọn tay", { exact: true }).click();
     await typeNum(o.page, d.getByLabel("Gạch").first(), 1144000);
-    await d.getByText(/Dư 356\.000/).waitFor();
+    await d.getByText(/Dư 356,000/).waitFor();
     assert(true, "UI báo phần dư 356.000 ₫");
     await d.getByRole("button", { name: "Lưu phiếu thu" }).click();
-    await d.getByText(/Phần dư chưa gạch: 356\.000/).waitFor();
+    await d.getByText(/Phần dư chưa gạch: 356,000/).waitFor();
     assert(true, "kết quả: dư chưa gạch 356.000 ₫");
     await d.getByRole("button", { name: "Xong" }).click();
   }
@@ -343,7 +348,7 @@ try {
   // ============ 11. Vượt hạn mức ============
   step("Đơn thứ hai 20 kg (2.860.000) vượt hạn mức → credit_blocked → chủ duyệt → giữ hàng lại");
   allow(409, /\/b2b\/orders$/, "tạo đơn vượt hạn mức → credit_blocked");
-  await go(o.page, `/b2b-orders/moi?customerId=${custId}`);
+  await go(o.page, `/b2b-orders/moi?customerId=${custId}&manCu=1`);
   await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByLabel("Tìm hàng").first().fill("TAO-ENVY");
@@ -426,7 +431,7 @@ try {
     const qz = await apiGet(dx.ctx, `/prices/quote?productId=${prod.id}&channel=b2b`);
     assert(qz.source === "suggested" && qz.suggested === 44000 && qz.lastCost === 38000, "quote chưa có giá: gợi ý 44.000 từ giá nhập 38.000 + 15%, chủ thấy giá nhập");
     // --- mở màn tạo đơn sỉ (Astryx) cho khách này
-    await go(pg, `/b2b-orders/moi?customerId=${cid}`);
+    await go(pg, `/b2b-orders/moi?customerId=${cid}&manCu=1`);
     await timTungMon(pg);
     await pg.getByRole("button", { name: "Chọn nhiều" }).waitFor();
     await pg.getByText("Chi nhánh Tây Hồ").first().waitFor();
@@ -477,7 +482,7 @@ try {
     assert((await pg.getByTestId("order-totals").innerText()).includes("Thuế GTGT 5%"), "chi tiết đơn hiện thuế gom theo mức");
     await dsShot(pg, "chi-tiet-don-1440.png");
     // --- đơn gần đây + sao chép
-    await go(pg, `/b2b-orders/moi?customerId=${cid}`);
+    await go(pg, `/b2b-orders/moi?customerId=${cid}&manCu=1`);
     await timTungMon(pg);
     await pg.getByText(nd.code).first().waitFor();
     assert(true, `panel 'Đơn gần đây của khách' có ${nd.code}`);
@@ -489,7 +494,7 @@ try {
     // --- điện thoại 390
     const mb = await newPage(mobile, "owner-390");
     await login(mb.page, OWNER.u, OWNER.p);
-    await go(mb.page, `/b2b-orders/moi?customerId=${cid}`);
+    await go(mb.page, `/b2b-orders/moi?customerId=${cid}&manCu=1`);
     await timTungMon(mb.page);
     await mb.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
     await dsShot(mb.page, "don-si-thieu-so-luong-390.png");
@@ -510,7 +515,7 @@ try {
     await qd.getByRole("button", { name: "Lưu báo giá" }).click();
     await pg.getByTestId("quote-totals").waitFor();
     const qtext = await pg.getByTestId("quote-totals").innerText();
-    assert(qtext.includes("Thuế GTGT 8%") && qtext.includes("45.760"), "chi tiết báo giá hiện thuế 8% = 45.760 và tổng có thuế");
+    assert(qtext.includes("Thuế GTGT 8%") && qtext.includes("45,760"), "chi tiết báo giá hiện thuế 8% = 45.760 và tổng có thuế");
     await dsShot(pg, "bao-gia-chi-tiet-1440.png");
     const qs = (await apiGet(dx.ctx, `/quotes?customerId=${cid}`)).items[0];
     const qfull = await apiGet(dx.ctx, `/quotes/${qs.id}`);
