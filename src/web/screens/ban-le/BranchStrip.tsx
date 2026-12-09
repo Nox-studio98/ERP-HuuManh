@@ -26,7 +26,7 @@ export type BranchStripProps = {
   /** chép đơn đang xem sang các chi nhánh `ids` (đã được người dùng đồng ý nếu đè đơn có sẵn) */ onCopy: (ids: string[]) => void;
   /** các chi nhánh trong `ids` đã có đơn (để hỏi trước khi đè) */ overwrite?: (ids: string[]) => string[];
   gridOn: boolean; onGrid: (on: boolean) => void;
-  /** điện thoại: nút gọn hơn */ compact?: boolean;
+  /** điện thoại: nút gọn hơn, ẩn "Dạng lưới" (chật) */ compact?: boolean;
 };
 
 const short = (code?: string | null) => (code ? /(CN\d+)$/i.exec(code)?.[1]?.toUpperCase() ?? code : "");
@@ -61,7 +61,7 @@ export default function BranchStrip({ items, activeId, onPick, onCopy, overwrite
           <input className="pk-brs-q" aria-label="Gõ mã chi nhánh để nhảy" data-testid="pos-branch-jump" placeholder="Mã CN…" value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); jump(); } else if (e.key === "Escape") setQ(""); }} />
           <button type="button" className="pk-brs-act" data-testid="pos-branch-copy" disabled={!active || !active.lines || items.length < 2} title="Chép đơn đang xem sang chi nhánh khác" onClick={() => setCopy(true)}>{compact ? "Chép…" : "Chép đơn này sang…"}</button>
-          <button type="button" className={"pk-brs-act" + (gridOn ? " on" : "")} data-testid="pos-branch-grid" aria-pressed={gridOn} title="Hàng × chi nhánh: gõ số lượng như bảng tính" onClick={() => onGrid(!gridOn)}>{gridOn ? "Về bảng hàng" : "Dạng lưới"}</button>
+          {!compact && <button type="button" className={"pk-brs-act" + (gridOn ? " on" : "")} data-testid="pos-branch-grid" aria-pressed={gridOn} title="Hàng × chi nhánh: gõ số lượng như bảng tính" onClick={() => onGrid(!gridOn)}>{gridOn ? "Về bảng hàng" : "Dạng lưới"}</button>}
         </div>
       </div>
       <div className="pk-brs-sum" aria-live="polite">{filled} / {items.length} chi nhánh có hàng{active ? <> · đang xem <b>{short(active.code) || active.label}</b></> : activeId ? null : " · chưa chọn chi nhánh"}</div>

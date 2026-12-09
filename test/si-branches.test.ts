@@ -1,3 +1,4 @@
+// @ts-nocheck — giỏ thử nghiệm dựng tối giản, không đủ kiểu đầy đủ
 import { describe, it, expect } from "vitest";
 import {
   switchBranch, copyToBranches, setBranchQty, afterSaved, cartsToSave, filledBranches, branchCount,

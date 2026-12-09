@@ -82,13 +82,11 @@ const showCart = async (page) => {
 const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
 const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
 async function openPay(page) {
+  // khách có hạn mức công nợ → giỏ tự chuyển sang "Đơn sỉ (giao sau)" (cả máy tính lẫn điện thoại); các bước bán tại quầy gạt về "Thu tiền ngay"
+  const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
+  if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
+  if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
   if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  else {
-    // khách có hạn mức công nợ → giỏ tự chuyển sang "Đơn sỉ (giao sau)"; các bước bán tại quầy gạt về "Thu tiền ngay"
-    const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
-    if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
-    if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
-  }
   return payScope(page);
 }
 /** Chọn phương thức (máy tính: radio ở panel; điện thoại: chip ở P3). */

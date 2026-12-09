@@ -198,6 +198,7 @@ export default function OrderList() {
     </VStack>
   );
 
+  const taoDon = () => navigate("/pos?mode=si" + (cust ? `&customerId=${cust}` : ""));
   const actions = (
     <HStack gap={2} wrap="wrap">
       {!nho && (
@@ -216,7 +217,7 @@ export default function OrderList() {
         { label: "Từ ảnh bảng đặt hàng (AI đọc)", icon: <ImageUp size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=image") },
         { label: "Từ tin nhắn Zalo", icon: <MessageSquareText size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=chat") },
         { label: "Từ file Excel / bảng dán", icon: <FileSpreadsheet size={16} />, onClick: () => navigate("/b2b-orders/bulk?src=sheet") }]} />}
-      {can("b2b.write") && <Button label="Tạo đơn" variant="primary" icon={<Plus size={16} />} onClick={() => navigate("/b2b-orders/moi")} />}
+      {can("b2b.write") && <Button label="Tạo đơn" variant="primary" icon={<Plus size={16} />} onClick={taoDon} />}
     </HStack>
   );
 
@@ -228,7 +229,7 @@ export default function OrderList() {
 
   return (
     <Trang title="Đơn bán sỉ" hint="Mỗi chi nhánh một đơn riêng; công nợ và hạn mức tính chung cho công ty mẹ." actions={actions} loc={loc}>
-      <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={() => navigate("/b2b-orders/moi")} /> : undefined}>
+      <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={taoDon} /> : undefined}>
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" align="center">
             <VStack width="100%" maxWidth={720}><TextInput label="Tìm đơn" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Tìm mã đơn, mã/tên hàng, mã/tên khách, mã chi nhánh, số hoá đơn, ghi chú" /></VStack>
