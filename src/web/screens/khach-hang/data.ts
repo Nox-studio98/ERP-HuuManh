@@ -46,6 +46,8 @@ export type Group = {
   id: number; code: string; name: string; appliesTo: "all" | "retail" | "b2b"; discountBp: number; updateMode: "manual" | "add_only" | "add_remove"; priority: number;
   /** PR 4b: khách trong nhóm có được tích điểm không (mặc định có) */
   loyaltyEarn?: boolean;
+  /** % lãi gợi ý giá (bp); null = mức chung trong Cài đặt. Chỉ có khi người xem có prices.view_cost. */
+  suggestMarginBp?: number | null;
   rule: Rule | null; ownerUserId: number | null; ownerName: string | null; note: string | null; lastAutoRunAt: string | null; lastAutoReason?: string | null; memberCount?: number; priceListCount?: number;
   lockedCount?: number; excludedCount?: number; eligibleCount?: number; priceLists?: { id: number; name: string; channel: string; active: boolean }[];
 };

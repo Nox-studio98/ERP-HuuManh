@@ -64,7 +64,7 @@ async function buildLines(db: D1Database, cu: { id: number; customer_group_id: n
     try {
       listPrice = (await resolvePrice(db, l.productId, { channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cu.id })).unitPrice;
     } catch (e) {
-      const s = e instanceof AppError && e.code === "no_price" ? await suggestFromCost(db, l.productId) : null;
+      const s = e instanceof AppError && e.code === "no_price" ? await suggestFromCost(db, l.productId, { customerId: cu.id, customerGroupId: cu.customer_group_id }) : null;
       if (!s) throw e;
       listPrice = s.suggested;
     }

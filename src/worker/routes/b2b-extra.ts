@@ -205,7 +205,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
     for (const r of st) stock.set(r.product_id, r.q);
   }
   const prices = await resolvePricesFor(db, { productIds: pids, channel: "b2b", customerGroupId: cu.customer_group_id, customerId: cid, at: now });
-  const sugs = await suggestFromCostMany(db, pids.filter((x) => !prices.has(x)));
+  const sugs = await suggestFromCostMany(db, pids.filter((x) => !prices.has(x)), { customerId: cid, customerGroupId: cu.customer_group_id });
   const last = await lastLinesOf(db, cid, pids);
   const defaultVatBp = await getSettingInt(db, "product.default_vat_bp", 500);
   const items = rows.map((p) => {

@@ -260,7 +260,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           const w = !!l.product.sellByWeight || !!a.si;
           const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
           const edited = l.priceOverride != null;
-          const hints = hintItems((l.product.listPrice as number | undefined) ?? a.priceOf(l.product), a.price.hints[String(l.product.id)], a.factor(l.product, l.unit));
+          const hints = hintItems((l.product.listPrice as number | undefined) ?? a.priceOf(l.product), a.price.hints[String(l.product.id)], a.factor(l.product, l.unit), a.si?.order.listLabelByProduct?.[l.product.id]);
           return (
             <div className="pk-row" key={l.key}>
               <span className="pk-no">{i + 1}</span>

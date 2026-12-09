@@ -13,11 +13,12 @@ const nf = new Intl.NumberFormat(NUM_LOCALE);
 export const vnd0 = (n: number) => nf.format(Math.round(n) || 0);
 
 /** Các mục gợi ý của một dòng, quy theo đơn vị đang chọn (factor = milli đơn vị chính / 1 đơn vị). */
-export function hintItems(listPrice: number, hint: PriceHint | undefined, factorMilli: number): HintItem[] {
+export function hintItems(listPrice: number, hint: PriceHint | undefined, factorMilli: number, listLabel = "Bảng giá"): HintItem[] {
   const up = (base: number) => Math.round((base * factorMilli) / 1000);
   const out: HintItem[] = [];
-  if (listPrice > 0) out.push({ key: "list", label: "Bảng giá", price: up(listPrice) });
-  if (hint?.lastPrice != null) out.push({ key: "last", label: "Lần trước", price: up(hint.lastPrice) });
+  if (listPrice > 0) out.push({ key: "list", label: listLabel, price: up(listPrice) });
+  // Đơn sỉ: giá gợi ý đã là "giá lần trước" thì không lặp lại mục "Lần trước" cùng giá
+  if (hint?.lastPrice != null && !(listLabel.startsWith("Giá lần trước") && hint.lastPrice === listPrice)) out.push({ key: "last", label: "Lần trước", price: up(hint.lastPrice) });
   if (hint?.costSuggested != null) out.push({ key: "cost", label: "Gợi ý từ giá nhập", price: up(hint.costSuggested) });
   return out;
 }

@@ -56,9 +56,9 @@ export function ruleText(r: Rule | null): string {
 }
 
 // ---------------------------------------------------------------- Tạo / sửa nhóm
-type Draft = { name: string; appliesTo: "all" | "retail" | "b2b"; loyaltyEarn: boolean; updateMode: "manual" | "add_only" | "add_remove"; discountPct: number; priority: number; note: string; conds: { field: string; op: string; value: string }[]; windowDays: string; applyNow: boolean };
-const blank = (): Draft => ({ name: "", appliesTo: "all", loyaltyEarn: true, updateMode: "manual", discountPct: 0, priority: 0, note: "", conds: [], windowDays: "", applyNow: true });
-const fromGroup = (g: Group): Draft => ({ name: g.name, appliesTo: g.appliesTo, loyaltyEarn: g.loyaltyEarn !== false, updateMode: g.updateMode, discountPct: g.discountBp / 100, priority: g.priority, note: g.note ?? "", conds: (g.rule?.all ?? []).map((c) => ({ field: c.field, op: c.op, value: String(c.value) })), windowDays: g.rule?.windowDays ? String(g.rule.windowDays) : "", applyNow: false });
+type Draft = { name: string; appliesTo: "all" | "retail" | "b2b"; loyaltyEarn: boolean; updateMode: "manual" | "add_only" | "add_remove"; discountPct: number; /** % lãi gợi ý giá; null = mức chung */ marginPct: number | null; priority: number; note: string; conds: { field: string; op: string; value: string }[]; windowDays: string; applyNow: boolean };
+const blank = (): Draft => ({ name: "", appliesTo: "all", loyaltyEarn: true, updateMode: "manual", discountPct: 0, marginPct: null, priority: 0, note: "", conds: [], windowDays: "", applyNow: true });
+const fromGroup = (g: Group): Draft => ({ name: g.name, appliesTo: g.appliesTo, loyaltyEarn: g.loyaltyEarn !== false, updateMode: g.updateMode, discountPct: g.discountBp / 100, marginPct: g.suggestMarginBp != null ? g.suggestMarginBp / 100 : null, priority: g.priority, note: g.note ?? "", conds: (g.rule?.all ?? []).map((c) => ({ field: c.field, op: c.op, value: String(c.value) })), windowDays: g.rule?.windowDays ? String(g.rule.windowDays) : "", applyNow: false });
 function ruleOf(d: Draft): Rule | null {
   if (!d.conds.length) return null;
   return { all: d.conds.map((c) => ({ field: c.field, op: c.op, value: FIELD[c.field]?.kind === "enum" || FIELD[c.field]?.kind === "text" ? c.value : Number(c.value) })), ...(d.windowDays ? { windowDays: Number(d.windowDays) } : {}) };
@@ -67,6 +67,7 @@ function ruleOf(d: Draft): Rule | null {
 export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOpen: boolean; onOpenChange: (o: boolean) => void; group?: Group; seed?: Partial<Draft>; onDone: (g: any) => void }) {
   const [d, setD] = useState<Draft>(blank());
   const [busy, setBusy] = useState(false);
+  const canCost = useCan()("prices.view_cost");
   const [count, setCount] = useState<{ n: number | null; err?: string }>({ n: null });
   useEffect(() => { if (isOpen) setD(group ? fromGroup(group) : { ...blank(), ...seed }); }, [isOpen, group?.id]); // eslint-disable-line
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
@@ -83,7 +84,7 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
   const save = async () => {
     setBusy(true);
     try {
-      const body: any = { name: d.name.trim(), appliesTo: d.appliesTo, loyaltyEarn: d.loyaltyEarn, updateMode: d.updateMode, discountBp: Math.round(d.discountPct * 100), priority: d.priority, note: d.note.trim() || null, rule };
+      const body: any = { name: d.name.trim(), appliesTo: d.appliesTo, loyaltyEarn: d.loyaltyEarn, updateMode: d.updateMode, discountBp: Math.round(d.discountPct * 100), priority: d.priority, note: d.note.trim() || null, rule, ...(canCost ? { suggestMarginBp: d.marginPct == null ? null : Math.round(d.marginPct * 100) } : {}) };
       const r = group ? await put<any>(`/customer-groups/${group.id}${d.applyNow ? "?applyNow=1" : ""}`, body) : await post<any>(`/customer-groups${d.applyNow ? "?applyNow=1" : ""}`, body);
       toast(r.applied ? `Đã lưu nhóm; thêm ${r.applied.added}, bỏ ${r.applied.removed} khách` : "Đã lưu nhóm", "ok");
       onDone(r); onOpenChange(false);
@@ -97,6 +98,8 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <TextInput label="Tên nhóm" isRequired value={d.name} onChange={(v) => set({ name: v })} status={d.name.trim() ? undefined : { type: "error", message: "Bắt buộc nhập tên nhóm" }} />
         <NumberInput label="Giảm giá mặc định" value={d.discountPct} onChange={(v) => set({ discountPct: v ?? 0 })} units="%" min={0} max={100} step={0.5} description="Ưu tiên sau giá riêng, khuyến mãi và bảng giá nhóm." />
+        {canCost ? <NumberInput label="% lãi gợi ý giá" value={d.marginPct} hasClear onChange={(v) => set({ marginPct: v ?? null })} units="%" min={0} max={100} step={0.5} placeholder="Mức chung"
+          description="Giá nhập gần nhất × (1 + %) khi hàng chưa có bảng giá. Trống = mức chung." /> : null}
         <NumberInput label="Ưu tiên" value={d.priority} onChange={(v) => set({ priority: v ?? 0 })} min={0} description="Khách đủ điều kiện nhiều nhóm tự động: nhóm số lớn thắng." />
       </Grid>
       <Switch label="Khách trong nhóm được tích điểm" value={d.loyaltyEarn} onChange={(v) => set({ loyaltyEarn: v })}
@@ -232,6 +235,7 @@ export function NhomDetail({ id }: { id: number }) {
         <MetadataList columns={1} label={{ width: 150 }}>
           <MetadataListItem label="Điều kiện">{ruleText(grp.rule)}</MetadataListItem>
           <MetadataListItem label="Giảm giá mặc định">{grp.discountBp ? `${grp.discountBp / 100}%` : "Không"}</MetadataListItem>
+          {grp.suggestMarginBp !== undefined ? <MetadataListItem label="% lãi gợi ý giá">{grp.suggestMarginBp != null ? `${grp.suggestMarginBp / 100}%` : "Mức chung (Cài đặt)"}</MetadataListItem> : null}
           <MetadataListItem label="Ưu tiên">{grp.priority}</MetadataListItem>
           <MetadataListItem label="Tích điểm">{grp.loyaltyEarn === false ? "Không (khách trong nhóm không tích điểm)" : "Có"}</MetadataListItem>
           <MetadataListItem label="Chạy gần nhất">{grp.lastAutoRunAt ? `${fmtDateTime(grp.lastAutoRunAt)}${grp.lastAutoReason ? ` · ${grp.lastAutoReason}` : ""}` : "Chưa chạy"}</MetadataListItem>

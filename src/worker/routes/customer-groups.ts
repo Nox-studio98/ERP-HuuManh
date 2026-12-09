@@ -26,10 +26,14 @@ const idOf = (v: string) => {
 const slug = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30) || "nhom";
 
-function groupView(g: any, extra: Record<string, unknown> = {}) {
+/**
+ * `canCost` (prices.view_cost): % lãi gợi ý giá của nhóm. Giá gợi ý ai cũng thấy, biết thêm % lãi là suy ra được giá nhập (A11-02).
+ */
+function groupView(g: any, extra: Record<string, unknown> = {}, canCost = false) {
   return {
     id: g.id, code: g.code, name: g.name, appliesTo: g.applies_to, discountBp: g.discount_bp, updateMode: g.update_mode, priority: g.priority,
     loyaltyEarn: g.loyalty_earn !== 0,
+    ...(canCost ? { suggestMarginBp: g.suggest_margin_bp ?? null } : {}),
     rule: parseRule(g.auto_rule_json), ownerUserId: g.owner_user_id ?? null, ownerName: g.owner_name ?? null, note: g.note ?? null,
     createdAt: g.created_at ?? null, lastAutoRunAt: g.last_auto_run_at ?? null, lastAutoReason: g.last_auto_reason ?? null,
     ...extra,
@@ -55,7 +59,7 @@ customerGroupRoutes.get("/customer-groups", requirePerm("b2b.view"), async (c) =
   const lists = new Map(
     (await db.prepare(`SELECT customer_group_id AS gid, COUNT(*) AS n FROM price_lists WHERE customer_group_id IS NOT NULL AND active = 1 GROUP BY customer_group_id`).all<{ gid: number; n: number }>()).results.map((r) => [r.gid, r.n]),
   );
-  return c.json({ items: rows.map((g) => groupView(g, { memberCount: counts.get(g.id) ?? 0, priceListCount: lists.get(g.id) ?? 0 })) });
+  return c.json({ items: rows.map((g) => groupView(g, { memberCount: counts.get(g.id) ?? 0, priceListCount: lists.get(g.id) ?? 0 }, can(c.get("user").role, "prices.view_cost"))) });
 });
 
 customerGroupRoutes.get("/customer-groups/fields", requirePerm("b2b.view"), (c) => c.json({ fields: Object.entries(FIELDS).map(([key, v]) => ({ key, ...v })) }));
@@ -79,7 +83,14 @@ const groupBase = z.object({
   note: z.string().trim().max(300).nullish(),
   /** PR 4b: khách trong nhóm có được tích điểm không (mặc định có). */
   loyaltyEarn: z.boolean().default(true),
+  /** % lãi gợi ý giá (bp) cho khách trong nhóm: giá nhập gần nhất × (1 + %). null = dùng mức chung b2b.suggest_margin_bp. */
+  suggestMarginBp: z.number().int().min(0).max(10000).nullish(),
 });
+
+/** Đặt % lãi gợi ý giá cần prices.view_cost (người không xem được giá vốn không thấy ô này). */
+function assertMarginPerm(role: string, v: unknown) {
+  if (v !== undefined && !can(role as any, "prices.view_cost")) throw new AppError(403, "forbidden", "Đặt % lãi gợi ý giá cần quyền xem giá vốn");
+}
 
 function checkConsistency(b: { appliesTo: string; discountBp: number; rule?: Rule | null; updateMode: string }) {
   if (b.rule) validateRule(b.rule);
@@ -104,6 +115,7 @@ customerGroupRoutes.post("/customer-groups", requirePerm("b2b.approve"), async (
   const db = c.env.DB;
   const user = c.get("user");
   const b = await parseBody(c, groupBase);
+  assertMarginPerm(user.role, b.suggestMarginBp);
   checkConsistency(b);
   if (b.ownerUserId && !(await db.prepare(`SELECT 1 FROM users WHERE id = ?`).bind(b.ownerUserId).first())) throw new AppError(422, "invalid_owner", "Người phụ trách không tồn tại");
   let code = b.code ?? slug(b.name);
@@ -116,17 +128,17 @@ customerGroupRoutes.post("/customer-groups", requirePerm("b2b.approve"), async (
     db.batch([
       db
         .prepare(
-          `INSERT INTO customer_groups(code, name, applies_to, discount_bp, auto_rule_json, update_mode, priority, owner_user_id, note, loyalty_earn, created_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+          `INSERT INTO customer_groups(code, name, applies_to, discount_bp, auto_rule_json, update_mode, priority, owner_user_id, note, loyalty_earn, suggest_margin_bp, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
         )
-        .bind(code, b.name, b.appliesTo, b.discountBp, b.rule ? JSON.stringify(b.rule) : null, b.updateMode, b.priority, b.ownerUserId ?? null, b.note ?? null, b.loyaltyEarn ? 1 : 0),
-      auditStmt(c, { action: "customer_group.create", entity: "customer_group", entityId: code, after: { name: b.name, appliesTo: b.appliesTo, updateMode: b.updateMode, rule: b.rule ?? null, discountBp: b.discountBp, loyaltyEarn: b.loyaltyEarn } }, user.id),
+        .bind(code, b.name, b.appliesTo, b.discountBp, b.rule ? JSON.stringify(b.rule) : null, b.updateMode, b.priority, b.ownerUserId ?? null, b.note ?? null, b.loyaltyEarn ? 1 : 0, b.suggestMarginBp ?? null),
+      auditStmt(c, { action: "customer_group.create", entity: "customer_group", entityId: code, after: { name: b.name, appliesTo: b.appliesTo, updateMode: b.updateMode, rule: b.rule ?? null, discountBp: b.discountBp, loyaltyEarn: b.loyaltyEarn, suggestMarginBp: b.suggestMarginBp ?? null } }, user.id),
     ]),
   );
   const id = r[0].meta.last_row_id as number;
   const applyNow = c.req.query("applyNow") === "1";
   const run = applyNow ? await runGroup(db, await loadGroup(db, id)) : null;
-  return c.json(groupView(await loadGroup(db, id), run ? { applied: run } : {}), 201);
+  return c.json(groupView(await loadGroup(db, id), run ? { applied: run } : {}, can(user.role, "prices.view_cost")), 201);
 });
 
 customerGroupRoutes.get("/customer-groups/:id", requirePerm("b2b.view"), async (c) => {
@@ -139,7 +151,7 @@ customerGroupRoutes.get("/customer-groups/:id", requirePerm("b2b.view"), async (
   const rule = parseRule(g.auto_rule_json);
   const eligible = rule ? await countEligible(db, rule, g.applies_to) : 0;
   const priceLists = (await db.prepare(`SELECT id, name, channel, active FROM price_lists WHERE customer_group_id = ? ORDER BY id`).bind(id).all<any>()).results;
-  return c.json(groupView(g, { memberCount, lockedCount: locked, excludedCount: excluded, eligibleCount: eligible, priceLists: priceLists.map((p) => ({ id: p.id, name: p.name, channel: p.channel, active: !!p.active })) }));
+  return c.json(groupView(g, { memberCount, lockedCount: locked, excludedCount: excluded, eligibleCount: eligible, priceLists: priceLists.map((p) => ({ id: p.id, name: p.name, channel: p.channel, active: !!p.active })) }, can(c.get("user").role, "prices.view_cost")));
 });
 
 customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), async (c) => {
@@ -148,6 +160,7 @@ customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), asyn
   const id = idOf(c.req.param("id"));
   const cur = await loadGroup(db, id);
   const b = await parseBody(c, groupBase.omit({ code: true, loyaltyEarn: true }).partial().extend({ loyaltyEarn: z.boolean().optional() }));
+  assertMarginPerm(user.role, b.suggestMarginBp);
   const next = {
     name: b.name ?? cur.name,
     appliesTo: (b.appliesTo ?? cur.applies_to) as "all" | "retail" | "b2b",
@@ -158,6 +171,7 @@ customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), asyn
     ownerUserId: b.ownerUserId !== undefined ? b.ownerUserId : cur.owner_user_id,
     note: b.note !== undefined ? b.note : cur.note,
     loyaltyEarn: b.loyaltyEarn ?? cur.loyalty_earn !== 0,
+    suggestMarginBp: (b.suggestMarginBp !== undefined ? b.suggestMarginBp : cur.suggest_margin_bp) ?? null,
   };
   checkConsistency(next);
   if (b.name && b.name.toLowerCase() !== String(cur.name).toLowerCase() && (await db.prepare(`SELECT 1 FROM customer_groups WHERE lower(name) = lower(?) AND id <> ?`).bind(b.name, id).first()))
@@ -165,16 +179,16 @@ customerGroupRoutes.put("/customer-groups/:id", requirePerm("b2b.approve"), asyn
   if (next.ownerUserId && !(await db.prepare(`SELECT 1 FROM users WHERE id = ?`).bind(next.ownerUserId).first())) throw new AppError(422, "invalid_owner", "Người phụ trách không tồn tại");
   await db.batch([
     db
-      .prepare(`UPDATE customer_groups SET name=?, applies_to=?, discount_bp=?, auto_rule_json=?, update_mode=?, priority=?, owner_user_id=?, note=?, loyalty_earn=? WHERE id=?`)
-      .bind(next.name, next.appliesTo, next.discountBp, next.rule ? JSON.stringify(next.rule) : null, next.updateMode, next.priority, next.ownerUserId ?? null, next.note ?? null, next.loyaltyEarn ? 1 : 0, id),
+      .prepare(`UPDATE customer_groups SET name=?, applies_to=?, discount_bp=?, auto_rule_json=?, update_mode=?, priority=?, owner_user_id=?, note=?, loyalty_earn=?, suggest_margin_bp=? WHERE id=?`)
+      .bind(next.name, next.appliesTo, next.discountBp, next.rule ? JSON.stringify(next.rule) : null, next.updateMode, next.priority, next.ownerUserId ?? null, next.note ?? null, next.loyaltyEarn ? 1 : 0, next.suggestMarginBp, id),
     auditStmt(c, {
       action: "customer_group.update", entity: "customer_group", entityId: id,
-      before: { name: cur.name, appliesTo: cur.applies_to, discountBp: cur.discount_bp, updateMode: cur.update_mode, rule: parseRule(cur.auto_rule_json), priority: cur.priority, loyaltyEarn: cur.loyalty_earn !== 0 },
+      before: { name: cur.name, appliesTo: cur.applies_to, discountBp: cur.discount_bp, updateMode: cur.update_mode, rule: parseRule(cur.auto_rule_json), priority: cur.priority, loyaltyEarn: cur.loyalty_earn !== 0, suggestMarginBp: cur.suggest_margin_bp ?? null },
       after: next,
     }, user.id),
   ]);
   const applied = c.req.query("applyNow") === "1" ? await runGroup(db, await loadGroup(db, id)) : null;
-  return c.json(groupView(await loadGroup(db, id), applied ? { applied } : {}));
+  return c.json(groupView(await loadGroup(db, id), applied ? { applied } : {}, can(user.role, "prices.view_cost")));
 });
 
 customerGroupRoutes.delete("/customer-groups/:id", requirePerm("b2b.approve"), async (c) => {

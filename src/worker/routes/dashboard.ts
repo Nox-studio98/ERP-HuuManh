@@ -95,6 +95,12 @@ dashboardRoutes.get("/dashboard", async (c) => {
       .bind(today)
       .first<{ due_today: number; late: number }>();
     todo.b2bDeliveries = { dueToday: r!.due_today, late: r!.late };
+    // góp ý khách 9/12/2026: đơn sỉ có dòng giá 0 (chưa biết giá lúc lên đơn) — nhắc tới khi sửa xong
+    const np = await db
+      .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN o.status IN ('draft','new','confirmed') THEN 1 ELSE 0 END),0) AS editable FROM orders o
+                 WHERE o.channel='b2b' AND o.kind='sale' AND o.status <> 'cancelled' AND EXISTS (SELECT 1 FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0)`)
+      .first<{ n: number; editable: number }>();
+    todo.b2bNoPrice = { orders: np!.n, editable: np!.editable };
   }
   if (can(role, "inventory.view")) {
     const nowIso = new Date().toISOString();

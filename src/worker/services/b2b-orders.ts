@@ -119,10 +119,12 @@ export async function priceLines(
   const prices = quoteLines ? new Map<number, ResolvedPrice>() : await resolvePricesFor(db, { productIds: ids, channel: "b2b", customerGroupId: customer.customer_group_id, customerId: customer.id, priceListId: forceListId });
   // giá gợi ý từ giá nhập: cho dòng chưa có giá bảng mà có gửi giá (đúng giá gợi ý = không phải sửa giá tay)
   const needSug = quoteLines ? [] : lines.filter((l) => l.unitPrice != null && !prices.has(l.productId)).map((l) => l.productId);
-  const sugs = needSug.length ? await suggestFromCostMany(db, needSug) : new Map<number, CostSuggestion>();
+  const sugs = needSug.length ? await suggestFromCostMany(db, needSug, { customerId: customer.id, customerGroupId: customer.customer_group_id }) : new Map<number, CostSuggestion>();
   // Sửa giá tay (khác bảng giá / khác giá gợi ý): cần sales.price_edit; thấp hơn giá vốn hoặc dưới biên lãi tối thiểu cần thêm b2b.approve
   const isManual = (l: LineIn) => {
-    if (quoteLines || l.unitPrice == null) return false;
+    // giá 0 = "chờ giá" (góp ý khách 9/12/2026): chưa biết giá, in phiếu cho sếp ghi tay rồi sửa đơn — không tính là sửa giá,
+    // không chặn biên lãi; Tổng quan nhắc "Đơn sỉ chưa có giá" tới khi sửa xong
+    if (quoteLines || l.unitPrice == null || l.unitPrice === 0) return false;
     if (keepPrices?.get(l.productId) === l.unitPrice) return false;
     const r = prices.get(l.productId);
     return r ? l.unitPrice !== r.unitPrice : sugs.get(l.productId)?.suggested !== l.unitPrice;
@@ -150,7 +152,8 @@ export async function priceLines(
       // Chưa có giá bán sỉ: nhận đúng giá gợi ý từ giá nhập (/prices/quote) cho mọi nhân viên, hoặc giá nhập tay (sales.price_edit)
       if (!r && l.unitPrice == null) throw noPriceError(l.productId);
       priceListId = r?.priceListId ?? null;
-      unitPrice = l.unitPrice ?? r!.unitPrice;
+      // giá 0 chỉ là "chờ giá" khi hàng chưa có bảng giá; có bảng giá thì lấy bảng giá (máy khách gửi 0 vì không xem được giá)
+      unitPrice = l.unitPrice === 0 && r ? r.unitPrice : l.unitPrice ?? r!.unitPrice;
       if (isManual(l)) {
         if (!canEdit) {
           if (!r) throw noPriceError(l.productId);

@@ -87,6 +87,8 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
     (where.push(`EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0${q.payment === "overdue" ? " AND i.due_date < ?" : ""})`), q.payment === "overdue" && binds.push(vnDate()));
   else if (q.payment === "paid")
     where.push(`EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} <= 0)`);
+  // đơn còn dòng giá 0 ("chờ giá") — mục nhắc ở Tổng quan, đơn huỷ không tính
+  if (q.noPrice === "1") where.push(`o.status <> 'cancelled' AND EXISTS (SELECT 1 FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0)`);
   if (q.q?.trim()) {
     const sr = orderSearchSql(q.q, can(c.get("user").role, "customers.view_pii"));
     (where.push(sr.sql), binds.push(...sr.binds));
@@ -110,7 +112,8 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
                 (SELECT SUM(${INVOICE_OUTSTANDING_SQL}) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS outstanding,
                 (SELECT MIN(i.due_date) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0) AS due_date,
                 (SELECT COALESCE(SUM(s.qty_milli), 0) FROM so_shortages s WHERE s.order_id = o.id AND s.status = 'open') AS short_milli,
-                (SELECT MAX(d.id) FROM deliveries d WHERE d.order_id = o.id AND d.status IN ('picking','ready','shipping')) AS active_delivery_id
+                (SELECT MAX(d.id) FROM deliveries d WHERE d.order_id = o.id AND d.status IN ('picking','ready','shipping')) AS active_delivery_id,
+                (SELECT COUNT(*) FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0) AS no_price_lines
            FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses a ON a.id = o.address_id
           WHERE ${where.join(" AND ")} ORDER BY o.id DESC LIMIT ?`,
       )
@@ -129,6 +132,8 @@ b2bRoutes.get("/b2b/orders", requirePerm("b2b.view"), async (c) => {
       awaitingStock: r.short_milli > 0, shortMilli: r.short_milli, shortLines: shorts.get(r.id) ?? [],
       // phiếu giao đang xử lý (soạn / chờ giao / đang giao) — màn Soạn & giao mở thẳng, không cần GET chi tiết đơn
       activeDeliveryId: r.active_delivery_id ?? null,
+      // số dòng giá 0 (chờ giá)
+      noPriceLines: r.no_price_lines ?? 0,
     })),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     summary,

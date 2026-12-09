@@ -90,7 +90,9 @@ function Chi({ id }: { id: number }) {
 export default function OrderList() {
   const can = useCan();
   const nho = useNarrow();
-  const [period, setPeriod] = useState("month");
+  // ?noPrice=1 (mục nhắc "Đơn sỉ chưa có giá" ở Tổng quan): đơn còn dòng giá 0, mọi thời gian
+  const [np, setNp] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("noPrice") === "1");
+  const [period, setPeriod] = useState(() => (np ? "all" : "month"));
   const [cust, setCust] = useState("");
   const [branch, setBranch] = useState("");
   const [sts, setSts] = useState<string[]>([]);
@@ -114,7 +116,7 @@ export default function OrderList() {
   const cd = useAsync(() => (cust ? get(`/customers/${cust}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [cust]);
   const wins = useAsync(() => get("/b2b/delivery-windows", undefined, { silent: true }).then((r: any) => r.windows as string[]).catch(() => [] as string[]), []);
   const range = PERIODS[period]();
-  const list = usePagedList<any>("/b2b/orders", { customerId: cust, addressId: branch, statuses: sts.join(","), payment: pay, deliveryWindow: win, q: dq, from: range.from, to: range.to, limit: 100 }, [cust, branch, sts.join(","), pay, win, dq, period]);
+  const list = usePagedList<any>("/b2b/orders", { customerId: cust, addressId: branch, statuses: sts.join(","), payment: pay, deliveryWindow: win, q: dq, from: range.from, to: range.to, limit: 100, ...(np ? { noPrice: "1" } : {}) }, [cust, branch, sts.join(","), pay, win, dq, period, np]);
   const sum = list.extra?.summary;
   const rows: Row[] = useMemo(() => (list.rows as any[]).map((r: any) => ({ ...r, customer: r.customerName, day: r.deliveryDate, window: r.deliveryWindow ?? "", os: r.outstanding ?? 0 })), [list.rows]);
   const tongNo = rows.reduce((a, r: any) => a + (r.outstanding ?? 0), 0);
@@ -135,7 +137,7 @@ export default function OrderList() {
     { key: "customer", header: "Khách / Chi nhánh", sortable: true, width: proportional(2, { minWidth: 130 }), renderCell: (r) => <VStack gap={0}><Text maxLines={1}>{String(r.customerName)}</Text><Text type="supporting" size="xsm" maxLines={1}>{String(r.addressLabel ?? "")}</Text></VStack> },
     { key: "day", header: "Ngày giao", sortable: true, width: pixel(88), renderCell: (r) => <Text>{fmtDay(String(r.day))}</Text> },
     { key: "window", header: "Khung giờ", width: pixel(110) },
-    { key: "status", header: "Trạng thái", width: pixel(150), renderCell: (r) => <VStack gap={0.5}><StatusBadge status={String(r.status)} />{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}</VStack> },
+    { key: "status", header: "Trạng thái", width: pixel(150), renderCell: (r) => <VStack gap={0.5}><StatusBadge status={String(r.status)} />{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}{Number(r.noPriceLines) > 0 ? <Badge variant="warning" label="Chưa có giá" /> : null}</VStack> },
     { key: "total", header: "Tổng tiền", align: "end", sortable: true, width: pixel(108), renderCell: (r) => <Tien v={vnd(Number(r.total))} /> },
     { key: "paid", header: "Đã thu", align: "end", width: pixel(96), renderCell: (r) => <Tien v={r.invoiceId ? vnd(Number(r.paid)) : "—"} /> },
     { key: "os", header: "Còn nợ", align: "end", sortable: true, width: pixel(128), renderCell: (r) => (
@@ -234,7 +236,7 @@ export default function OrderList() {
           <HStack gap={2} wrap="wrap" align="center">
             <VStack width="100%" maxWidth={720}><TextInput label="Tìm đơn" isLabelHidden hasClear startIcon="search" value={q} onChange={setQ} width="100%" placeholder="Tìm mã đơn, mã/tên hàng, mã/tên khách, mã chi nhánh, số hoá đơn, ghi chú" /></VStack>
           </HStack>
-          {(cust || branch || sts.length || pay || win) && (
+          {(cust || branch || sts.length || pay || win || np) && (
             <HStack gap={1} wrap="wrap" align="center">
               <Text type="supporting" size="xsm">Đang lọc:</Text>
               {cust && <Token label={(cd.data as any)?.name ?? "Khách"} size="sm" onRemove={() => { setCust(""); setBranch(""); }} />}
@@ -242,6 +244,7 @@ export default function OrderList() {
               {sts.length > 0 && <Token label={sts.map((s) => ORDER_TT[s]?.label).join(", ")} size="sm" onRemove={() => setSts([])} />}
               {pay && <Token label={{ unpaid: "Còn nợ", overdue: "Quá hạn", paid: "Đã thu" }[pay] ?? pay} size="sm" onRemove={() => setPay("")} />}
               {win && <Token label={win} size="sm" onRemove={() => setWin("")} />}
+              {np && <Token label="Chưa có giá (phiếu 0 đồng)" size="sm" onRemove={() => setNp(false)} />}
             </HStack>
           )}
           <KpiRow min={nho ? 150 : 200}>
@@ -259,7 +262,7 @@ export default function OrderList() {
               {rows.map((r: any) => (
                 <Card key={r.id} padding={3} onClick={() => navigate(`/b2b-orders/${r.id}`)}>
                   <VStack gap={2}>
-                    <HStack justify="between" align="center"><Text weight="semibold">{r.code}</Text><HStack gap={1} align="center" wrap="wrap">{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}<StatusBadge status={r.status} /></HStack></HStack>
+                    <HStack justify="between" align="center"><Text weight="semibold">{r.code}</Text><HStack gap={1} align="center" wrap="wrap">{r.awaitingStock && ["confirmed", "preparing"].includes(String(r.status)) ? <Badge variant="warning" label={waitLabel(r.shortLines as any)} /> : null}{r.noPriceLines > 0 ? <Badge variant="warning" label="Chưa có giá" /> : null}<StatusBadge status={r.status} /></HStack></HStack>
                     <Text maxLines={1}>{r.customerName}</Text>
                     <Text type="supporting" size="xsm">{r.addressLabel} · {fmtDay(r.deliveryDate)}{r.deliveryWindow ? ` · ${r.deliveryWindow}` : ""}</Text>
                     <HStack justify="between" align="end">

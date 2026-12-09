@@ -67,3 +67,25 @@ Chủ chốt: bỏ màn/menu "Đơn sỉ" riêng, chỉ còn **một giỏ** ở
 - Chiết khấu cả đơn nhập bằng ₫ được quy ra % (bp) khi gửi máy chủ → có thể lệch vài đồng do làm tròn.
 - Nút chính giỏ điện thoại chưa ghi số chi nhánh (máy tính có "Lưu tất cả (n chi nhánh)").
 - `docs/UI-KIT.md` mục "Giỏ Bán hàng — Đơn sỉ" mô tả các thành phần mới.
+
+## Bổ sung 9/12/2026 (tối): gợi ý giá theo khách / nhóm khách, phiếu 0 đồng, nhập hàng theo thành tiền
+
+Góp ý của anh Mạnh qua Messenger 9/12/2026. Chủ chốt: **% lãi gợi ý đặt được theo nhóm khách, chủ tự điền sau** (để trống = mức chung).
+
+| Góp ý | Đã làm | File chính |
+|---|---|---|
+| Gợi ý giá trong màn Bán hàng: "lấy giá mua gần nhất của khách và mặt hàng đó; thứ 2 là giá nhập gần nhất × lợi nhuận" | Hàng **chưa có bảng giá sỉ**: giá gợi ý = giá bán lần gần nhất cho **đúng khách đó** (đơn đã chốt, giá > 0); khách chưa mua lần nào → giá nhập gần nhất × (1 + % lãi), làm tròn lên nghìn. Giá gợi ý **tự điền** vào dòng khi thêm hàng (giỏ Bán hàng chế độ Đơn sỉ, màn đơn sỉ cũ, nhập theo mẫu / hàng loạt), nhân viên dùng được không cần quyền sửa giá. Nhãn dưới ô giá: "Giá lần trước (dd/mm)" hoặc "Gợi ý từ giá nhập · lãi 8% nhóm …". Có bảng giá thì bảng giá vẫn thắng | `src/worker/services/pricing.ts` (`suggestFromCostMany`, `suggestMargin`), `src/worker/routes/prices.ts` (`sugView`), `src/web/screens/b2b/OrderLines.tsx` (`sugLabel`) |
+| % lãi theo nhóm khách | Cột `customer_groups.suggest_margin_bp` (NULL = mức chung `b2b.suggest_margin_bp`, mặc định 15%). Ô "% lãi gợi ý giá" trong hộp thoại Nhóm khách hàng; chỉ người có `prices.view_cost` thấy / đặt (biết % lãi + giá gợi ý là suy ra giá nhập — A11-02). Khách được tự xếp nhóm thì mức lãi đổi theo; giá đã chốt trên đơn cũ không đổi | `migrations/0095_group_suggest_margin.sql`, `src/worker/routes/customer-groups.ts`, `src/web/screens/khach-hang/Groups.tsx` |
+| Cho thành tiền bằng 0 + "để mục nhắc phiếu 0 đồng" | Đơn sỉ: hàng chưa có giá và không gợi ý được → gửi `unitPrice: 0` = **chờ giá**, máy chủ lưu (không tính là sửa giá, không chặn biên lãi). Hàng có bảng giá mà gửi 0 → lấy bảng giá. Mục nhắc **"Đơn sỉ chưa có giá"** ở Tổng quan → `/b2b-orders?noPrice=1` (danh sách lọc đơn còn dòng giá 0, nhãn "Chưa có giá"). API: `GET /b2b/orders?noPrice=1`, mỗi đơn có `noPriceLines`; `GET /dashboard` → `todo.b2bNoPrice { orders, editable }` | `src/worker/services/b2b-orders.ts`, `src/worker/routes/b2b.ts`, `src/worker/routes/dashboard.ts`, `src/web/screens/Dashboard.tsx`, `src/web/screens/donsi/OrderList.tsx` |
+| Nhập hàng tính ngược: có số lượng + thành tiền → tự ra đơn giá | Phiếu nhập: cột **Thành tiền** gõ được. Gõ thành tiền → đơn giá = (thành tiền + giảm giá dòng) / số lượng; đổi số lượng / giảm giá thì đơn giá tính lại, **thành tiền giữ đúng số đã gõ** (đơn giá gửi lên có thể lẻ, máy chủ tính `amount = round(SL × đơn giá)`). Gõ đơn giá thì về cách cũ. Mở lại phiếu: đơn giá lấy lại từ thành tiền đã lưu | `src/web/screens/giao-dich/NhapHang.tsx` (`patchLine`, `exactCost`) |
+| Cột thuế suất ở Bán hàng | Đã có từ bản gom đơn sỉ 9/12: giỏ Bán hàng ở chế độ **Đơn sỉ** có cột Thuế GTGT. Chế độ "Thu tiền ngay" (bán lẻ) chưa có — chờ chủ xác nhận có cần không | — |
+
+### Giới hạn / chưa làm
+- **Phiếu 0 đồng chỉ sửa giá được khi đơn còn ở nháp / mới / đã xác nhận.** Đơn đã vào soạn hàng hoặc đã giao (đã lập hoá đơn công nợ 0 đồng) thì chưa có cách cập nhật giá — cần chứng từ điều chỉnh hoá đơn (chưa làm). Mục nhắc ở Tổng quan ghi rõ số đơn đã soạn / giao.
+- Giỏ "Thu tiền ngay" (POS lẻ) không gợi ý giá tự động; dòng gợi ý dưới ô giá vẫn như cũ (Lần trước · Gợi ý từ giá nhập theo % của nhóm khách).
+- Chưa có nút "Áp giá gợi ý cho cả phiếu": giá gợi ý đã tự điền khi thêm hàng nên chưa cần.
+- Mẫu in phiếu chưa thiết kế lại (bên mình hứa với khách).
+- Màn nhận hàng theo đơn đặt (`NhanHangPo`) và "Nhập dòng" từ file chưa có ô thành tiền.
+
+### Kiểm thử
+- `test/goi-y-gia-nhom.test.ts` (4 ca): % lãi nhóm / mức chung, giá lần trước đứng trước giá nhập, quyền xem / đặt % lãi, đơn 0 đồng + lọc + Tổng quan + hết nhắc sau khi sửa.
