@@ -23,6 +23,9 @@ import { numVi } from "./mobile-kit";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
 import { PriceHintLine, hintItems, vnd0, type PriceHint } from "./price-edit";
 import { allowNegativeNow } from "../../store";
+import { VAT_OPTIONS, vatLabel } from "../b2b/OrderLines";
+import { SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
+import { MobileSiSheet } from "./MobileSiSheet";
 
 export type MCartLine = { key: string; product: any; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; priceOverride?: number };
 /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá. onSet nhận giá theo đơn vị đang chọn (null = về giá bảng giá). */
@@ -47,8 +50,11 @@ export type MobileCartProps = {
   subtotal: number; promoRows: { description: string; amount: number }[]; total: number;
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
   price?: PriceCtl;
-  onBack: () => void; onClear: () => void; onToB2b?: () => void; onPay: () => void; onDelivery: () => void;
-  /** dải gợi ý "Khách sỉ — tạo đơn sỉ" dưới ô khách (PosSi.tsx), null = không hiện */ custHint?: ReactNode;
+  onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
+  /** Công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" (có khi có quyền b2b.write) và, khi đang ở Đơn sỉ, `api` = trạng thái + hook useSiOrder của giỏ.
+   *  Ở Đơn sỉ: giá theo khách, mỗi dòng có thuế, nút chính thành "Lưu đơn sỉ" mở bottom sheet "Đơn sỉ" thay cho màn thanh toán. */
+  si?: { sw?: SiSwitchApi; api?: SiApi; note: string; onNote: (v: string) => void };
+  /** CHỖ cho dải chi nhánh (BranchStrip, nhiều chi nhánh trong một tab) — hiện trên đầu danh sách dòng khi ở Đơn sỉ */ branchStrip?: ReactNode;
 };
 
 /** Số tiền trong thẻ giỏ và chân: dạng "653,800" như bản thiết kế (không kèm ₫). */
@@ -79,23 +85,28 @@ function MPromoStrip({ promo, applied }: { promo?: MobileCartProps["promo"]; app
 
 export function MobileCart(p: MobileCartProps) {
   const [editKey, setEditKey] = useState<string | null>(null);
+  const [siOpen, setSiOpen] = useState(false);
   const cur = p.lines.find((l) => l.key === editKey) ?? null;
   const count = p.lines.length;
+  const sa = p.si?.api ?? null; // có = đang ở Đơn sỉ
   useEffect(() => { if (editKey && !cur) setEditKey(null); }, [editKey, cur]);
-  const lineTotal = (l: MCartLine) => Math.round(p.gross(l)) - l.discount;
+  useEffect(() => { if (!sa || !count) setSiOpen(false); }, [!!sa, count]); // eslint-disable-line
+  const vatOf = (key: string) => sa?.order.lines.find((x) => x.key === key)?.vatRateBp ?? 0;
+  const lineTotal = (l: MCartLine) => (sa?.order.rowNet.get(l.key) ?? Math.round(p.gross(l)) - l.discount);
   const promoSum = p.promoRows.reduce((s, d) => s + d.amount, 0);
   const off = p.discount + promoSum;
   const chargeSum = p.charges.reduce((s, c) => s + c.amount, 0);
   const plName = p.priceLists?.items.find((x) => x.id === p.priceLists?.value)?.name ?? p.priceLists?.current?.name ?? p.priceListName ?? "Bảng giá chung";
   return (
     <div className="pm-cart" data-testid="m-cart">
+      {p.si?.sw ? <div className="pm-card pm-siswitch"><SiSwitch sw={p.si.sw} /></div> : null}
       <div className="pm-card pm-cust" data-testid="pos-customer">
         <button type="button" className={"pm-custbtn" + (p.customer ? " has" : "")} onClick={p.onPickCustomer} aria-label={p.customer ? `Đổi khách ${p.customer.name}` : "Gắn khách hàng"}>
           <IcUser />
           <span className="pm-custtext"><b>{p.customer ? p.customer.name : "Khách lẻ"}</b><small>{p.customer ? (p.customer.phone ?? "Đã gắn khách") : "Chạm để gắn khách"}</small></span>
         </button>
         {p.customer ? <button type="button" className="pm-x" aria-label="Bỏ khách" onClick={p.onClearCustomer}>×</button> : null}
-        {p.priceLists ? (
+        {sa ? <span className="pm-pl-t" data-testid="m-si-pricelist">{sa.order.priceListName ?? "Giá theo khách"}</span> : p.priceLists ? (
           <label className="pm-pl"><span className="pm-sr">Bảng giá</span>
             <select data-testid="pos-pricelist" aria-label="Bảng giá" value={String(p.priceLists.value ?? "")} onChange={(e) => p.onPriceList?.(e.target.value ? Number(e.target.value) : null)}>
               <option value="">{`Tự động${p.priceLists.current ? ` (${p.priceLists.current.name})` : ""}`}</option>
@@ -105,15 +116,15 @@ export function MobileCart(p: MobileCartProps) {
         ) : <span className="pm-pl-t">{plName}</span>}
       </div>
 
-      {p.custHint}
       <div className="pm-card pm-linescard">
+        {sa && p.branchStrip ? <div className="pm-sibranch" data-testid="m-branch-strip">{p.branchStrip}</div> : null}
         {!count ? (
           <div className="pm-empty"><b>Giỏ hàng trống</b><span>Gõ tên hàng ở ô tìm hoặc quét mã để thêm.</span></div>
         ) : (
           <div className="pm-lines" data-testid="m-cart-lines">
             {p.lines.map((l) => {
               const up = p.unitPrice(l), byWeight = !!l.product.sellByWeight;
-              const sub = [l.discount ? `giảm ${money(l.discount)}` : "", l.note?.trim() ?? ""].filter(Boolean).join(" · ");
+              const sub = [sa ? `thuế ${vatLabel(vatOf(l.key))}` : "", l.discount ? `giảm ${money(l.discount)}` : "", l.note?.trim() ?? ""].filter(Boolean).join(" · ");
               return (
                 <div key={l.key} className={"pm-line" + (l.key === p.activeKey ? " on" : "")}>
                   <div className="pm-line-top">
@@ -133,15 +144,14 @@ export function MobileCart(p: MobileCartProps) {
             })}
           </div>
         )}
-        <MPromoStrip promo={count ? p.promo : undefined} applied={p.promoRows} />
+        {sa ? null : <MPromoStrip promo={count ? p.promo : undefined} applied={p.promoRows} />}
         <div className="pm-tools">
           <button type="button" className="pm-link" onClick={p.onBack}>+ Thêm hàng</button>
-          {count > 0 && p.onToB2b ? <button type="button" className="pm-link muted" data-testid="pos-to-b2b" onClick={p.onToB2b}>Chuyển thành đơn sỉ</button> : null}
           {count > 0 ? <button type="button" className="pm-link muted" onClick={p.onClear}>Xoá giỏ</button> : null}
         </div>
       </div>
 
-      {count > 0 ? (
+      {count > 0 && !sa ? (
         <div className="pm-card pm-more">
           {p.sellers && p.sellers.length > 0 ? (
             <label className="pm-field"><span>Người bán</span>
@@ -164,18 +174,34 @@ export function MobileCart(p: MobileCartProps) {
       ) : null}
 
       <div className="pm-foot" data-testid="m-cart-totals">
-        <div className="pm-sumline"><span>Tổng tiền hàng ({count})</span><span className="num">{vnd(p.subtotal)}</span></div>
-        {off > 0 ? <div className="pm-sumline"><span>Giảm giá · KM</span><span className="num">−{vnd(off)}</span></div> : null}
-        {chargeSum > 0 ? <div className="pm-sumline"><span>Thu khác</span><span className="num">+{vnd(chargeSum)}</span></div> : null}
-        <div className="pm-sumline big"><b>Khách cần trả</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(p.total)}</b></div>
-        <div className="pm-actions">
-          <span data-testid="pos-delivery-wrap" className="pm-act-ghost"><button type="button" className="pm-btn ghost" data-testid="pos-delivery" disabled={count <= 0} onClick={p.onDelivery}>Giao hàng</button></span>
-          <button type="button" className="pm-btn solid" disabled={p.total <= 0} onClick={p.onPay}>Thanh toán</button>
-        </div>
+        {sa ? (
+          <>
+            <div className="pm-sumline"><span>Tiền hàng ({count}, trước thuế)</span><span className="num">{vnd(sa.order.totals.goods)}</span></div>
+            <div className="pm-sumline"><span>Thuế GTGT</span><span className="num">{vnd(sa.order.totals.vat)}</span></div>
+            <div className="pm-sumline big"><b>Tổng cộng</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(sa.order.totals.total)}</b></div>
+            <div className="pm-actions">
+              <button type="button" className="pm-btn solid" data-testid="m-si-open" disabled={count <= 0} onClick={() => setSiOpen(true)}>Lưu đơn sỉ</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="pm-sumline"><span>Tổng tiền hàng ({count})</span><span className="num">{vnd(p.subtotal)}</span></div>
+            {off > 0 ? <div className="pm-sumline"><span>Giảm giá · KM</span><span className="num">−{vnd(off)}</span></div> : null}
+            {chargeSum > 0 ? <div className="pm-sumline"><span>Thu khác</span><span className="num">+{vnd(chargeSum)}</span></div> : null}
+            <div className="pm-sumline big"><b>Khách cần trả</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(p.total)}</b></div>
+            <div className="pm-actions">
+              <span data-testid="pos-delivery-wrap" className="pm-act-ghost"><button type="button" className="pm-btn ghost" data-testid="pos-delivery" disabled={count <= 0} onClick={p.onDelivery}>Giao hàng</button></span>
+              <button type="button" className="pm-btn solid" disabled={p.total <= 0} onClick={p.onPay}>Thanh toán</button>
+            </div>
+          </>
+        )}
       </div>
+
+      {siOpen && sa && p.si ? <MobileSiSheet a={sa} customer={p.customer} discount={p.discount} onDiscount={p.onDiscount} note={p.si.note} onNote={p.si.onNote} lineCount={count} onPickCustomer={() => { setSiOpen(false); p.onPickCustomer(); }} onClose={() => setSiOpen(false)} /> : null}
 
       <BottomSheet isOpen={!!cur} onOpenChange={(v) => { if (!v) setEditKey(null); }} label="Sửa dòng hàng" height="hug">
         {cur ? <LineEditor key={cur.key} l={cur} up={p.unitPrice(cur)} gross={Math.round(p.gross(cur))} tare={p.tare} patch={(x) => p.patchLine(cur.key, x)} price={p.price}
+          vat={sa ? { bp: vatOf(cur.key), onChange: (bp) => sa.setVat(cur.key, bp) } : undefined}
           onRemove={() => { p.removeLine(cur.key); setEditKey(null); }} onWeigh={() => { const k = cur.key; setEditKey(null); p.onWeigh(k); }} onClose={() => setEditKey(null)} /> : null}
       </BottomSheet>
     </div>
@@ -183,7 +209,7 @@ export function MobileCart(p: MobileCartProps) {
 }
 
 /** Nội dung BottomSheet sửa một dòng: số lượng, đơn vị, giảm giá (₫ hoặc %) + lý do, ghi chú, bì. Mọi thay đổi áp vào giỏ ngay. */
-function LineEditor({ l, up, gross, tare, patch, price, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
+function LineEditor({ l, up, gross, tare, patch, price, vat, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; /** Đơn sỉ: thuế GTGT của dòng */ vat?: { bp: number; onChange: (bp: number) => void }; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
   const byWeight = !!l.product.sellByWeight;
   const opts: string[] = [l.product.baseUnit, ...(l.product.units ?? []).map((u: any) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
   const [mode, setMode] = useState<"vnd" | "pct">(l.discount > 0 ? "vnd" : "pct");
@@ -222,6 +248,11 @@ function LineEditor({ l, up, gross, tare, patch, price, onRemove, onWeigh, onClo
           <HStack hAlign="between"><Text color="secondary">Quy ra</Text><Text weight="semibold" hasTabularNumbers>−{money(amount)}</Text></HStack>
           <TextInput label="Lý do giảm giá" value={l.discountReason ?? ""} onChange={(v) => patch({ discountReason: v || undefined })} placeholder="Khách quen, hàng dập…" />
         </VStack>
+      ) : null}
+      {vat ? (
+        <div data-testid="m-line-vat">
+          <Selector label="Thuế GTGT" value={String(vat.bp)} onChange={(v) => v != null && vat.onChange(Number(v))} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} />
+        </div>
       ) : null}
       <TextInput label="Ghi chú dòng" value={l.note ?? ""} onChange={(v) => patch({ note: v.slice(0, 200) })} placeholder="vd chọn quả chín" />
       {tare?.enabled && byWeight ? (

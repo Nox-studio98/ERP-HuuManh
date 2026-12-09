@@ -33,7 +33,7 @@ import { reasonText } from "./d4/voucher-text";
 import { SkeletonCard, SkeletonPage, SkeletonRows, SkeletonTiles } from "../components/skeleton";
 import { confirmDialog } from "../components/confirm";
 import { putPosCart } from "./donsi/order/from-pos";
-import { PosSi, SiHint, isSiKey, useWholesale } from "./ban-le/PosSi";
+import { isSiKey, useWholesale } from "./ban-le/PosSi";
 import { MoneyRawInput } from "../components/money-box";
 import Blocked from "./donsi/order/Blocked";
 import { cleanSi, newSi, siOf, useSiOrder, type SiState } from "./ban-le/useSiOrder";
@@ -80,14 +80,13 @@ let lastShift: any = null;
 
 /**
  * Màn Bán hàng (góp ý khách 8/12): bán lẻ tại quầy (⚡ Bán nhanh / Bán thường). Đơn sỉ trên máy tính = công tắc "Thu tiền ngay | Đơn sỉ (giao sau)"
- * trên CÙNG giỏ (ban-le/useSiOrder.ts + SiPanel.tsx); điện thoại vẫn dùng màn Đơn sỉ riêng (ban-le/PosSi.tsx) — bước sau sẽ gom nốt.
+ * trên CÙNG giỏ (ban-le/useSiOrder.ts + SiPanel.tsx); điện thoại cũng vậy: công tắc trong MobileCart + bottom sheet MobileSiSheet.
  * Chế độ lấy theo URL trước (`?mode=si` — gợi ý khách sỉ, "Chuyển thành đơn sỉ", Ctrl K; `?mode=le` hoặc `?copy=1` — ép bán lẻ),
  * rồi theo lựa chọn gần nhất trên thanh chế độ (localStorage `hm_pos_view`). Chỉ bấm thanh chế độ mới ghi nhớ.
  * Người chỉ có quyền sỉ (b2b.write, không pos.sell) luôn ở Đơn sỉ; không có b2b.write thì không có Đơn sỉ.
  */
 export default function Pos() {
   const can = useCan();
-  const mobile = useMobile();
   const canPos = can("pos.sell"), canSi = can("b2b.write");
   const q = new URLSearchParams(useSearch());
   const [stored, setStored] = useState<PosMode>(loadView);
@@ -101,8 +100,7 @@ export default function Pos() {
     navigate("/pos" + (m === "si" ? "?mode=si" : ""), true);
   }, []);
   if (mode === "si") {
-    if (mobile) return <PosSi onMode={canPos ? choose : null} />; // điện thoại: màn Đơn sỉ riêng cho tới khi gom vào giỏ chung (bước sau)
-    // Máy tính: Đơn sỉ là công tắc trên cùng giỏ bán hàng (`?mode=si` chỉ để mở sẵn công tắc, xem Sell). Người chỉ có quyền sỉ: công tắc khoá ở Đơn sỉ, KHÔNG cần mở ca.
+    // Máy tính và điện thoại: Đơn sỉ là công tắc trên cùng giỏ bán hàng (`?mode=si` chỉ để mở sẵn công tắc, xem Sell). Người chỉ có quyền sỉ: công tắc khoá ở Đơn sỉ, KHÔNG cần mở ca.
     if (!canPos) return <Sell shift={NO_SHIFT} pview="list" chooseView={choose} canSi siLocked />;
     mode = stored === "si" ? "list" : stored;
   }
@@ -202,8 +200,8 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const setCustomer = (c: Cust | null) => patch((t) => ({ customer: c, ...(t.si ? { si: { ...t.si, addressId: "", branch: undefined, quoteId: undefined } } : {}) })); // đổi khách → chi nhánh giao chọn lại
   const patchTabSi = (id: string, p: Partial<SiState>) => setTabs((ts) => ts.map((t) => (t.id === id ? { ...t, si: { ...(t.si ?? newSi()), ...p } } : t)));
   const patchSi = (p: Partial<SiState>) => patchTabSi(tab.id, p);
-  // Đơn sỉ chỉ có ở máy tính (điện thoại còn màn riêng). Người chỉ có quyền sỉ: luôn ở Đơn sỉ.
-  const siAvail = !mobile && canSi;
+  // Đơn sỉ là công tắc của giỏ (cả máy tính lẫn điện thoại). Người chỉ có quyền sỉ: luôn ở Đơn sỉ.
+  const siAvail = canSi;
   const siOn = siAvail && (!!siLocked || !!tab.si?.on);
   const priceListId = tab.priceListId ?? null;
   const setPriceListId = (id: number | null) => patch(() => ({ priceListId: id }));
@@ -293,14 +291,13 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       else if (e.key === "F10" && totalRef.current > 0) { e.preventDefault(); (document.querySelector('[data-testid="pos-delivery"]') as HTMLButtonElement | null)?.click(); }
       else if (e.key === "F9" && totalRef.current > 0) {
         e.preventDefault();
-        if (mobileRef.current) setCheckout(true);
-        else (document.querySelector(siOnRef.current ? '[data-testid="pos-si-save"]:not(:disabled)' : '[data-testid="pos-pay"]:not(:disabled)') as HTMLButtonElement | null)?.click(); // máy tính: nút Thanh toán / Lưu & giữ hàng của panel (bị khoá khi chưa đủ điều kiện)
+        if (mobileRef.current && !siOnRef.current) setCheckout(true);
+        else (document.querySelector(siOnRef.current ? (mobileRef.current ? '[data-testid="pos-si-save"]:not(:disabled), [data-testid="m-si-open"]:not(:disabled)' : '[data-testid="pos-si-save"]:not(:disabled)') : '[data-testid="pos-pay"]:not(:disabled)') as HTMLButtonElement | null)?.click(); // máy tính: nút Thanh toán / Lưu & giữ hàng của panel (bị khoá khi chưa đủ điều kiện)
       }
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); keyApi.current.gotoTab(Number(e.key) - 1); }
       else if (isSiKey(e) && keyApi.current.canSi) {
         e.preventDefault();
-        if (mobileRef.current) keyApi.current.chooseView("si"); // điện thoại: màn Đơn sỉ riêng
-        else if (keyApi.current.siAvail && !keyApi.current.siLocked) keyApi.current.toggleSi(!keyApi.current.siOn); // máy tính: bật/tắt công tắc Đơn sỉ của giỏ
+        if (keyApi.current.siAvail && !keyApi.current.siLocked) keyApi.current.toggleSi(!keyApi.current.siOn); // máy tính: bật/tắt công tắc Đơn sỉ của giỏ
       }
     };
     document.addEventListener("keydown", k);
@@ -503,14 +500,9 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     navigate("/pos?mode=si&from=pos", true);
   };
   const canToB2b = canSi;
-  // Gợi ý khách sỉ (≥ 2 chi nhánh hoặc có hạn mức nợ — xem useWholesale): dải nhỏ, ẩn được theo từng khách
+  // Khách sỉ (≥ 2 chi nhánh hoặc có hạn mức nợ — xem useWholesale) → công tắc Đơn sỉ tự bật (effect bên dưới)
   const ws = useWholesale(customer?.id, canSi);
-  const [hideHint, setHideHint] = useState<number | null>(null);
-  const siHintFor = (mobileView: boolean) => (ws && customer && hideHint !== customer.id
-    ? <SiHint info={ws} hasLines={lines.length > 0} mobile={mobileView} onDismiss={() => setHideHint(customer.id)}
-        onGo={() => { if (lines.length) void toB2b(); else navigate(`/pos?mode=si&customerId=${customer.id}`, true); }} />
-    : null);
-  // Máy tính: chọn khách sỉ → công tắc TỰ BẬT sang "Đơn sỉ (giao sau)" (một lần cho mỗi khách; gạt về "Thu tiền ngay" thì không tự bật lại)
+  // Chọn khách sỉ → công tắc TỰ BẬT sang "Đơn sỉ (giao sau)" (một lần cho mỗi khách; gạt về "Thu tiền ngay" thì không tự bật lại)
   useEffect(() => {
     if (!siAvail || siLocked || siOn || !customer || !ws || tab.si?.auto === customer.id) return;
     const id = tab.id;
@@ -521,7 +513,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const search = useSearch();
   useEffect(() => {
     const p = new URLSearchParams(search);
-    if (p.get("mode") !== "si" || mobileRef.current || !canSi) return;
+    if (p.get("mode") !== "si" || !canSi) return;
     const cq = Number(p.get("customerId")) || 0, date = /^\d{4}-\d{2}-\d{2}$/.test(p.get("date") ?? "") ? p.get("date")! : null;
     if (shift.id !== 0) setQuery({ mode: undefined, customerId: undefined, date: undefined, from: undefined });
     (async () => {
@@ -617,17 +609,17 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     </>
   );
 
+  const isSiTab = (t: Cart) => !!siLocked || siOf(t).on;
+  const others = tabs.filter((t) => t.id !== tab.id && isSiTab(t) && t.lines.length > 0);
+  const siSwitch: SiSwitchApi | undefined = siAvail ? { on: siOn, locked: !!siLocked, lockedWhy: shift.id === 0 && can("pos.sell") ? "Chưa mở ca — chỉ lập được đơn sỉ" : "Tài khoản này chỉ có quyền đơn sỉ", onChange: toggleSi } : undefined;
+  const siApi: SiApi | undefined = siOn ? {
+    si: siOf(tab), patch: patchSi, order, others,
+    onSave: (draft) => { void order.save({ draft }); }, onSaveAll: () => { void order.saveAll([tab, ...others]); },
+    setVat: (key, bp) => patchSi({ vat: { ...siOf(tab).vat, [key]: bp } }),
+  } : undefined;
   if (!mobile) {
     const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
     const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
-    const isSiTab = (t: Cart) => !!siLocked || siOf(t).on;
-    const others = tabs.filter((t) => t.id !== tab.id && isSiTab(t) && t.lines.length > 0);
-    const siSwitch: SiSwitchApi | undefined = siAvail ? { on: siOn, locked: !!siLocked, lockedWhy: shift.id === 0 && can("pos.sell") ? "Chưa mở ca — chỉ lập được đơn sỉ" : "Tài khoản này chỉ có quyền đơn sỉ", onChange: toggleSi } : undefined;
-    const siApi: SiApi | undefined = siOn ? {
-      si: siOf(tab), patch: patchSi, order, others,
-      onSave: (draft) => { void order.save({ draft }); }, onSaveAll: () => { void order.saveAll([tab, ...others]); },
-      setVat: (key, bp) => patchSi({ vat: { ...siOf(tab).vat, [key]: bp } }),
-    } : undefined;
     const api: DeskApi = {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
       tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length, total: t.id === tab.id ? (siOn ? order.totals.total : shownTotal) : (siAvail && (siLocked || siOf(t).on) ? order.totalOf(t.id) : undefined) ?? cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
@@ -660,14 +652,14 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
         onSearchKey={(e) => { const v = q.trim(); if (e.key === "Enter" && /^2\d{12}$/.test(v)) { e.preventDefault(); setQ(""); void hw.current(v); } }}
         suggest={view === "cart" && dq.trim() && q.trim() ? { loading: prods.loading, items: prods.data ?? [], priceOf, onPick: (p) => { add(p); setQ(""); } } : null} />
       <div className="pos-products stack">
-        <div className="pm-acts" role="group" aria-label="Thao tác quầy">
+        {!siLocked && <div className="pm-acts" role="group" aria-label="Thao tác quầy">
             {can("products.write") && <Button variant="soft" size="sm" data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
             <Button variant="soft" size="sm" data-testid="pos-debt-btn" title="Thu nợ khách lẻ" onClick={() => setDebtSheet(true)}>Thu nợ</Button>
             {can("pos.return") && <Button variant="soft" size="sm" data-testid="pos-quick-return-btn" title="Khách trả hàng không có hoá đơn" onClick={() => setQuickReturn(true)}>Trả hàng nhanh</Button>}
             <Button variant="soft" size="sm" data-testid="pos-cash-move" onClick={() => setMoveOpen(true)}>Thu/chi két</Button>
             <Button variant="soft" size="sm" onClick={() => navigate("/shift-close")}>Chốt ca</Button>
             <Button variant="ghost" size="sm" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={() => setSettings(true)}>⚙</Button>
-        </div>
+        </div>}
         <div className="pos-filter">
           {!!groups.data?.length && (
             <div className="chips scroll" role="group" aria-label="Nhóm hàng">
@@ -677,14 +669,12 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
           )}
           <div className="pos-filter-end">
             <label className="row small" style={{ gap: 6, whiteSpace: "nowrap" }}><input type="checkbox" role="switch" checked={multi} onChange={(e) => { setMulti(e.target.checked); setPicked(new Map()); }} data-testid="pos-multi" />Chọn nhiều</label>
-            {/* có "Đơn sỉ" (3 lựa chọn): ô chọn chế độ xuống dòng riêng, chia đều bề ngang để chữ không bị cắt ở 390px */}
-            <span className={canSi ? "pm-modeseg" : undefined}>
-              <SegmentedControl label="Chế độ bán" size="sm" layout={canSi ? "fill" : "hug"} value={pview} onChange={(v) => chooseView(v as PosMode)}>
+            {!siLocked && (
+              <SegmentedControl label="Chế độ bán" size="sm" layout="hug" value={pview} onChange={(v) => chooseView(v as PosMode)}>
                 <SegmentedControlItem value="list" label="Bán nhanh" />
                 <SegmentedControlItem value="grid" label="Bán thường" />
-                {canSi ? <SegmentedControlItem value="si" label="Đơn sỉ" /> : null}
               </SegmentedControl>
-            </span>
+            )}
           </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
@@ -725,7 +715,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
             subtotal={subtotal} promoRows={promoRows} total={shownTotal} promo={{ eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick }}
             price={{ canEdit: canEditPrice, hints: priceHints, onSet: setLinePrice, factor: (l) => factor(l.product, l.unit) }}
             patchLine={(k, x) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...x } : l)))} removeLine={(k) => setLines((ls) => ls.filter((l) => l.key !== k))} onWeigh={setWeighKey}
-            onBack={() => setView("products")} onClear={reset} onToB2b={canToB2b ? toB2b : undefined} custHint={siHintFor(true)} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
+            onBack={() => setView("products")} onClear={reset} si={siSwitch || siApi ? { sw: siSwitch, api: siApi, note, onNote: setNote } : undefined} onPay={() => setCheckout(true)} onDelivery={() => setDelivery(true)} />
         ) : (
         <Card title={`Giỏ hàng${count ? ` (${count})` : ""}`} actions={<div className="row"><Button size="sm" variant="ghost" className="only-mobile" onClick={() => setView("products")}>← Thêm hàng</Button>{count > 0 && canToB2b && <Button size="sm" variant="ghost" data-testid="pos-to-b2b" onClick={toB2b}>Chuyển thành đơn sỉ</Button>}{count > 0 && <Button size="sm" variant="ghost" onClick={reset}>Xoá giỏ</Button>}</div>}>
           {!count ? <EmptyState title="Giỏ hàng trống" hint="Chọn sản phẩm hoặc quét mã để thêm." /> : (
@@ -806,7 +796,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       </div>
 
       {view === "products" && count > 0 && (
-        <div className="floatbar only-mobile"><Button size="lg" block onClick={() => setView("cart")}>Xem giỏ ({count}) · {money(total)}</Button></div>
+        <div className="floatbar only-mobile"><Button size="lg" block onClick={() => setView("cart")}>Xem giỏ ({count}) · {money(siOn ? order.totals.total : total)}</Button></div>
       )}
       {dialogs}
 
