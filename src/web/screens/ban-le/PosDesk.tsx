@@ -23,6 +23,8 @@ import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
 import { allowNegativeNow, overStockText } from "../../store";
 import { MoneyRawInput } from "../../components/money-box";
+import { VAT_OPTIONS } from "../b2b/OrderLines";
+import { SiPanel, SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
@@ -35,8 +37,9 @@ export type DeskApi = {
   // đầu trang
   userName: string; shiftId: number; shiftOpenedAt?: string | null;
   tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
-  mode: PosMode; onMode: (m: PosMode) => void; /** có quyền tạo đơn sỉ → thanh chế độ có "Đơn sỉ" */ canSi: boolean;
-  /** dải gợi ý "Khách sỉ — tạo đơn sỉ" (null = không hiện) */ siHint: ReactNode;
+  mode: PosMode; onMode: (m: PosMode) => void; /** có quyền tạo đơn sỉ (b2b.write) → phím tắt Alt+S, công tắc Đơn sỉ */ canSi: boolean;
+  /** công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" ở đầu panel phải (chỉ có khi có quyền b2b.write) */ siSwitch?: SiSwitchApi;
+  /** dữ liệu Đơn sỉ của giỏ đang mở — có khi công tắc ở Đơn sỉ: bảng giỏ thêm cột Thuế GTGT, panel phải là SiPanel */ si?: SiApi;
   q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
@@ -46,7 +49,7 @@ export type DeskApi = {
   tare: { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] } | null; tareOf: (l: Line) => number;
   /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá; onSet nhận giá theo đơn vị đang chọn của dòng (null = về giá bảng giá). */
   price: { canEdit: boolean; hints: Record<string, PriceHint>; onSet: (key: string, perUnit: number | null) => void };
-  onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void; /** Chuyển giỏ sang đơn sỉ (chỉ khi có quyền b2b.write) */ onToB2b?: () => void;
+  onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void;
   note: string; onNote: (v: string) => void;
   // khách, người bán, bảng giá
   customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
@@ -184,7 +187,7 @@ function TopBar({ a }: { a: DeskApi }) {
         <button type="button" className="pk-ibtn lite" aria-label="Xem hoá đơn, in lại" title="Xem hoá đơn / in lại" onClick={a.onOrders}><IcPrint /></button>
         <button type="button" className="pk-ibtn lite" aria-label="Thu nợ khách lẻ" title="Thu nợ khách lẻ" data-testid="pos-debt-btn" onClick={a.onDebt}><IcCoins /></button>
         <button type="button" className="pk-ibtn lite" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={a.onSettings}><IcGear /></button>
-        <ShiftChip a={a} />
+        {a.shiftId > 0 && <ShiftChip a={a} />}
         <span className="pk-user" title="Thu ngân">{a.userName}</span>
       </div>
     </header>
@@ -240,7 +243,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
   return (
     <section className="pk-cartbox" aria-label="Giỏ hàng">
       <div className="pk-thead" role="row">
-        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span><span className="r">Giảm giá</span><span className="r">Thành tiền</span><span />
+        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span>{a.si && <span className="r c-vat">Thuế GTGT</span>}<span className="r c-disc">Giảm giá</span><span className="r">Thành tiền</span><span />
       </div>
       <div className="pk-rows">
         {!count && <div className="pk-empty"><b>Giỏ hàng trống</b><span>Gõ tên hoặc mã vào ô tìm (F3), hoặc quét mã vạch để thêm hàng.</span></div>}
@@ -280,12 +283,17 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   : money(up).replace(/\s?₫$/, "")}
                 {edited ? <small className="pk-edited">sửa tay</small> : null}
               </span>
-              <span className="pk-disc">
+              {a.si && (
+                <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-si-vat-select" value={a.si.order.lines.find((x) => x.key === l.key)?.vatRateBp ?? 0} onChange={(e) => a.si!.setVat(l.key, Number(e.target.value))}>
+                  {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                </select>
+              )}
+              <span className="pk-disc c-disc">
                 <MoneyRawInput className={"pk-discin" + (l.discount ? " has" : "")} aria-label={`Giảm giá dòng ${l.product.name}`} placeholder="—" title={l.discountReason ? `Lý do: ${l.discountReason}` : "Giảm giá dòng (₫)"}
                   value={l.discount} onValue={(n) => patch({ discount: n })} />
                 <button type="button" className="pk-pct" aria-label={`Giảm % ${l.product.name}`} title="Giảm theo % + lý do" onClick={() => a.onDiscountPct(l.key)}>%</button>
               </span>
-              <b className="pk-total money">{money(net - l.discount).replace(/\s?₫$/, "")}</b>
+              <b className="pk-total money">{money(a.si ? a.si.order.rowNet.get(l.key) ?? net - l.discount : net - l.discount).replace(/\s?₫$/, "")}</b>
               <LineMenu a={a} l={l} />
               {/* dòng gợi ý giá: hàng riêng dưới dòng, từ cột tên hàng tới cột thành tiền */}
               {edited || hints.length > 1 || (hints.length === 1 && a.price.canEdit && hints[0].price !== up)
@@ -301,7 +309,6 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           <input aria-label="Ghi chú đơn hàng" placeholder="Ghi chú đơn hàng" maxLength={300} value={a.note} onChange={(e) => a.onNote(e.target.value)} />
         </label>
         <span className="pk-count">{count} dòng{kg > 0 ? ` · ${kg.toLocaleString(NUM_LOCALE, { maximumFractionDigits: 3 })} kg` : ""}</span>
-        {count > 0 && a.onToB2b && <button type="button" className="pk-link" data-testid="pos-to-b2b" onClick={a.onToB2b}>Chuyển thành đơn sỉ</button>}
         {count > 0 && <button type="button" className="pk-link" onClick={a.onClear}>Xoá giỏ</button>}
       </div>
     </section>
@@ -365,6 +372,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
   const cust = customer;
   return (
     <aside className="pk-panel" data-testid="pos-panel" aria-label="Thanh toán">
+      {a.siSwitch && <SiSwitch sw={a.siSwitch} />}
       <div className="pk-who">
         {a.sellers && a.sellers.length > 0 ? (
           <label>Người bán: <select data-testid="pos-seller" aria-label="Người bán" value={a.sellerValue} onChange={(e) => a.onSeller(Number(e.target.value))}>
@@ -580,11 +588,10 @@ export function PosDesk({ a }: { a: DeskApi }) {
     document.body.classList.add("pos-desk-on");
     return () => document.body.classList.remove("pos-desk-on");
   }, []);
-  const grid = a.mode === "grid";
+  const grid = a.mode === "grid" && !a.si; // Đơn sỉ luôn dùng bố cục giỏ + panel phải (không có lưới ô hàng)
   return (
-    <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "")}>
+    <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "") + (a.si ? " si-on" : "")}>
       <TopBar a={a} />
-      {a.siHint}
       {a.queueCount > 0 && <div className="pk-banner">Có {a.queueCount} đơn chờ đồng bộ. <button type="button" className="pk-link" onClick={a.onSync}>Đồng bộ ngay</button></div>}
       <div className="pk-body">
         {grid ? (
@@ -595,14 +602,16 @@ export function PosDesk({ a }: { a: DeskApi }) {
         ) : (
           <>
             <div className="pk-main"><CartTable a={a}><PromoStrip a={a} /></CartTable></div>
-            <PosPanel key={a.tabId} a={a} />
+            {a.si && a.siSwitch
+              ? <SiPanel key={a.tabId} sw={a.siSwitch} a={a.si} customer={a.customer} discount={a.discount} onDiscount={a.onDiscount} onPickCustomer={a.onPickCustomer} onNewCustomer={a.onNewCustomer} onClearCustomer={a.onClearCustomer} sellerName={a.userName} lineCount={a.lines.length} />
+              : <PosPanel key={a.tabId} a={a} />}
           </>
         )}
       </div>
       <footer className="pk-bottom">
-        <ModeButtons mode={a.mode} onMode={a.onMode} canSi={a.canSi} canRetail onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0} />
+        <ModeButtons mode={a.mode} onMode={a.onMode} canSi={false} canRetail onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0 || !!a.si} />
         <span className="pk-grow" />
-        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> Thanh toán</span><span><b>F10</b> Giao hàng</span>{a.canSi && <span><b>Alt+S</b> Đơn sỉ</span>}</span>
+        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> {a.si ? "Lưu & giữ hàng" : "Thanh toán"}</span>{!a.si && <span><b>F10</b> Giao hàng</span>}{a.canSi && <span><b>Alt+S</b> {a.si ? "Thu tiền ngay" : "Đơn sỉ"}</span>}</span>
       </footer>
     </div></div>
   );
