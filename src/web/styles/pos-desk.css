@@ -359,7 +359,7 @@ body.pos-m-on .main { padding: 0; }
 .pm-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* =====================================================================================================================
-   Màn Bán hàng 2 chế độ (góp ý khách 8/12): chế độ Đơn sỉ trong khung (ban-le/PosSi.tsx) + dải gợi ý khách sỉ.
+   Màn Bán hàng 2 chế độ (góp ý khách 8/12): từ 9/12 Đơn sỉ là trạng thái của giỏ (ban-le/SiPanel.tsx); các lớp .pk-si còn dùng cho chọn chi nhánh.
    ===================================================================================================================== */
 /* máy tính: màn đơn sỉ (OrderForm, tiền tố ds-) chiếm phần trên, thanh chế độ cố định dưới cùng như bán lẻ */
 .pos-si-body { flex: 1; min-height: 0; overflow: auto; }

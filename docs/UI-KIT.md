@@ -114,3 +114,13 @@ Máy chủ trả tối đa 200 dòng/lần, nên **không** tải "tất cả" h
 
 ## Ô nhập tiền (`src/web/components/money-box.tsx`)
 Mọi ô nhập TIỀN (₫) dùng `MoneyBox` (bọc Astryx `TextInput`) thay cho `NumberInput`: chia nhóm bằng dấu phẩy ngay khi gõ (1300000 → 1,300,000), giữ đúng vị trí con trỏ (hàm thuần `reformat` ở `src/web/money-caret.ts`, có test `test/money-box.test.ts`), Backspace/Delete cạnh dấu phẩy xoá luôn chữ số. Props chính: `value`, `onChange(n)`, `min`/`max` (max kẹp khi gõ, min kẹp khi rời ô), `allowNegative`, `allowEmpty` (ô trống ↔ `null`). Với `<input>` tự viết trong dòng lặp dùng `MoneyRawInput`; trong form `ui.tsx` dùng `MoneyInput`. `onChange` chạy từng phím: nếu việc chốt giá trị có tác dụng phụ (gọi API, hỏi xác nhận) thì giữ giá trị nháp ở state và chốt trong `onBlur` (xem `hh/PriceSetup.tsx`, `ban-le/MobileCart.tsx`). Ô số lượng, %, ngày, điểm vẫn dùng `NumberInput`.
+
+## Giỏ Bán hàng — Đơn sỉ (`src/web/screens/ban-le/`, 9/12/2026)
+Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Cart.si` của tab giỏ (xem `docs/GOP-Y-KHACH-8-12.md`).
+
+- `SiSwitch` (`SiPanel.tsx`) — công tắc "Thu tiền ngay | Đơn sỉ (giao sau)", props `sw: { on, locked, lockedWhy?, onChange }`. Đặt đầu panel phải (máy tính) / đầu giỏ (điện thoại).
+- `SiPanel` — panel phải khi ở Đơn sỉ: khách, chi nhánh, ngày giao, khung giờ, công nợ, tổng, nút lưu. Lấy dữ liệu từ hook `useSiOrder` (dùng chung máy tính + điện thoại; không gọi API trực tiếp trong thành phần).
+- `BranchStrip` — dải nút chi nhánh: `items` (`{ id, code, label, lines, total }`), `activeId`, `onPick`, `onCopy(targets)`, `overwrite(ids)` (danh sách sẽ bị ghi đè để hỏi lại), `gridOn`/`onGrid`, `compact` (điện thoại). Lấy props từ `useSiBranches({ cart, order, setCart }).strip`. Chỉ hiện khi khách có ≥ 2 chi nhánh.
+- `SiTools` — thanh "Nhập nhanh" trên bảng hàng: Theo mẫu, Ảnh · Zalo · Excel, Báo giá / đơn cũ.
+- `MobileSiSheet` — bottom sheet "Đơn sỉ" (390px), chân nút dính đáy.
+- Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.
