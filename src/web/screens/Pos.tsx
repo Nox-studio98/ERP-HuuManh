@@ -37,7 +37,7 @@ import SiTools from "./ban-le/SiTools";
 import BranchStrip from "./ban-le/BranchStrip";
 import { useSiBranches } from "./ban-le/useSiBranches";
 import { afterSaved as branchSaved, cartsToSave, hasOtherBranchLines, parseVid } from "./ban-le/si-branches";
-import { productsByIds } from "./b2b/OrderLines";
+import { noteDefaultVat, productsByIds } from "./b2b/OrderLines";
 import { MoneyRawInput } from "../components/money-box";
 import Blocked from "./donsi/order/Blocked";
 import { cleanSi, isSiKey, newSi, siOf, useSiOrder, useWholesale, type SiState } from "./ban-le/useSiOrder";
@@ -49,7 +49,7 @@ export const priceOf = (p: Product) => (typeof p.price === "number" ? p.price : 
 const factor = (p: Product, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 const unitPrice = (p: Product, unit: string) => Math.round((priceOf(p) * factor(p, unit)) / 1000);
 
-export type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; /** Giá sửa tay (VND / đơn vị chính, quyền sales.price_edit) — gửi unitPriceOverride */ priceOverride?: number };
+export type Line = { key: string; product: Product; unit: string; qty: number; discount: number; note?: string; tareId?: number; discountReason?: string; /** Giá sửa tay (VND / đơn vị chính, quyền sales.price_edit) — gửi unitPriceOverride */ priceOverride?: number; /** Thuế suất dòng (bp) chọn tay ở Thu tiền ngay — giá đã gồm thuế; trống = theo mặt hàng */ vatRateBp?: number };
 /** Đơn giá theo đơn vị của dòng, tính cả giá sửa tay (dùng cho tab không đang mở — tab đang mở dùng `shown`). */
 const lineUnitPrice = (l: Line) => Math.round(((l.priceOverride ?? priceOf(l.product)) * factor(l.product, l.unit)) / 1000);
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
@@ -228,7 +228,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const dq = useDebounced(q);
   const [groupId, setGroupId] = useState(0);
   const groups = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => [] as { id: number; name: string }[]), []);
-  const prods = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => items<Product>(r)), [dq, groupId]);
+  const prods = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => { noteDefaultVat(r); return items<Product>(r); }), [dq, groupId]);
   const [view, setView] = useState<"products" | "cart">("products");
   const [scan, setScan] = useState(false);
   const [quickKey, setQuickKey] = useState<string | null>(null); // điện thoại: dòng hàng cân đang mở bảng gõ khối lượng
@@ -578,7 +578,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const names = Object.fromEntries(lines.map((l) => [l.product.id, l.product.name]));
   const payloadBase = () => ({
     clientUuid: cartId,
-    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}), ...(l.priceOverride != null ? { unitPriceOverride: l.priceOverride } : {}) })),
+    lines: lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty, ...(tareOf(l) ? { tareMilli: tareOf(l) } : {}), ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}), ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}), ...(l.priceOverride != null ? { unitPriceOverride: l.priceOverride } : {}), ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}) })),
     ...(customer ? { customerId: customer.id } : {}),
     ...(priceListId ? { priceListId } : {}),
     ...(discount ? { discount } : {}),

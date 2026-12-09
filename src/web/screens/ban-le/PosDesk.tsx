@@ -23,7 +23,7 @@ import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
 import { allowNegativeNow, overStockText } from "../../store";
 import { MoneyRawInput } from "../../components/money-box";
-import { VAT_OPTIONS } from "../b2b/OrderLines";
+import { VAT_OPTIONS, knownDefaultVat, vatLabel } from "../b2b/OrderLines";
 import { SiPanel, SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
 import BranchStrip from "./BranchStrip";
 import BranchMatrix from "../donsi/order/BranchMatrix";
@@ -248,7 +248,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
   return (
     <section className="pk-cartbox" aria-label="Giỏ hàng">
       <div className="pk-thead" role="row">
-        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span>{a.si && <span className="r c-vat">Thuế GTGT</span>}<span className="r c-disc">Giảm giá</span><span className="r">Thành tiền</span><span />
+        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span><span className="r c-vat" title={a.si ? undefined : "Giá bán lẻ đã gồm thuế: tổng tiền không đổi"}>Thuế GTGT</span><span className="r c-disc">Giảm giá</span><span className="r">Thành tiền</span><span />
       </div>
       <div className="pk-rows">
         {!count && <div className="pk-empty"><b>Giỏ hàng trống</b><span>Gõ tên hoặc mã vào ô tìm (F3), hoặc quét mã vạch để thêm hàng.</span></div>}
@@ -288,8 +288,16 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   : money(up).replace(/\s?₫$/, "")}
                 {edited ? <small className="pk-edited">sửa tay</small> : null}
               </span>
-              {a.si && (
+              {a.si ? (
                 <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-si-vat-select" value={a.si.order.lines.find((x) => x.key === l.key)?.vatRateBp ?? 0} onChange={(e) => a.si!.setVat(l.key, Number(e.target.value))}>
+                  {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                </select>
+              ) : (
+                // Thu tiền ngay: giá đã gồm thuế — chỉ ghi thuế suất theo dòng (máy chủ tách tiền thuế trong giá), tổng không đổi.
+                // Trống = theo mặt hàng; mặt hàng chưa đặt thuế → "Mặc định" (tham số chung ở máy chủ)
+                <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-vat-select" title="Giá đã gồm thuế"
+                  value={String(l.vatRateBp ?? l.product.vatRateBp ?? "")} onChange={(e) => patch({ vatRateBp: e.target.value === "" ? undefined : Number(e.target.value) })}>
+                  {l.product.vatRateBp == null && <option value="" title="Theo mức thuế chung (Cài đặt)">{knownDefaultVat() != null ? vatLabel(knownDefaultVat()!) : "Chung"}</option>}
                   {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                 </select>
               )}
@@ -605,7 +613,7 @@ export function PosDesk({ a }: { a: DeskApi }) {
   }, []);
   const grid = a.mode === "grid" && !a.si; // Đơn sỉ luôn dùng bố cục giỏ + panel phải (không có lưới ô hàng)
   return (
-    <div className="pk" data-testid="pos-desk"><div className={"pk-in" + (grid ? " is-grid" : "") + (a.si ? " si-on" : "")}>
+    <div className="pk" data-testid="pos-desk"><div className={"pk-in vat-on" + (grid ? " is-grid" : "") + (a.si ? " si-on" : "")}>
       <TopBar a={a} />
       {a.queueCount > 0 && <div className="pk-banner">Có {a.queueCount} đơn chờ đồng bộ. <button type="button" className="pk-link" onClick={a.onSync}>Đồng bộ ngay</button></div>}
       <div className="pk-body">

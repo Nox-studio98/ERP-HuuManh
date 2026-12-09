@@ -55,6 +55,8 @@ export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
 let defaultVatCache: number | null = null;
 /** Ghi nhớ product.default_vat_bp từ phản hồi GET /products (mọi nơi gọi danh sách hàng đều có thể cập nhật). */
 export function noteDefaultVat(r: any) { if (typeof r?.defaultVatBp === "number") defaultVatCache = r.defaultVatBp; }
+/** Mức thuế mặc định đã ghi nhớ (null = chưa biết). */
+export const knownDefaultVat = () => defaultVatCache;
 
 /** Báo giá + thuế suất cho một mặt hàng (giá bảng sỉ, hoặc gợi ý từ giá nhập khi chưa có giá). */
 export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; customerId?: number | null }, init?: { qty?: number; unit?: string; vat?: number }): Promise<GridLine> {

@@ -14,6 +14,7 @@ import { allocateForSale, allocationCost, isService, moveStatements, type LotAll
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
 import { IN_J, jarr } from "../lib/sql-in";
 import { getSettingInt } from "../services/settings";
+import { vatIncludedOf } from "../services/b2b-orders";
 import { salesSummary } from "../services/salesreport";
 import { groupIdsOf, planPromotions, promoStatements } from "../services/promo-checkout";
 import { assertStmt, onceStmt } from "../services/guard";
@@ -271,6 +272,9 @@ const checkoutSchema = z.object({
         discountReason: z.string().trim().max(200).optional(), // N2: lý do giảm giá dòng (client quy % ra ₫, server chỉ lưu ₫ + lý do)
         note: z.string().trim().max(200).optional(), // N3: "chọn quả to", "chín mềm" — hiện trên phiếu in và phiếu soạn, không ảnh hưởng tiền/kho
         tareMilli: z.number().int().min(0).max(100_000).optional(), // N4: bì đã trừ (milli-kg); qty là khối lượng tịnh
+        // Thuế suất GTGT của dòng (bp) — góp ý khách 9/12/2026. Bán lẻ: giá ĐÃ GỒM thuế, tổng tiền không đổi; chỉ tách tiền thuế
+        // trong giá để lưu theo dòng. Bỏ trống = theo mặt hàng rồi tham số mặc định. -1 = KCT, -2 = không kê khai.
+        vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).optional(),
       }),
     )
     .min(1)
@@ -447,6 +451,11 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
   if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
   const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number }[] = [];
+  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  const vatOfProduct = new Map(
+    (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr([...new Set(body.lines.map((l) => l.productId))])).all<{ id: number; vat_rate_bp: number | null }>()).results.map((r) => [r.id, r.vat_rate_bp ?? defaultVat]),
+  );
+  const vatRates: number[] = body.lines.map((l) => l.vatRateBp ?? vatOfProduct.get(l.productId) ?? defaultVat);
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
@@ -641,10 +650,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       const it = items[i];
       const r = await db
         .prepare(
-          `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, below_cost_approval_id, note, discount_reason, tare_milli)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+          `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, below_cost_approval_id, note, discount_reason, tare_milli, vat_rate_bp, vat_amount)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
         )
-        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i], p.belowCost ? approvalUsed : null, it.note, it.discountReason, it.tareMilli)
+        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i], p.belowCost ? approvalUsed : null, it.note, it.discountReason, it.tareMilli, vatRates[i], vatIncludedOf(it.lineTotal, vatRates[i]))
         .first<{ id: number }>();
       lineIds.push(r!.id);
     }
