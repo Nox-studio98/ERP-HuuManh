@@ -163,7 +163,8 @@ try {
   await d.page.reload(); await d.page.locator("#main").waitFor();
   await d.page.getByTestId("pos-branch-strip").waitFor();
   await stripBtn("CN02").click();
-  assert((await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "3.5" || (await d.page.getByLabel(`Số lượng ${A.name}`).inputValue()) === "3,5", "tải lại trang: đơn các chi nhánh không mất (CN02 Cải ngọt 3,5)");
+  const sauTai = await d.page.getByLabel(`Số lượng ${A.name}`).inputValue();
+  assert(sauTai === "3.5" || sauTai === "3,5", `tải lại trang: đơn các chi nhánh không mất (CN02 Cải ngọt 3.5, thấy "${sauTai}")`);
 
   step("Dạng lưới sửa trực tiếp: gõ bằng bàn phím, để trống vài ô");
   await d.page.getByTestId("pos-branch-grid").click(); // Dạng lưới

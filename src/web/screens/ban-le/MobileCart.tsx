@@ -123,7 +123,7 @@ export function MobileCart(p: MobileCartProps) {
         ) : (
           <div className="pm-lines" data-testid="m-cart-lines">
             {p.lines.map((l) => {
-              const up = p.unitPrice(l), byWeight = !!l.product.sellByWeight;
+              const up = p.unitPrice(l), byWeight = !!l.product.sellByWeight || !!sa; // Đơn sỉ: cho số lẻ
               const sub = [sa ? `thuế ${vatLabel(vatOf(l.key))}` : "", l.discount ? `giảm ${money(l.discount)}` : "", l.note?.trim() ?? ""].filter(Boolean).join(" · ");
               return (
                 <div key={l.key} className={"pm-line" + (l.key === p.activeKey ? " on" : "")}>
@@ -210,7 +210,7 @@ export function MobileCart(p: MobileCartProps) {
 
 /** Nội dung BottomSheet sửa một dòng: số lượng, đơn vị, giảm giá (₫ hoặc %) + lý do, ghi chú, bì. Mọi thay đổi áp vào giỏ ngay. */
 function LineEditor({ l, up, gross, tare, patch, price, vat, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; /** Đơn sỉ: thuế GTGT của dòng */ vat?: { bp: number; onChange: (bp: number) => void }; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
-  const byWeight = !!l.product.sellByWeight;
+  const byWeight = !!l.product.sellByWeight, dec = byWeight || !!vat; // vat chỉ có khi Đơn sỉ → cho số lẻ
   const opts: string[] = [l.product.baseUnit, ...(l.product.units ?? []).map((u: any) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
   const [mode, setMode] = useState<"vnd" | "pct">(l.discount > 0 ? "vnd" : "pct");
   const [val, setVal] = useState(l.discount);
@@ -227,7 +227,7 @@ function LineEditor({ l, up, gross, tare, patch, price, vat, onRemove, onWeigh, 
       </VStack>
       {price ? <PriceRow l={l} up={up} price={price} /> : null}
       <Grid columns={2} gap={3}>
-        <NumberInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} min={byWeight ? 0.001 : 1} step={byWeight ? 0.1 : 1} isIntegerOnly={!byWeight} formatValue={numVi} onChange={(n) => patch({ qty: byWeight ? Math.round(n * 1000) / 1000 : Math.round(n) })} />
+        <NumberInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} min={dec ? 0.001 : 1} step={dec ? 0.1 : 1} isIntegerOnly={!dec} formatValue={numVi} onChange={(n) => patch({ qty: dec ? Math.round(n * 1000) / 1000 : Math.round(n) })} />
         {opts.length > 1
           ? <Selector label="Đơn vị" value={l.unit} onChange={(v) => v && patch({ unit: v })} options={opts.map((u) => ({ value: u, label: unitLabel(u) }))} />
           : price?.canEdit ? null : <TextInput label="Đơn giá" value={`${money(up)}/${unitLabel(l.unit)}`} onChange={() => {}} isReadOnly />}

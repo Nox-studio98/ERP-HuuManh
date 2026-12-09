@@ -119,10 +119,12 @@ try {
   assert(!groups.some((t) => /^Bán (lẻ|sỉ)$/.test(t.trim())), "không còn nhóm Bán lẻ / Bán sỉ");
   const g = o.page.locator("nav [aria-expanded]").filter({ hasText: /^Bán hàng$/ });
   if ((await g.getAttribute("aria-expanded")) !== "true") await g.click();
-  const want = [["Bán hàng", "/pos"], ["Hoá đơn", "/orders"], ["Đơn sỉ", "/b2b-orders"], ["Báo giá", "/quotes"], ["Soạn & giao", "/deliveries"], ["Ca bán hàng", "/shift-history"], ["Khuyến mãi", "/promotions"]];
+  const want = [["Bán hàng", "/pos"], ["Hoá đơn", "/orders"], ["Báo giá", "/quotes"], ["Soạn & giao", "/deliveries"], ["Ca bán hàng", "/shift-history"], ["Khuyến mãi", "/promotions"]];
   const hrefs = await o.page.locator("nav a[href]").evaluateAll((as) => as.map((a) => [a.textContent.trim(), a.getAttribute("href")]));
   const idx = want.map(([, h]) => hrefs.findIndex(([, x]) => x === h));
   assert(idx.every((i) => i >= 0) && idx.every((v, i) => i === 0 || v > idx[i - 1]), `nhóm Bán hàng đủ mục, đúng thứ tự: ${want.map((w) => w[0]).join(" · ")}`);
+  // Từ 9/12/2026 bỏ mục menu riêng "Đơn sỉ": danh sách đơn sỉ là tab "Đơn sỉ" trong bộ tab Hoá đơn.
+  assert(!hrefs.some(([t, h]) => t === "Đơn sỉ" && h === "/b2b-orders"), "menu không còn mục \"Đơn sỉ\" riêng");
 
   step("[1440] Ctrl K có \"Tạo đơn sỉ\"");
   await o.page.keyboard.press("Control+k");
