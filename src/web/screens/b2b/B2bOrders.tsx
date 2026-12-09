@@ -21,7 +21,11 @@ export default function B2bOrders() {
     const q = new URLSearchParams(search); q.set("mode", "si");
     navigate("/pos?" + [["mode", "si"], ...[...q].filter(([k]) => k !== "mode")].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"), true);
   }, [donGian]); // eslint-disable-line
-  if (donGian) return null;
+  // Sửa đơn sỉ trên máy tính: mở ngay trong giỏ Bán hàng (`/pos?suaDon=:id`, gộp bán lẻ + đơn sỉ); điện thoại vẫn dùng màn sửa cũ.
+  const suaM = path.match(/^\/b2b-orders\/(\d+)\/sua\/?$/);
+  const suaPos = !!suaM && typeof window !== "undefined" && window.innerWidth > 768;
+  useEffect(() => { if (suaPos) navigate(`/pos?suaDon=${suaM![1]}`, true); }, [suaPos, suaM?.[1]]); // eslint-disable-line
+  if (donGian || suaPos) return null;
   if (/^\/b2b-orders\/bulk\/?$/.test(path)) return <BulkImport />;
   if (/^\/b2b-orders\/lap\/?$/.test(path)) return <Recurring />;
   if (/^\/b2b-orders\/moi\/?$/.test(path)) return <OrderForm key={formKey} />;
