@@ -151,8 +151,11 @@ describe("GET /shop-info", () => {
     expect(r.body.hotline).toBe("0909 123 456");
     expect(r.body.bank).toMatchObject({ account: "0123456789", accountName: "NGUYEN VAN A" });
   });
-  it("thu ngân (không quyền mua hàng/đơn sỉ/công nợ) bị từ chối", async () => {
-    expect((await api("cashier", "GET", "/api/v1/shop-info")).status).toBe(403);
+  it("thu ngân thấy tên / địa chỉ / hotline để in phiếu bán lẻ, không thấy tài khoản ngân hàng", async () => {
+    const r = await api("cashier", "GET", "/api/v1/shop-info");
+    expect(r.status).toBe(200);
+    expect(r.body.hotline).toBe("0909 123 456");
+    expect(r.body.bank).toBeNull();
   });
 });
 

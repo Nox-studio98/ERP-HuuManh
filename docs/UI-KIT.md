@@ -123,4 +123,6 @@ Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Ca
 - `BranchStrip` — dải nút chi nhánh: `items` (`{ id, code, label, lines, total }`), `activeId`, `onPick`, `onCopy(targets)`, `overwrite(ids)` (danh sách sẽ bị ghi đè để hỏi lại), `gridOn`/`onGrid`, `compact` (điện thoại). Lấy props từ `useSiBranches({ cart, order, setCart }).strip`. Chỉ hiện khi khách có ≥ 2 chi nhánh.
 - `SiTools` — thanh "Nhập nhanh" trên bảng hàng: Theo mẫu, Ảnh · Zalo · Excel, Báo giá / đơn cũ.
 - `MobileSiSheet` — bottom sheet "Đơn sỉ" (390px), chân nút dính đáy.
+- Thuế GTGT ở giỏ (10/12/2026): đầu cột "Thuế GTGT" là ô chọn `.pk-vatall` (`VatAll` trong `PosDesk.tsx`) — chọn một mức là áp cho mọi dòng. Thu tiền ngay mặc định 0%, thuế **cộng thêm**; số tiền tính bằng hàm thuần `posVat` (`pos-vat.ts`, test `test/pos-vat.test.ts`) — phải khớp máy chủ `POST /pos/orders`.
+- Hoá đơn in bán lẻ: `components/Receipt.tsx` (khổ 80mm, lớp `.rc-*` trong `app.css`). Giữ các dòng `.l` "Số", "TỔNG CỘNG" và `data-testid` `receipt-credit` / `receipt-charge` / `receipt-vat` vì E2E đọc.
 - Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.

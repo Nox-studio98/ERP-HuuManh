@@ -12,9 +12,8 @@ import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
 import { allocateForSale, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
-import { IN_J, jarr } from "../lib/sql-in";
 import { getSettingInt } from "../services/settings";
-import { vatIncludedOf } from "../services/b2b-orders";
+import { vatAmountOf } from "../services/b2b-orders";
 import { salesSummary } from "../services/salesreport";
 import { groupIdsOf, planPromotions, promoStatements } from "../services/promo-checkout";
 import { assertStmt, onceStmt } from "../services/guard";
@@ -272,8 +271,8 @@ const checkoutSchema = z.object({
         discountReason: z.string().trim().max(200).optional(), // N2: lý do giảm giá dòng (client quy % ra ₫, server chỉ lưu ₫ + lý do)
         note: z.string().trim().max(200).optional(), // N3: "chọn quả to", "chín mềm" — hiện trên phiếu in và phiếu soạn, không ảnh hưởng tiền/kho
         tareMilli: z.number().int().min(0).max(100_000).optional(), // N4: bì đã trừ (milli-kg); qty là khối lượng tịnh
-        // Thuế suất GTGT của dòng (bp) — góp ý khách 9/12/2026. Bán lẻ: giá ĐÃ GỒM thuế, tổng tiền không đổi; chỉ tách tiền thuế
-        // trong giá để lưu theo dòng. Bỏ trống = theo mặt hàng rồi tham số mặc định. -1 = KCT, -2 = không kê khai.
+        // Thuế suất GTGT của dòng (bp) — góp ý khách 9–10/12/2026. Thuế CỘNG THÊM vào giá: tiền thuế = (thành tiền dòng sau giảm giá dòng
+        // và phần giảm giá cả đơn, trước khuyến mãi) × bp / 10000, làm tròn theo dòng. Bỏ trống = 0% (mặc định khách chốt). -1 = KCT, -2 = không kê khai.
         vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).optional(),
       }),
     )
@@ -451,11 +450,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
   if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
   const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number }[] = [];
-  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
-  const vatOfProduct = new Map(
-    (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr([...new Set(body.lines.map((l) => l.productId))])).all<{ id: number; vat_rate_bp: number | null }>()).results.map((r) => [r.id, r.vat_rate_bp ?? defaultVat]),
-  );
-  const vatRates: number[] = body.lines.map((l) => l.vatRateBp ?? vatOfProduct.get(l.productId) ?? defaultVat);
+  const vatRates: number[] = body.lines.map((l) => l.vatRateBp ?? 0);
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
@@ -498,6 +493,9 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     it.discount = it.lineDiscount + share;
     it.lineTotal = it.gross - it.discount;
   });
+  // Thuế GTGT cộng thêm: tính trên thành tiền sau giảm giá dòng + phần giảm giá cả đơn (trước khuyến mãi) — giỏ tính y hệt (posVatOf ở web)
+  const vatAdds = items.map((it, i) => vatAmountOf(it.lineTotal, vatRates[i]));
+  const vatTotal = vatAdds.reduce((s, x) => s + x, 0);
   // Đợt 4: khuyến mãi / voucher / đổi điểm (engine dùng chung) — ghi trong cùng batch với đơn
   const groups = await groupIdsOf(db, items.map((i) => i.productId));
   const promoPlan = await planPromotions(db, {
@@ -522,7 +520,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const charges = await resolveCharges(db, user.role, body.charges);
   const chargesTotal = charges.reduce((s, ch) => s + ch.amount, 0);
   const goodsTotal = subtotal - totalDiscount;
-  const total = goodsTotal + chargesTotal;
+  const total = goodsTotal + vatTotal + chargesTotal;
 
   // Thanh toán
   const paid = body.payments.reduce((s, p) => s + p.amount, 0);
@@ -653,7 +651,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
           `INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, below_cost_approval_id, note, discount_reason, tare_milli, vat_rate_bp, vat_amount)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
         )
-        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i], p.belowCost ? approvalUsed : null, it.note, it.discountReason, it.tareMilli, vatRates[i], vatIncludedOf(it.lineTotal, vatRates[i]))
+        .bind(orderId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal + vatAdds[i], p.costs[i], p.belowCost ? approvalUsed : null, it.note, it.discountReason, it.tareMilli, vatRates[i], vatAdds[i])
         .first<{ id: number }>();
       lineIds.push(r!.id);
     }

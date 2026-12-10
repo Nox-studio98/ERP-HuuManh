@@ -23,6 +23,7 @@ export type SiApi = {
   /** công cụ nhập nhanh (Theo mẫu, Ảnh · Zalo · Excel, Báo giá) */ tools: ReactNode;
   onSave: (draft: boolean) => void; onSaveAll: () => void;
   setVat: (key: string, bp: number) => void;
+  /** áp một thuế suất cho mọi dòng của chi nhánh đang mở */ setVatAll: (bp: number) => void;
 };
 
 export function SiSwitch({ sw }: { sw: SiSwitchApi }) {

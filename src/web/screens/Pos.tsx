@@ -3,6 +3,7 @@ import { ApiError, get, items, post } from "../api";
 import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
 import { Receipt } from "../components/Receipt";
+import { posVat } from "./ban-le/pos-vat";
 import { toast } from "../components/toast";
 import { METHODS, fmtDate, fmtDateTime, fmtTime, money, qtyText, unitLabel, uuid, withShown, NUM_LOCALE } from "../format";
 import { enqueue, useQueue, syncQueue } from "../offline";
@@ -379,7 +380,9 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   }));
   const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
-  const total = Math.max(0, subtotal - discount) + chargesTotal;
+  // Thuế GTGT cộng thêm (Thu tiền ngay, mặc định 0%) — tính y hệt máy chủ
+  const vat = useMemo(() => posVat(shown.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount), shown.map((l) => l.vatRateBp ?? 0), discount), [shown, discount, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = Math.max(0, subtotal - discount) + vat.total + chargesTotal;
   totalRef.current = siOn ? order.totals.total : total;
   const count = lines.length;
 
@@ -610,7 +613,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const shownTotal = Math.max(0, total - promoSum);
 
   const checkoutProps = {
-    total, charges, payloadBase, customer, onClose: () => setCheckout(false), noteValue: note, onNote: setNote, onPromoInvalid: () => setPromoPick(null),
+    total, vat: vat.byRate, charges, payloadBase, customer, onClose: () => setCheckout(false), noteValue: note, onNote: setNote, onPromoInvalid: () => setPromoPick(null),
     onDone: (order: any, change: number) => { setCheckout(false); setReceipt({ order: { ...withShown(order, new Map(lines.map((l) => [l.product.id, l.product]))), change }, names }); finishTab(tab.id); setView("products"); },
     onQueued: () => { setCheckout(false); finishTab(tab.id); setView("products"); toast("Mất mạng — đã lưu đơn, sẽ đồng bộ sau", "info"); },
   };
@@ -668,10 +671,14 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     tools: <SiTools cart={tab} setCart={patchCart} openCart={openCart} onGrid={() => br.setGrid(true)} />,
     onSave: (draft) => { void order.save({ draft }); }, onSaveAll: () => { void order.saveAll(toSave); },
     setVat: (key, bp) => patchSi({ vat: { ...siOf(tab).vat, [key]: bp } }),
+    setVatAll: (bp) => patchSi({ vat: { ...siOf(tab).vat, ...Object.fromEntries(lines.map((l) => [l.key, bp])) } }),
   } : undefined;
   if (!mobile) {
     const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
-    const cartTotal = (t: Cart) => Math.max(0, t.lines.reduce((sum, l) => sum + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount, 0) - t.discount) + t.charges.reduce((sum, c) => sum + c.amount, 0);
+    const cartTotal = (t: Cart) => {
+      const nets = t.lines.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount);
+      return Math.max(0, nets.reduce((sum, n) => sum + n, 0) - t.discount) + posVat(nets, t.lines.map((l) => l.vatRateBp ?? 0), t.discount).total + t.charges.reduce((sum, c) => sum + c.amount, 0);
+    };
     const api: DeskApi = {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
       tabs: tabs.map((t) => ({ id: t.id, n: t.lines.length + Object.values(t.si?.byBranch ?? {}).reduce((x, b) => x + b.lines.length, 0), total: t.id === tab.id ? (siOn ? order.totals.total : shownTotal) : (siAvail && (siLocked || siOf(t).on) ? order.totalOf(t.id) : undefined) ?? cartTotal(t) })), tabId: tab.id, maxTabs: MAX_TABS,
@@ -689,9 +696,10 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       customer, onPickCustomer: () => setPickCustomer(true), onNewCustomer: () => setQuickCust(true), onClearCustomer: () => setCustomer(null),
       sellers: sellerList, sellerValue: String(sellerId ?? auth.user?.id ?? ""), onSeller: (id) => setSellerId(id === auth.user?.id ? null : id),
       pls, priceListValue: priceListId, onPriceList: setPriceListId,
-      subtotal, discount, onDiscount: setDiscount, charges, onOpenCharges: () => setChargeSheet(true), onRemoveCharge: (k) => setCharges((cs) => cs.filter((x) => x.key !== k)),
+      subtotal, discount, onDiscount: setDiscount, vat, charges, onOpenCharges: () => setChargeSheet(true), onRemoveCharge: (k) => setCharges((cs) => cs.filter((x) => x.key !== k)),
       promo: { applied: promoRows, eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick },
-      checkoutProps, onPayDialog: () => setCheckout(true), onDelivery: () => setDelivery(true),
+      checkoutProps, onPayDialog: () => setCheckout(true),
+      onDelivery: () => { if (vat.total > 0) toast("Đơn giao hàng chưa tính thuế GTGT theo dòng — thuế đã chọn ở giỏ sẽ không cộng vào đơn giao", "info"); setDelivery(true); },
     };
     return <><PosDesk a={api} />{dialogs}</>;
   }
@@ -830,6 +838,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
                 <div className="totals">
                   <div><span className="muted">Tạm tính</span><span className="money">{money(subtotal)}</span></div>
                   {discount > 0 && <div><span className="muted">Giảm giá</span><span className="money">-{money(discount)}</span></div>}
+                  {vat.byRate.map(([bp, v]) => <div key={`vat${bp}`} data-testid="pos-vat-row"><span className="muted">Thuế GTGT {bp / 100}%</span><span className="money">+{money(v)}</span></div>)}
                   {charges.map((ch) => (
                     <div key={ch.key} data-testid="pos-charge-row"><span className="muted">{ch.name} <button className="link-btn" aria-label={`Bỏ ${ch.name}`} onClick={() => setCharges((cs) => cs.filter((x) => x.key !== ch.key))} style={{ background: "none", border: 0, cursor: "pointer", color: "var(--muted)", padding: "0 4px" }}>✕</button></span><span className="money">+{money(ch.amount)}</span></div>
                   ))}

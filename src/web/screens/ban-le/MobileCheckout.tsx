@@ -23,6 +23,7 @@ import { QrLine, ROWS, Row, NoLimitNotice, BranchPick, useCheckout, type Checkou
 export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }) {
   const { charges, customer, onClose, noteValue, onNote, onDelivery } = props;
   const k = useCheckout(props);
+  const vatSum = (props.vat ?? []).reduce((s, x) => s + x[1], 0);
   const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, avail, branches, addressId, setAddressPick, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, limit, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
   const [on, setOn] = useState<string[]>(["cash"]);
   const methods = [...ROWS.map((r) => ({ m: r.m, label: r.label })), ...(creditCard ? [{ m: "credit", label: "Ghi nợ" }] : [])];
@@ -69,7 +70,8 @@ export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }
 
       <Card variant="muted" padding={3}>
         <VStack gap={2}>
-          {(prev?.discount ?? 0) > 0 || chargesTotal > 0 ? <Row k="Tổng tiền hàng" v={money(localTotal - chargesTotal)} /> : null}
+          {(prev?.discount ?? 0) > 0 || chargesTotal > 0 || vatSum > 0 ? <Row k="Tổng tiền hàng" v={money(localTotal - chargesTotal - vatSum)} /> : null}
+          {(props.vat ?? []).map(([bp, v]) => <span key={bp} data-testid="pos-vat-row"><Row k={`Thuế GTGT ${bp / 100}%`} v={`+${money(v)}`} /></span>)}
           {promoOnly.map((d, i) => <span key={i} data-testid="pos-discount"><Row k={d.description} v={`-${money(d.amount)}`} tone="accent" /></span>)}
           {voucherDiscount ? <span data-testid="pos-discount"><Row k={voucherDiscount.description || `Voucher ${voucher}`} v={`-${money(voucherDiscount.amount)}`} tone="accent" /></span> : null}
           {(prev?.pointsAmount ?? 0) > 0 ? <span data-testid="pos-discount"><Row k={`Đổi ${prev!.pointsRedeemed} điểm`} v={`-${money(prev!.pointsAmount)}`} tone="accent" /></span> : null}

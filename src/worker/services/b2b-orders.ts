@@ -63,8 +63,6 @@ export function priceOverrideAudit(c: Ctx, orderCode: string, items: PricedLine[
 export const VAT_RATES_BP = [-2, -1, 0, 500, 800, 1000] as const;
 /** Tiền thuế của một dòng, làm tròn nửa ra xa số 0 (hoá đơn điều chỉnh âm trừ đúng số thuế đã tính lúc bán). */
 export const vatAmountOf = (lineTotal: number, bp: number) => (bp > 0 ? Math.sign(lineTotal) * Math.round((Math.abs(lineTotal) * bp) / 10000) : 0);
-/** Tiền thuế NẰM TRONG giá đã gồm thuế (bán lẻ): tổng × bp / (10000 + bp). */
-export const vatIncludedOf = (grossTotal: number, bp: number) => (bp > 0 ? Math.sign(grossTotal) * Math.round((Math.abs(grossTotal) * bp) / (10000 + bp)) : 0);
 
 /** Tổng đơn: tiền hàng, thuế (cộng theo dòng đã làm tròn) và tổng thanh toán. */
 export function orderTotals(items: { lineTotal: number; vatAmount: number }[]) {
