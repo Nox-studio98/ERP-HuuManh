@@ -29,7 +29,8 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Đơn mẫu (mục 3–4) nay mở trong giỏ Bán hàng: "Theo mẫu" đổ hàng vào các chi nhánh của CÙNG một tab (xem bên dưới).
 - Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
-- E2E chưa chạy cho đợt 9/12 tối: điền giá đơn sỉ (chưa giao / đã giao), cột thuế ở giỏ "Thu tiền ngay", nhập hàng theo thành tiền. Đã có test máy chủ và ảnh chụp tự rà.
+- E2E: **đã chạy đủ 32 bộ ngày 10/12/2026, tất cả đạt** (PR #111, xem mục "Bổ sung 10/12/2026" → Kiểm thử). Đợt 9/12 tối (điền giá đơn sỉ, nhập theo thành tiền) có test máy chủ + ảnh tự rà; chưa có bộ E2E riêng cho các luồng này.
+- **Trạng thái 10/12/2026:** PR #110 và #111 đã gộp vào `main`. Còn lại: chủ tạo release tag `vX.Y.Z` và duyệt `deploy-production`, rồi thử một đơn Bán hàng có thuế 5% + in phiếu trên production.
 
 ## Bổ sung 9/12/2026: định dạng số giống KiotViet
 
@@ -64,7 +65,7 @@ Chủ chốt: bỏ màn/menu "Đơn sỉ" riêng, chỉ còn **một giỏ** ở
 
 ### Kiểm thử
 - `tsc`, `npm run build`, vitest 1855/1855 (gồm 11 ca `si-branches`) — đạt.
-- E2E đã viết lại theo luồng mới: `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`; cập nhật `e2e/b2b.mjs`, `e2e/sidebar.mjs`, `e2e/khach-si.mjs`. **Chỉ `b2b` đã chạy đạt trên bản gộp cuối.** Theo yêu cầu chủ, **chưa chạy lại** các bộ: `pos-don-si`, `don-mau`, `pos-kv`, `pos-kv-b`, `khach-si`, `sidebar`, `in-hang-loat`, `smoke`. **Phải chạy đủ trước khi phát hành production** (lệnh ở `docs/WIP-UX-PC.md`, mỗi bộ một DB mới, chạy `smoke` trước `pos-don-si` / `don-mau`).
+- E2E đã viết lại theo luồng mới: `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`; cập nhật `e2e/b2b.mjs`, `e2e/sidebar.mjs`, `e2e/khach-si.mjs`. Cập nhật 10/12/2026: **đã chạy lại toàn bộ, tất cả đạt** (lệnh ở `docs/WIP-UX-PC.md`, mỗi bộ một DB mới, chạy `smoke` trước `pos-don-si` / `don-mau`).
 
 ### Còn lại / chưa chắc
 - Sửa đơn có sẵn trong giỏ: mọi dòng hiện nhãn "sửa tay" (giá lấy theo đơn đã lưu).
