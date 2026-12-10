@@ -328,8 +328,9 @@ try {
   await dlg.getByRole("button", { name: "Bán hàng", exact: true }).waitFor();
   const bh = dlg.getByRole("button", { name: "Bán hàng", exact: true });
   if ((await bh.getAttribute("aria-expanded")) !== "true") await bh.click();
-  await dlg.getByRole("link", { name: "Đơn sỉ" }).waitFor();
-  assert((await dlg.getByRole("button", { name: /^Bán (lẻ|sỉ)$/ }).count()) === 0, "menu điện thoại: một nhóm Bán hàng, có Đơn sỉ");
+  // 9/12: bỏ mục menu "Đơn sỉ" riêng — đơn sỉ là tab trong "Hoá đơn" (xem e2e/sidebar.mjs)
+  await dlg.getByRole("link", { name: "Hoá đơn", exact: true }).waitFor();
+  assert((await dlg.getByRole("button", { name: /^Bán (lẻ|sỉ)$/ }).count()) === 0 && (await dlg.getByRole("link", { name: "Đơn sỉ", exact: true }).count()) === 0, "menu điện thoại: một nhóm Bán hàng, có Hoá đơn, không còn mục Đơn sỉ riêng");
   await m.page.keyboard.press("Escape");
   await m.page.waitForTimeout(300);
   await shot(m.page, "m1-ban-nhanh.png");
@@ -448,7 +449,7 @@ try {
   await showCart(m.page);
   await attachCustomer(m.page, SI);
   await m.page.getByTestId("m-si-open").waitFor();
-  await m.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).click();
+  await m.page.locator(".toast", { hasText: "Đã chuyển sang đơn sỉ" }).getByRole("button", { name: "Thu tiền ngay" }).last().click(); // toast của lần chọn khách trước có thể còn (15 giây)
   await m.page.getByRole("button", { name: /^Thanh toán/ }).waitFor();
   assert((await m.page.getByTestId("m-si-open").count()) === 0, "về \"Thu tiền ngay\": nút chính là Thanh toán");
   await m.page.getByRole("button", { name: "Xoá giỏ" }).click();

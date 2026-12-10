@@ -73,6 +73,8 @@ try {
   step("Chủ đăng nhập, dựng dữ liệu (sản phẩm có tên khách gọi, khách nhiều chi nhánh, tồn kho)");
   const d = await newPage(desktop, "desktop");
   await login(d.page, OWNER.u, OWNER.p);
+  // Từ 9/12 tối (PR #110) đơn sỉ ưu tiên giá gợi ý (giá nhập × % lãi) hơn Giá chung; bộ này kiểm tiền hàng theo bảng giá → tắt công tắc
+  { const r = await d.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "b2b.suggest_before_general": "0" } } }); assert(r.ok(), "tắt 'ưu tiên giá gợi ý hơn Giá chung' cho bộ này"); }
   const mk = async (name, price) => {
     const p = await apiPost(d.ctx, "/products", { sku: "E2E-" + Math.random().toString(36).slice(2, 8).toUpperCase(), name, baseUnit: "kg", sellByWeight: true, units: [] });
     await apiPost(d.ctx, "/prices/bulk", { priceListId: 1, items: [{ productId: p.id, unitPrice: price }] });

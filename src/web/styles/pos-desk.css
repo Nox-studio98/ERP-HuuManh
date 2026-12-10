@@ -422,8 +422,9 @@ body.pos-m-on .main { padding: 0; }
 .pk-si .pk-btn.solid { font-size: .95rem; padding: 0 var(--spacing-2); }
 .pk-btn.ghost.all { flex: none; width: 100%; height: 2.5rem; }
 @container pk (max-width: 81.1875rem) {
-  .pk-in.si-on { --pk-panel: 21rem; } .pk-in.vat-on { --pk-cols: 1.5rem 1.75rem minmax(8.5rem, 1fr) 6.75rem 5.25rem 4rem 5.75rem 1.5rem; }
-  .pk-in.vat-on .c-disc { display: none; } /* giảm giá dòng: dùng ⋮ → "Giảm giá theo % + lý do" */
+  .pk-in.si-on { --pk-panel: 21rem; } .pk-in.vat-on { --pk-cols: 1.5rem 1.75rem minmax(7rem, 1fr) 6.75rem 5.25rem 4.5rem 5rem 5.75rem 1.5rem; }
+  /* màn 1280: vẫn giữ cột Giảm giá dòng (thu ngân gõ thẳng), ô hẹp lại */
+  .pk-in.vat-on .pk-discin { width: 3.25rem; padding: 0 0.25rem; } .pk-in.vat-on .pk-pct { width: 1.375rem; } .pk-in.vat-on .pk-vatall { font-size: .72rem; }
   .pk-in.vat-on .pk-qtycell { min-width: 0; } .pk-in.vat-on .pk-unit { max-width: 3.25rem; }
 }
 @container pk (min-width: 106.25rem) {

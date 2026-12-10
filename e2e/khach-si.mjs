@@ -148,10 +148,15 @@ try {
   await go(o.page, `/khach-hang/${cust.id}`);
   await o.page.getByRole("button", { name: "Tạo đơn sỉ", exact: true }).first().click();
   await o.page.waitForURL(new RegExp(`/pos\\?mode=si&customerId=${cust.id}$`));
+  await o.page.getByTestId("pos-desk").waitFor();
+  await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).filter({ visible: true }).first().waitFor();
+  ok("giỏ Bán hàng mở ở Đơn sỉ, đúng khách");
+  // Các bước dưới kiểm dòng Dịch vụ trên màn đơn sỉ cũ (vẫn dùng cho sao chép đơn / nhập hàng loạt) — `manCu=1` để không bị chuyển về /pos
+  await go(o.page, `/b2b-orders/moi?customerId=${cust.id}&manCu=1`);
   await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).filter({ visible: true }).first().waitFor();
-  ok("form đơn sỉ mở sẵn đúng khách");
+  ok("form đơn sỉ (màn cũ) mở sẵn đúng khách");
 
   step("Đơn sỉ có dòng Dịch vụ: nhập hàng + dịch vụ trên giao diện, lưu và giữ hàng");
   await o.page.getByLabel("Tìm hàng").first().fill("TAO-ENVY");
