@@ -139,7 +139,7 @@ export function QrLine({ amount, qr, onChange, onSettled }: { amount: number; qr
   );
 }
 
-export type CheckoutProps = { onPromoInvalid?: () => void; total: number; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void };
+export type CheckoutProps = { onPromoInvalid?: () => void; total: number; /** thuế GTGT cộng thêm theo thuế suất [bp, ₫] — đã nằm trong total */ vat?: [number, number][]; charges: Charge[]; payloadBase: () => any; customer: Cust | null; onClose: () => void; onDone: (o: any, change: number) => void; onQueued: () => void; noteValue: string; onNote: (s: string) => void };
 
 /** Dữ liệu + hành động của thanh toán, dùng chung cho hộp thoại máy tính (CheckoutDialog) và màn điện thoại P3 (MobileCheckout): không nhân đôi nghiệp vụ. */
 export function useCheckout({ total: localTotal, charges, payloadBase, customer, onDone, onQueued, noteValue, onPromoInvalid }: CheckoutProps) {
@@ -252,6 +252,7 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
 export function CheckoutDialog(props: CheckoutProps) {
   const { charges, customer, onClose, noteValue, onNote } = props;
   const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, branches, addressId, setAddressPick, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = useCheckout(props);
+  const vatSum = (props.vat ?? []).reduce((s, x) => s + x[1], 0);
   const doneLabel = `${approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · ${money(total)}`;
   return (
     <Dlg isOpen setOpen={(v) => { if (!v) onClose(); }} title="Thanh toán" subtitle={customer ? `${customer.name}${customer.phone ? " · " + customer.phone : ""}` : "Khách lẻ"} width={940}
@@ -317,7 +318,8 @@ export function CheckoutDialog(props: CheckoutProps) {
 
         <VStack gap={3}>
           <Text type="label">Tổng kết</Text>
-          {(prev?.discount ?? 0) > 0 || chargesTotal > 0 ? <Row k="Tiền hàng" v={money(localTotal - chargesTotal)} /> : null}
+          {(prev?.discount ?? 0) > 0 || chargesTotal > 0 || vatSum > 0 ? <Row k="Tiền hàng" v={money(localTotal - chargesTotal - vatSum)} /> : null}
+          {(props.vat ?? []).map(([bp, v]) => <span key={bp} data-testid="pos-vat-row"><Row k={`Thuế GTGT ${bp / 100}%`} v={`+${money(v)}`} /></span>)}
           {promoOnly.map((d, i) => <span key={i} data-testid="pos-discount"><Row k={d.description} v={`-${money(d.amount)}`} tone="accent" /></span>)}
           {voucherDiscount ? <span data-testid="pos-discount"><Row k={voucherDiscount.description || `Voucher ${voucher}`} v={`-${money(voucherDiscount.amount)}`} tone="accent" /></span> : null}
           {(prev?.pointsAmount ?? 0) > 0 ? <span data-testid="pos-discount"><Row k={`Đổi ${prev!.pointsRedeemed} điểm`} v={`-${money(prev!.pointsAmount)}`} tone="accent" /></span> : null}

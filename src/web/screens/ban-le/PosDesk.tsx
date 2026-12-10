@@ -23,7 +23,7 @@ import "../../styles/pos-desk.css";
 import { SkeletonTiles } from "../../components/skeleton";
 import { allowNegativeNow, overStockText } from "../../store";
 import { MoneyRawInput } from "../../components/money-box";
-import { VAT_OPTIONS, knownDefaultVat, vatLabel } from "../b2b/OrderLines";
+import { VAT_OPTIONS } from "../b2b/OrderLines";
 import { SiPanel, SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
 import BranchStrip from "./BranchStrip";
 import BranchMatrix from "../donsi/order/BranchMatrix";
@@ -60,7 +60,7 @@ export type DeskApi = {
   customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
   sellers: Seller[] | null; sellerValue: string; onSeller: (id: number) => void; pls: PriceLists; priceListValue: number | null; onPriceList: (id: number | null) => void;
   // tiền
-  subtotal: number; discount: number; onDiscount: (n: number) => void; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
+  subtotal: number; discount: number; onDiscount: (n: number) => void; /** thuế GTGT cộng thêm (Thu tiền ngay) */ vat: { total: number; byRate: [number, number][] }; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
   promo: { applied: { description: string; amount: number }[]; eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   checkoutProps: CheckoutProps; onPayDialog: () => void; onDelivery: () => void;
 };
@@ -135,7 +135,7 @@ function SearchBox({ a }: { a: DeskApi }) {
             <button key={p.id} type="button" aria-current={i === hi} className={"pk-sug" + (i === hi ? " on" : "")} aria-label={`Thêm ${p.name}`} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}>
               <span className="pk-sug-sku">{p.sku}</span>
               <span className="pk-sug-name">{p.name}</span>
-              <span className="pk-sug-meta">{p.kind === "service" ? "dịch vụ" : p.availableMilli != null ? `tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
+              <StockMeta p={p} className="pk-sug-meta" />
               <b className="pk-sug-price">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</b>
             </button>
           ))}
@@ -242,13 +242,43 @@ function LineMenu({ a, l }: { a: DeskApi; l: Line }) {
   );
 }
 
+/** Tồn ở gợi ý / ô hàng. Hết tồn (≤ 0) mà Cài đặt cho bán âm → ghi rõ "vẫn bán được" (góp ý khách: xuất âm), tắt thì "hết hàng". */
+function StockMeta({ p, className }: { p: Product; className: string }) {
+  if (p.kind === "service") return <span className={className}>dịch vụ</span>;
+  if (p.availableMilli == null) return <span className={className}>{p.sellByWeight && className === "pk-tile-meta" ? "bán theo cân" : ""}</span>;
+  const out = p.availableMilli <= 0;
+  const neg = allowNegativeNow();
+  return (
+    <span className={className + (out ? " pk-out" : "")} title={out ? (neg ? "Hết tồn nhưng vẫn bán được: phần thiếu ghi tồn âm, tự bù khi nhập hàng" : "Hết tồn — Cài đặt đang chặn bán âm") : undefined}>
+      tồn {qtyText(p.availableMilli, p.baseUnit)}{out ? (neg ? " · bán âm được" : " · hết hàng") : ""}
+    </span>
+  );
+}
+
+/** Đầu cột Thuế GTGT: chọn một mức để áp cho TẤT CẢ dòng trong giỏ (góp ý khách: nhiều mặt hàng bấm từng dòng mất thời gian). */
+function VatAll({ a }: { a: DeskApi }) {
+  const apply = (bp: number) => {
+    if (a.si) a.si.setVatAll(bp);
+    else a.setLines((ls) => ls.map((l) => { const { vatRateBp: _old, ...rest } = l; return bp === 0 ? rest : { ...rest, vatRateBp: bp }; }));
+  };
+  return (
+    <select className="pk-vatall" data-testid="pos-vat-all" aria-label="Áp thuế GTGT cho tất cả dòng" title="Áp một mức thuế cho tất cả hàng trong giỏ"
+      value="" disabled={!a.lines.length} onChange={(e) => { if (e.target.value !== "") apply(Number(e.target.value)); }}>
+      <option value="" hidden>Thuế GTGT</option>
+      <optgroup label="Áp cho tất cả dòng">
+        {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+      </optgroup>
+    </select>
+  );
+}
+
 function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
   const count = a.lines.length;
   const kg = a.lines.reduce((s, l) => (l.product.sellByWeight ? s + weightOf(l, a.factor) : s), 0);
   return (
     <section className="pk-cartbox" aria-label="Giỏ hàng">
       <div className="pk-thead" role="row">
-        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span><span className="r c-vat" title={a.si ? undefined : "Giá bán lẻ đã gồm thuế: tổng tiền không đổi"}>Thuế GTGT</span><span className="r c-disc">Giảm giá</span><span className="r">Thành tiền</span><span />
+        <span>#</span><span /><span className="c-sku">Mã hàng</span><span>Tên hàng</span><span className="c-qty">Số lượng</span><span className="r">Đơn giá</span><span className="r c-vat"><VatAll a={a} /></span><span className="r c-disc">Giảm giá</span><span className="r">Thành tiền</span><span />
       </div>
       <div className="pk-rows">
         {!count && <div className="pk-empty"><b>Giỏ hàng trống</b><span>Gõ tên hoặc mã vào ô tìm (F3), hoặc quét mã vạch để thêm hàng.</span></div>}
@@ -293,11 +323,9 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                 </select>
               ) : (
-                // Thu tiền ngay: giá đã gồm thuế — chỉ ghi thuế suất theo dòng (máy chủ tách tiền thuế trong giá), tổng không đổi.
-                // Trống = theo mặt hàng; mặt hàng chưa đặt thuế → "Mặc định" (tham số chung ở máy chủ)
-                <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-vat-select" title="Giá đã gồm thuế"
-                  value={String(l.vatRateBp ?? l.product.vatRateBp ?? "")} onChange={(e) => patch({ vatRateBp: e.target.value === "" ? undefined : Number(e.target.value) })}>
-                  {l.product.vatRateBp == null && <option value="" title="Theo mức thuế chung (Cài đặt)">{knownDefaultVat() != null ? vatLabel(knownDefaultVat()!) : "Chung"}</option>}
+                // Thu tiền ngay (góp ý khách 10/12): mặc định 0%; chọn thuế thì tiền thuế CỘNG THÊM vào tổng (dòng "Thuế GTGT" ở panel phải)
+                <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-vat-select" title="Thuế cộng thêm vào tổng tiền"
+                  value={l.vatRateBp ?? 0} onChange={(e) => { const v = Number(e.target.value); patch({ vatRateBp: v === 0 ? undefined : v }); }}>
                   {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                 </select>
               )}
@@ -430,6 +458,8 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
         {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
         {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
+        <div className="pk-line" data-testid="pos-vat"><span>Thuế GTGT</span><b className="num">{a.vat.total ? vnd(a.vat.total) : "0"}</b></div>
+        {a.vat.byRate.length > 1 && a.vat.byRate.map(([bp, v]) => <div key={bp} className="pk-line sub" data-testid="pos-vat-row"><span>Thuế {bp / 100}%</span><span className="num">+{vnd(v)}</span></div>)}
         <div className="pk-line" data-testid="pos-charges"><span>Thu khác</span>
           <button type="button" className="pk-uline btn" data-testid="pos-add-charge" onClick={a.onOpenCharges}>{chargesTotal ? vnd(chargesTotal) : "0"}</button></div>
         {a.charges.map((ch) => <div key={ch.key} className="pk-line sub" data-testid="pos-charge-row"><span>{ch.name} <button type="button" className="pk-x" aria-label={`Bỏ ${ch.name}`} onClick={() => a.onRemoveCharge(ch.key)}>×</button></span><span className="num">+{vnd(ch.amount)}</span></div>)}
@@ -553,7 +583,7 @@ function GridPick({ a, onPay }: { a: DeskApi; onPay: () => void }) {
             <Thumb p={p} />
             <span className="pk-tile-body">
               <span className="n">{p.name}</span>
-              <span className="pk-tile-meta">{p.kind === "service" ? "dịch vụ" : p.availableMilli != null ? `tồn ${qtyText(p.availableMilli, p.baseUnit)}` : p.sellByWeight ? "bán theo cân" : ""}</span>
+              <StockMeta p={p} className="pk-tile-meta" />
               <span className="p">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</span>
             </span>
           </button>

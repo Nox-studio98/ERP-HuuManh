@@ -203,7 +203,7 @@ try {
   assert(!/byBranch/.test(left ?? ""), "localStorage không còn đơn chi nhánh nào chờ lưu");
 
   step("Lưu thành mẫu từ đơn đang soạn (chế độ tìm từng món)");
-  await go(d.page, `/b2b-orders/moi?customerId=${cu.id}`);
+  await go(d.page, `/b2b-orders/moi?customerId=${cu.id}&manCu=1`);
   { // bảng hàng của khách tải xong mới tự chuyển "Nhập theo bảng" → chờ rồi mới chuyển (như b2b.mjs)
     const bang = d.page.getByRole("radio", { name: "Nhập theo bảng" }), tim = d.page.getByRole("radio", { name: "Tìm từng món" });
     await tim.waitFor();
@@ -229,7 +229,7 @@ try {
   step("390px: Đặt theo mẫu từ menu Nhập nhanh, lưới cuộn ngang, quản lý mẫu");
   const m = await newPage(mobile, "mobile");
   await login(m.page, OWNER.u, OWNER.p);
-  await go(m.page, `/b2b-orders/moi?customerId=${cu.id}`);
+  await go(m.page, `/b2b-orders/moi?customerId=${cu.id}&manCu=1`);
   await m.page.getByRole("button", { name: "Nhập nhanh" }).click();
   await m.page.getByRole("button", { name: "Đặt theo mẫu · nhiều chi nhánh" }).click();
   const mm = dlg(m.page);

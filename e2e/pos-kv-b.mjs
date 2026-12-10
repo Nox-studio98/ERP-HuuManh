@@ -391,6 +391,8 @@ try {
   await mds.getByTestId("debt-invoice").first().click();
   await noOverflow(m.page, "sheet Thu nợ");
   await shot(m.page, "pos-kv-b-390-thu-no.png");
+  // thông báo có nút (15 giây) nằm đè nút Đóng của sheet ở 390px — chờ tắt (SHOTS=0 không qua bước chờ của shot())
+  await m.page.locator(".toast").first().waitFor({ state: "detached", timeout: 16000 }).catch(() => {});
   await mds.getByRole("button", { name: "Đóng" }).click();
   await m.page.locator(".sheet-back").waitFor({ state: "detached" });
 

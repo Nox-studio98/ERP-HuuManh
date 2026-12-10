@@ -10,7 +10,7 @@ import { shopHeader } from "../services/pdf";
 
 /**
  * Thông tin cửa hàng dùng để dựng mẫu tin nhắn gửi Zalo (đơn đặt NCC, xác nhận đơn sỉ, báo giá, nhắc công nợ).
- * Chỉ đọc. Hotline/địa chỉ cho mọi người có quyền xem mua hàng/đơn sỉ/công nợ; thông tin chuyển khoản chỉ cho người xem công nợ hoặc đơn sỉ.
+ * Chỉ đọc. Hotline/địa chỉ cho mọi người có quyền xem mua hàng/đơn sỉ/công nợ/bán hàng (đầu phiếu in bán lẻ); thông tin chuyển khoản chỉ cho người xem công nợ hoặc đơn sỉ.
  */
 export const shopInfoRoutes = new Hono<AppBindings>();
 
@@ -24,7 +24,7 @@ const requireAnyPerm = (...perms: Permission[]): MiddlewareHandler<AppBindings> 
   throw forbidden();
 };
 
-shopInfoRoutes.get("/shop-info", requireAnyPerm("purchasing.view", "b2b.view", "debt.view"), async (c) => {
+shopInfoRoutes.get("/shop-info", requireAnyPerm("purchasing.view", "b2b.view", "debt.view", "pos.sell", "orders.view"), async (c) => {
   z.object({}).passthrough().parse(c.req.query()); // không nhận tham số nào
   const role = c.get("user")?.role;
   const { results } = await c.env.DB.prepare(`SELECT key, value FROM settings WHERE key IN ('shop.hotline','payment.bank_bin','payment.bank_account','payment.bank_account_name')`).all<{ key: string; value: string }>();

@@ -186,6 +186,17 @@ tr.bad td { background: var(--warn-soft); }
 .receipt { font-family: inherit; font-variant-numeric: tabular-nums; /* Be Vietnam Pro: font monospace hệ thống thiếu dấu tiếng Việt */ font-size: .85rem; background: #fff; color: #111; padding: var(--s-4); border-radius: var(--r-md); border: 1px dashed #bbb; }
 .receipt .l { display: flex; justify-content: space-between; gap: 8px; }
 .receipt hr { border: 0; border-top: 1px dashed #999; margin: 8px 0; }
+/* Mẫu in hoá đơn bán lẻ (khổ 80mm) — góp ý khách 10/12: đầu phiếu cửa hàng, khách / thu ngân, bảng SL · đơn giá · thành tiền, dòng thuế GTGT */
+.receipt .rc-shop { text-align: center; font-weight: 800; font-size: 1.05em; letter-spacing: .02em; }
+.receipt .rc-c { text-align: center; }
+.receipt .rc-title { text-align: center; font-weight: 800; font-size: 1.1em; margin-top: 6px; }
+.receipt .rc-grid { display: grid; grid-template-columns: 1fr auto 4.6em 5.4em; gap: 4px; }
+.receipt .rc-grid .r { text-align: right; white-space: nowrap; }
+.receipt .rc-head { font-weight: 700; border-top: 1px dashed #999; border-bottom: 1px dashed #999; padding: 3px 0; margin: 8px 0 4px; }
+.receipt .rc-item { padding: 2px 0 4px; }
+.receipt .rc-name { font-weight: 600; }
+.receipt .rc-tag, .receipt .rc-note, .receipt .rc-sub { color: #555; font-size: .9em; font-weight: 400; }
+.receipt .rc-total { font-weight: 800; font-size: 1.12em; margin: 4px 0; }
 .label-card { background: #fff; color: #111; border: 1px solid #ccc; border-radius: var(--r-md); padding: var(--s-4); text-align: center; }
 .label-card .code { font-size: 1.6rem; font-weight: 800; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
 .label-card .price { font-size: 1.8rem; font-weight: 800; }

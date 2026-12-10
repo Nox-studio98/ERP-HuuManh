@@ -201,6 +201,7 @@ button.pk-uline { cursor: pointer; border: 0; border-bottom: 1px solid var(--col
 .pk-tile-body { padding: var(--spacing-2) 0.625rem; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .pk-tile-body .n { font-weight: 600; font-size: .84rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
 .pk-tile-meta { font-size: .74rem; color: var(--color-text-secondary); }
+.pk-sug-meta.pk-out, .pk-tile-meta.pk-out { color: var(--pos-warn); font-weight: 600; }
 .pk-pagebar { flex: none; display: flex; align-items: center; gap: 0.625rem; }
 .pk-page { color: var(--color-text-secondary); font-size: .84rem; }
 .pk-subprice { display: none; }
@@ -399,6 +400,11 @@ body.pos-m-on .main { padding: 0; }
 .pk-in.vat-on .pk-row > .pk-hint { grid-column: 3 / -2; }
 .pk-vat { width: 100%; height: 1.875rem; padding: 0 var(--spacing-1); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .82rem; }
 .pk-vat:focus { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
+/* Đầu cột Thuế GTGT: chọn để áp một mức cho tất cả dòng (góp ý khách 10/12) */
+.pk-vatall { appearance: none; -webkit-appearance: none; width: 100%; height: 1.75rem; padding: 0 2px; text-align-last: center; border: 1px dashed var(--color-border-emphasized); border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 600; text-align: center; cursor: pointer; }
+.pk-vatall:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
+.pk-vatall:focus-visible { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
+.pk-vatall:disabled { border-color: transparent; cursor: default; }
 .pk-select { max-width: 11rem; height: 1.875rem; padding: 0 var(--spacing-2); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }
 .pk-si .pk-line > select { max-width: 11rem; }
 .pk-si [data-testid="pos-branch"] select { height: 1.875rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }
@@ -416,8 +422,9 @@ body.pos-m-on .main { padding: 0; }
 .pk-si .pk-btn.solid { font-size: .95rem; padding: 0 var(--spacing-2); }
 .pk-btn.ghost.all { flex: none; width: 100%; height: 2.5rem; }
 @container pk (max-width: 81.1875rem) {
-  .pk-in.si-on { --pk-panel: 21rem; } .pk-in.vat-on { --pk-cols: 1.5rem 1.75rem minmax(8.5rem, 1fr) 6.75rem 5.25rem 4rem 5.75rem 1.5rem; }
-  .pk-in.vat-on .c-disc { display: none; } /* giảm giá dòng: dùng ⋮ → "Giảm giá theo % + lý do" */
+  .pk-in.si-on { --pk-panel: 21rem; } .pk-in.vat-on { --pk-cols: 1.5rem 1.75rem minmax(7rem, 1fr) 6.75rem 5.25rem 4.5rem 5rem 5.75rem 1.5rem; }
+  /* màn 1280: vẫn giữ cột Giảm giá dòng (thu ngân gõ thẳng), ô hẹp lại */
+  .pk-in.vat-on .pk-discin { width: 3.25rem; padding: 0 0.25rem; } .pk-in.vat-on .pk-pct { width: 1.375rem; } .pk-in.vat-on .pk-vatall { font-size: .72rem; }
   .pk-in.vat-on .pk-qtycell { min-width: 0; } .pk-in.vat-on .pk-unit { max-width: 3.25rem; }
 }
 @container pk (min-width: 106.25rem) {
