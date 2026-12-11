@@ -62,6 +62,7 @@ import { bulkBatchRoutes } from "./bulk-batch";
 import { orderTemplateRoutes } from "./order-templates";
 import { bulkImageRoutes } from "./bulk-image";
 import { shopInfoRoutes } from "./shop-info";
+import { printRoutes } from "./print";
 
 /**
  * Đăng ký route các module. Mỗi file export một Hono<AppBindings> mount tại gốc /api/v1
@@ -128,4 +129,5 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", orderTemplateRoutes); // đơn mẫu theo khách sỉ
   v1.route("/", bulkImageRoutes); // nhập đơn hàng loạt: đọc ảnh bảng bằng Workers AI + mẫu vạch cột
   v1.route("/", shopInfoRoutes); // thông tin cửa hàng cho mẫu tin nhắn Zalo
+  v1.route("/", printRoutes); // mẫu in: đầu/chân phiếu, logo
 }

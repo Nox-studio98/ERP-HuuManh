@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ApiError, api, get, post, put } from "../api";
+import { ApiError, api, del, get, post, put } from "../api";
+import { ThermalHead, invalidatePrintProfile, logoSrc, loadPrintProfile, type PrintProfile } from "../components/print-kit";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
@@ -106,6 +107,7 @@ const GROUP_DESC: Record<string, string> = {
   "Chấm công": "Vùng chấm, ca làm, đi muộn, tự chấm công",
   "Thuế TNCN": "Biểu thuế luỹ tiến và mức giảm trừ",
   "Giá đối thủ": "Theo dõi và so sánh giá đối thủ",
+  "In ấn": "Logo, dòng chân phiếu, khổ giấy in nhiệt, số tài khoản trên hoá đơn",
   "Hệ thống": "Thông báo duyệt và thông báo đẩy",
 };
 
@@ -199,6 +201,7 @@ function Params() {
     try {
       const r = await put<Data>("/settings", { settings: draft }, { silent: true });
       d.setData(r); setDraft({}); setErrs({}); setReview(false);
+      invalidatePrintProfile();
       toast(`Đã lưu ${keys.length} cài đặt`, "ok");
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.details?.fields) {
@@ -266,6 +269,7 @@ function Params() {
                 </span>
               </button>
             )}
+            {isOpen && g.group === "In ấn" && !filtering && <PrintLogo canWrite={canWrite} />}
             {isOpen && <div className="set-list">{list.map((it) => <Row key={it.key} it={it} canWrite={canWrite} draft={draft[it.key]} error={errs[it.key]} onStage={(v) => stage(it.key, v)} onConfirm={() => confirmOne(it.key)} busy={busy === it.key} onToggleConfirm={() => setTimeout(() => setReview(true), 0)} />)}</div>}
           </section>
         );
@@ -507,6 +511,50 @@ export default function Settings() {
       {tab === "charges" && <ChargeTypes />}
       {tab === "periods" && <Periods />}
       {tab === "audit" && <AuditLog />}
+    </div>
+  );
+}
+
+/** Cài đặt → In ấn: logo in ở đầu mọi mẫu in (PNG/JPG ≤ 300KB) + xem trước đầu phiếu giấy nhiệt. */
+function PrintLogo({ canWrite }: { canWrite: boolean }) {
+  const [tick, setTick] = useState(0);
+  const prof = useAsync<PrintProfile | null>(() => loadPrintProfile(), [tick]);
+  const [busy, setBusy] = useState(false);
+  const p = prof.data ?? null;
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > 300 * 1024) { toast("Logo tối đa 300KB — hãy thu nhỏ ảnh", "error"); return; }
+    const fd = new FormData();
+    fd.append("file", f);
+    setBusy(true);
+    try { await put("/print/logo", fd); invalidatePrintProfile(); setTick((x) => x + 1); toast("Đã cập nhật logo", "ok"); } catch { /* api đã báo lỗi */ } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try { await del("/print/logo"); invalidatePrintProfile(); setTick((x) => x + 1); toast("Đã xoá logo", "ok"); } catch { /* api đã báo lỗi */ } finally { setBusy(false); }
+  };
+  const logo = logoSrc(p);
+  return (
+    <div className="set-print" data-testid="print-logo">
+      <div className="set-print-l">
+        <div style={{ fontWeight: 600 }}>Logo trên mẫu in</div>
+        <div className="small muted">Ảnh PNG hoặc JPG, tối đa 300KB, nên nền trắng. In đen trắng ở đầu hoá đơn, phiếu giao, phiếu thu chi, bảng kê. Tên hộ kinh doanh, MST, địa chỉ, hotline và số tài khoản lấy ở nhóm Online/website.</div>
+        <div className="row wrap" style={{ marginTop: 8 }}>
+          <label className={"btn soft sm" + (!canWrite || busy ? " disabled" : "")}>
+            {p?.hasLogo ? "Đổi logo" : "Tải logo lên"}
+            <input type="file" accept="image/png,image/jpeg" hidden disabled={!canWrite || busy} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {p?.hasLogo && canWrite && <Button size="sm" variant="ghost" loading={busy} onClick={remove}>Xoá logo</Button>}
+        </div>
+      </div>
+      <div className="set-print-r" aria-label="Xem trước đầu phiếu">
+        <div className={`receipt th-${p?.paper ?? "80"}`}>
+          {logo ? null : <div className="rc-c small muted">(chưa có logo)</div>}
+          <ThermalHead p={p} title="HOÁ ĐƠN BÁN HÀNG" />
+          <hr />
+          <div className="rc-c">{p?.footer ?? ""}</div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import { DELIVERY_STATUS, REJECT_REASONS, REJECT_LABEL, q3, round3 } from "../b2
 import { HStack, VStack, Gate, Tien, Trang, useNarrow, vnd, Nhom } from "./kit";
 import { Modal } from "./OrderDetail";
 import { MoneyBox } from "../../components/money-box";
+import { htmlBreak, printA4Window } from "../../components/print-kit";
 
 export default function Delivery() {
   const path = usePath();
@@ -37,16 +38,7 @@ export default function Delivery() {
   return m ? <DeliveryDetail id={Number(m[1])} /> : <DeliveryList />;
 }
 
-const escH = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-
-/** In một tài liệu HTML đơn giản (phiếu soạn / phiếu giao) bằng cửa sổ in của trình duyệt. */
-function printDoc(title: string, body: string) {
-  const w = window.open("", "_blank", "width=800,height=900");
-  if (!w) { toast("Trình duyệt chặn cửa sổ in", "error"); return; }
-  const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
-  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:14px/1.4 sans-serif;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:6px;text-align:left;vertical-align:top}h1{font-size:18px}.r{text-align:right}</style></head><body><h1>${esc(title)}</h1>${body}</body></html>`);
-  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
-}
+const blocked = () => toast("Trình duyệt chặn cửa sổ in — cho phép cửa sổ bật lên rồi thử lại", "error");
 
 type Col3 = "confirmed" | "preparing" | "shipping";
 const COLS: { v: Col3; label: string; hint: string; cta: string }[] = [
@@ -204,7 +196,22 @@ function DeliveryList() {
 function PickList({ date, setDate, win }: { date: string; setDate: (d: string) => void; win: string }) {
   const r = useAsync(() => get("/b2b/pick-list", { date, ...(win ? { window: win } : {}) }), [date, win]);
   const d: any = r.data;
-  const inPhieu = () => printDoc(`Phiếu soạn gộp ${fmtDay(date)}${win ? " · " + win : ""}`, `<table><tr><th>Mặt hàng</th><th class="r">Tổng cần lấy</th><th>Chia theo chi nhánh</th><th>Lô</th></tr>${(d?.items ?? []).map((i: any) => `<tr><td>${i.productName}</td><td class="r">${i.totalMilli / 1000} ${i.unit}</td><td>${i.orders.map((o: any) => `${escH(o.printTitle ?? o.branchLabel ?? o.customerName)}${o.deliveryWindow ? " (" + o.deliveryWindow + ")" : ""}: ${o.qtyMilli / 1000}${o.note ? " — " + escH(o.note) : ""}${o.printNote ? `<br><b>Lưu ý: ${escH(o.printNote)}</b>` : ""}`).join("<br>")}</td><td>${[...new Set(i.orders.flatMap((o: any) => o.lots.map((l: any) => l.lotCode)))].join(", ")}</td></tr>`).join("")}</table>`);
+  const inPhieu = () => {
+    const items: any[] = d?.items ?? [];
+    const ok = printA4Window({
+      title: "Phiếu soạn hàng gộp",
+      meta: [`Ngày giao: ${fmtDay(date)}`, ...(win ? [`Khung giờ: ${win}`] : [])],
+      sub: [`${items.length} mặt hàng · ${new Set(items.flatMap((i) => i.orders.map((o: any) => o.orderId ?? o.orderCode))).size} đơn`],
+      cols: [{ h: "STT", align: "c", w: "7%" }, { h: "Mặt hàng" , w: "24%" }, { h: "Tổng cần lấy", align: "r", w: "13%" }, { h: "Chia theo chi nhánh / đơn" }, { h: "Lô", w: "13%" }, { h: "Đã lấy", align: "c", w: "8%" }],
+      rows: items.map((i, k) => [
+        k + 1, i.productName, `${num(i.totalMilli / 1000)} ${unitLabel(i.unit)}`,
+        htmlBreak(i.orders.flatMap((o: any) => [`${o.printTitle ?? o.branchLabel ?? o.customerName}${o.deliveryWindow ? " (" + o.deliveryWindow + ")" : ""}: ${num(o.qtyMilli / 1000)}${o.note ? " — " + o.note : ""}`, ...(o.printNote ? [`  Lưu ý: ${o.printNote}`] : [])])),
+        [...new Set(i.orders.flatMap((o: any) => o.lots.map((l: any) => l.lotCode)))].join(", "), "☐",
+      ]),
+      signatures: ["Người soạn hàng", "Người kiểm tra"],
+    });
+    if (!ok) blocked();
+  };
   return (
     <VStack gap={3}>
       <HStack gap={3} align="end" wrap="wrap">
@@ -280,7 +287,33 @@ function DeliveryDetail({ id }: { id: number }) {
       if (e instanceof ApiError) { if (e.code === "reason_required") { setMode("ready"); toast("Số soạn lệch so với đơn: nhập lý do", "error"); } else toast(e.message, "error"); }
     } finally { setBusy(false); }
   };
-  const inPhieu = (gia: boolean) => printDoc(`Phiếu giao ${del.code}`, `${(order.data as any)?.addressPrintTitle ? `<h2>${escH((order.data as any).addressPrintTitle)}</h2>` : ""}${(order.data as any)?.addressPrintNote ? `<p><b>Lưu ý giao hàng: ${escH((order.data as any).addressPrintNote)}</b></p>` : ""}<p>Khách: ${order.data ? (order.data as any).customerName : ""} · ${(order.data as any)?.addressLabel ?? ""}${(order.data as any)?.address ? " — " + (order.data as any).address : ""}</p><p>Giao ${fmtDay((order.data as any)?.deliveryDate)} ${del.deliveryWindow ?? ""}</p><table><tr><th>Hàng</th><th class="r">SL đặt</th>${gia ? '<th class="r">Đơn giá</th>' : ""}<th>Ghi chú</th></tr>${del.lines.map((l: any) => { const ol = (order.data as any)?.lines?.find((x: any) => x.id === l.orderLineId); return `<tr><td>${l.productName}</td><td class="r">${q3(l.qty)} ${unitLabel(l.unit)}</td>${gia ? `<td class="r">${vnd(ol?.unitPrice)}</td>` : ""}<td>${l.note ?? ""}</td></tr>`; }).join("")}</table><p>Người nhận ký: ______________________</p>`);
+  const inPhieu = (gia: boolean) => {
+    const od: any = order.data ?? {};
+    const rows = del.lines.map((l: any, k: number) => {
+      const ol = od.lines?.find((x: any) => x.id === l.orderLineId);
+      const price = ol?.unitPrice ?? null;
+      return { cells: [k + 1, l.productName, unitLabel(l.unit), q3(l.qty), ...(gia ? [price == null ? "" : vnd(price), price == null ? "" : vnd(Math.round(price * l.qty))] : []), l.note ?? ""], amt: price == null ? 0 : Math.round(price * l.qty) };
+    });
+    const sum = rows.reduce((a: number, r: any) => a + r.amt, 0);
+    const ok = printA4Window({
+      title: "Phiếu giao hàng",
+      meta: [`Số: ${del.code}`, `Ngày giao: ${fmtDay(od.deliveryDate)}`, ...(del.deliveryWindow ? [`Khung giờ: ${del.deliveryWindow}`] : [])],
+      sub: [gia ? `Đơn ${od.code ?? "#" + del.orderId}` : `Đơn ${od.code ?? "#" + del.orderId} · bản không in giá`],
+      party: [
+        { label: "Khách hàng", value: od.customerName ?? "", bold: true, wide: true },
+        ...(od.addressPrintTitle || od.addressLabel ? [{ label: "Chi nhánh", value: [od.addressPrintTitle, od.addressLabel].filter(Boolean).join(" — ") }] : []),
+        ...(del.shipper ? [{ label: "Người giao", value: del.shipper }] : []),
+        ...(od.address ? [{ label: "Địa chỉ giao", value: od.address, wide: true }] : []),
+      ],
+      notes: od.addressPrintNote ? [`Lưu ý giao hàng: ${od.addressPrintNote}`] : [],
+      cols: [{ h: "STT", align: "c", w: "7%" }, { h: "Tên hàng" }, { h: "ĐVT", align: "c", w: "9%" }, { h: "SL giao", align: "r", w: "11%" }, ...(gia ? [{ h: "Đơn giá", align: "r" as const, w: "13%" }, { h: "Thành tiền", align: "r" as const, w: "15%" }] : []), { h: "Ghi chú", w: "16%" }],
+      rows: rows.map((r: any) => r.cells),
+      ...(gia ? { totals: [["Cộng tiền hàng", sum]] as [string, number][], words: sum } : {}),
+      signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],
+      customer: true,
+    });
+    if (!ok) blocked();
+  };
 
   return (
     <Trang title={`Phiếu ${del.code}`} hint={`Đơn #${del.orderId}${del.shipper ? ` · Người giao: ${del.shipper}` : ""}${del.receiverName ? ` · Nhận: ${del.receiverName}` : ""}${del.deliveryWindow ? ` · ${del.deliveryWindow}` : ""}`}

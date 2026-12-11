@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { A4Foot, A4Head, Party, Signatures, printPaper, usePrintProfile } from "../../components/print-kit";
 import { ApiError, get, items, post } from "../../api";
 import { Badge, Banner, Button, Card, DataTable, DecInput, EmptyState, Input, MoneyInput, Select, Sheet, TextArea, useAsync, useAutoRefresh, useDebounced } from "../../components/ui";
 import { toast } from "../../components/toast";
@@ -176,7 +177,7 @@ function OrderDetail({ id, panel }: { id: number; panel?: { onClose: () => void;
         {o.diffStatus === "pending" && can("finance.approve") && <Act variant="soft" onClick={() => { const reason = window.prompt("Lý do miễn khoản chênh lệch (bắt buộc):"); if (reason && reason.trim().length >= 3) run("waive-diff", { reason: reason.trim() }, "Đã miễn chênh lệch"); }}>Miễn chênh lệch</Act>}
         {needsRefund && can("finance.write") && <Act variant="danger" onClick={async () => { const r = await run("refund", {}, "Đã hoàn tiền"); if (r?.result?.refund) toast(`Đã hoàn ${money(r.result.refund)}`, "ok"); }}>Hoàn tiền {money(o.refundDue)}</Act>}
         {canCancel && <Act variant="danger" onClick={() => setMode("cancel")}>Huỷ đơn</Act>}
-        <Button variant="ghost" onClick={() => window.print()}>In phiếu soạn</Button>
+        <Button variant="ghost" onClick={() => printPaper("a4")}>In phiếu soạn</Button>
       </div>
 
       <Card title="Giao nhận">
@@ -259,19 +260,25 @@ function OrderDetail({ id, panel }: { id: number; panel?: { onClose: () => void;
 }
 const shipBlock = (st: string, reasons: string[]) => (st === "preparing" && reasons.length > 0 ? <Banner>{reasons.map((r) => <div key={r}>⚠ Chưa thể giao: {r}</div>)}</Banner> : null);
 
+/** Phiếu soạn hàng đơn online (A4 kiểu A, mẫu in 11/12/2026): in kèm cột "Thực cân" để ghi tay khi soạn. */
 function PackingSlip({ o }: { o: any }) {
+  const p = usePrintProfile();
   return (
-    <div className="print-area slip slip-only">
-      <h2>Phiếu soạn hàng {o.code}</h2>
-      <div>{o.receiverName} · {o.receiverPhone}</div>
-      <div>{o.shipAddress}</div>
-      <div>Giao: {o.slotDate ? `${ymdShow(o.slotDate)} ${o.slot?.label ?? ""}` : "—"} · {PAY_METHOD[o.paymentMethod] ?? o.paymentMethod} · {PAY_STATUS[o.paymentStatus] ?? o.paymentStatus}</div>
-      <table>
-        <thead><tr><th>Mặt hàng</th><th>Đặt</th><th>Thực cân</th><th>Lô</th></tr></thead>
-        <tbody>{o.lines.map((l: any) => <tr key={l.id}><td>{l.name}</td><td>{q3(l.orderedQtyMilli / 1000)} {unitLabel(l.baseUnit)}</td><td>______</td><td>{l.lots.map((x: any) => x.lotCode).join(", ")}</td></tr>)}</tbody>
+    <div className="print-area slip slip-only pk-doc">
+      <A4Head p={p} title="Phiếu soạn hàng" meta={[`Số: ${o.code}`, `Giao: ${o.slotDate ? `${ymdShow(o.slotDate)} ${o.slot?.label ?? ""}` : "—"}`]} sub={[`${PAY_METHOD[o.paymentMethod] ?? o.paymentMethod} · ${PAY_STATUS[o.paymentStatus] ?? o.paymentStatus}`]} />
+      <Party items={[
+        { label: "Người nhận", value: o.receiverName, bold: true },
+        { label: "Điện thoại", value: o.receiverPhone },
+        { label: "Địa chỉ giao", value: o.shipAddress, wide: true },
+      ]} />
+      <table className="pk-table">
+        <thead><tr><th style={{ width: "7%" }}>STT</th><th>Mặt hàng</th><th style={{ width: "10%" }}>ĐVT</th><th style={{ width: "12%" }}>Đặt</th><th style={{ width: "14%" }}>Thực cân</th><th style={{ width: "18%" }}>Lô</th></tr></thead>
+        <tbody>{o.lines.map((l: any, i: number) => <tr key={l.id}><td className="c">{i + 1}</td><td>{l.name}</td><td className="c">{unitLabel(l.baseUnit)}</td><td className="r">{q3(l.orderedQtyMilli / 1000)}</td><td /><td>{l.lots.map((x: any) => x.lotCode).join(", ")}</td></tr>)}</tbody>
       </table>
-      <div>Tổng: {money(o.total)}{o.paymentMethod === "cod" ? " — thu khi giao" : ""}</div>
-      {o.note && <div>Ghi chú: {o.note}</div>}
+      <div className="pk-words"><b>Tổng đơn:</b> {money(o.total)}{o.paymentMethod === "cod" ? " — thu khi giao" : ""}</div>
+      {o.note && <div className="pk-words"><b>Ghi chú:</b> {o.note}</div>}
+      <Signatures p={p} labels={["Người soạn hàng", "Người kiểm tra"]} />
+      <A4Foot p={p} note={false} />
     </div>
   );
 }

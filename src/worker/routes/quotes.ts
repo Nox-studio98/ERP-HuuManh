@@ -246,9 +246,11 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
 });
 
 // ---------------------------------------------------------------- PDF
+/** Đổi khi đổi mẫu in: bản PDF đã lưu theo mẫu cũ sẽ được dựng lại (m2 = mẫu in 11/12/2026). */
+const PDF_TEMPLATE = "m2";
 async function ensurePdf(c: Ctx, q: any): Promise<R2ObjectBody | null> {
-  const key = q.pdf_key ?? `quotes/${q.code}.pdf`;
-  if (q.pdf_key) {
+  const key = `quotes/${q.code}-${PDF_TEMPLATE}.pdf`;
+  if (q.pdf_key === key) {
     const o = await c.env.FILES.get(q.pdf_key);
     if (o) return o;
   }

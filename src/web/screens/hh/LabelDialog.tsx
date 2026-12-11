@@ -24,6 +24,25 @@ import { downloadCsv } from "../../csv";
 import { useAuth } from "../../store";
 import { fmtDate, unitLabel } from "../../format";
 import { Modal, nf, useNarrow, vnd, type Product } from "./kit";
+import { usePrintProfile } from "../../components/print-kit";
+
+/** Đặt @page đúng khổ tem (cuộn 50×30, 72×22: mỗi tem một trang, không lề; A4: lưới 5 cột) rồi mở hộp thoại in. */
+function printLabels(paper: string) {
+  let st = document.getElementById("pk-page-style") as HTMLStyleElement | null;
+  if (!st) { st = document.createElement("style"); st.id = "pk-page-style"; document.head.appendChild(st); }
+  st.textContent = paper === "50x30" ? "@page { size: 50mm 30mm; margin: 0; }" : paper === "72x22" ? "@page { size: 72mm 22mm; margin: 0; }" : "@page { size: A4; margin: 10mm; }";
+  const el = document.querySelector<HTMLElement>(".print-area.label-sheet");
+  if (!el) { window.print(); return; }
+  // in riêng khối tem (sao ra <body>, tắt phần còn lại) như các mẫu in khác
+  document.getElementById("pk-print-root")?.remove();
+  const root = document.createElement("div");
+  root.id = "pk-print-root";
+  root.appendChild(el.cloneNode(true));
+  document.body.appendChild(root);
+  document.body.classList.add("pk-print-solo");
+  window.addEventListener("afterprint", () => { root.remove(); document.body.classList.remove("pk-print-solo"); }, { once: true });
+  window.print();
+}
 
 type Kind = "product" | "weight" | "lot";
 const KIND_LABEL: Record<Kind, string> = { product: "Tem sản phẩm", weight: "Tem cân", lot: "Tem lô – HSD" };
@@ -38,7 +57,8 @@ const loadPrefs = (): { paper: string; opts: string[] } => {
 export function LabelDialog({ products: all, onClose }: { products: Product[]; onClose: () => void }) {
   const narrow = useNarrow();
   const { user } = useAuth();
-  const shop = user?.storeName || "Rau Huy Hùng";
+  const prof = usePrintProfile();
+  const shop = prof?.name || user?.storeName || "Rau Huy Hùng";
   const products = useMemo(() => all.filter((p) => p.kind !== "service"), [all]);
   const skipped = all.length - products.length;
   const [step, setStep] = useState(0);
@@ -151,7 +171,7 @@ export function LabelDialog({ products: all, onClose }: { products: Product[]; o
       {labels.length > 3 ? <Text type="supporting">{`…và ${labels.length - 3} mặt hàng khác (xem trước 3 tem đầu).`}</Text> : null}
     </VStack>
   );
-  const printBtn = <Button variant="primary" label={`In ${total} tem`} icon={<Icon icon={Printer} />} isDisabled={!total} onClick={() => window.print()} />;
+  const printBtn = <Button variant="primary" label={`In ${total} tem`} icon={<Icon icon={Printer} />} isDisabled={!total} onClick={() => printLabels(prefs.paper)} />;
   const sheet = (
     // Khối chỉ hiện khi in: đủ mọi tem theo số bản, khổ giấy đã chọn (CSS .label-sheet trong app.css)
     <div className={`print-area label-sheet paper-${prefs.paper}`} aria-hidden="true">
