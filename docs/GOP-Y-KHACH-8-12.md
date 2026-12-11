@@ -147,3 +147,5 @@ Khách thấy luồng duyệt công nợ quá rườm rà. Chủ chốt: **vẫn
 
 ### Kiểm thử
 - `test/bo-han-muc.test.ts` (mới) + sửa các test cũ kiểm chặn/duyệt hạn mức thành kiểm hành vi mới.
+- vitest toàn bộ đạt (1.856 test). E2E 11/12/2026 đạt 15 bộ liên quan: `smoke`, `b2b`, `pos-don-si`, `pos-kv-b`, `khach-hang`, `khach-si`, `bulk-batch`, `bulk-chat`, `bulk-image`, `gaps2`, `po`, `d4`, `don-mau`, `shop-b2b`, `settings` (mỗi bộ một DB mới, chạy `smoke` trước trên cùng DB; `d4`/`shop-b2b` cần thêm worker shop dùng chung DB với `APP_ENV=dev` trong `dist-shop/huu_manh_shop/.dev.vars`; ERP cần `AI_MOCK=1` khi không có token Cloudflare).
+- Đã chụp và rà ảnh 1440 + 390: giỏ Bán hàng ở Đơn sỉ (khách có nợ quá hạn — chỉ nhắc, nút Lưu & giữ hàng bấm được), hồ sơ khách (tab Công nợ, hộp Đổi kỳ hạn nợ), Công nợ, Tổng quan.
