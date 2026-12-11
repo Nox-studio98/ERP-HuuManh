@@ -246,29 +246,29 @@ describe("Hàng hoá", () => {
   });
 });
 
-const CH = ["Mã khách", "Tên khách", "Nhóm khách", "SĐT", "Email", "Mã số thuế", "Địa chỉ giao hàng", "Người nhận", "SĐT người nhận", "Hạn mức nợ", "Hạn thanh toán (ngày)", "Ghi chú"];
+const CH = ["Mã khách", "Tên khách", "Nhóm khách", "SĐT", "Email", "Mã số thuế", "Địa chỉ giao hàng", "Người nhận", "SĐT người nhận", "Hạn thanh toán (ngày)", "Ghi chú"];
 const crow = (o: Partial<Record<string, string>>) => CH.map((h) => o[h] ?? "");
 
 describe("Khách sỉ", () => {
   it("tạo khách sỉ: mã tự sinh, liên hệ nhận hàng + địa chỉ mặc định, nhóm theo tên hoặc mã", async () => {
     const file = xlsx(CH, [
-      crow({ "Tên khách": "Nhà hàng Biển Xanh", "Nhóm khách": "Sỉ cấp 1", "SĐT": "0901111222", "Địa chỉ giao hàng": "12 Nguyễn Huệ", "Người nhận": "Chị Lan", "Hạn mức nợ": "20000000", "Hạn thanh toán (ngày)": "15" }),
+      crow({ "Tên khách": "Nhà hàng Biển Xanh", "Nhóm khách": "Sỉ cấp 1", "SĐT": "0901111222", "Địa chỉ giao hàng": "12 Nguyễn Huệ", "Người nhận": "Chị Lan", "Hạn thanh toán (ngày)": "15" }),
       crow({ "Tên khách": "Quán Ban Mai", "Nhóm khách": "si_1", "SĐT": "0902222333", "Địa chỉ giao hàng": "45 Lê Lợi" }),
       crow({ "Tên khách": "Thiếu địa chỉ", "Nhóm khách": "Sỉ cấp 1" }), // PR 4b: địa chỉ không bắt buộc
       crow({ "Tên khách": "Nhóm sai", "Nhóm khách": "Không có", "Địa chỉ giao hàng": "x y z" }),
-      crow({ "Tên khách": "Vượt ngưỡng", "Nhóm khách": "Sỉ cấp 1", "Địa chỉ giao hàng": "x y z", "Hạn mức nợ": "999999999" }),
+      crow({ "Tên khách": "Kỳ hạn dài", "Nhóm khách": "Sỉ cấp 1", "Địa chỉ giao hàng": "x y z", "Hạn thanh toán (ngày)": "90" }), // không còn ngưỡng kỳ hạn
     ]);
     const pv = await upload("manager", "customers", "preview", file, "c.xlsx");
-    expect(pv.body.summary).toMatchObject({ create: 3, error: 2 });
-    expect(pv.body.rows[4].errors.join()).toContain("ngưỡng");
+    expect(pv.body.summary).toMatchObject({ create: 4, error: 1 });
     const r = await upload("manager", "customers", "commit", file, "c.xlsx");
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ created: 3, errors: 2 });
+    expect(r.body).toMatchObject({ created: 4, errors: 1 });
+    expect((await db().prepare(`SELECT payment_terms_days FROM customers WHERE name = 'Kỳ hạn dài'`).first<any>()).payment_terms_days).toBe(90);
     // khách không địa chỉ: không tạo chi nhánh / người nhận
     const noAddr = (await db().prepare(`SELECT id FROM customers WHERE name = 'Thiếu địa chỉ'`).first<any>())!;
     expect((await db().prepare(`SELECT COUNT(*) n FROM customer_addresses WHERE customer_id = ?`).bind(noAddr.id).first<any>()).n).toBe(0);
     const c1 = (await db().prepare(`SELECT * FROM customers WHERE name = 'Nhà hàng Biển Xanh'`).first<any>())!;
-    expect(c1).toMatchObject({ type: "b2b", credit_limit: 20000000, payment_terms_days: 15, phone: "0901111222" });
+    expect(c1).toMatchObject({ type: "b2b", credit_limit: 0, payment_terms_days: 15, phone: "0901111222" });
     expect(c1.code).toMatch(/^KH-\d{4}$/);
     const ct = await db().prepare(`SELECT name, is_receiver FROM customer_contacts WHERE customer_id = ?`).bind(c1.id).all<any>();
     expect(ct.results).toEqual([{ name: "Chị Lan", is_receiver: 1 }]);
@@ -285,22 +285,24 @@ describe("Khách sỉ", () => {
     const api2 = await app.request(`${V}/customers`, { method: "POST", headers: { authorization: `Bearer ${await login("manager")}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Sau nhập", customerGroupId: 2, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "A", isReceiver: true }], addresses: [{ label: "Kho", address: "abc xyz" }] }) }, testEnv);
     expect(api2.status).toBe(201);
     expect(((await api2.json()) as any).code).not.toBe(c2.code);
-    // chủ nhập được hạn mức vượt ngưỡng
-    const big = xlsx(CH, [crow({ "Tên khách": "Khách lớn", "Nhóm khách": "Sỉ cấp 1", "Địa chỉ giao hàng": "x y z", "Hạn mức nợ": "999999999" })]);
-    expect((await upload("owner", "customers", "commit", big, "b.xlsx")).status).toBe(201);
-    expect((await db().prepare(`SELECT credit_limit FROM customers WHERE name = 'Khách lớn'`).first<any>()).credit_limit).toBe(999999999);
+    // file cũ còn cột "Hạn mức nợ": cột bị bỏ qua, không còn hạn mức
+    const OLD = [...CH.slice(0, 9), "Hạn mức nợ", ...CH.slice(9)];
+    const big = xlsx(OLD, [OLD.map((h) => ({ "Tên khách": "Khách lớn", "Nhóm khách": "Sỉ cấp 1", "Địa chỉ giao hàng": "x y z", "Hạn mức nợ": "999999999" } as Record<string, string>)[h] ?? "")]);
+    expect((await upload("manager", "customers", "commit", big, "b.xlsx")).status).toBe(201);
+    expect((await db().prepare(`SELECT credit_limit FROM customers WHERE name = 'Khách lớn'`).first<any>()).credit_limit).toBe(0);
   });
 
-  it("trùng mã/SĐT: skip giữ nguyên, update cập nhật; quản lý không đổi được hạn mức khách đã có", async () => {
+  it("trùng mã/SĐT: skip giữ nguyên, update cập nhật (cả hạn thanh toán, không cần chủ)", async () => {
     const existing = (await db().prepare(`SELECT code FROM customers WHERE name = 'Quán Ban Mai'`).first<any>())!;
-    const upd = xlsx(CH, [crow({ "Mã khách": existing.code, "Tên khách": "Quán Ban Mai 2", "Nhóm khách": "Sỉ cấp 1", "Email": "a@b.vn", "Hạn mức nợ": "5000000" })]);
+    const upd = xlsx(CH, [crow({ "Mã khách": existing.code, "Tên khách": "Quán Ban Mai 2", "Nhóm khách": "Sỉ cấp 1", "Email": "a@b.vn", "Hạn thanh toán (ngày)": "20" })]);
     const pv = await upload("manager", "customers", "preview", upd, "u.xlsx");
     expect(pv.body.rows[0]).toMatchObject({ status: "exists" });
-    expect(pv.body.rows[0].warnings.join()).toContain("chủ cửa hàng");
+    expect(pv.body.rows[0].warnings.join()).not.toContain("chủ cửa hàng");
+    expect(pv.body.rows[0].changes.join()).toContain("Hạn thanh toán: 0 → 20");
     expect((await upload("manager", "customers", "commit", upd, "u.xlsx", "skip")).status).toBe(422);
     expect((await upload("manager", "customers", "commit", upd, "u.xlsx", "update")).body).toMatchObject({ updated: 1, created: 0 });
-    const c = (await db().prepare(`SELECT name, email, credit_limit, version FROM customers WHERE code = ?`).bind(existing.code).first<any>())!;
-    expect(c).toMatchObject({ name: "Quán Ban Mai 2", email: "a@b.vn", credit_limit: 0, version: 2 });
+    const c = (await db().prepare(`SELECT name, email, credit_limit, payment_terms_days, version FROM customers WHERE code = ?`).bind(existing.code).first<any>())!;
+    expect(c).toMatchObject({ name: "Quán Ban Mai 2", email: "a@b.vn", credit_limit: 0, payment_terms_days: 20, version: 2 });
     // A11-09: cập nhật khách đã có không đụng tới mã chi nhánh cũ
     const adAfter = await db().prepare(`SELECT code FROM customer_addresses WHERE customer_id = (SELECT id FROM customers WHERE code = ?)`).bind(existing.code).all<any>();
     expect(adAfter.results.map((r) => r.code)).toEqual([`${existing.code}-CN01`]);

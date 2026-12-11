@@ -64,7 +64,8 @@ describe("N7 — công nợ và hạn mức chỉ cho người có debt.view", (
     expect((await api("online_staff", "GET", `${V}/customers?sort=debt_desc`)).status).toBe(403);
     // người có debt.view vẫn thấy đủ
     const wh = await api("warehouse", "GET", `${V}/customers/9503`);
-    expect(wh.body.creditLimit).toBe(5000000);
+    expect(wh.body.creditLimit).toBeUndefined(); // bỏ hạn mức (11/12/2026): không ai thấy hạn mức nữa
+    expect(wh.body.paymentTermsDays).toBe(0);
     expect(wh.body.debt.balance).toBe(5900000);
   });
 
@@ -94,7 +95,7 @@ describe("Danh sách gộp — công nợ một truy vấn nhóm, lọc ở serv
       expect(it.debt.outstanding, `outstanding ${id}`).toBe(st.outstanding);
     }
     expect(r.body.items.find((x: any) => x.id === 9503).debt.balance).toBe(5900000);
-    expect(r.body.items.find((x: any) => x.id === 9503).debt.overLimit).toBe(true);
+    expect(r.body.items.find((x: any) => x.id === 9503).debt).not.toHaveProperty("overLimit");
   });
 
   it("lọc loại, nợ, tổng bán, sinh nhật, khu vực, trạng thái; tổng hợp tính trên toàn bộ kết quả lọc", async () => {
@@ -102,7 +103,7 @@ describe("Danh sách gộp — công nợ một truy vấn nhóm, lọc ở serv
     expect(await ids("type=b2b")).toContain(9503);
     expect(await ids("type=b2b")).not.toContain(9501);
     expect(await ids("debt=overdue")).toEqual([9502]);
-    expect(await ids("debt=over_limit")).toEqual([9503]);
+    expect(await ids("debt=over_limit")).toEqual(await ids("")); // bộ lọc cũ bị bỏ qua
     expect(await ids("debt=any")).toEqual([9502, 9503]);
     expect(await ids("spendMin=2000000")).toEqual([9501, 9503]); // 9501: 3.600.000 − 100.000 trả = 3.500.000
     expect(await ids("birthdayMonth=5")).toEqual([9501]);
@@ -408,14 +409,15 @@ describe("N9/N10 — phân tích, sinh nhật, khu vực, cảnh báo công nợ
     expect(ar.body.items.map((x: any) => x.area)).toContain("Hoàn Kiếm");
   });
 
-  it("Tổng quan: khách nợ vượt hạn mức / quá hạn chỉ cho người có debt.view", async () => {
+  it("Tổng quan: khách nợ quá hạn chỉ cho người có debt.view (không còn cảnh báo vượt hạn mức)", async () => {
     const al = await customerDebtAlerts(db(), today);
     const ids = al.items.map((x: any) => x.id);
-    expect(ids).toEqual(expect.arrayContaining([9502, 9503]));
-    expect(al.items.find((x: any) => x.id === 9503)!.reasons).toContain("over_limit");
+    expect(ids).toContain(9502);
+    expect(ids).not.toContain(9503); // nợ 6tr nhưng chưa tới hạn → không cảnh báo
+    expect(al.items.every((x: any) => !x.reasons.includes("over_limit"))).toBe(true);
     expect(al.items.find((x: any) => x.id === 9502)!.reasons).toContain("overdue");
     const o = await api("owner", "GET", `${V}/dashboard`);
-    expect(o.body.todo.customerDebtAlerts.count).toBeGreaterThanOrEqual(2);
+    expect(o.body.todo.customerDebtAlerts.count).toBeGreaterThanOrEqual(1);
     const on = await api("online_staff", "GET", `${V}/dashboard`);
     expect(on.body.todo.customerDebtAlerts).toBeUndefined();
     // ngày nợ tối đa: hoá đơn 9502 phát hành 20 ngày trước

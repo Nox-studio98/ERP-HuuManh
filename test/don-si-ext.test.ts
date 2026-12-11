@@ -63,30 +63,27 @@ describe("N1 nháp", () => {
     expect((await api("manager", "POST", `${V}/b2b/orders/${d2.body.id}/cancel`, { reason: "Khách huỷ" })).body.status).toBe("cancelled");
   });
 
-  it("nháp vượt hạn mức: lưu được, nhưng xác nhận bị chặn như đơn thường", async () => {
+  it("nháp vượt hạn mức cũ: lưu được, xác nhận được (đã bỏ hạn mức nợ)", async () => {
     const c = await customer("KH nháp vượt", { creditLimit: 100_000 });
     const r = await mk(c, [{ productId: 920, unit: "kg", qty: 10 }], { draft: true });
     expect(r.status).toBe(201);
     const cf = await api("manager", "POST", `${V}/b2b/orders/${r.body.id}/confirm`, {});
-    expect(cf.status).toBe(409);
-    expect(cf.body.error?.code ?? cf.body.code).toBe("credit_blocked");
+    expect(cf.status).toBe(200);
+    expect(cf.body.status).toBe("confirmed");
   });
 });
 
-describe("N3 hạn mức khách mẹ + N11 trùng đơn", () => {
-  it("credit-preview cộng dư nợ + đơn mở + đơn này, 3 lối ra khi vượt", async () => {
+describe("N3 công nợ khách mẹ + N11 trùng đơn", () => {
+  it("credit-preview cộng dư nợ + đơn mở + đơn này, quá hạn, theo chi nhánh (không còn hạn mức)", async () => {
     const c = await customer("KH mẹ hạn mức", { creditLimit: 1_000_000 });
     const open = await mk(c, [{ productId: 920, unit: "kg", qty: 5 }]); // 100.000 đã giữ hàng
     expect(open.body.status).toBe("confirmed");
     await db().prepare(`INSERT INTO invoices(code, customer_id, issue_date, due_date, subtotal, total, address_id) VALUES (?,?,?,?,?,?,?)`).bind(`HDB-HM-${seq}`, c.id, "2026-01-01", "2026-01-02", 600_000, 600_000, c.a2).run();
     const r = await api("manager", "GET", `${V}/b2b/credit-preview?customerId=${c.id}&amount=500000`);
-    expect(r.body).toMatchObject({ creditLimit: 1_000_000, balance: 600_000, openOrders: 100_000, thisOrder: 500_000, projected: 1_200_000, overBy: 200_000, ok: false });
-    expect(r.body.reasons).toEqual(expect.arrayContaining(["overdue", "over_limit"]));
-    expect(r.body.options.map((o: any) => o.type)).toEqual(["collect_qr", "request_approval", "reduce_order"]);
-    expect(r.body.options[2].maxOrderAmount).toBe(300_000);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ customerId: c.id, balance: 600_000, outstanding: 600_000, overdueAmount: 600_000, overdueCount: 1, openOrders: 100_000, thisOrder: 500_000, projected: 1_200_000 });
+    for (const k of ["creditLimit", "available", "overBy", "ok", "reasons", "options"]) expect(r.body).not.toHaveProperty(k);
     expect(r.body.branches.find((b: any) => b.addressId === c.a2).outstanding).toBe(600_000);
-    const ok = await api("manager", "GET", `${V}/b2b/credit-preview?customerId=${c.id}&amount=0`);
-    expect(ok.body.overBy).toBe(0);
   });
 
   it("duplicate-check: cùng khách, chi nhánh, ngày giao", async () => {

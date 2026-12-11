@@ -39,7 +39,7 @@ const allocs = async (cid: number) =>
   (await db().prepare(`SELECT a.invoice_id, a.amount FROM debt_allocations a JOIN debt_payments p ON p.id = a.payment_id WHERE p.partner_id = ? AND p.status = 'posted' ORDER BY a.id`).bind(cid).all<any>()).results;
 
 describe("công nợ khách mẹ theo chi nhánh", () => {
-  it("gom dư nợ từng chi nhánh + chưa gán + tổng, hạn mức, quá hạn", async () => {
+  it("gom dư nợ từng chi nhánh + chưa gán + tổng, quá hạn", async () => {
     const p = await parent([[0, 1_000_000, "2026-01-01"], [0, 500_000, "2999-01-01"], [1, 2_000_000, "2026-01-02"], [null, 300_000, "2026-01-03"]]);
     // chi nhánh 0 đã trả 400k vào hoá đơn đầu
     await api("owner", "POST", `${V}/debts/payments`, { direction: "in", partnerType: "customer", partnerId: p.cid, fundId: 2, amount: 400_000, method: "transfer", allocations: [{ invoiceId: p.ids[0], amount: 400_000 }] });
@@ -50,7 +50,7 @@ describe("công nợ khách mẹ theo chi nhánh", () => {
     expect(b0).toMatchObject({ code: p.addrs[0].code, label: "CN Quảng An", outstanding: 1_100_000, overdue: 600_000, invoices: 2 });
     expect(b1).toMatchObject({ outstanding: 2_000_000, overdue: 2_000_000, invoices: 1 });
     expect(r.body.unassigned).toMatchObject({ addressId: null, outstanding: 300_000, invoices: 1 });
-    expect(r.body).toMatchObject({ total: 3_400_000, creditLimit: 50_000_000, openOrders: 0 });
+    expect(r.body).toMatchObject({ total: 3_400_000, openOrders: 0 });
   });
 
   it("hoá đơn không có address_id lấy chi nhánh từ đơn; không quyền → 403", async () => {

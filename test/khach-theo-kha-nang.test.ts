@@ -7,7 +7,7 @@ import { vnDate } from "../src/worker/lib/time";
 
 /**
  * PR 4b "Khách theo khả năng": `customers.type` chỉ còn là dữ liệu cũ. Mọi khách (kể cả khách lẻ cũ KL-, khách tạo mới không loại)
- * làm được đơn sỉ, chi nhánh, hạn mức, báo giá, nhập dòng hàng loạt, bảng kê tháng, bán nợ tại quầy, tích điểm.
+ * làm được đơn sỉ, chi nhánh, kỳ hạn nợ, báo giá, nhập dòng hàng loạt, bảng kê tháng, bán nợ tại quầy, tích điểm.
  * Dữ liệu cũ không đổi: điểm / công nợ / giá của khách cũ giữ nguyên; đơn sỉ không tích điểm (theo thiết kế: điểm theo kênh POS/online).
  */
 const db = () => testEnv.DB;
@@ -47,14 +47,16 @@ describe("khách mới không loại làm được mọi việc", () => {
   let cid = 0;
   let addrs: number[] = [];
 
-  it("tạo chỉ tên + SĐT (type cũ = 'retail'), thêm 2 chi nhánh + hạn mức qua API sửa", async () => {
+  it("tạo chỉ tên + SĐT (type cũ = 'retail'), thêm 2 chi nhánh + kỳ hạn nợ qua API sửa", async () => {
     const r = await api("manager", "POST", `${V}/customers`, { name: "Chị Thống Nhất", phone: "0931999001" });
     expect(r.status).toBe(201);
     expect(r.body.type).toBe("retail");
     cid = r.body.id;
-    const up = await api("owner", "PUT", `${V}/customers/${cid}`, { version: r.body.version, creditLimit: 50_000_000, paymentTermsDays: 15, creditReason: "Khách lấy hàng thường xuyên" });
+    // bỏ hạn mức (11/12/2026): quản lý đặt kỳ hạn lưu thẳng, không cần lý do; creditLimit gửi lên bị bỏ qua
+    const up = await api("manager", "PUT", `${V}/customers/${cid}`, { version: r.body.version, creditLimit: 50_000_000, paymentTermsDays: 15 });
     expect(up.status).toBe(200);
-    expect(up.body.creditLimit).toBe(50_000_000);
+    expect(up.body.paymentTermsDays).toBe(15);
+    expect(up.body).not.toHaveProperty("creditLimit");
     expect((await api("manager", "POST", `${V}/customers/${cid}/addresses`, { label: "Quán 1", address: "10 Lý Thường Kiệt", isDefault: true })).status).toBe(201);
     const a2 = await api("manager", "POST", `${V}/customers/${cid}/addresses`, { label: "Quán 2", address: "20 Lý Thường Kiệt" });
     expect(a2.status).toBe(201);
@@ -77,18 +79,19 @@ describe("khách mới không loại làm được mọi việc", () => {
     expect(st.body.totals.invoiced).toBeGreaterThan(0);
   });
 
-  it("bán nợ tại quầy dùng chung hạn mức với đơn sỉ; mua tại quầy được tích điểm", async () => {
+  it("bán nợ tại quầy không cần hạn mức (cộng vào dư nợ chung với đơn sỉ); mua tại quầy được tích điểm", async () => {
     const before = await pts(cid);
     const cash = await posSale(cid);
     expect(cash.status).toBe(201);
     expect(await pts(cid)).toBe(before + 10); // 1 điểm / 10.000đ
     const credit = await posSale(cid, { payments: [], credit: { amount: 100000 } });
     expect(credit.status).toBe(201);
-    // vượt hạn mức chung (nợ đơn sỉ + nợ quầy) → chặn
-    await db().prepare(`UPDATE customers SET credit_limit = 1000 WHERE id = ?`).bind(cid).run();
-    const over = await posSale(cid, { payments: [], credit: { amount: 100000 } });
-    expect(over.status).toBeGreaterThanOrEqual(400);
-    await db().prepare(`UPDATE customers SET credit_limit = 50000000 WHERE id = ?`).bind(cid).run();
+    // không còn hạn mức: dư nợ lớn vẫn ghi nợ tiếp được; dư nợ gồm cả nợ đơn sỉ + nợ quầy
+    const more = await posSale(cid, { payments: [], credit: { amount: 100000 } });
+    expect(more.status).toBe(201);
+    const debts = (await api("cashier", "GET", `${V}/pos/customers/${cid}/debts`)).body;
+    expect(debts.outstanding).toBeGreaterThan(200000);
+    expect(debts).not.toHaveProperty("available");
   });
 
   it("nhóm tắt tích điểm (loyaltyEarn=false) → khách trong nhóm không tích", async () => {
@@ -106,12 +109,9 @@ describe("khách mới không loại làm được mọi việc", () => {
 describe("dữ liệu cũ giữ nguyên", () => {
   it("khách lẻ cũ KL- làm được đơn sỉ; điểm cũ không đổi (đơn sỉ không tích điểm)", async () => {
     const t = await api("manager", "POST", `${V}/b2b/orders`, { customerId: 9931, addressId: 99311, deliveryDate: vnDate(), clientUuid: uuid(), lines: [{ productId: 940, unit: "bo", qty: 2 }] });
-    // không bị chặn vì loại; chỉ chặn vì hạn mức 0 (như mọi khách) → cấp hạn mức rồi đặt lại
-    expect(t.status).toBe(409);
-    expect(t.body.error.code).toBe("credit_blocked");
-    await db().prepare(`UPDATE customers SET credit_limit = 10000000 WHERE id = 9931`).run();
-    const o = await newOrder(9931, 99311, [{ productId: 940, unit: "bo", qty: 2 }]);
-    await deliver(o.id);
+    // không bị chặn vì loại, cũng không còn chặn vì hạn mức 0 (bỏ hạn mức 11/12/2026)
+    expect(t.status).toBe(201);
+    await deliver(t.body.id);
     expect(await pts(9931)).toBe(50);
     const c = (await api("manager", "GET", `${V}/customers/9931`)).body;
     expect(c.code).toBe("KL-0931");

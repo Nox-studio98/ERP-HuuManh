@@ -127,3 +127,23 @@ Góp ý của anh Mạnh qua Messenger 10/12/2026 (ảnh giỏ "Thu tiền ngay"
 - Ảnh tự rà (1440 + 390, DB local mới; `docs/screenshots/pos-thue-cong-them-1440.png`, `hoa-don-ban-le-in.png`, `hoa-don-ban-le-390.png`): giỏ 0% → áp 5% cả giỏ: 248,000 + thuế 12,400 = 260,400; phiếu in có dòng Thuế GTGT 5%; gợi ý "tồn 0 kg · bán âm được".
 - **E2E 10/12/2026: chạy đủ 32 bộ, tất cả đạt** (gồm các bộ trước đó còn nợ: `pos-don-si`, `don-mau`, `pos-kv`, `pos-kv-b`, `khach-si`, `sidebar`, `in-hang-loat`, `smoke`, `bulk-*`, `hr`, `settings`). Lỗi thật tìm ra: ở màn 1280px cột **Giảm giá theo dòng** bị ẩn khi bật cột thuế (từ PR #110) → đã sửa CSS `pos-desk.css`, ô giảm giá và tiêu đề "Thuế GTGT" hiện đủ. Các sửa còn lại là cập nhật test cũ theo luồng 9/12 (`manCu=1` cho màn Đơn sỉ cũ, tắt `b2b.suggest_before_general` trong bộ bulk, menu mobile không còn "Đơn sỉ", chờ toast tắt).
 - Lưu ý môi trường E2E: bộ `hr` cần `ATTENDANCE_QR_SECRET` trong `dist/huu_manh_erp/.dev.vars`; `e2e/settings.mjs` ghi đè `.dev.vars` (đổi BOOTSTRAP_TOKEN) nên chạy **cuối cùng**; chạy song song tối đa 2 bộ để workerd không ăn hết RAM.
+
+## Bổ sung 11/12/2026: bỏ hạn mức công nợ
+
+Khách thấy luồng duyệt công nợ quá rườm rà. Chủ chốt: **vẫn cho ghi nợ, bỏ hạn mức**, bỏ chặn cả nợ quá hạn (chỉ nhắc), bỏ ngưỡng duyệt ghi nợ ở quầy, **giữ kỳ hạn nợ** nhưng bỏ duyệt.
+
+### Hành vi
+- Đơn sỉ (Bán hàng → Đơn sỉ, màn Đơn sỉ cũ, chốt báo giá, nhập hàng loạt, đơn lặp tự động, website B2B): không còn 409 `credit_blocked`, không tạo phiếu `order.credit_override`; lưu là giữ hàng ngay (nếu đủ tồn). Lô nhập hàng loạt luôn `created`.
+- Ghi nợ tại quầy: chỉ cần bật `pos.retail_credit_enabled` và chọn khách; không cần hạn mức, không cần quản lý duyệt.
+- Khách hàng: bỏ ô "Hạn mức nợ", "Còn được nợ", thanh % đã dùng, bộ lọc "Vượt hạn mức". Nút "Đổi hạn mức" → "Đổi kỳ hạn nợ" (quyền `b2b.write`, lưu ngay). Nhận diện khách sỉ: ≥ 2 chi nhánh hoặc có MST.
+- Công nợ, Tổng quan, Excel: bỏ cột hạn mức / % đã dùng / vượt hạn mức; giữ dư nợ, quá hạn, tuổi nợ, nhắc nợ.
+- Tham số bỏ: `approval.pos_credit_vnd`, `pos.retail_credit_default_limit`, `b2b.new_credit_limit_max_vnd`, `b2b.new_payment_terms_max_days`. Quyền bỏ: `b2b.credit_override`.
+- DB giữ cột `customers.credit_limit`, `orders.credit_override_approval_id`, `import_batches.approval_id` (dữ liệu cũ, code không đọc/ghi; khách mới ghi 0).
+
+### Migration 0096 — báo chủ trước khi phát hành
+- Phiếu duyệt công nợ đang chờ (`order.credit_override`, `customer.credit_change`, `order.credit`) chuyển **Từ chối** với ghi chú "Bỏ hạn mức công nợ (11/12/2026)".
+- Lô nhập hàng loạt đang "Chờ duyệt" → "Đã tạo". **Đơn đang ở "Mới" vì từng bị chặn cần bấm "Giữ hàng" lại.**
+- Xoá 4 tham số trên. Mọi thay đổi có dòng `audit_log`.
+
+### Kiểm thử
+- `test/bo-han-muc.test.ts` (mới) + sửa các test cũ kiểm chặn/duyệt hạn mức thành kiểm hành vi mới.

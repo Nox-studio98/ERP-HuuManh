@@ -63,17 +63,14 @@ describe("đơn sỉ: xác nhận khi thiếu hàng", () => {
     expect(rb + sb).toBe(8000);
   });
 
-  it("hạn mức nợ tính trên TOÀN BỘ giá trị đơn (không chỉ phần có hàng)", async () => {
+  it("bỏ hạn mức nợ: đơn thiếu hàng vượt hạn mức cũ vẫn xác nhận, giữ phần có tồn, ghi phần thiếu", async () => {
     await mkProduct(9104, { stockMilli: 10_000, price: 50_000 });
-    const c = await mkCustomer("KH hạn mức", 600_000); // 10kg = 500k (đủ hạn mức), 15kg = 750k (vượt)
+    const c = await mkCustomer("KH hạn mức", 600_000); // 15kg = 750k > hạn mức cũ 600k
     const o = await mkB2bOrder(c, [{ productId: 9104, qty: 15 }]);
-    expect(o.status).toBe(409);
-    expect(o.body.error.code).toBe("credit_blocked");
-    const list = await api("manager", "GET", `/api/v1/b2b/orders?customerId=${c.id}`);
-    expect(list.body.items[0].status).toBe("new");
-    expect(await lotOf(9104)).toEqual({ h: 10_000, r: 0 });
-    const n = await db().prepare(`SELECT COUNT(*) AS n FROM so_shortages WHERE order_id = ?`).bind(list.body.items[0].id).first<{ n: number }>();
-    expect(n!.n).toBe(0);
+    expect(o.status).toBe(201);
+    expect(o.body.status).toBe("confirmed");
+    expect(await lotOf(9104)).toEqual({ h: 10_000, r: 10_000 });
+    expect((await shortRows(o.body.id))[0].qty_milli).toBe(5000);
   });
 
   it("po.allow_short_confirm = 0: chặn 409 như cũ", async () => {

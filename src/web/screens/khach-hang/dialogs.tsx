@@ -163,7 +163,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           <VStack gap={3}>
             {sub("Công nợ")}
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <NumberInput label="Kỳ hạn nợ" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
+              <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
             </Grid>
           </VStack>
           <VStack gap={3}>
@@ -333,7 +333,7 @@ export function HanMucDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c:
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={420} title="Đổi kỳ hạn nợ" subtitle={`${c.name} · ${c.code}`}
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
-      <NumberInput label="Kỳ hạn nợ" value={terms} onChange={setTerms} units="ngày" min={0} />
+      <NumberInput label="Kỳ hạn thanh toán" value={terms} onChange={setTerms} units="ngày" min={0} />
     </Modal>
   );
 }

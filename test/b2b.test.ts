@@ -65,42 +65,23 @@ describe("b2b orders: access, stock and credit", () => {
     expect((await lot(810)).r).toBe(before.r + 20000); // không giữ trùng
   });
 
-  it("over credit limit is blocked before reserving; manager cannot approve, owner can; confirm then reserves", async () => {
+  it("vượt hạn mức cũ không còn bị chặn: xác nhận + giữ hàng ngay, không tạo yêu cầu duyệt", async () => {
     const c = await newCustomer("KH hạn mức", { creditLimit: 500_000 });
     const before = await lot(810);
-    const r = await order(c, [{ productId: 810, unit: "kg", qty: 20 }]); // 1.000.000 > 500.000
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe("credit_blocked");
-    const { approvalId, reasons, orderId } = r.body.error.details;
-    expect(reasons).toContain("over_limit");
-    expect(approvalId).toBeGreaterThan(0);
-    expect((await lot(810)).r).toBe(before.r); // EC-23: chưa giữ hàng
-    expect((await api("manager", "GET", `/api/v1/b2b/orders/${orderId}`)).body.status).toBe("new");
-    expect((await api("manager", "POST", `/api/v1/b2b/orders/${orderId}/confirm`)).status).toBe(409);
-    const mgr = await api("manager", "POST", `/api/v1/approvals/${approvalId}/decide`, { decision: "approved" });
-    expect(mgr.status).toBe(403);
-    const own = await api("owner", "POST", `/api/v1/approvals/${approvalId}/decide`, { decision: "approved" });
-    expect(own.status).toBe(200);
-    expect((await lot(810)).r).toBe(before.r); // duyệt không tự giữ hàng
-    const conf = await api("manager", "POST", `/api/v1/b2b/orders/${orderId}/confirm`);
-    expect(conf.status).toBe(200);
-    expect(conf.body.status).toBe("confirmed");
-    expect(conf.body.creditOverrideApprovalId).toBe(approvalId);
+    const r = await order(c, [{ productId: 810, unit: "kg", qty: 20 }]); // 1.000.000 > hạn mức cũ 500.000
+    expect(r.status).toBe(201);
+    expect(r.body.status).toBe("confirmed");
     expect((await lot(810)).r).toBe(before.r + 20000);
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE ref_type='order' AND ref_id=?`).bind(r.body.id).first<{ n: number }>();
+    expect(ap!.n).toBe(0);
   });
 
-  it("blocks a customer with an overdue invoice (EC-23) and a rejected override stays blocked", async () => {
+  it("khách có hoá đơn quá hạn vẫn đặt được đơn (không còn chặn EC-23); hoá đơn quá hạn vẫn hiện trong công nợ", async () => {
     const c = await newCustomer("KH nợ quá hạn");
     await db().prepare(`INSERT INTO invoices(code, customer_id, issue_date, due_date, subtotal, total) VALUES ('OLD-1',?, '2026-01-01','2026-01-15',100000,100000)`).bind(c.id).run();
     const r = await order(c, [{ productId: 810, unit: "kg", qty: 1 }]);
-    expect(r.status).toBe(409);
-    expect(r.body.error.details.reasons).toContain("overdue");
-    await api("owner", "POST", `/api/v1/approvals/${r.body.error.details.approvalId}/decide`, { decision: "rejected" });
-    const conf = await api("manager", "POST", `/api/v1/b2b/orders/${r.body.error.details.orderId}/confirm`);
-    expect(conf.status).toBe(409);
-    expect(conf.body.error.code).toBe("credit_blocked");
-    expect(conf.body.error.details.approvalId).not.toBe(r.body.error.details.approvalId); // yêu cầu mới
-    // hoá đơn quá hạn hiện trong danh sách công nợ
+    expect(r.status).toBe(201);
+    expect(r.body.status).toBe("confirmed");
     const inv = await api("accountant", "GET", `/api/v1/invoices?customerId=${c.id}&overdue=1`);
     expect(inv.body.items).toHaveLength(1);
     expect(inv.body.items[0]).toMatchObject({ code: "OLD-1", outstanding: 100000, paid: 0 });

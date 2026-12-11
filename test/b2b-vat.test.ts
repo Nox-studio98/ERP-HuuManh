@@ -108,17 +108,13 @@ describe("đơn sỉ: thuế GTGT theo dòng", () => {
     expect(d.body.lines[0]).toMatchObject({ vatRateBp: 0, vatAmount: 0, lineTotal: 100_000 });
   });
 
-  it("hạn mức nợ tính trên tổng có thuế", async () => {
-    // 100.000 hàng + 10% = 110.000 > hạn mức 105.000 → bị chặn; 100.000 không thuế thì lọt
+  it("bỏ hạn mức nợ: tổng có thuế vượt hạn mức cũ vẫn xác nhận được", async () => {
+    // 100.000 hàng + 10% = 110.000 > hạn mức cũ 105.000 → nay không còn chặn
     const c = await newCustomer("KH hạn mức thuế", { creditLimit: 105_000 });
     const withVat = await order(c, [{ productId: 833, unit: "kg", qty: 10, vatRateBp: 1000 }]);
-    expect(withVat.status).toBe(409);
-    expect(withVat.body.error.code).toBe("credit_blocked");
-    expect(withVat.body.error.details.orderAmount).toBe(110_000);
-    const c2 = await newCustomer("KH hạn mức không thuế", { creditLimit: 105_000 });
-    const noVat = await order(c2, [{ productId: 833, unit: "kg", qty: 10, vatRateBp: 0 }]);
-    expect(noVat.status).toBe(201);
-    expect(noVat.body.status).toBe("confirmed");
+    expect(withVat.status).toBe(201);
+    expect(withVat.body.status).toBe("confirmed");
+    expect(withVat.body.total).toBe(110_000);
   });
 });
 

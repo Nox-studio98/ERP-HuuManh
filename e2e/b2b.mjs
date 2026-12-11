@@ -1,4 +1,4 @@
-// E2E Đợt 2 (bán sỉ → giao → hoá đơn → thu tiền → sao kê → vượt hạn mức → duyệt): giao diện thật + backend thật.
+// E2E Đợt 2 (bán sỉ → giao → hoá đơn → thu tiền → sao kê): giao diện thật + backend thật.
 // Chạy: node e2e/b2b.mjs   Biến môi trường: BASE, OWNER_USER / OWNER_PASS, SHOTS=0 để bỏ chụp ảnh.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -118,7 +118,7 @@ try {
   await o.page.keyboard.press("Escape");
 
   // ============ 2. Khách sỉ ============
-  step("Tạo khách có chi nhánh (hạn mức 2.000.000, 7 ngày) qua form chung");
+  step("Tạo khách có chi nhánh (kỳ hạn 7 ngày) qua form chung");
   const custName = `Nhà hàng E2E ${RUN}`;
   await go(o.page, "/khach-hang?type=b2b");
   await shot(o.page, "khach-si.png");
@@ -135,8 +135,6 @@ try {
     await d.getByLabel("SĐT người nhận").fill("0909123456");
     await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
     await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
-    await d.getByLabel("Hạn mức nợ").fill("2000000");
-    await d.getByLabel("Hạn mức nợ").press("Tab"); // ô kỳ hạn chỉ mở khi hạn mức > 0 (PR #96)
     await d.getByLabel("Kỳ hạn thanh toán").fill("7");
     const created = o.page.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
     await save.click();
@@ -147,7 +145,7 @@ try {
   await go(o.page, `/khach-hang/${custId}`);
   await o.page.getByRole("heading", { name: custName }).waitFor();
   const cu = await apiGet(o.ctx, `/customers/${custId}`);
-  assert(cu.creditLimit === 2000000 && cu.paymentTermsDays === 7 && cu.addresses.length === 1 && cu.contacts[0].isReceiver, `API: khách ${cu.code} hạn mức 2.000.000, 7 ngày, 1 địa chỉ, người nhận`);
+  assert(cu.creditLimit === undefined && cu.paymentTermsDays === 7 && cu.addresses.length === 1 && cu.contacts[0].isReceiver, `API: khách ${cu.code} không còn hạn mức, 7 ngày, 1 địa chỉ, người nhận`);
   const custCode = cu.code;
 
   // ============ 3. Nhập kho ============
@@ -206,7 +204,7 @@ try {
   await dlg(o.page).getByRole("button", { name: "Xong", exact: true }).click();
 
   // ============ 5. Chuyển thành đơn ============
-  step("Chuyển báo giá thành đơn → kiểm hạn mức → giữ hàng");
+  step("Chuyển báo giá thành đơn → giữ hàng");
   await o.page.getByRole("button", { name: "Chuyển thành đơn" }).click();
   await o.page.getByRole("button", { name: "Tạo đơn & giữ hàng" }).click();
   const openBtn = o.page.getByRole("button", { name: /^Mở đơn DS-/ });
@@ -345,46 +343,22 @@ try {
   const csv = await o.ctx.request.get(BASE + csvHref, { headers: hdr });
   assert(csv.status() === 200 && /text\/csv/.test(csv.headers()["content-type"]) && (await csv.text()).includes("-356000"), "CSV sao kê tải được, có số dư cuối");
 
-  // ============ 11. Vượt hạn mức ============
-  step("Đơn thứ hai 20 kg (2.860.000) vượt hạn mức → credit_blocked → chủ duyệt → giữ hàng lại");
-  allow(409, /\/b2b\/orders$/, "tạo đơn vượt hạn mức → credit_blocked");
+  // ============ 11. Đơn lớn không còn bị chặn (bỏ hạn mức 11/12/2026) ============
+  step("Đơn thứ hai 20 kg (2.860.000) → lưu là giữ hàng ngay, không chặn / không xin duyệt công nợ");
   await go(o.page, `/b2b-orders/moi?customerId=${custId}&manCu=1`);
   await timTungMon(o.page);
   await o.page.getByRole("button", { name: "Chọn nhiều" }).waitFor();
   await o.page.getByLabel("Tìm hàng").first().fill("TAO-ENVY");
   await o.page.getByRole("button", { name: /Táo Envy · TAO-ENVY/ }).first().click();
   await fillNum(o.page.getByLabel("Số lượng", { exact: true }).first(), "20");
+  const saved2 = o.page.waitForResponse((r) => /\/api\/v1\/b2b\/orders$/.test(r.url()) && r.request().method() === "POST");
   await o.page.getByRole("button", { name: /Lưu và giữ hàng/ }).click();
-  const cb = o.page.getByTestId("credit-blocked");
-  await cb.waitFor();
-  await cb.getByText("Vượt hạn mức").first().waitFor();
-  const apprText = await cb.getByText(/yêu cầu/).first().innerText();
-  const approvalId = Number(apprText.match(/#(\d+)/)[1]);
-  assert(approvalId > 0, `hiện lý do 'Vượt hạn mức' + 'Đã gửi chủ duyệt' #${approvalId}`);
-  await shot(o.page, "don-si-credit-blocked.png");
-  await o.page.getByRole("button", { name: "Mở đơn", exact: true }).click();
-  await o.page.waitForURL(/\/b2b-orders\/\d+$/);
-  const order2Id = Number(o.page.url().match(/b2b-orders\/(\d+)/)[1]);
-  const order2 = await apiGet(o.ctx, `/b2b/orders/${order2Id}`);
-  assert(order2.status === "new" && order2.lines[0].reservedMilli === 0, "đơn ở trạng thái Mới, CHƯA giữ hàng (kiểm hạn mức trước khi giữ)");
-  allow(409, /\/b2b\/orders\/\d+\/confirm$/, "giữ lại khi chưa được duyệt vẫn bị chặn");
-  await o.page.getByRole("button", { name: "Giữ hàng lại" }).click();
-  await o.page.getByTestId("credit-blocked").waitFor();
-  ok("bấm 'Giữ hàng lại' trước khi duyệt → vẫn bị chặn, hiện yêu cầu duyệt");
-  // duyệt trong hộp thư duyệt
-  await go(o.page, "/approvals");
-  await o.page.locator(".dt-card", { hasText: `#${approvalId}` }).first().click();
-  await dlg(o.page).getByText("Đơn sỉ vượt hạn mức công nợ").first().waitFor();
-  await dlg(o.page).getByText("Vượt hạn mức công nợ").first().waitFor();
-  assert(true, "hộp thư duyệt hiển thị loại 'order.credit_override' bằng tiếng Việt");
-  await dlg(o.page).getByRole("button", { name: "Duyệt", exact: true }).click();
-  await toastOk(o.page, /Đã duyệt/);
-  await go(o.page, `/b2b-orders/${order2Id}`);
-  await o.page.getByRole("button", { name: "Giữ hàng lại" }).click();
-  await toastOk(o.page, /Đã giữ hàng/);
-  await o.page.getByText("Đã giữ đủ").first().waitFor();
+  const r2 = await saved2;
+  assert(r2.status() === 201, "lưu đơn lớn → 201, không còn 409 credit_blocked");
+  const order2Id = (await r2.json()).id;
   const order2b = await apiGet(o.ctx, `/b2b/orders/${order2Id}`);
-  assert(order2b.status === "confirmed" && order2b.lines[0].reservedMilli === 20000, "sau khi chủ duyệt: 'Giữ hàng lại' giữ đủ 20 kg, đơn Đã xác nhận");
+  assert(order2b.status === "confirmed" && order2b.lines[0].reservedMilli === 20000, "đơn Đã xác nhận, giữ đủ 20 kg ngay");
+  assert(!(await o.page.getByTestId("credit-blocked").count()), "không còn hộp thoại vượt hạn mức");
 
   // ============ 11b. Đơn sỉ mới ============
   step("Đơn sỉ mới (1440): khách mã nhập tay + chi nhánh có mã, chọn nhiều hàng, số lượng điền sau, thuế 5%/8% theo dòng, gợi ý giá từ giá nhập, sao chép phiếu gần đây");
@@ -408,8 +382,6 @@ try {
       await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
       await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
       await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
-      await d.getByLabel("Hạn mức nợ").fill("50000000");
-      await d.getByLabel("Hạn mức nợ").press("Tab"); // ô kỳ hạn chỉ mở khi hạn mức > 0 (PR #96)
       await d.getByLabel("Kỳ hạn thanh toán").fill("7");
       await dsShot(pg, "khach-si-them-1440.png");
       const created = pg.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
