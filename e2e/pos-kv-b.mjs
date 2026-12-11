@@ -134,7 +134,7 @@ try {
     "pos.retail_credit_enabled": 1, "sepay.enabled": 1, "payment.bank_account": "0123456789", "payment.bank_account_name": "HUU MANH", "payment.bank_bin": "970436",
   } });
   const cfg = await apiGet(o.ctx, "/pos/credit-config");
-  assert(cfg.enabled === true && cfg.approvalVnd === 500000, "bán nợ đã bật, ngưỡng duyệt 500.000đ");
+  assert(cfg.enabled === true && cfg.approvalVnd === undefined, "bán nợ đã bật, không còn ngưỡng duyệt ghi nợ");
   const NAME_A = `Chị Nợ ${RUN}`, NAME_B = `Anh Khách Mới ${RUN}`;
   const custA = await apiPost(o.ctx, "/pos/customers", { name: NAME_A, phone: "0903" + String(Math.floor(Math.random() * 900000) + 100000) });
   const custB = await apiPost(o.ctx, "/pos/customers", { name: NAME_B, phone: "0904" + String(Math.floor(Math.random() * 900000) + 100000) });
