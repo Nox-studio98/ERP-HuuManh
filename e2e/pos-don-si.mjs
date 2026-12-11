@@ -439,7 +439,9 @@ try {
   const mresp2 = m.page.waitForResponse((r) => r.url().includes("/api/v1/b2b/orders") && r.request().method() === "POST");
   await sh2.getByTestId("pos-si-save").click();
   assert((await mresp2).status() === 201, "lưu → 201 (không còn credit_blocked)");
-  await m.page.locator(".toast", { hasText: "Đã lưu đơn sỉ" }).first().waitFor();
+  const mtoast2 = m.page.locator(".toast", { hasText: "Đã lưu đơn sỉ" }).first();
+  await mtoast2.waitFor();
+  await mtoast2.waitFor({ state: "detached", timeout: 30000 }).catch(() => {}); // toast (có nút In phiếu giao) che lưới hàng ở 390px
   const mlst = await apiGet(o.ctx, `/b2b/orders?customerId=${nho.id}`);
   assert(mlst.items.length === 2 && mlst.items.every((x) => x.status === "confirmed"), "cả hai đơn đã giữ hàng");
   assert((await m.page.getByTestId("m-si-sheet").count()) === 0, "sheet đã đóng, giỏ xoá");

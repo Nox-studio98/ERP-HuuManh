@@ -330,7 +330,7 @@ try {
   assert(/Công nợ/.test(dailyText) && /gồm thu khác 27,000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
   const daily = await apiGet(o.ctx, "/reports/daily");
   const credRow = daily.byPayment.find((p) => p.method === "credit");
-  assert(credRow.sold === total2 + (total3 - 40000), "byPayment: Công nợ = tổng phần ghi nợ");
+  assert(credRow.sold === total2 + (total3 - 40000) + total4, "byPayment: Công nợ = tổng phần ghi nợ");
   await shot(o.page, "pos-kv-b-1440-bao-cao-ngay.png");
 
   step("[PC 1440] Khách lẻ → khách A: tab Công nợ");
