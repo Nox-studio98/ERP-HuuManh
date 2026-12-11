@@ -1,7 +1,7 @@
 import { CHANNELS, METHODS, fmtDate, fmtDateTime, money, qtyText } from "../format";
 import { QrImage } from "./QrImage";
-import { Button, useAsync } from "./ui";
-import { get } from "../api";
+import { Button } from "./ui";
+import { BankLines, ThermalHead, Words, printPaper, thermalOf, usePrintProfile } from "./print-kit";
 import { toast } from "./toast";
 
 export type ReceiptOrder = any;
@@ -21,13 +21,8 @@ export function receiptText(o: ReceiptOrder, names?: Record<number, string>) {
   const T = [`Tiền hàng: ${money(o.subtotal)}`, ...(o.discount ? [`Giảm giá: -${money(o.discount)}`] : []), ...vatByRate(o).map(([bp, v]) => `Thuế GTGT ${bp / 100}%: ${money(v)}`)];
   const C = (o.charges ?? []).map((c: any) => `${c.name}: ${money(c.amount)}`);
   const D = o.credit && o.credit.outstanding > 0 ? [`Còn nợ: ${money(o.credit.outstanding)} (hạn ${fmtDate(o.credit.dueDate)})`] : [];
-  return [`Rau Huy Hùng — Hoá đơn ${o.code ?? ""}`, fmtDateTime(o.createdAt), ...L, ...(o.subtotal != null ? T : []), ...C, `Tổng: ${money(o.total)}`, ...D].join("\n");
+  return [`Hoá đơn ${o.code ?? ""}`, fmtDateTime(o.createdAt), ...L, ...(o.subtotal != null ? T : []), ...C, `Tổng: ${money(o.total)}`, ...D].join("\n");
 }
-
-type ShopHead = { name?: string; address?: string | null; hotline?: string | null } | null;
-let shopCache: Promise<ShopHead> | null = null;
-/** Đầu phiếu: tên / địa chỉ / hotline cửa hàng (GET /shop-info, tải một lần mỗi phiên). Lỗi → dùng tên mặc định. */
-const shopHead = () => (shopCache ??= get("/shop-info", undefined, { silent: true }).catch(() => { shopCache = null; return null; }) as Promise<ShopHead>);
 
 const num = (n: number) => money(n).replace(/\s?₫$/, "");
 
@@ -35,7 +30,8 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
   const o = order;
   // tiền thừa: lúc vừa bán có trong phản hồi; in lại thì tính từ tiền khách đưa (tendered) − số ghi nhận
   const ch = change ?? o.change ?? (o.payments ?? []).reduce((s: number, p: any) => s + Math.max(0, (p.tendered ?? p.amount) - p.amount), 0);
-  const shop = useAsync(shopHead, []).data;
+  const p = usePrintProfile();
+  const paper = thermalOf(p);
   const vat = vatByRate(o);
   const promos: { description: string; amount: number }[] = Array.isArray(o.discounts) ? o.discounts : [];
   const share = async () => {
@@ -49,22 +45,19 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
   const seller = o.sellerName && o.sellerName !== cashier ? o.sellerName : null;
   return (
     <div className="stack">
-      <div className="receipt print-area" aria-label="Hoá đơn" data-testid="receipt">
-        <div className="rc-shop">{(shop?.name || "Rau Huy Hùng").toUpperCase()}</div>
-        {shop?.address ? <div className="rc-c">{shop.address}</div> : null}
-        {shop?.hotline ? <div className="rc-c">Hotline: {shop.hotline}</div> : null}
-        <div className="rc-title">{o.kind === "return" ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"}</div>
+      <div className={`receipt print-area th-${paper}`} aria-label="Hoá đơn" data-testid="receipt">
+        <ThermalHead p={p} title={o.kind === "return" ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"} />
         <hr />
         <div className="l"><span>Số</span><span><b>{o.code}</b></span></div>
         <div className="l"><span>Ngày</span><span>{fmtDateTime(o.completedAt ?? o.createdAt)}</span></div>
-        {o.customer?.name || o.customerName ? <div className="l"><span>Khách hàng</span><span>{o.customer?.name ?? o.customerName}</span></div> : <div className="l"><span>Khách hàng</span><span>Khách lẻ</span></div>}
+        <div className="l"><span>Khách hàng</span><span>{o.customer?.name ?? o.customerName ?? "Khách lẻ"}</span></div>
         {cashier ? <div className="l"><span>Thu ngân</span><span>{cashier}</span></div> : null}
         {seller ? <div className="l"><span>Người bán</span><span>{seller}</span></div> : null}
-        <div className="rc-grid rc-head"><span>Mặt hàng</span><span className="r">SL</span><span className="r">Đ.giá</span><span className="r">T.tiền</span></div>
+        <div className="rc-head l"><span>Mặt hàng</span><span>Thành tiền</span></div>
         {(o.lines ?? []).map((l: any, i: number) => (
           <div key={l.id ?? i} className="rc-item" data-testid="receipt-line">
             <div className="rc-name">{i + 1}. {lineName(l, names)}{(l.vatAmount ?? 0) > 0 ? <span className="rc-tag"> · VAT {l.vatRateBp / 100}%</span> : null}</div>
-            <div className="rc-grid"><span /><span className="r">{qtyText(l.qtyShown ?? l.qtyMilli, l.unit)}</span><span className="r">{num(l.priceShown ?? l.unitPrice)}</span><span className="r">{num(lineGross(l))}</span></div>
+            <div className="l rc-qty"><span>{qtyText(l.qtyShown ?? l.qtyMilli, l.unit)} × {num(l.priceShown ?? l.unitPrice)}</span><span>{num(lineGross(l))}</span></div>
             {l.note ? <div className="rc-note">↳ {l.note}</div> : null}
           </div>
         ))}
@@ -77,6 +70,7 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
         <div className="l rc-total"><span>TỔNG CỘNG</span><span>{money(o.total)}</span></div>
         {(o.payments ?? []).map((p: any, i: number) => <div className="l" key={i}><span>{METHODS[p.method] ?? p.method}</span><span>{money(p.tendered ?? p.amount)}</span></div>)}
         {ch ? <div className="l"><span>Tiền thừa</span><span>{money(ch)}</span></div> : null}
+        {o.total ? <Words amount={Math.abs(o.total)} thermal /> : null}
         {o.credit && (
           <div data-testid="receipt-credit">
             <hr />
@@ -85,22 +79,23 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
                 <div className="l rc-total"><span>CÒN NỢ</span><span>{money(o.credit.outstanding)}</span></div>
                 <div className="l"><span>Hạn trả</span><span>{fmtDate(o.credit.dueDate)}</span></div>
                 {o.credit.qrPayload && (
-                  <div style={{ textAlign: "center", marginTop: 6 }} data-testid="receipt-credit-qr">
-                    <QrImage value={o.credit.qrPayload} size={150} label={`Mã QR trả nợ ${money(o.credit.outstanding)}`} />
+                  <div className="rc-qr" data-testid="receipt-credit-qr">
+                    <QrImage value={o.credit.qrPayload} size={paper === "58" ? 120 : 150} label={`Mã QR trả nợ ${money(o.credit.outstanding)}`} />
                     <div>Quét mã để trả nợ</div>
-                    <div style={{ fontWeight: 700 }}>{o.credit.payCode}</div>
+                    <BankLines p={p} />
+                    <div>Nội dung: <b>{o.credit.payCode}</b></div>
                   </div>
                 )}
               </>
-            ) : <div style={{ textAlign: "center" }}>Khoản nợ đã được thanh toán đủ</div>}
+            ) : <div className="rc-c">Khoản nợ đã được thanh toán đủ</div>}
           </div>
         )}
         <hr />
-        <div className="rc-c">Cảm ơn quý khách, hẹn gặp lại!</div>
+        {p?.footer ? <div className="rc-c">{p.footer}</div> : null}
         {vat.length ? <div className="rc-c rc-sub">Giá trên chưa gồm thuế GTGT; thuế cộng ở dòng Thuế GTGT.</div> : null}
       </div>
       <div className="row">
-        <Button className="grow" onClick={() => window.print()}>In hoá đơn</Button>
+        <Button className="grow" onClick={() => printPaper(paper)}>In hoá đơn {paper}mm</Button>
         <Button className="grow" variant="soft" onClick={share}>Chia sẻ</Button>
       </div>
     </div>

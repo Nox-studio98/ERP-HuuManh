@@ -10,7 +10,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") 
 /** 1 = Thứ 2 … 7 = Chủ nhật (khớp recurring_orders.weekdays). */
 const isoWeekday = (d: string) => new Date(d + "T00:00:00Z").getUTCDay() || 7;
 
-/** Ngữ cảnh "người dùng hệ thống" cho dịch vụ đơn sỉ (cùng cách src/shop/worker/routes/b2b.ts). Vai trò manager: KHÔNG có b2b.credit_override. */
+/** Ngữ cảnh "người dùng hệ thống" cho dịch vụ đơn sỉ (cùng cách src/shop/worker/routes/b2b.ts). */
 function systemCtx(env: Env, user: SessionUser): Ctx {
   const vars: Record<string, unknown> = { user, requestId: "cron-recurring" };
   return { env, get: (k: string) => vars[k], req: { header: () => undefined } } as unknown as Context<AppBindings>;
@@ -56,7 +56,7 @@ export async function generateRecurringOrders(env: Env, now = new Date()): Promi
       const st = (await db.prepare(`SELECT status FROM orders WHERE id = ?`).bind(res.orderId).first<{ status: string }>())?.status;
       if (st === "new") {
         try {
-          await confirmOrderFlow(ctx, res.orderId); // 409 credit_blocked / insufficient_stock: để đơn `new` (approval đã được tạo)
+          await confirmOrderFlow(ctx, res.orderId); // 409 insufficient_stock: để đơn `new`
         } catch (e) {
           if (!(e instanceof AppError)) throw e;
           console.error(JSON.stringify({ level: "warn", msg: "recurring_confirm_blocked", template: t.id, code: e.code }));

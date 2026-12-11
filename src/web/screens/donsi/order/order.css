@@ -105,11 +105,6 @@
 .ds-ro-note { color: var(--ds-sub); font-weight: 400; font-size: 0.8rem; }
 .ds-ro-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-ro-v { min-height: var(--size-element-md); border: 1px solid var(--ds-line); border-radius: var(--radius-inner); padding: var(--spacing-1-5) var(--spacing-2); background: var(--ds-bg); color: var(--ds-sub); display: flex; align-items: center; line-height: 1.25; }
-.ds-meter { height: var(--spacing-2-5, 0.625rem); border-radius: var(--radius-full); background: var(--ds-bg); overflow: hidden; display: flex; }
-.ds-meter .debt { background: var(--ds-ok); }
-.ds-meter .add { background: var(--ds-warn-fill); }
-.ds-credit.is-bad .ds-meter .add { background: var(--color-error); }
-.ds-credit.is-bad { box-shadow: inset 0 0 0 1px var(--color-border-error); }
 .ds-credit.is-warn { box-shadow: inset 0 0 0 1px var(--color-border-orange); }
 .ds-kv { display: flex; justify-content: space-between; gap: var(--spacing-2); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .ds-kv.muted { color: var(--ds-sub); }

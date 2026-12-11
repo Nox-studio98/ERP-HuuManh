@@ -38,7 +38,7 @@ describe("receivables", () => {
     expect(r.status).toBe(200);
     expect(r.body.items).toHaveLength(1);
     expect(r.body.items[0]).toMatchObject({
-      customerId: 1001, outstanding: 600_000, unapplied: 0, balance: 600_000, overdueAmount: 500_000, oldestOverdueDays: 45, creditLimit: 5_000_000,
+      customerId: 1001, outstanding: 600_000, unapplied: 0, balance: 600_000, overdueAmount: 500_000, oldestOverdueDays: 45,
       buckets: { current: 100_000, d1_30: 200_000, d31_60: 300_000, d61_90: 0, over90: 0 },
     });
     const od = await api("accountant", "GET", `${V}/debts/receivables?overdueOnly=1`);

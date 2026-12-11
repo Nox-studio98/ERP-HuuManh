@@ -141,12 +141,11 @@ promotionRoutes.post("/pos/customers", requirePerm("pos.sell"), async (c) => {
   if (b.customerGroupId) await assertGroupExists(db, b.customerGroupId);
   const groupId = b.customerGroupId ?? (await defaultGroupFor(db, {}));
   const code = await nextCustomerCode(db); // cùng dãy KH- với form khách hàng (PR 4b)
-  // B1: hạn mức nợ / kỳ hạn mặc định cho khách mới (mặc định 0 = chưa cho nợ)
-  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
+  // B1: kỳ hạn nợ mặc định cho khách mới
   const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
   await db.batch([
     db.prepare(`INSERT INTO customers(code, type, name, phone, customer_group_id, birthday, gender, address, credit_limit, payment_terms_days, created_at) VALUES (?, 'retail', ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
-      .bind(code, b.name, phone ?? null, groupId, b.birthday ?? null, b.gender ?? null, b.address ?? null, defLimit, defTerms),
+      .bind(code, b.name, phone ?? null, groupId, b.birthday ?? null, b.gender ?? null, b.address ?? null, 0, defTerms),
     auditStmt(c, { action: "customer.create", entity: "customer", entityId: code, after: { code, name: b.name, groupId, source: "pos_quick_add" } }),
   ]);
   const r = await db.prepare(`SELECT id, code, name, type, phone, points FROM customers WHERE code = ?`).bind(code).first<any>();

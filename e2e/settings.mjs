@@ -100,7 +100,7 @@ try {
   await o.page.goto(BASE + "/settings");
   await o.page.getByRole("heading", { name: "Ngưỡng duyệt" }).waitFor();
   const nGroups = await o.page.locator(".set-head").count();
-  assert(nGroups === 11, `11 nhóm tham số (có ${nGroups}; thêm nhóm Chấm công)`);
+  assert(nGroups === 12, `12 nhóm tham số (có ${nGroups}; thêm nhóm In ấn)`);
   await shot(o.page, "settings-01-params-mobile.png");
   const before = (await apiGet(o.ctx, "/settings")).pendingCount;
   assert(before > 20, `có ${before} mục cần xác nhận`);

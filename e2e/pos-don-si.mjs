@@ -1,6 +1,6 @@
 // E2E MỘT giỏ, MỘT luồng (gom đơn sỉ vào màn Bán hàng, máy tính): công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" trên cùng giỏ,
-// tự bật khi chọn khách sỉ (gạt về được), giá theo khách, cột Thuế GTGT, chi nhánh / ngày giao / hạn mức, "Lưu & giữ hàng" →
-// đơn sỉ đúng chi nhánh / ngày / dòng + tồn được giữ, ở lại màn Bán hàng + toast "In phiếu giao", credit_blocked, Alt+S, F9,
+// tự bật khi chọn khách sỉ (gạt về được), giá theo khách, cột Thuế GTGT, chi nhánh / ngày giao / công nợ, "Lưu & giữ hàng" →
+// đơn sỉ đúng chi nhánh / ngày / dòng + tồn được giữ, ở lại màn Bán hàng + toast "In phiếu giao", (không còn credit_blocked), Alt+S, F9,
 // /pos?mode=si, ghi nợ bán tại quầy vẫn chạy khi gạt về "Thu tiền ngay". Điện thoại (390): cùng giỏ, công tắc trong giỏ, bottom sheet "Đơn sỉ" thay màn thanh toán.
 // Chạy trên DB MỚI:  npm run build && AI_MOCK=1 bash scripts/e2e-db.sh .wrangler/e-posi 8873
 //                    BASE=http://localhost:8873 SHOTS=1 node e2e/pos-don-si.mjs     (SHOTS=0 để bỏ ảnh; OUT=<thư mục ảnh>)
@@ -31,7 +31,7 @@ function watch(page, who) {
     const u = new URL(r.url());
     if (!u.pathname.startsWith("/api/") || r.status() < 400) return;
     if (r.status() === 401 && /\/auth\/me$/.test(u.pathname)) return;
-    if (r.status() === 409 && /\/b2b\/orders$/.test(u.pathname) && r.request().method() === "POST") return; // credit_blocked (đã dự kiến, bước hạn mức)
+    if (r.status() === 409 && /\/b2b\/orders$/.test(u.pathname) && r.request().method() === "POST") return; // (cũ) credit_blocked — không còn xảy ra sau khi bỏ hạn mức
     fail(`[${who}] ${r.request().method()} ${u.pathname} → ${r.status()} (không dự kiến)`);
   });
 }
@@ -96,13 +96,13 @@ const tomorrowVN = () => new Date(Date.now() + 7 * 3600e3 + 86400e3).toISOString
 const qty = async (page, name, v) => { const i = page.getByLabel(`Số lượng ${name}`); await i.fill(String(v)); await i.press("Tab"); };
 
 try {
-  step("Chuẩn bị (API): khách sỉ 2 chi nhánh hạn mức 5tr, khách 1 chi nhánh hạn mức rất nhỏ, khách lẻ");
+  step("Chuẩn bị (API): khách sỉ 2 chi nhánh, khách 1 chi nhánh có MST, khách lẻ");
   const o = await newPage(desktop, "owner");
   await login(o.page);
   const grp = (await apiGet(o.ctx, "/customer-groups")).items?.[0]?.id ?? 1;
-  const mk = (name, limit, addresses) => apiPost(o.ctx, "/customers", { name, type: "b2b", customerGroupId: grp, creditLimit: limit, paymentTermsDays: 7, phone: "09" + String(Math.floor(Math.random() * 90000000) + 10000000), contacts: [{ name: "Kế toán", isReceiver: true }], addresses });
-  const si = await mk(SI, 5_000_000, [{ label: "Quận 1", address: "1 Lê Lợi, Q1", isDefault: true }, { label: "Quận 3", address: "9 Võ Văn Tần, Q3" }]);
-  const nho = await mk(NHO, 1000, [{ label: "Cửa hàng chính", address: "5 Nguyễn Trãi, Q5", isDefault: true }]);
+  const mk = (name, taxCode, addresses) => apiPost(o.ctx, "/customers", { name, type: "b2b", customerGroupId: grp, ...(taxCode ? { taxCode } : {}), paymentTermsDays: 7, phone: "09" + String(Math.floor(Math.random() * 90000000) + 10000000), contacts: [{ name: "Kế toán", isReceiver: true }], addresses });
+  const si = await mk(SI, null, [{ label: "Quận 1", address: "1 Lê Lợi, Q1", isDefault: true }, { label: "Quận 3", address: "9 Võ Văn Tần, Q3" }]);
+  const nho = await mk(NHO, "03" + String(Date.now()).slice(-8), [{ label: "Cửa hàng chính", address: "5 Nguyễn Trãi, Q5", isDefault: true }]);
   const le = await apiPost(o.ctx, "/pos/customers", { name: LE, phone: "0918" + String(Date.now()).slice(-6) });
   assert(si.id > 0 && nho.id > 0 && le.id > 0, "đã tạo 3 khách");
   const prods = (await apiGet(o.ctx, "/products?limit=40&active=1")).items.filter((p) => p.kind !== "service" && (p.availableMilli ?? 0) >= 9000);
@@ -170,7 +170,7 @@ try {
   assert(digits(await o.page.getByLabel(`Đơn giá ${PA}`).inputValue()) === quote.unitPrice, `đơn giá theo khách (bảng giá sỉ): ${quote.unitPrice}`);
   assert((await o.page.getByTestId("pos-si-pricelist").innerText()).length > 0, "dòng \"Bảng giá\" của panel");
   await o.page.getByTestId("pos-si-credit").waitFor();
-  assert(/5,000,000|5\.000\.000/.test(await o.page.getByTestId("pos-si-credit").innerText()), "panel hiện hạn mức nợ 5.000.000");
+  assert(/Đang nợ/.test(await o.page.getByTestId("pos-si-credit").innerText()) && !/[Hh]ạn mức/.test(await o.page.getByTestId("pos-si-credit").innerText()), "panel hiện công nợ, không còn hạn mức");
 
   step("[1440] Chưa chọn chi nhánh (khách 2 chi nhánh): nút lưu khoá + nhắc rõ");
   const saveBtn = o.page.getByTestId("pos-si-save");
@@ -263,22 +263,22 @@ try {
   await o.page.locator(".toast", { hasText: `Đã lưu đơn sỉ ${c2.code}` }).waitFor();
   assert((await apiGet(o.ctx, `/b2b/orders/${c2.id}`)).addressLabel === "Quận 1", `F9 lưu đơn ${c2.code} chi nhánh Quận 1`);
 
-  step("[1440] Hạn mức: khách 1 chi nhánh hạn mức nhỏ → lưu bị chặn (credit_blocked), đơn đã lưu nhưng chưa giữ hàng");
+  step("[1440] Khách 1 chi nhánh có MST → tự sang Đơn sỉ; đơn lưu là giữ hàng ngay (không còn hạn mức / chặn công nợ)");
   await addProduct(o.page, PB);
   await attachCustomer(o.page, NHO);
   await o.page.getByTestId("pos-si-panel").waitFor();
   await qty(o.page, PB, 4);
   await o.page.waitForFunction(() => !document.querySelector('[data-testid="pos-si-save"]')?.disabled);
-  await o.page.getByTestId("pos-si-credit").getByText(/Vượt hạn mức/).waitFor();
-  ok("xem trước hạn mức báo vượt");
-  await shot(o.page, "b1-6-vuot-han-muc.png");
+  await o.page.getByTestId("pos-si-credit").getByText(/Đang nợ/).waitFor();
+  await shot(o.page, "b1-6-cong-no.png");
+  const resp3 = o.page.waitForResponse((r) => r.url().includes("/api/v1/b2b/orders") && r.request().method() === "POST");
   await o.page.getByTestId("pos-si-save").click();
-  await o.page.getByTestId("credit-blocked").waitFor();
-  if (SHOTS) await o.page.screenshot({ path: join(DIR, "b1-7-credit-blocked.png") });
+  const r3 = await resp3;
+  assert(r3.status() === 201, "lưu → 201 (không còn 409 credit_blocked)");
+  await o.page.locator(".toast", { hasText: "Đã lưu đơn sỉ" }).first().waitFor();
   const lst = await apiGet(o.ctx, `/b2b/orders?customerId=${nho.id}`);
-  assert(lst.items.length === 1 && lst.items[0].status !== "confirmed", `đơn ${lst.items[0]?.code} đã lưu nhưng chưa giữ hàng (${lst.items[0]?.status})`);
-  await o.page.getByRole("button", { name: "Đóng" }).first().click();
-  assert((await tabBadge(o.page, 1)) === 0, "giỏ đã xoá sau khi lưu");
+  assert(lst.items.length === 1 && lst.items[0].status === "confirmed", `đơn ${lst.items[0]?.code} đã giữ hàng (${lst.items[0]?.status})`);
+  assert((await o.page.getByTestId("credit-blocked").count()) === 0 && (await tabBadge(o.page, 1)) === 0, "không có hộp chặn, giỏ đã xoá sau khi lưu");
 
   step("[1440] /pos?mode=si&customerId=… (đường dẫn cũ): mở sẵn công tắc Đơn sỉ + khách");
   await go(o.page, `/pos?mode=si&customerId=${si.id}`);
@@ -389,7 +389,7 @@ try {
   await sheet.getByTestId("pos-si-need-branch").waitFor({ state: "detached" });
   await m.page.waitForFunction(() => !document.querySelector('[data-testid="pos-si-save"]')?.disabled);
   await sheet.getByTestId("pos-si-credit").waitFor();
-  assert(/5,000,000|5\.000\.000/.test(await sheet.getByTestId("pos-si-credit").innerText()), "sheet hiện hạn mức nợ 5.000.000");
+  assert(/Đang nợ/.test(await sheet.getByTestId("pos-si-credit").innerText()) && !/[Hh]ạn mức/.test(await sheet.getByTestId("pos-si-credit").innerText()), "sheet hiện công nợ, không còn hạn mức");
   await sheet.getByTestId("pos-si-window").waitFor();
   await sheet.getByTestId("pos-si-date").waitFor();
   const mtotal = digits(await sheet.getByTestId("pos-total").innerText());
@@ -425,7 +425,7 @@ try {
   assert(mlist.items.some((x) => x.id === mcreated.id && x.addressLabel === "Quận 3"), "GET /b2b/orders có đơn đúng chi nhánh");
   assert(Math.abs(mod.total - mtotal) <= 1, `tổng đơn ${mod.total} khớp tổng đã thấy ${mtotal}`);
 
-  step("[390] Vượt hạn mức: lưu bị chặn → hộp \"Đơn đã lưu nhưng chưa giữ hàng\" (credit_blocked)");
+  step("[390] Khách có MST, đơn lớn → lưu là giữ hàng ngay, không chặn");
   await addProduct(m.page, PB);
   await showCart(m.page);
   await attachCustomer(m.page, NHO);
@@ -433,15 +433,17 @@ try {
   await mqty(m.page, PB, 4);
   await m.page.getByTestId("m-si-open").click();
   const sh2 = m.page.getByTestId("m-si-sheet");
-  await sh2.getByTestId("pos-si-credit").getByText(/Vượt hạn mức/).waitFor();
+  await sh2.getByTestId("pos-si-credit").getByText(/Đang nợ/).waitFor();
   await m.page.waitForFunction(() => !document.querySelector('[data-testid="pos-si-save"]')?.disabled);
-  await shot(m.page, "m9-sheet-vuot-han-muc.png");
+  await shot(m.page, "m9-sheet-cong-no.png");
+  const mresp2 = m.page.waitForResponse((r) => r.url().includes("/api/v1/b2b/orders") && r.request().method() === "POST");
   await sh2.getByTestId("pos-si-save").click();
-  await m.page.getByTestId("credit-blocked").waitFor();
-  await shot(m.page, "m10-credit-blocked.png");
+  assert((await mresp2).status() === 201, "lưu → 201 (không còn credit_blocked)");
+  const mtoast2 = m.page.locator(".toast", { hasText: "Đã lưu đơn sỉ" }).first();
+  await mtoast2.waitFor();
+  await mtoast2.waitFor({ state: "detached", timeout: 30000 }).catch(() => {}); // toast (có nút In phiếu giao) che lưới hàng ở 390px
   const mlst = await apiGet(o.ctx, `/b2b/orders?customerId=${nho.id}`);
-  assert(mlst.items.length === 2 && mlst.items.every((x) => x.status !== "confirmed"), "đơn đã lưu nhưng chưa giữ hàng");
-  await m.page.getByTestId("credit-blocked").getByRole("button", { name: "Đóng" }).click();
+  assert(mlst.items.length === 2 && mlst.items.every((x) => x.status === "confirmed"), "cả hai đơn đã giữ hàng");
   assert((await m.page.getByTestId("m-si-sheet").count()) === 0, "sheet đã đóng, giỏ xoá");
 
   step("[390] Gạt về \"Thu tiền ngay\" → nút Thanh toán; /pos?mode=si mở giỏ với công tắc bật; 768");

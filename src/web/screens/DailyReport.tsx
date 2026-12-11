@@ -120,7 +120,7 @@ export default function DailyReport() {
         </>
       )}
       </ReportShell>
-      {d && <PrintDoc paper={paper} title="BÁO CÁO CUỐI NGÀY" meta={`Ngày ${dayLabel} · in lúc ${fmtDateTime(new Date().toISOString())}`} sections={sections} footer={<div className="rpt-kv"><span>Người lập: ....................</span><span>Chủ cửa hàng: ....................</span></div>} />}
+      {d && <PrintDoc paper={paper} title="BÁO CÁO CUỐI NGÀY" docMeta={[`Ngày ${dayLabel}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={sections} signatures={["Người lập", "Chủ cửa hàng"]} />}
     </div>
   );
 }

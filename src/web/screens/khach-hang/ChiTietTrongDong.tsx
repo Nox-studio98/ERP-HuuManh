@@ -68,7 +68,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
           <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>
           <MetadataListItem label={c.billingAddress ? "Địa chỉ xuất hoá đơn" : "Địa chỉ"}>{anon ? "Đã ẩn" : c.billingAddress ?? c.address ?? "—"}</MetadataListItem>
           <MetadataListItem label="Tổng bán">{`${vnd(c.spend ?? 0)} · ${c.ordersCount ?? 0} đơn`}</MetadataListItem>
-          {canDebt ? <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? `${vnd(c.creditLimit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt"}</MetadataListItem> : <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>}
+          {canDebt ? <MetadataListItem label="Kỳ hạn nợ">{`${c.paymentTermsDays ?? 0} ngày`}</MetadataListItem> : <MetadataListItem label="Điểm tích luỹ">{(c.points ?? 0).toLocaleString(NUM_LOCALE)}</MetadataListItem>}
         </MetadataList>
       ) : null}
 
@@ -99,8 +99,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
           <MetadataList columns={4} label={{ position: "top" }}>
             <MetadataListItem label="Nợ hiện tại">{vnd(debt.balance ?? 0)}</MetadataListItem>
             <MetadataListItem label="Quá hạn">{debt.overdueAmount ? `${vnd(debt.overdueAmount)}${debt.oldestOverdueDays ? ` · cũ nhất ${debt.oldestOverdueDays} ngày` : ""}` : "Không có"}</MetadataListItem>
-            <MetadataListItem label="Hạn mức nợ">{c.creditLimit ? vnd(c.creditLimit) : "Chưa đặt"}</MetadataListItem>
-            <MetadataListItem label="Còn được nợ">{vnd(Math.max(0, debt.available ?? 0))}</MetadataListItem>
+            <MetadataListItem label="Kỳ hạn nợ">{`${c.paymentTermsDays ?? 0} ngày`}</MetadataListItem>
           </MetadataList>
           {hasBr && (br.loading || br.data?.branches?.length) ? (
             br.loading ? <LoadingRows rows={2} /> : (

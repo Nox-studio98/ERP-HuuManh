@@ -1,5 +1,8 @@
 # Hợp đồng API — Đợt 3 (M8 Website & app khách + xử lý đơn online ERP)
 
+> **Cập nhật 11/12/2026 — bỏ hạn mức công nợ** (migration 0096, xem `docs/GOP-Y-KHACH-8-12.md`): các chỗ nói về `checkCredit`, `creditLimit`, `available`, `usedPct`, `overLimit`, 409 `credit_blocked`, phiếu `order.credit_override` / `customer.credit_change` / `order.credit`, quyền `b2b.credit_override` trong tài liệu này **không còn đúng**. Đơn sỉ và ghi nợ tại quầy không còn bị chặn hay xin duyệt vì công nợ; nợ quá hạn chỉ hiện để nhắc. API vẫn nhận `creditLimit`, `creditOverrideApprovalId`, `creditReason` nhưng bỏ qua; `paymentTermsDays` lưu thẳng.
+
+
 Quy ước như `docs/API.md` + `docs/API-dot2.md` (camelCase, `{items, nextCursor}`, tiền VND nguyên, số lượng `{unit, qty}` và trả kèm `qtyMilli`, ngày `YYYY-MM-DD` giờ VN).
 
 ## Kiến trúc

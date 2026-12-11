@@ -21,7 +21,7 @@ import { useCan } from "../../../store";
 import { type ProductLite } from "../kit";
 import { Gate, HStack, VStack, useNarrow } from "../../donsi/kit";
 import { QuickProduct, storedUnit, type NewProduct } from "./QuickProduct";
-import { CreditBlockedAx, ProductPickDialog, UnitFixAx } from "./AxParts";
+import { ProductPickDialog, UnitFixAx } from "./AxParts";
 import type { SourceProps } from "./BulkImport";
 import { confirmDialog } from "../../../components/confirm";
 
@@ -74,7 +74,7 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [uid, setUid] = useState(() => uuid());
-  const [res, setRes] = useState<{ kind: "blocked" | "stock"; details?: any; orderId?: number } | null>(null);
+  const [res, setRes] = useState<{ kind: "stock"; details?: any; orderId?: number } | null>(null);
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [quickFor, setQuickFor] = useState<string | null>(null);
   const edited = useRef(false);
@@ -152,8 +152,7 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
       toast(`Đã tạo đơn ${o.code}${o.status === "confirmed" ? " và giữ hàng" : ""}`, "ok");
       navigate(`/b2b-orders/${o.id}`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "credit_blocked") setRes({ kind: "blocked", details: e.details, orderId: e.details?.orderId });
-      else if (e instanceof ApiError && e.code === "insufficient_stock") {
+      if (e instanceof ApiError && e.code === "insufficient_stock") {
         let id: number | undefined;
         try { id = items<any>(await get("/b2b/orders", { customerId, status: "new", limit: 1 }, { silent: true }))[0]?.id; } catch { /* bỏ qua */ }
         setRes({ kind: "stock", orderId: id });
@@ -195,7 +194,6 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
       </Card>
 
       <VStack gap={3}>
-        {res?.kind === "blocked" && <CreditBlockedAx details={res.details} orderLink={res.orderId ? <Button label="Mở đơn đã tạo" onClick={() => navigate(`/b2b-orders/${res.orderId}`)} /> : undefined} />}
         {res?.kind === "stock" && (
           <Banner status="warning" title="Đơn đã tạo nhưng không đủ tồn khả dụng để giữ hàng" description="Nhập thêm hàng rồi bấm “Giữ hàng lại” trên đơn." endContent={res.orderId ? <Button label="Mở đơn" size="sm" onClick={() => navigate(`/b2b-orders/${res.orderId}`)} /> : undefined} />
         )}

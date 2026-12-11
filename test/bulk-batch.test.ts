@@ -54,7 +54,7 @@ describe("POST /b2b/orders/batch", () => {
     const r = await post(b);
     expect(r.status).toBe(201);
     expect(r.body.batchId).toMatch(/^LO-\d{8}-\d{4}$/);
-    expect(r.body.creditBlocked).toBe(false);
+    expect(r.body.creditBlocked).toBeUndefined();
     expect(r.body.orders).toHaveLength(3);
     expect(r.body.orders.every((o: any) => o.status === "confirmed")).toBe(true);
     expect(r.body.total).toBe(200_000 + 25_000 + 1_400_000);
@@ -120,44 +120,20 @@ describe("POST /b2b/orders/batch", () => {
     expect((await post(body(c))).status).toBe(201);
   });
 
-  it("hạn mức công nợ kiểm trên TỔNG lô: từng đơn dưới hạn mức nhưng tổng vượt → cả lô chờ duyệt, chưa giữ hàng", async () => {
-    // 3 đơn 400k; hạn mức 1.000.000: mỗi đơn lẻ lọt, tổng 1.2tr vượt
+  it("bỏ hạn mức công nợ: tổng lô vượt hạn mức cũ vẫn xác nhận hết, giữ hàng ngay, không tạo yêu cầu duyệt", async () => {
+    // 3 đơn 400k; hạn mức cũ 1.000.000 (tổng 1,2tr vượt) → nay không chặn
     const c = await chain("Chuỗi E", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 1_000_000 });
     const mk = (a: string) => ({ addressId: c.addr[a], lines: [{ productId: 910, unit: "kg", qty: 8 }] });
     const before = await lotRes(910);
     const r = await post({ customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(), orders: [mk("Xã Đàn"), mk("Láng Hạ"), mk("Kho Đức Thượng")] });
     expect(r.status).toBe(201);
-    expect(r.body.creditBlocked).toBe(true);
     expect(r.body.total).toBe(1_200_000);
-    expect(r.body.approvalId).toBeGreaterThan(0);
-    expect(r.body.orders.map((o: any) => o.status)).toEqual(["new", "new", "new"]);
-    expect(r.body.batch.status).toBe("pending_approval");
-    expect(await lotRes(910)).toBe(before); // chưa giữ hàng
-    const ap = await db().prepare(`SELECT type, ref_type, ref_id, status, payload_json FROM approvals WHERE id = ?`).bind(r.body.approvalId).first<any>();
-    expect(ap).toMatchObject({ type: "order.credit_override", ref_type: "import_batch", ref_id: r.body.batchId, status: "pending" });
-    expect(JSON.parse(ap.payload_json)).toMatchObject({ customerId: c.id, total: 1_200_000, batchId: r.body.batchId });
-    // chưa duyệt: không xác nhận được cả lô
-    const early = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/confirm`);
-    expect(early.status).toBe(409);
-    expect(early.body.error.code).toBe("approval_pending");
-    // quản lý không duyệt được, chủ duyệt được
-    expect((await api("manager", "POST", `/api/v1/approvals/${r.body.approvalId}/decide`, { decision: "approved" })).status).toBe(403);
-    expect((await api("owner", "POST", `/api/v1/approvals/${r.body.approvalId}/decide`, { decision: "approved" })).status).toBe(200);
-    expect(await lotRes(910)).toBe(before); // duyệt không tự giữ hàng
-    const done = await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/confirm`);
-    expect(done.status).toBe(200);
-    expect(done.body.status).toBe("created");
-    expect(done.body.orders.map((o: any) => o.status)).toEqual(["confirmed", "confirmed", "confirmed"]);
+    expect(r.body.approvalId ?? null).toBeNull();
+    expect(r.body.orders.map((o: any) => o.status)).toEqual(["confirmed", "confirmed", "confirmed"]);
+    expect(r.body.batch.status).toBe("created");
     expect(await lotRes(910)).toBe(before + 24000);
-  });
-
-  it("lô trong hạn mức (tổng vừa đủ) → xác nhận hết; hạn mức tính cả đơn đang mở trước đó", async () => {
-    const c = await chain("Chuỗi F", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 1_500_000 });
-    const ok = await post({ customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(), orders: [{ addressId: c.addr["Xã Đàn"], lines: [{ productId: 910, unit: "kg", qty: 28 }] }] }); // 1,4tr
-    expect(ok.body.creditBlocked).toBe(false);
-    // lô thứ hai chỉ 200k nhưng cộng với 1,4tr đang mở → 1,6tr > 1,5tr
-    const r = await post({ customerId: c.id, deliveryDate: day(2), source: "sheet", clientUuid: uuid(), orders: [{ addressId: c.addr["Láng Hạ"], lines: [{ productId: 911, unit: "kg", qty: 10 }] }, { addressId: c.addr["Xã Đàn"], lines: [{ productId: 911, unit: "kg", qty: 10 }] }] });
-    expect(r.body.creditBlocked).toBe(true);
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE ref_type = 'import_batch' AND ref_id = ?`).bind(r.body.batchId).first<{ n: number }>();
+    expect(ap!.n).toBe(0);
   });
 
   it("ghép cột nhớ cho lần sau; parse-sheet ghép theo TÊN nên đổi thứ tự cột vẫn đúng", async () => {
@@ -170,7 +146,8 @@ describe("POST /b2b/orders/batch", () => {
     ]);
     expect(p1.body.needsAction).toBe(1);
     expect(p1.body.columns[1].candidates.map((x: any) => x.label)).toEqual(["Kho Đức Thượng"]);
-    expect(p1.body.credit).toMatchObject({ creditLimit: 100_000_000, balance: 0 });
+    expect(p1.body.credit).toMatchObject({ balance: 0 });
+    expect(p1.body.credit.creditLimit).toBeUndefined();
     // khách ghép "Ng. Khang" → Kho Đức Thượng khi tạo lô (nhớ lại), và bỏ cột "Cầu Giấy"
     const r = await post({
       customerId: c.id, deliveryDate: day(), source: "sheet", clientUuid: uuid(),
@@ -300,14 +277,6 @@ describe("danh sách / chi tiết / huỷ lô", () => {
     const st = (await db().prepare(`SELECT status FROM orders WHERE import_batch_id = ? ORDER BY id`).bind(r.body.batchId).all<any>()).results.map((x) => x.status);
     expect(st).toEqual(["confirmed", "shipping", "confirmed"]);
     expect((await api("manager", "GET", `/api/v1/bulk-import/batches/${r.body.batchId}`)).body.status).toBe("created");
-  });
-
-  it("huỷ lô đang chờ duyệt đóng luôn yêu cầu duyệt hạn mức", async () => {
-    const c = await chain("Chuỗi L", ["Xã Đàn", "Láng Hạ", "Kho Đức Thượng"], { creditLimit: 100_000 });
-    const r = await post(body(c));
-    expect(r.body.creditBlocked).toBe(true);
-    expect((await api("manager", "POST", `/api/v1/bulk-import/batches/${r.body.batchId}/cancel`, { reason: "Không lấy nữa" })).status).toBe(200);
-    expect((await db().prepare(`SELECT status FROM approvals WHERE id = ?`).bind(r.body.approvalId).first<any>()).status).toBe("rejected");
   });
 });
 

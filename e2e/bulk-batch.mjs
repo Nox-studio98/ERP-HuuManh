@@ -177,7 +177,7 @@ try {
   const lastTab = d.page.getByRole("tab", { name: /Nguyễn Khang/ });
   await lastTab.click();
   assert((await d.page.getByLabel("Số lượng", { exact: true }).count()) === 2, "tab Nguyễn Khang có 2 dòng (Táo + Nho)");
-  assert(await d.page.getByText(/Cả 3 đơn vẫn trong hạn mức chung|Trong hạn mức/).first().isVisible(), "thẻ công nợ cộng cả 3 đơn so với hạn mức chung");
+  assert(await d.page.getByText(/\+ 3 đơn/).first().isVisible(), "thẻ công nợ cộng cả 3 đơn (không còn hạn mức)");
   const saveAll = d.page.getByRole("button", { name: /^Lưu tất cả \(3 chi nhánh\)/ });
   assert(await saveAll.isVisible() && await d.page.getByRole("button", { name: "Lưu tab này" }).isVisible(), "có \"Lưu tab này\" và \"LƯU TẤT CẢ (3 CHI NHÁNH)\"");
   await saveAll.click();

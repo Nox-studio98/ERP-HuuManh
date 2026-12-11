@@ -87,7 +87,7 @@ export const listQuery = z.object({
   groupId: z.coerce.number().int().positive().optional(),
   ownerUserId: z.coerce.number().int().positive().optional(),
   status: z.enum(["active", "inactive", "anonymized", "merged", "all"]).default("all"),
-  debt: z.enum(["none", "any", "overdue", "over_limit"]).optional(),
+  debt: z.enum(["none", "any", "overdue", "over_limit"]).optional(), // over_limit: bộ lọc cũ, bỏ qua (đã bỏ hạn mức nợ)
   purchased: z.enum(["0", "1"]).optional(),
   lastFrom: z.string().optional(),
   lastTo: z.string().optional(),
@@ -129,7 +129,6 @@ export function customerFilter(q: z.infer<typeof listQuery>, dv: boolean, pii: b
   if (q.debt === "any") where.push("COALESCE(d.balance, 0) > 0");
   if (q.debt === "none") where.push("COALESCE(d.balance, 0) <= 0");
   if (q.debt === "overdue") where.push("COALESCE(d.overdue_count, 0) > 0");
-  if (q.debt === "over_limit") where.push("COALESCE(d.balance, 0) > 0 AND COALESCE(d.balance, 0) > cu.credit_limit");
   if (q.purchased === "0") where.push("sp.last_at IS NULL");
   if (q.purchased === "1") where.push("sp.last_at IS NOT NULL");
   addVnRange({ from: q.lastFrom, to: q.lastTo }, "sp.last_at", where, binds);

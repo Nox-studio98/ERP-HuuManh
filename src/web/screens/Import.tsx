@@ -16,7 +16,7 @@ const OVERWRITE_COLS: [string, string][] = [["name", "Tên hàng"], ["group", "N
 type Kind = "products" | "customers" | "retail_customers" | "suppliers";
 const KINDS: { v: Kind; label: string; perm: string; noun: string; to: string; toLabel: string }[] = [
   { v: "products", label: "Hàng hoá", perm: "products.write", noun: "mặt hàng", to: "/products", toLabel: "Xem hàng hoá" },
-  // PR 4b: hai mẫu chỉ khác cột (MST, chi nhánh, hạn mức / ngày sinh, điểm); khách tạo ra như nhau, không phân loại lẻ/sỉ
+  // PR 4b: hai mẫu chỉ khác cột (MST, chi nhánh /  ngày sinh, điểm); khách tạo ra như nhau, không phân loại lẻ/sỉ
   { v: "customers", label: "Khách có MST, chi nhánh", perm: "b2b.write", noun: "khách hàng", to: "/khach-hang", toLabel: "Xem khách hàng" },
   { v: "retail_customers", label: "Khách cá nhân", perm: "b2b.write", noun: "khách hàng", to: "/khach-hang", toLabel: "Xem khách hàng" },
   { v: "suppliers", label: "Nhà cung cấp", perm: "inventory.write", noun: "nhà cung cấp", to: "/suppliers", toLabel: "Xem nhà cung cấp" },

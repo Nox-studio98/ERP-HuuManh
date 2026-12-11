@@ -10,7 +10,6 @@ export const QUOTE_STATUS: Record<string, string> = { draft: "Nháp", pending_ap
 export const DELIVERY_STATUS: Record<string, string> = { picking: "Đang soạn", ready: "Soạn xong", shipping: "Đang giao", delivered: "Đã giao", failed: "Giao thất bại", cancelled: "Đã huỷ" };
 export const EINVOICE: Record<string, string> = { none: "Chưa phát hành", queued: "Đang chờ", issued: "Đã phát hành", failed: "Lỗi", not_required: "Không cần" };
 export const INVOICE_KIND: Record<string, string> = { sale: "Bán hàng", adjustment: "Điều chỉnh", replacement: "Thay thế" };
-export const CREDIT_REASON: Record<string, string> = { overdue: "Khách đang có nợ quá hạn", over_limit: "Vượt hạn mức công nợ" };
 export const REJECT_REASONS: [string, string][] = [["hong", "Hư hỏng"], ["sai_quy_cach", "Sai quy cách"], ["thua", "Thừa"], ["khac", "Khác"]];
 export const REJECT_LABEL = Object.fromEntries(REJECT_REASONS) as Record<string, string>;
 export const ADJ_TYPE: Record<string, string> = { discount: "Chiết khấu", write_off: "Xoá nợ", offset: "Cấn trừ" };
@@ -184,28 +183,6 @@ export function LinesEditor({ lines, setLines, groupId, customerId, allowPrice, 
 }
 export const linePayload = (lines: EditLine[], withPrice: boolean) =>
   lines.map((l) => ({ productId: l.product.id, unit: l.unit, qty: l.qty, ...(withPrice && l.unitPrice > 0 ? { unitPrice: l.unitPrice } : {}) }));
-
-/** Khối giải thích 409 credit_blocked */
-export function CreditBlocked({ details, orderLink }: { details: any; orderLink?: ReactNode }) {
-  const st = details?.status ?? {};
-  return (
-    <div className="stack" data-testid="credit-blocked">
-      <div className="banner danger">
-        <b>Đơn bị chặn công nợ</b>
-        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{(details?.reasons ?? []).map((r: string) => <li key={r}>{CREDIT_REASON[r] ?? r}</li>)}</ul>
-      </div>
-      <div className="kpis">
-        {details?.orderAmount != null && <div className="kpi"><div className="l">Giá trị đơn này</div><div className="v">{money(details.orderAmount)}</div></div>}
-        <div className="kpi"><div className="l">Công nợ hiện tại</div><div className="v">{money(st.balance)}</div></div>
-        <div className="kpi"><div className="l">Quá hạn</div><div className="v" style={{ color: st.overdueAmount ? "var(--warn)" : undefined }}>{money(st.overdueAmount)}</div></div>
-        <div className="kpi"><div className="l">Hạn mức</div><div className="v">{money(st.creditLimit)}</div></div>
-        <div className="kpi"><div className="l">Còn được nợ</div><div className="v" style={{ color: st.available < 0 ? "var(--danger)" : undefined }}>{money(st.available)}</div></div>
-      </div>
-      <div className="banner info">Đã gửi chủ duyệt{details?.approvalId ? <> — yêu cầu <b>#{details.approvalId}</b></> : null}. Sau khi chủ duyệt, bấm <b>Giữ hàng lại</b> trên đơn để giữ tồn.</div>
-      {orderLink}
-    </div>
-  );
-}
 
 export const unitLabelSafe = unitLabel;
 export const errCode = (e: unknown) => (e instanceof ApiError ? e.code : "");

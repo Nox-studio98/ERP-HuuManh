@@ -54,7 +54,7 @@ b2bRoutes.get("/b2b/catalog", async (c) => {
   return c.json({
     items: page.map((x) => ({ ...x, vatRateBp: vatOf.get(x.id) ?? defVat })),
     nextCursor: rows.length > 100 ? String(offset + 100) : null,
-    creditStatus: { creditLimit: st.creditLimit, balance: st.balance, available: st.available, overdueAmount: st.overdueAmount, overdue: st.overdueCount > 0 },
+    creditStatus: { balance: st.balance, overdueAmount: st.overdueAmount, overdue: st.overdueCount > 0 },
   });
 });
 
@@ -63,7 +63,7 @@ b2bRoutes.get("/b2b/addresses", async (c) => {
   return c.json({ items: results.map((r) => ({ id: r.id, label: r.label, address: r.address, isDefault: !!r.is_default })) });
 });
 
-/** Ngữ cảnh "người dùng hệ thống" để tái dùng dịch vụ đơn sỉ của ERP. Vai trò manager: KHÔNG có b2b.credit_override. */
+/** Ngữ cảnh "người dùng hệ thống" để tái dùng dịch vụ đơn sỉ của ERP. */
 const SHOP_SYSTEM_USER: SessionUser = { id: 1, username: "system", fullName: "Shop (hệ thống)", role: "manager", storeId: null, sessionId: "shop-system", deviceId: null };
 
 function systemCtx(c: Context<ShopBindings>): Ctx {
@@ -82,7 +82,7 @@ b2bRoutes.post("/b2b/orders", async (c) => {
     lines: z.array(ItemSchema).min(1).max(100),
   }));
   const ctx = systemCtx(c);
-  // Không truyền unitPrice/creditOverrideApprovalId: giá luôn theo bảng giá b2b của khách, không thể vượt hạn mức từ shop.
+  // Không truyền unitPrice: giá luôn theo bảng giá b2b của khách.
   const res = await createB2bOrder(ctx, {
     customerId: a.customerId, addressId: b.addressId, deliveryDate: b.deliveryDate, note: b.note, clientUuid: b.clientUuid,
     lines: b.lines.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty })),
@@ -90,7 +90,7 @@ b2bRoutes.post("/b2b/orders", async (c) => {
   const owner = await db.prepare(`SELECT customer_id, channel FROM orders WHERE id = ?`).bind(res.orderId).first<{ customer_id: number; channel: string }>();
   if (!owner || owner.channel !== "b2b" || owner.customer_id !== a.customerId) throw conflict("duplicate_client_uuid", "Mã yêu cầu đã được dùng");
   const st = (await db.prepare(`SELECT status FROM orders WHERE id = ?`).bind(res.orderId).first<{ status: string }>())?.status;
-  if (st === "new") await confirmOrderFlow(ctx, res.orderId); // 409 credit_blocked / insufficient_stock như ERP
+  if (st === "new") await confirmOrderFlow(ctx, res.orderId); // 409 insufficient_stock như ERP
   if (!res.replay) await db.batch([sysAuditStmt(db, { action: "shop.b2b_order", entity: "order", entityId: res.orderId, after: { accountId: a.id, customerId: a.customerId } })]);
   const o = await db.prepare(`SELECT * FROM orders WHERE id = ?`).bind(res.orderId).first<any>();
   return c.json(await orderView(db, o), res.replay ? 200 : 201);

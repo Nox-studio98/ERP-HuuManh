@@ -184,7 +184,6 @@ describe("C2-09: gộp khách lẻ chuyển đủ dữ liệu, chỉ chặn khi 
       db().prepare(`INSERT INTO customer_contacts(customer_id, name, phone, is_receiver) VALUES (?, 'Người nhận', '0911', 1)`).bind(s2),
       db().prepare(`INSERT INTO customer_addresses(customer_id, label, address, is_default) VALUES (?, 'Nhà', '1 Đường Gộp', 1)`).bind(s2),
       db().prepare(`INSERT INTO price_lists(name, channel, kind, priority, customer_id) VALUES ('Giá riêng M9003','all','customer',50,?)`).bind(s2),
-      db().prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('customer.credit_change','customer',?, '{"creditLimit":9000000}', 'nâng hạn mức', 1)`).bind(String(s2)),
     ]);
     const m2 = await api("owner", "POST", `${V}/retail-customers/${s2}/merge`, { targetId: dst, version: await ver(s2), targetVersion: await ver(dst), reason: "trùng hồ sơ" });
     expect(m2.status).toBe(200);
@@ -194,8 +193,6 @@ describe("C2-09: gộp khách lẻ chuyển đủ dữ liệu, chỉ chặn khi 
     expect(await n(`SELECT COUNT(*) n FROM customer_contacts WHERE customer_id = ?`, dst)).toBe(1);
     expect(await n(`SELECT COUNT(*) n FROM price_lists WHERE customer_id = ?`, dst)).toBe(1);
     expect(await n(`SELECT COUNT(*) n FROM price_lists WHERE customer_id = ?`, s2)).toBe(0);
-    expect(await n(`SELECT COUNT(*) n FROM approvals WHERE type='customer.credit_change' AND ref_id = ? AND status = 'pending'`, String(s2))).toBe(0);
-    expect(await n(`SELECT COUNT(*) n FROM approvals WHERE type='customer.credit_change' AND ref_id = ? AND status = 'rejected'`, String(s2))).toBe(1);
     expect(await n(`SELECT COUNT(*) n FROM invoices WHERE customer_id = ?`, s2)).toBe(2); // lịch sử ở lại nguồn
   });
 });

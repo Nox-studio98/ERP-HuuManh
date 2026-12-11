@@ -83,6 +83,5 @@ export function shiftSections(s: ShiftSummary): DocSection[] {
 }
 
 export function ShiftHandoverDoc({ s, paper }: { s: ShiftSummary; paper: Paper }) {
-  return <PrintDoc paper={paper} title="PHIẾU BÀN GIAO CA" meta={`Ca #${s.shift.id} · in lúc ${fmtDateTime(new Date().toISOString())}`} sections={shiftSections(s)}
-    footer={<div className="rpt-sign"><div><b>Người giao</b><span>(ký, ghi rõ họ tên)</span></div><div><b>Người nhận</b><span>(ký, ghi rõ họ tên)</span></div></div>} />;
+  return <PrintDoc paper={paper} title="PHIẾU BÀN GIAO CA" docMeta={[`Ca #${s.shift.id}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={shiftSections(s)} signatures={["Người giao ca", "Người nhận ca"]} />;
 }

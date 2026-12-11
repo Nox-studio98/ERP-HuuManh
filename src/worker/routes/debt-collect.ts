@@ -33,7 +33,7 @@ export interface BranchDebt { addressId: number | null; code: string | null; lab
 
 /** Dư nợ từng chi nhánh của một khách mẹ (chi nhánh = customer_addresses; hoá đơn chưa gán chi nhánh nằm ở `unassigned`). */
 export async function debtByBranch(db: D1Database, customerId: number, today = vnDate()) {
-  const cu = await db.prepare(`SELECT id, code, name, credit_limit, tax_code FROM customers WHERE id = ?`).bind(customerId).first<{ id: number; code: string; name: string; credit_limit: number; tax_code: string | null }>();
+  const cu = await db.prepare(`SELECT id, code, name, tax_code FROM customers WHERE id = ?`).bind(customerId).first<{ id: number; code: string; name: string; tax_code: string | null }>();
   if (!cu) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   const rows = (
     await db
@@ -64,7 +64,7 @@ export async function debtByBranch(db: D1Database, customerId: number, today = v
     .map(({ active: _a, ...b }) => b);
   const total = rows.reduce((s, r) => s + r.os, 0);
   const openOrders = await openB2bExposure(db, customerId);
-  return { customerId: cu.id, customerCode: cu.code, customerName: cu.name, taxCode: cu.tax_code ?? null, branches, unassigned, total, creditLimit: cu.credit_limit ?? 0, openOrders, available: (cu.credit_limit ?? 0) - total - openOrders };
+  return { customerId: cu.id, customerCode: cu.code, customerName: cu.name, taxCode: cu.tax_code ?? null, branches, unassigned, total, openOrders };
 }
 
 debtCollectRoutes.get("/debts/customers/:id/by-branch", requirePerm("debt.view"), async (c) => c.json(await debtByBranch(c.env.DB, Number(c.req.param("id")))));

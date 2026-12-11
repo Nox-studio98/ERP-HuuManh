@@ -40,7 +40,6 @@ import { useSiBranches } from "./ban-le/useSiBranches";
 import { afterSaved as branchSaved, cartsToSave, hasOtherBranchLines, parseVid } from "./ban-le/si-branches";
 import { noteDefaultVat, productsByIds } from "./b2b/OrderLines";
 import { MoneyRawInput } from "../components/money-box";
-import Blocked from "./donsi/order/Blocked";
 import { cleanSi, isSiKey, newSi, siOf, useSiOrder, useWholesale, type SiState } from "./ban-le/useSiOrder";
 import type { SiApi, SiSwitchApi } from "./ban-le/SiPanel";
 
@@ -524,7 +523,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     navigate("/pos?mode=si&from=pos", true);
   };
   const canToB2b = canSi;
-  // Khách sỉ (≥ 2 chi nhánh hoặc có hạn mức nợ — xem useWholesale) → công tắc Đơn sỉ tự bật (effect bên dưới)
+  // Khách sỉ (≥ 2 chi nhánh hoặc có mã số thuế — xem useWholesale) → công tắc Đơn sỉ tự bật (effect bên dưới)
   const ws = useWholesale(customer?.id, canSi);
   // Chọn khách sỉ → công tắc TỰ BẬT sang "Đơn sỉ (giao sau)" (một lần cho mỗi khách; gạt về "Thu tiền ngay" thì không tự bật lại)
   useEffect(() => {
@@ -623,7 +622,6 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
   const dialogs = (
     <>
       <CashMoveDialog shiftId={shift.id} isOpen={moveOpen} setOpen={setMoveOpen} />
-      {order.block && <Blocked info={order.block} onClose={order.clearBlock} customerId={String(order.block.customerId ?? "")} cp={order.credit} />}
           {(() => {
             const dl = shown.find((x) => x.key === discKey);
             return dl ? <DiscountDialog name={dl.product.name} gross={Math.round(Math.max(0.001, dl.qty - tareOf(dl) / 1000) * unitPrice(dl.product, dl.unit))} discount={dl.discount} reason={dl.discountReason} isOpen onApply={(d, r) => setLines((ls) => ls.map((x) => (x.key === dl.key ? { ...x, discount: d, discountReason: r || undefined } : x)))} setOpen={(v) => { if (!v) setDiscKey(null); }} /> : null;

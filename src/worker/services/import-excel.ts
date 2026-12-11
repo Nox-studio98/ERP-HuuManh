@@ -374,14 +374,13 @@ const CUSTOMER_COLS: ColDef[] = [
   { key: "address", header: "Địa chỉ giao hàng", aliases: ["Địa chỉ"], example: ["12 Tràng Tiền, Hoàn Kiếm, Hà Nội", "45 Kim Mã, Ba Đình, Hà Nội"], hint: "Tuỳ chọn. Có địa chỉ: tạo chi nhánh giao hàng đầu tiên + địa chỉ xuất hoá đơn." },
   { key: "receiver", header: "Người nhận", aliases: ["Người liên hệ"], example: ["Chị Lan", ""], hint: "Để trống: dùng tên khách." },
   { key: "receiverPhone", header: "SĐT người nhận", example: ["", ""], hint: "Để trống: dùng SĐT khách." },
-  { key: "creditLimit", header: "Hạn mức nợ", aliases: ["Hạn mức"], example: ["20000000", "0"], hint: "VND. Người không phải chủ chỉ đặt được trong ngưỡng cho phép khi tạo mới." },
   { key: "terms", header: "Hạn thanh toán (ngày)", aliases: ["Hạn thanh toán", "Kỳ hạn"], example: ["15", "0"], hint: "Số ngày công nợ." },
   { key: "note", header: "Ghi chú", example: ["", ""], hint: "Tuỳ chọn." },
 ];
 
 interface CustItem {
   line: number; code: string | null; name: string; groupId: number | null; phone: string | null; email: string | null; taxCode: string | null; address: string;
-  receiver: string; receiverPhone: string | null; creditLimit: number | null; terms: number | null; note: string | null; existing: any | null; row: PreviewRow;
+  receiver: string; receiverPhone: string | null; terms: number | null; note: string | null; existing: any | null; row: PreviewRow;
 }
 
 async function nextCodes(db: D1Database, prefix: string, day: string, fmtCode: (n: number) => string, taken: Set<string>) {
@@ -403,7 +402,7 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   const byCode = new Map<string, any>();
   const byPhone = new Map<string, any>();
   const takenCodes = new Set<string>();
-  for (const r of (await db.prepare(`SELECT id, code, type, name, phone, active, merged_into FROM customers`).all<any>()).results) {
+  for (const r of (await db.prepare(`SELECT id, code, type, name, phone, active, merged_into, payment_terms_days FROM customers`).all<any>()).results) {
     byCode.set(r.code.toLowerCase(), r); takenCodes.add(r.code.toLowerCase());
     if (r.phone && r.active && !r.merged_into) byPhone.set(r.phone.replace(/\D/g, ""), r);
   }
@@ -411,9 +410,6 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   const defWholesale = (await db.prepare(`SELECT id FROM customer_groups WHERE code = ?`).bind(DEFAULT_WHOLESALE_GROUP_CODE).first<{ id: number }>())?.id ?? defRetail;
   const groups = new Map<string, number>();
   for (const g of (await db.prepare(`SELECT id, code, name FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), g.id); groups.set(lc(g.code), g.id); }
-  const owner = can(user.role, "b2b.credit_override");
-  const maxLimit = await getSettingInt(db, "b2b.new_credit_limit_max_vnd", 50_000_000);
-  const maxDays = await getSettingInt(db, "b2b.new_payment_terms_max_days", 30);
   const rows: PreviewRow[] = [];
   const items: CustItem[] = [];
   const seenKey = new Map<string, number>();
@@ -434,8 +430,6 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
     textMax(errors, "Ghi chú", f.note, 500);
     const gid = f.group ? groups.get(lc(f.group)) : undefined;
     if (f.group && !gid) errors.push(`Nhóm khách "${f.group}" không tồn tại`);
-    const credit = parseMoney(f.creditLimit);
-    if (credit === undefined) errors.push("Hạn mức nợ phải là số tiền VND không âm");
     const terms = intIn(f.terms, 0, 365);
     if (terms === undefined) errors.push("Hạn thanh toán phải là số ngày từ 0 đến 365");
     const ex = f.code ? byCode.get(f.code.toLowerCase()) : f.phone ? byPhone.get(f.phone.replace(/\D/g, "")) : undefined;
@@ -448,15 +442,12 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
       row.status = "exists";
       row.key = ex.code;
       if (f.name && nfc(ex.name) !== f.name) row.changes.push(`Tên: ${ex.name} → ${f.name}`);
-      if ((credit != null || terms != null) && !owner) warnings.push("Chỉ chủ cửa hàng đổi được hạn mức / hạn thanh toán của khách đã có — hai cột này bị bỏ qua");
-    } else {
-      if (!owner && ((credit ?? 0) > maxLimit)) errors.push(`Hạn mức nợ vượt ngưỡng ${fmt(maxLimit)}đ — chỉ chủ cửa hàng đặt được; hãy để thấp hơn rồi nâng qua duyệt`);
-      if (!owner && ((terms ?? 0) > maxDays)) errors.push(`Hạn thanh toán vượt ngưỡng ${maxDays} ngày — chỉ chủ cửa hàng đặt được`);
+      if (terms != null && ex.payment_terms_days !== terms) row.changes.push(`Hạn thanh toán: ${ex.payment_terms_days} → ${terms} ngày`);
     }
     items.push({
       line: raw.line, code: ex ? ex.code : f.code || null, name: f.name,
-      groupId: gid ?? (ex ? null : f.taxCode || f.address || (credit ?? 0) > 0 ? defWholesale : defRetail), phone: f.phone || null, email: f.email || null, taxCode: f.taxCode || null, address: f.address,
-      receiver: f.receiver || f.name, receiverPhone: f.receiverPhone || f.phone || null, creditLimit: credit ?? null, terms: terms ?? null, note: f.note || null, existing: ex ?? null, row,
+      groupId: gid ?? (ex ? null : f.taxCode || f.address ? defWholesale : defRetail), phone: f.phone || null, email: f.email || null, taxCode: f.taxCode || null, address: f.address,
+      receiver: f.receiver || f.name, receiverPhone: f.receiverPhone || f.phone || null, terms: terms ?? null, note: f.note || null, existing: ex ?? null, row,
     });
   }
   // Mã khách mới: cấp sẵn một dải từ doc_sequences ('KH','-'), bỏ qua mã đã dùng; ghi lại số cuối trong cùng batch
@@ -476,10 +467,10 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           created++;
           const byCode = `(SELECT id FROM customers WHERE code = ?)`;
           // cột `type` cũ chỉ điền cho dữ liệu cũ/báo cáo (như inferType ở routes/customers.ts), không quyết định quyền
-          const legacyType = it.taxCode || it.address || (it.creditLimit ?? 0) > 0 ? "b2b" : "retail";
+          const legacyType = it.taxCode || it.address ? "b2b" : "retail";
           stmts.push(
             db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
-              .bind(it.code, legacyType, it.name, it.phone, it.email, it.groupId, it.taxCode, it.creditLimit ?? 0, it.terms ?? 0, it.address || null, it.note),
+              .bind(it.code, legacyType, it.name, it.phone, it.email, it.groupId, it.taxCode, 0, it.terms ?? 0, it.address || null, it.note),
           );
           if (it.address)
             stmts.push(
@@ -489,7 +480,6 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
             );
         } else {
           updated++;
-          const owner = can(user.role, "b2b.credit_override");
           const sets = ["name = ?", "version = version + 1"];
           const binds: unknown[] = [it.name];
           if (it.groupId) { sets.push("customer_group_id = ?"); binds.push(it.groupId); }
@@ -498,8 +488,7 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           if (it.taxCode) { sets.push("tax_code = ?"); binds.push(it.taxCode); }
           if (it.address) { sets.push("billing_address = ?"); binds.push(it.address); }
           if (it.note) { sets.push("note = ?"); binds.push(it.note); }
-          if (owner && it.creditLimit != null) { sets.push("credit_limit = ?"); binds.push(it.creditLimit); }
-          if (owner && it.terms != null) { sets.push("payment_terms_days = ?"); binds.push(it.terms); }
+          if (it.terms != null) { sets.push("payment_terms_days = ?"); binds.push(it.terms); }
           stmts.push(db.prepare(`UPDATE customers SET ${sets.join(", ")} WHERE id = ? AND anonymized_at IS NULL`).bind(...binds, it.existing.id));
         }
       }
@@ -543,7 +532,6 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
   const groups = new Map<string, { id: number }>();
   for (const g of (await db.prepare(`SELECT id, code, name FROM customer_groups`).all<any>()).results) { groups.set(lc(g.name), { id: g.id }); groups.set(lc(g.code), { id: g.id }); }
   const defGroup = (await db.prepare(`SELECT id FROM customer_groups WHERE code = 'le'`).first<{ id: number }>())?.id ?? null;
-  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
   const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
   const rows: PreviewRow[] = [];
   interface RItem { code: string | null; f: Record<string, string>; groupId: number | null; points: number; consent: boolean; gender: string | null; phone: string | null; existing: any | null; row: PreviewRow }
@@ -608,7 +596,7 @@ async function analyzeRetail(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
                 `INSERT INTO customers(code, type, name, phone, email, birthday, gender, address, area, note, customer_group_id, credit_limit, payment_terms_days, marketing_consent_at, marketing_consent_source, created_at)
                  VALUES (?,'retail',?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
               )
-              .bind(it.code, f.name, it.phone, f.email || null, f.birthday || null, it.gender, f.address || null, f.area || null, f.note || null, it.groupId, defLimit, defTerms, it.consent ? new Date().toISOString() : null, it.consent ? "import" : null),
+              .bind(it.code, f.name, it.phone, f.email || null, f.birthday || null, it.gender, f.address || null, f.area || null, f.note || null, it.groupId, 0, defTerms, it.consent ? new Date().toISOString() : null, it.consent ? "import" : null),
           );
           if (it.points > 0)
             stmts.push(
@@ -724,7 +712,7 @@ export const IMPORT_KINDS: Record<ImportKind, KindDef> = {
     notes: [
       "Mỗi dòng là một khách. Trùng Mã, hoặc trùng SĐT với khách đang hoạt động (khi để trống Mã), được coi là khách đã có.",
       "Có Địa chỉ giao hàng: tạo chi nhánh giao đầu tiên, người nhận mặc định là chính khách. Cột \"Loại\" (lẻ/sỉ) của file cũ được bỏ qua.",
-      "Hạn mức nợ / hạn thanh toán: chỉ chủ đặt được vượt ngưỡng cho phép và đổi cho khách đã có.",
+      "Hạn thanh toán (ngày): áp cho khách mới và cập nhật cho khách đã có. Cột \"Hạn mức nợ\" của file cũ được bỏ qua (không còn hạn mức nợ).",
     ],
   },
   retail_customers: {

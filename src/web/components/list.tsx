@@ -3,6 +3,7 @@
  * KpiRow, ExportButton, DetailPanel + SplitLayout. DataTable / EmptyState nằm ở ui.tsx.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { cachedPrintProfile, logoSrc, usePrintProfile } from "./print-kit";
 import { createPortal } from "react-dom";
 import { get, items as asItems } from "../api";
 import { downloadCsv } from "../csv";
@@ -344,16 +345,26 @@ export function ReportChart({ children, table }: { children: ReactNode; table?: 
 /** Tiêu đề bản in báo cáo: tên cửa hàng, tên báo cáo (+ mục đang xem), kỳ báo cáo, giờ in (giờ VN). */
 export type PrintHead = { title: string; period?: string };
 function buildPrintHead({ title, period }: PrintHead): HTMLElement {
+  // Đầu trang kiểu A (mẫu in 11/12/2026): logo + tên cửa hàng, tên hộ KD · MST, địa chỉ; tiêu đề giữa trang; kỳ + giờ in
+  const p = cachedPrintProfile();
   const el = document.createElement("div");
   el.className = "rpt-printhead";
-  const add = (cls: string, text: string) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; el.appendChild(d); };
-  const store = document.querySelector(".tb-store")?.textContent?.trim();
-  add("rph-store", store || "Rau Huy Hùng");
+  const mk = (cls: string, text?: string, parent: HTMLElement = el) => { const d = document.createElement("div"); d.className = cls; if (text != null) d.textContent = text; parent.appendChild(d); return d; };
+  const head = mk("pk-head");
+  const logo = logoSrc(p);
+  if (logo) { const img = document.createElement("img"); img.className = "pk-logo"; img.src = logo; img.alt = ""; head.appendChild(img); }
+  const shop = mk("pk-shop", undefined, head);
+  const store = p?.name || document.querySelector(".tb-store")?.textContent?.trim() || "Rau Huy Hùng";
+  mk("pk-name rph-store", store.toUpperCase(), shop);
+  const legal = [p?.legalName, p?.taxCode ? `MST: ${p.taxCode}` : null].filter(Boolean).join(" · ");
+  if (legal) mk("", legal, shop);
+  if (p?.address) mk("", `Địa chỉ: ${p.address}`, shop);
+  const meta = mk("pk-meta", undefined, head);
+  mk("rph-time", "In lúc " + fmtDateTime(new Date().toISOString()), meta);
   // mục đang chọn ở cột bộ lọc (vd. "Lãi lỗ", "Theo người bán") nối vào sau tên báo cáo
   const sel = document.querySelector(".rpt-side .rpt-tabs [aria-selected='true']")?.textContent?.trim();
-  add("rph-title", sel ? `${title} — ${sel}` : title);
-  if (period) add("rph-period", period);
-  add("rph-time", "In lúc " + fmtDateTime(new Date().toISOString()));
+  mk("pk-title rph-title", sel ? `${title} — ${sel}` : title);
+  if (period) mk("pk-sub rph-period", period);
   return el;
 }
 /** In trang báo cáo đang xem bằng hộp in của trình duyệt: CSS @media print ẩn sidebar, thanh trên, cột lọc và các nút; thêm đầu trang (cửa hàng, tên báo cáo, kỳ, giờ in). */
@@ -381,6 +392,7 @@ export function printReport(head?: PrintHead) {
   window.print(); // lớp rpt-printing chỉ có tác dụng trong @media print nên để lại cũng không ảnh hưởng màn hình nếu afterprint không tới
 }
 export function PrintReportButton({ disabled, title, period }: { disabled?: boolean; title?: string; period?: string }) {
+  usePrintProfile(); // tải sẵn đầu trang in
   return <Button size="sm" variant="ghost" disabled={disabled} onClick={() => printReport(title ? { title, period } : undefined)} data-testid="rpt-print">In</Button>;
 }
 /** Đưa nội dung lên thanh tab của trang (bên phải các tab, vd. ô tìm của Cài đặt). Trang không có thanh tab thì hiện tại chỗ. */

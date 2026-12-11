@@ -68,43 +68,14 @@ describe("B1: bán nợ khách lẻ — điều kiện", () => {
     expect(r2.body.error.code).toBe("payment_mismatch");
   });
 
-  it("hạn mức 0 → 409 credit_limit_exceeded (chưa được bán nợ, không có đường duyệt); vượt hạn mức > 0 không duyệt → 409 approval_required; không trừ kho", async () => {
+  it("không còn hạn mức: khách hạn mức 0 vẫn ghi nợ được ngay, không cần duyệt; kho trừ như đơn thường", async () => {
     const before = await lotQty(1);
     const zero = await retail({ limit: 0 });
     const a = await sell("cashier", { customerId: zero, payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
-    expect(a.status).toBe(409);
-    expect(a.body.error.code).toBe("credit_limit_exceeded");
-    const small = await retail({ limit: 100000 });
-    const b = await sell("cashier", { customerId: small, payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } });
-    expect(b.status).toBe(409);
-    expect(b.body.error.code).toBe("approval_required");
-    expect(await lotQty(1)).toBe(before);
-  });
-
-  it("vượt hạn mức: quản lý duyệt (order.credit) → qua, dùng một lần, đúng khách + đúng số tiền; chủ cũng phải có phiếu duyệt", async () => {
-    const cu = await retail({ limit: 100000 });
-    const body = { clientUuid: uid(), customerId: cu, lines: [line(2)], payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } };
-    const r1 = await api("cashier", "POST", `${V}/pos/orders`, body);
-    expect(r1.body.error.code).toBe("approval_required");
-    const aid = r1.body.error.details.approvalId;
-    expect((await db().prepare(`SELECT type FROM approvals WHERE id = ?`).bind(aid).first<any>()).type).toBe("order.credit");
-    expect((await api("warehouse", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" })).status).toBe(403);
-    expect((await api("manager", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" })).status).toBe(200);
-    // sai số tiền / sai khách → không hợp lệ
-    const other = await retail({ limit: 100000 });
-    expect((await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), credit: { amount: 160000 }, payments: [{ method: "cash", amount: 40000 }], approvalId: aid })).body.error.code).toBe("approval_invalid");
-    expect((await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), customerId: other, approvalId: aid })).body.error.code).toBe("approval_invalid");
-    const ok = await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid });
-    expect(ok.status).toBe(201);
-    expect((await invoiceOf(ok.body.id)).total).toBe(150000);
-    // dùng lại phiếu duyệt → lỗi, không tạo thêm đơn
-    const again = await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), approvalId: aid });
-    expect(again.status).toBe(409);
-    expect(again.body.error.code).toBe("approval_invalid");
-    expect((await db().prepare(`SELECT COUNT(*) n FROM invoices WHERE customer_id = ?`).bind(cu).first<any>()).n).toBe(1);
-    // chủ không tự bỏ qua: vượt hạn mức vẫn cần phiếu duyệt
-    const o = await api("owner", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), customerId: other });
-    expect(o.body.error.code).toBe("approval_required");
+    expect(a.status).toBe(201);
+    expect((await invoiceOf(a.body.id)).total).toBe(150000);
+    expect(await lotQty(1)).toBe(before - 2000);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type = 'order.credit'`).first<any>()).n).toBe(0);
   });
 
   it("đơn offline (có soldAt) không được ghi nợ", async () => {
@@ -177,53 +148,32 @@ describe("B1: bán nợ — hoá đơn, phiếu in, báo cáo", () => {
   });
 });
 
-describe("B1: duyệt khi ghi nợ vượt ngưỡng", () => {
-  it("thu ngân ghi nợ > 500.000đ → cần quản lý duyệt (order.credit); duyệt xong thử lại được; chỉ dùng một lần", async () => {
-    const cu = await retail({ limit: 5_000_000 });
-    const body = { clientUuid: uid(), customerId: cu, lines: [line(6)], payments: [], credit: { amount: 600000 } };
-    const r1 = await api("cashier", "POST", `${V}/pos/orders`, body);
-    expect(r1.status).toBe(409);
-    expect(r1.body.error.code).toBe("approval_required");
-    const aid = r1.body.error.details.approvalId;
-    const a = await db().prepare(`SELECT type, status FROM approvals WHERE id = ?`).bind(aid).first<any>();
-    expect(a).toMatchObject({ type: "order.credit", status: "pending" });
-    expect((await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid })).body.error.code).toBe("approval_required"); // còn chờ
-    expect((await api("manager", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" })).status).toBe(200);
-    // đổi số ghi nợ sau khi duyệt → mã duyệt không còn hợp lệ
-    const bad = await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), lines: [line(7)], credit: { amount: 700000 }, approvalId: aid });
-    expect(bad.body.error.code).toBe("approval_invalid");
-    const ok = await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid });
-    expect(ok.status).toBe(201);
-    expect((await invoiceOf(ok.body.id)).total).toBe(600000);
-    const again = await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), approvalId: aid });
-    expect(again.body.error.code).toBe("approval_invalid");
-  });
-
-  it("quản lý (có pos.credit) ghi nợ vượt ngưỡng không cần duyệt; thu ngân ghi nợ ≤ ngưỡng không cần duyệt", async () => {
-    const cu = await retail({ limit: 5_000_000 });
+describe("B1: ghi nợ số tiền lớn không cần duyệt", () => {
+  it("thu ngân ghi nợ 600.000đ → qua ngay, tạo hoá đơn nợ, không tạo phiếu duyệt", async () => {
+    const cu = await retail({ limit: 0 });
+    const r = await api("cashier", "POST", `${V}/pos/orders`, { clientUuid: uid(), customerId: cu, lines: [line(6)], payments: [], credit: { amount: 600000 } });
+    expect(r.status).toBe(201);
+    expect((await invoiceOf(r.body.id)).total).toBe(600000);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type = 'order.credit'`).first<any>()).n).toBe(0);
     const m = await api("manager", "POST", `${V}/pos/orders`, { clientUuid: uid(), customerId: cu, lines: [line(6)], payments: [], credit: { amount: 600000 } });
     expect(m.status).toBe(201);
-    const c = await sell("cashier", { customerId: cu, lines: [line(5)], payments: [], credit: { amount: 500000 } });
-    expect(c.status).toBe(201);
   });
 });
 
 describe("B1: hai quầy ghi nợ đồng thời", () => {
-  it("hạn mức 300.000, mỗi quầy ghi nợ 200.000 → chỉ một đơn qua, kho chỉ trừ một lần", async () => {
+  it("hai quầy cùng ghi nợ 200.000 cho một khách → cả hai đều qua, kho trừ đúng hai lần", async () => {
     const cu = await retail({ limit: 300000 });
     const before = await lotQty(1);
     const [a, b] = await Promise.all([
       sell("manager", { customerId: cu, payments: [], credit: { amount: 200000 } }),
       sell("owner", { customerId: cu, payments: [], credit: { amount: 200000 } }),
     ]);
-    expect([a.status, b.status].sort()).toEqual([201, 409]);
-    const fail = a.status === 409 ? a : b;
-    expect(fail.body.error.code).toBe("credit_limit_exceeded");
-    expect(await lotQty(1)).toBe(before - 2000);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(await lotQty(1)).toBe(before - 4000);
     const n = await db().prepare(`SELECT COUNT(*) n, SUM(total) t FROM invoices WHERE customer_id = ?`).bind(cu).first<any>();
-    expect(n).toEqual({ n: 1, t: 200000 });
-    const orphan = await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ? AND status = 'completed'`).bind(cu).first<any>();
-    expect(orphan.n).toBe(1);
+    expect(n).toEqual({ n: 2, t: 400000 });
+    const done = await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id = ? AND status = 'completed'`).bind(cu).first<any>();
+    expect(done.n).toBe(2);
   });
 });
 
@@ -235,7 +185,10 @@ describe("B1: thu nợ tại quầy", () => {
     const before = (await api("cashier", "GET", `${V}/shifts/${cashierShift}/summary`)).body.cashFormula;
     const debts = await api("cashier", "GET", `${V}/pos/customers/${cu}/debts`);
     expect(debts.status).toBe(200);
-    expect(debts.body).toMatchObject({ outstanding: 200000, available: 800000 });
+    expect(debts.body).toMatchObject({ outstanding: 200000, exposure: 200000 });
+    expect(debts.body).not.toHaveProperty("available");
+    expect(debts.body.customer).not.toHaveProperty("creditLimit");
+    expect(debts.body.customer.hasTaxCode).toBe(false);
     expect(debts.body.invoices).toHaveLength(1);
     expect(debts.body.invoices[0]).toMatchObject({ id: inv.id, outstanding: 200000, orderCode: o.body.code });
 
@@ -325,42 +278,40 @@ describe("B1: trả hàng / huỷ đơn có ghi nợ", () => {
   });
 });
 
-describe("B1: khách lẻ — hạn mức, kỳ hạn, tab công nợ", () => {
-  it("quản lý đặt hạn mức trong ngưỡng được ngay; vượt ngưỡng → chờ chủ duyệt; thu ngân không được", async () => {
+describe("B1: khách lẻ — kỳ hạn, tab công nợ", () => {
+  it("đặt kỳ hạn nợ: người sửa được khách lưu ngay, không duyệt, không cần lý do; hạn mức bị bỏ qua; thu ngân không được", async () => {
     const cu = await retail({ limit: 0 });
     const d = (await api("manager", "GET", `${V}/retail-customers/${cu}`)).body;
-    expect(d.creditLimit).toBe(0);
-    expect((await api("cashier", "PUT", `${V}/retail-customers/${cu}/credit`, { version: d.version, creditLimit: 1000000, reason: "thử" })).status).toBe(403);
-    const ok = await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: d.version, creditLimit: 2_000_000, paymentTermsDays: 10, reason: "khách thân thiết" });
+    expect(d).not.toHaveProperty("creditLimit");
+    expect((await api("cashier", "PUT", `${V}/retail-customers/${cu}/credit`, { version: d.version, paymentTermsDays: 10 })).status).toBe(403);
+    const ok = await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: d.version, creditLimit: 80_000_000, paymentTermsDays: 90 });
     expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ creditLimit: 2_000_000, paymentTermsDays: 10 });
-    const big = await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: ok.body.version, creditLimit: 80_000_000, reason: "mua sỉ" });
-    expect(big.status).toBe(200);
-    expect(big.body).toMatchObject({ creditLimit: 2_000_000, creditApprovalPending: true, requestedCreditLimit: 80_000_000 });
-    const ap = await db().prepare(`SELECT id FROM approvals WHERE type='customer.credit_change' AND ref_id = ? AND status='pending'`).bind(String(cu)).first<{ id: number }>();
-    expect((await api("owner", "POST", `${V}/approvals/${ap!.id}/decide`, { decision: "approved" })).status).toBe(200);
-    const d2 = (await api("manager", "GET", `${V}/retail-customers/${cu}`)).body;
-    expect(d2.creditLimit).toBe(80_000_000);
-    expect((await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: 1, creditLimit: 5, reason: "bản cũ" })).body.error.code).toBe("version_conflict");
+    expect(ok.body.paymentTermsDays).toBe(90);
+    expect(ok.body).not.toHaveProperty("creditLimit");
+    expect(ok.body).not.toHaveProperty("creditApprovalPending");
+    expect((await db().prepare(`SELECT credit_limit FROM customers WHERE id = ?`).bind(cu).first<any>()).credit_limit).toBe(0);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type='customer.credit_change' AND ref_id = ?`).bind(String(cu)).first<any>()).n).toBe(0);
+    // chỉ đổi hạn mức (không đổi kỳ hạn) → không có gì thay đổi
+    expect((await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: ok.body.version, creditLimit: 5 })).status).toBe(422);
+    expect((await api("manager", "PUT", `${V}/retail-customers/${cu}/credit`, { version: 1, paymentTermsDays: 5 })).body.error.code).toBe("version_conflict");
   });
 
   it("chi tiết khách có tab công nợ cho người xem công nợ, ẩn với người không có quyền", async () => {
     const cu = await retail({ limit: 1_000_000 });
     const o = await sell("cashier", { customerId: cu, payments: [], credit: { amount: 200000 } });
     const d = (await api("manager", "GET", `${V}/retail-customers/${cu}`)).body;
-    expect(d.debt).toMatchObject({ outstanding: 200000, available: 800000 });
+    expect(d.debt).toMatchObject({ outstanding: 200000 });
+    expect(d.debt).not.toHaveProperty("available");
     expect(d.debt.invoices[0]).toMatchObject({ outstanding: 200000, orderCode: o.body.code });
     const hidden = (await api("online_staff", "GET", `${V}/retail-customers/${cu}`)).body;
     expect(hidden.debt).toBeNull();
   });
 
-  it("khách lẻ mới tạo ở quầy nhận hạn mức/kỳ hạn mặc định theo cài đặt", async () => {
-    await set("pos.retail_credit_default_limit", "300000");
+  it("khách lẻ mới tạo ở quầy: không có hạn mức, kỳ hạn mặc định theo cài đặt", async () => {
     const r = await api("cashier", "POST", `${V}/pos/customers`, { name: "Khách mới", phone: "0912345678" });
     expect(r.status).toBe(201);
     const row = await db().prepare(`SELECT credit_limit, payment_terms_days FROM customers WHERE id = ?`).bind(r.body.id).first<any>();
-    expect(row).toEqual({ credit_limit: 300000, payment_terms_days: 7 });
-    await set("pos.retail_credit_default_limit", "0");
+    expect(row).toEqual({ credit_limit: 0, payment_terms_days: 7 });
   });
 });
 
@@ -383,7 +334,7 @@ describe("Gộp bán lẻ/sỉ: chi nhánh giao + bật ghi nợ mặc định",
 
   it("mặc định (không có dòng cài đặt) bán nợ được bật; /pos/customers/:id/debts trả danh sách chi nhánh", async () => {
     await db().prepare(`DELETE FROM settings WHERE key = 'pos.retail_credit_enabled'`).run();
-    expect((await api("cashier", "GET", `${V}/pos/credit-config`)).body.enabled).toBe(true);
+    expect((await api("cashier", "GET", `${V}/pos/credit-config`)).body).toEqual({ enabled: true });
     await set("pos.retail_credit_enabled", "1");
     const cu = await retail();
     const a = await addr(cu, "CN Quận 1", "KL-X-CN01");

@@ -22,7 +22,7 @@ export const PERMISSIONS = [
   // M6
   "finance.view", "finance.write", "finance.approve", "finance.shift_reconcile", "finance.lock_period",
   // M4 B2B (Đợt 2)
-  "b2b.view", "b2b.write", "b2b.approve", "b2b.credit_override", "b2b.deliver",
+  "b2b.view", "b2b.write", "b2b.approve", "b2b.deliver",
   // M5 Công nợ (Đợt 2)
   "debt.view", "debt.write", "debt.approve",
   // Tích hợp (MISA, Fresco), hoá đơn điện tử

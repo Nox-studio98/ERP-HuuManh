@@ -82,7 +82,7 @@ function DebtBody({ cust, onBack }: { cust: Cust; onBack: () => void }) {
         <div className="kpi"><div className="l">Còn nợ</div><div className="v money" data-testid="debt-outstanding">{money(data.outstanding)}</div></div>
         <div className="kpi"><div className="l">Quá hạn</div><div className="v money" style={{ color: data.overdueAmount > 0 ? "var(--danger)" : undefined }}>{money(data.overdueAmount)}</div></div>
       </div>
-      <div className="small muted">Hạn mức nợ {data.customer.creditLimit > 0 ? money(data.customer.creditLimit) : "chưa đặt"} · còn được nợ thêm {money(data.available)}</div>
+      <div className="small muted">Đang nợ {money(data.outstanding)}{data.overdueAmount > 0 ? ` · quá hạn ${money(data.overdueAmount)}` : ""}</div>
       {done && <Banner tone="info"><span data-testid="debt-done">Đã thu {money(done.amount)}{done.code ? ` (phiếu ${done.code})` : ""}.</span></Banner>}
       {!invoices.length ? <EmptyState title="Khách không còn nợ" hint={done ? "Đã thu đủ." : "Không có hoá đơn nào còn nợ."} /> : (
         <>

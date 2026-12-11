@@ -17,7 +17,7 @@ import { ArrowLeftRight, Download, Minus, Plus, Printer } from "lucide-react";
 import { get, items, post } from "../api";
 import { Banner, Button, Input, MoneyInput, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DateRangeFilter, rangeOf, usePagedList, type DateRange, type Preset } from "../components/list";
-import { PrintDoc, usePrintDoc } from "../components/report-print";
+import { PrintDoc, usePrintDoc, type Paper } from "../components/report-print";
 import { downloadCsv } from "../csv";
 import { toast } from "../components/toast";
 import { EnterToSave } from "../components/quick-form";
@@ -197,20 +197,22 @@ function VoucherDetail({ x, onAct, onPrint }: { x: any; onAct: (x: any) => void;
   );
 }
 
-/** Bản in phiếu thu / chi (khổ A4) — dùng khung in chung `PrintDoc`. */
-function VoucherPrint({ x, paper }: { x: any; paper: "a4" | "80" }) {
+/** Bản in phiếu thu / chi (A4 mặc định) — khung in chung `PrintDoc`: người nộp/nhận, lý do, số tiền, bằng chữ, ô ký tên. */
+function VoucherPrint({ x, paper }: { x: any; paper: Paper }) {
   const isIn = x.direction === "in";
   return (
-    <PrintDoc paper={paper} title={isIn ? "PHIẾU THU" : "PHIẾU CHI"} meta={`Số: ${x.code} · ${fmtDateTime(x.createdAt)}`}
-      sections={[{ kv: [
-        [isIn ? "Người nộp tiền" : "Người nhận tiền", x.counterparty || "—"],
-        ["Lý do", [x.categoryName, x.note].filter(Boolean).join(" — ") || "—"],
-        ["Quỹ", x.fundName],
-        ["Chứng từ gốc", refText(x)],
-        ["Trạng thái", vLabel(x.status)],
-        ["Số tiền", money(x.amount), true],
-      ] }]}
-      footer={`Người lập phiếu: ${x.createdByName || "Hệ thống"}          ${isIn ? "Người nộp tiền" : "Người nhận tiền"}: ____________          Thủ quỹ: ____________`} />
+    <PrintDoc paper={paper} title={isIn ? "PHIẾU THU" : "PHIẾU CHI"} docMeta={[`Số: ${x.code}`, `Ngày: ${fmtDateTime(x.createdAt)}`]}
+      meta={x.status !== "posted" ? `(${vLabel(x.status)})` : undefined}
+      party={[
+        { label: isIn ? "Người nộp tiền" : "Người nhận tiền", value: x.counterparty || "—", bold: true, wide: true },
+        { label: "Lý do", value: [x.categoryName, x.note].filter(Boolean).join(" — ") || "—", wide: true },
+        { label: "Quỹ", value: x.fundName },
+        { label: "Chứng từ gốc", value: refText(x) },
+        { label: "Người lập", value: x.createdByName || "Hệ thống" },
+      ]}
+      sections={[{ kv: [["Số tiền", money(x.amount), true]] }]}
+      words={x.amount}
+      signatures={isIn ? ["Người nộp tiền", "Thủ quỹ", "Người lập phiếu"] : ["Người nhận tiền", "Thủ quỹ", "Người lập phiếu"]} />
   );
 }
 

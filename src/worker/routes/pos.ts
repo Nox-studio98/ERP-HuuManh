@@ -16,7 +16,7 @@ import { getSettingInt } from "../services/settings";
 import { vatAmountOf } from "../services/b2b-orders";
 import { salesSummary } from "../services/salesreport";
 import { groupIdsOf, planPromotions, promoStatements } from "../services/promo-checkout";
-import { assertStmt, onceStmt } from "../services/guard";
+import { assertStmt } from "../services/guard";
 import { assertPeriodOpen } from "../services/period";
 import { retireStaleDraft } from "../services/online-ops";
 import { sepayConfig } from "../services/sepay";
@@ -24,7 +24,7 @@ import { holdOutStmts } from "../services/sepay-ledger";
 import { isPointsInsufficient, isVoucherExhausted, reversalStatements } from "../services/loyalty-points";
 import { cashFormula } from "../services/shift-report";
 import { chargeInputSchema, chargeStmts, MAX_CHARGES, resolveCharges } from "../services/order-charges";
-import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditLimitGuard, creditReceiptInfo, creditSettings, creditTermsDays, creditExposureOf } from "../services/pos-credit";
+import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditReceiptInfo, creditSettings, creditTermsDays } from "../services/pos-credit";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { CLEARING_FUND_TYPES } from "../services/finance-reports";
 import { shiftDepositStmts } from "../services/shift-cash";
@@ -431,9 +431,9 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const snapUsed: number[] = [];
 
   // khách hàng → nhóm giá
-  let customer: { id: number; customer_group_id: number | null; type: string; name: string; phone: string | null; credit_limit: number; payment_terms_days: number } | null = null;
+  let customer: { id: number; customer_group_id: number | null; type: string; name: string; phone: string | null; payment_terms_days: number } | null = null;
   if (body.customerId) {
-    customer = await db.prepare(`SELECT id, customer_group_id, type, name, phone, credit_limit, payment_terms_days FROM customers WHERE id = ? AND active = 1`).bind(body.customerId).first<any>();
+    customer = await db.prepare(`SELECT id, customer_group_id, type, name, phone, payment_terms_days FROM customers WHERE id = ? AND active = 1`).bind(body.customerId).first<any>();
     if (!customer) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
   }
   if (body.addressId) {
@@ -527,20 +527,12 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   // B1: bán nợ tại quầy (mọi khách, PR 4b)
   const creditAmount = body.credit?.amount ?? 0;
   const creditCfg = await creditSettings(db);
-  let overLimit = false;
-  let outstandingNow = 0; // dư nợ lúc xin duyệt — ghi vào phiếu duyệt để phiếu không còn hiệu lực khi dư nợ tăng thêm (PA-2)
   if (body.credit) {
-    if (soldAt) throw new AppError(422, "credit_offline_not_allowed", "Đơn lập khi offline không được ghi nợ (không kiểm được hạn mức)");
+    if (soldAt) throw new AppError(422, "credit_offline_not_allowed", "Đơn lập khi offline không được ghi nợ — bán lại khi có mạng");
     if (!creditCfg.enabled) throw conflict("credit_disabled", "Chưa bật bán nợ tại quầy (Cài đặt → Công nợ)");
-    // PR 4b: mọi khách đang hoạt động (đã gắn vào đơn) đều ghi nợ được nếu có hạn mức; hạn mức chung với đơn sỉ (creditExposureOf)
+    // Mọi khách đang hoạt động (đã gắn vào đơn) đều ghi nợ được — không còn hạn mức / duyệt ghi nợ (chủ chốt 11/12/2026)
     if (!customer) throw new AppError(422, "credit_needs_customer", "Ghi nợ cần chọn khách hàng");
     if (creditAmount + paid !== total) throw new AppError(422, "credit_mismatch", "Số ghi nợ phải bằng đúng tổng đơn trừ các khoản đã thu", { total, paid, credit: creditAmount });
-    const outstanding = await creditExposureOf(db, customer.id);
-    outstandingNow = outstanding;
-    // Hạn mức 0 = khách chưa được bán nợ (chặn cứng). Vượt hạn mức > 0 → cần approval order.credit đã duyệt (kiểm ở plan(), guard trong batch cho vượt khi có duyệt)
-    if (!(customer.credit_limit > 0))
-      throw conflict("credit_limit_exceeded", "Khách chưa được đặt hạn mức nợ", { creditLimit: 0, outstanding, available: 0 });
-    overLimit = outstanding + creditAmount > customer.credit_limit;
     await assertPeriodOpen(db, new Date(), "bán nợ");
   } else if (paid < total) throw new AppError(422, "payment_mismatch", "Tổng thanh toán chưa đủ tổng tiền đơn", { total, paid });
   const cashTotal = body.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
@@ -602,12 +594,8 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     if (items.some((it, i) => it.lineTotal + it.promoDiscount < costs[i])) reasons.push("below_cost");
     approvalUsed = null;
     overrideReasons = [];
-    // B1: ghi nợ vượt ngưỡng approval.pos_credit_vnd mà người bán không có pos.credit → cần quản lý duyệt (cùng luồng duyệt POS)
-    const needCreditApproval = creditAmount > creditCfg.approvalVnd && !can(user.role, "pos.credit") && !can(user.role, "approvals.decide");
-    const allReasons = needCreditApproval || overLimit ? [...reasons, ...(overLimit ? ["credit_limit"] : ["credit"])] : reasons;
-    // vượt hạn mức luôn cần phiếu duyệt (kể cả quản lý/chủ — không tự bỏ qua)
-    if (allReasons.length && (overLimit || !can(user.role, "approvals.decide"))) {
-      approvalUsed = await requireDiscountApproval(c, body.clientUuid, body.approvalId, allReasons, { total, discountValue: discValue, ...(creditAmount ? { creditAmount, outstanding: outstandingNow, creditLimit: customer?.credit_limit ?? 0 } : {}) }, await cartHash(body));
+    if (reasons.length && !can(user.role, "approvals.decide")) {
+      approvalUsed = await requireDiscountApproval(c, body.clientUuid, body.approvalId, reasons, { total, discountValue: discValue }, await cartHash(body));
     } else if (reasons.length) {
       // A-29: người có quyền tự duyệt không cần phiếu, nhưng phải ghi lý do (audit)
       if (!body.overrideReason) throw new AppError(422, "override_reason_required", "Bán dưới giá vốn hoặc giảm giá vượt ngưỡng cần nhập lý do", { reasons });
@@ -660,12 +648,6 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       // Ca phải CÒN MỞ lúc ghi (chốt ca chạy song song → đơn không rơi ra ngoài mọi ca / ngoài tiền mặt dự kiến)
       assertStmt(db, "pos.shift_open", `SELECT status = 'open' FROM shifts WHERE id = ?`, [shift.id]),
     ];
-    // B1: chốt chặn hạn mức đặt ĐẦU batch — hai quầy ghi nợ đồng thời chỉ một quầy qua (quầy kia 409)
-    if (body.credit && customer) {
-      const g = creditLimitGuard(customer.id, creditAmount, overLimit && approvalUsed != null ? approvalUsed : null);
-      stmts.push(assertStmt(db, "pos.credit_limit", g.sql, g.binds));
-      if (overLimit && approvalUsed) stmts.push(onceStmt(db, "pos.credit_limit_approval", approvalUsed)); // phiếu duyệt vượt hạn mức dùng một lần
-    }
     items.forEach((_, i) => {
       for (const a of p.lineAllocs[i]) {
         stmts.push(db.prepare(`INSERT INTO order_line_lots(order_line_id, lot_id, qty_milli, unit_cost) VALUES (?,?,?,?)`).bind(lineIds[i], a.lotId, a.qtyMilli, a.unitCost));
@@ -740,10 +722,6 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     await cancelDraft();
     if (/state_changed/.test(String((e as Error)?.message)) && !(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first()))
       throw conflict("shift_closed", "Ca bán hàng vừa được chốt — mở ca mới để bán");
-    if (body.credit && customer && /state_changed/.test(String((e as Error)?.message))) {
-      const outstanding = await creditExposureOf(db, customer.id);
-      if (outstanding + creditAmount > customer.credit_limit) throw conflict("credit_limit_exceeded", "Vượt hạn mức nợ của khách (vừa có đơn nợ khác)", { creditLimit: customer.credit_limit, outstanding, available: Math.max(0, customer.credit_limit - outstanding) });
-    }
     if (isVoucherExhausted(e)) throw conflict("voucher_exhausted", "Voucher đã hết lượt sử dụng");
     if (isPointsInsufficient(e)) throw conflict("points_insufficient", "Khách không đủ điểm để đổi");
     if (isCheckFail(e)) throw conflict("insufficient_stock", "Không đủ tồn khả dụng (tồn vừa thay đổi), vui lòng thử lại");

@@ -7,7 +7,7 @@ import type { XlsxSheet } from "./xlsx";
 /**
  * Tổng hợp công nợ phải thu theo CÔNG TY (khách mẹ — một MST / một mã công ty) hoặc theo CƠ SỞ (chi nhánh = customer_addresses).
  * Quyết định của chủ: một công ty thường chỉ có một MST → "theo MST" = cấp khách mẹ; hạn mức nợ vẫn tính chung cho công ty
- * (không đổi quy tắc checkCredit).
+ * (chỉ xem, không chặn giao dịch).
  *
  * Cùng nguồn số liệu với /debts/receivables và by-branch:
  *  - Cấp công ty: DEBT_CTE (còn nợ hoá đơn, số dư ròng sau khi trừ tiền trả trước chưa gạch / dư có, quá hạn).
@@ -48,7 +48,7 @@ export async function companySummary(db: D1Database, today: string, q: SummaryQu
       .prepare(
         `${DEBT_CTE}, brn AS (SELECT customer_id AS cid, COUNT(*) AS n FROM customer_addresses WHERE active = 1 GROUP BY customer_id),
          base AS (
-           SELECT cu.id, cu.code, cu.name, cu.tax_code, cu.type, cu.credit_limit, d.outstanding, d.balance, d.overdue_amount, d.overdue_count, d.oldest_due,
+           SELECT cu.id, cu.code, cu.name, cu.tax_code, cu.type, d.outstanding, d.balance, d.overdue_amount, d.overdue_count, d.oldest_due,
                   COALESCE(brn.n, 0) AS branch_count, ${DUP_SQL} AS dup_id
              FROM customers cu JOIN dbt d ON d.cid = cu.id LEFT JOIN brn ON brn.cid = cu.id
             WHERE ${where.join(" AND ")}
@@ -63,16 +63,13 @@ export async function companySummary(db: D1Database, today: string, q: SummaryQu
     customerId: r.id, customerCode: r.code, customerName: r.name, taxCode: r.tax_code ?? null, type: r.type,
     outstanding: r.outstanding, balance: r.balance, credit: Math.max(0, -r.balance),
     overdueAmount: r.overdue_amount, overdueCount: r.overdue_count, oldestDue: r.oldest_due ?? null, oldestOverdueDays: daysSince(today, r.oldest_due),
-    creditLimit: r.credit_limit ?? 0,
-    usedPct: r.credit_limit > 0 ? Math.round((Math.max(0, r.balance) / r.credit_limit) * 100) : null,
-    overLimit: r.balance > 0 && r.balance > (r.credit_limit ?? 0),
     branchCount: r.branch_count,
     dupTaxCode: r.dup_id != null,
     dupWith: r.dup_id != null ? { id: r.dup_id, code: r.dup_code, name: r.dup_name } : null,
   }));
   const totals = items.reduce(
-    (t, x) => ({ outstanding: t.outstanding + x.outstanding, balance: t.balance + x.balance, overdueAmount: t.overdueAmount + x.overdueAmount, overLimit: t.overLimit + (x.overLimit ? 1 : 0) }),
-    { outstanding: 0, balance: 0, overdueAmount: 0, overLimit: 0 },
+    (t, x) => ({ outstanding: t.outstanding + x.outstanding, balance: t.balance + x.balance, overdueAmount: t.overdueAmount + x.overdueAmount }),
+    { outstanding: 0, balance: 0, overdueAmount: 0 },
   );
   return { group: "company" as const, today, items, totals: { ...totals, count: items.length } };
 }
@@ -120,12 +117,11 @@ export function summarySheet(s: Awaited<ReturnType<typeof companySummary>> | Awa
       columns: [
         { header: "Mã khách", width: 14 }, { header: "Tên công ty", width: 34 }, { header: "MST", width: 16 }, { header: "Số cơ sở", type: "int", width: 10 },
         { header: "Còn nợ hoá đơn", type: "money", width: 16 }, { header: "Số dư phải thu", type: "money", width: 16 }, { header: "Quá hạn", type: "money", width: 16 },
-        { header: "Hạn quá hạn cũ nhất", type: "date", width: 14 }, { header: "Hạn mức", type: "money", width: 16 }, { header: "% hạn mức", type: "int", width: 10 },
-        { header: "Ghi chú", width: 30 },
+        { header: "Hạn quá hạn cũ nhất", type: "date", width: 14 }, { header: "Ghi chú", width: 30 },
       ],
       rows: s.items.map((x) => [
-        x.customerCode, x.customerName, x.taxCode ?? "", x.branchCount, x.outstanding, x.balance, x.overdueAmount, x.oldestDue, x.creditLimit, x.usedPct,
-        [x.overLimit ? "Vượt hạn mức" : "", x.dupWith ? `Trùng MST với ${x.dupWith.code}` : ""].filter(Boolean).join("; "),
+        x.customerCode, x.customerName, x.taxCode ?? "", x.branchCount, x.outstanding, x.balance, x.overdueAmount, x.oldestDue,
+        x.dupWith ? `Trùng MST với ${x.dupWith.code}` : "",
       ]),
       totalCols: [4, 5, 6],
     };
@@ -141,30 +137,29 @@ export function summarySheet(s: Awaited<ReturnType<typeof companySummary>> | Awa
   };
 }
 
-/** Thẻ "Công nợ phải thu" ở Tổng quan: tổng phải thu, quá hạn, số khách vượt hạn mức, 5 khách nợ nhiều nhất. Hai truy vấn. */
+/** Thẻ "Công nợ phải thu" ở Tổng quan: tổng phải thu, quá hạn, 5 khách nợ nhiều nhất. Hai truy vấn. */
 export async function receivableCard(db: D1Database, today: string) {
   const t = await db
     .prepare(
       `${DEBT_CTE} SELECT COALESCE(SUM(CASE WHEN d.balance > 0 THEN d.balance ELSE 0 END), 0) AS balance,
               COALESCE(SUM(d.overdue_amount), 0) AS overdue,
               COALESCE(SUM(CASE WHEN d.balance > 0 THEN 1 ELSE 0 END), 0) AS debtors,
-              COALESCE(SUM(CASE WHEN d.overdue_amount > 0 THEN 1 ELSE 0 END), 0) AS overdue_customers,
-              COALESCE(SUM(CASE WHEN d.balance > 0 AND d.balance > cu.credit_limit THEN 1 ELSE 0 END), 0) AS over_limit
+              COALESCE(SUM(CASE WHEN d.overdue_amount > 0 THEN 1 ELSE 0 END), 0) AS overdue_customers
          FROM customers cu JOIN dbt d ON d.cid = cu.id WHERE cu.merged_into IS NULL`,
     )
     .bind(today)
-    .first<{ balance: number; overdue: number; debtors: number; overdue_customers: number; over_limit: number }>();
+    .first<{ balance: number; overdue: number; debtors: number; overdue_customers: number }>();
   const top = (
     await db
       .prepare(
-        `${DEBT_CTE} SELECT cu.id, cu.code, cu.name, cu.tax_code, cu.credit_limit, d.balance, d.overdue_amount
+        `${DEBT_CTE} SELECT cu.id, cu.code, cu.name, cu.tax_code, d.balance, d.overdue_amount
            FROM customers cu JOIN dbt d ON d.cid = cu.id WHERE cu.merged_into IS NULL AND d.balance > 0 ORDER BY d.balance DESC, cu.id LIMIT 5`,
       )
       .bind(today)
       .all<any>()
   ).results;
   return {
-    total: t?.balance ?? 0, overdue: t?.overdue ?? 0, debtors: t?.debtors ?? 0, overdueCustomers: t?.overdue_customers ?? 0, overLimit: t?.over_limit ?? 0,
-    top: top.map((r) => ({ id: r.id, code: r.code, name: r.name, taxCode: r.tax_code ?? null, balance: r.balance, overdueAmount: r.overdue_amount, creditLimit: r.credit_limit ?? 0 })),
+    total: t?.balance ?? 0, overdue: t?.overdue ?? 0, debtors: t?.debtors ?? 0, overdueCustomers: t?.overdue_customers ?? 0,
+    top: top.map((r) => ({ id: r.id, code: r.code, name: r.name, taxCode: r.tax_code ?? null, balance: r.balance, overdueAmount: r.overdue_amount })),
   };
 }

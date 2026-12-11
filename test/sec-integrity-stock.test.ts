@@ -134,23 +134,27 @@ describe("inventory post vs cancel (audit #8)", () => {
   });
 });
 
-describe("B2B credit exposure (audit #9)", () => {
-  it("open confirmed orders count towards the credit limit", async () => {
+describe("B2B credit exposure (audit #9) — bỏ hạn mức 11/12/2026", () => {
+  it("open confirmed orders no longer block new orders: no credit_blocked, no override approval", async () => {
     const c = await newCustomer("KH hạn mức mở", 1_000_000);
     const a = await b2bOrder(c, [{ productId: 9004, unit: "kg", qty: 12 }]); // 600.000
     expect(a.status).toBe(201);
     expect(a.body.status).toBe("confirmed");
-    const b = await b2bOrder(c, [{ productId: 9004, unit: "kg", qty: 12 }]); // +600.000 > 1.000.000
-    expect(b.status).toBe(409);
-    expect(b.body.error.code).toBe("credit_blocked");
+    const b = await b2bOrder(c, [{ productId: 9004, unit: "kg", qty: 12 }]); // +600.000 > hạn mức cũ 1.000.000
+    expect(b.status).toBe(201);
+    expect(b.body.status).toBe("confirmed");
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type = 'order.credit_override'`).first<{ n: number }>();
+    expect(ap!.n).toBe(0);
   });
 
-  it("two concurrent orders cannot both pass the limit", async () => {
+  it("two concurrent orders both pass and reserve stock exactly once each", async () => {
+    const before = await lot(9005);
     const c = await newCustomer("KH hạn mức đua", 1_000_000);
-    const res = await Promise.all([b2bOrder(c, [{ productId: 9004, unit: "kg", qty: 12 }]), b2bOrder(c, [{ productId: 9004, unit: "kg", qty: 12 }])]);
+    const res = await Promise.all([b2bOrder(c, [{ productId: 9005, unit: "kg", qty: 12 }]), b2bOrder(c, [{ productId: 9005, unit: "kg", qty: 12 }])]);
+    expect(res.map((r) => r.status)).toEqual([201, 201]);
     const confirmed = await db().prepare(`SELECT COUNT(*) n FROM orders WHERE customer_id=? AND status='confirmed'`).bind(c.id).first<{ n: number }>();
-    expect(confirmed!.n).toBe(1);
-    expect(res.filter((r) => r.status === 409).length).toBe(1);
+    expect(confirmed!.n).toBe(2);
+    expect((await lot(9005)).r).toBe(before.r + 24000);
   });
 });
 

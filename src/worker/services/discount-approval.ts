@@ -12,22 +12,21 @@ export async function cartHashOf(canon: unknown): Promise<string> {
 }
 
 /**
- * Yêu cầu duyệt giảm giá vượt ngưỡng / bán dưới giá vốn / ghi nợ vượt ngưỡng (A-29): nguồn duy nhất cho `POST /pos/orders` và đơn giao từ quầy.
+ * Yêu cầu duyệt giảm giá vượt ngưỡng / bán dưới giá vốn (A-29; ghi nợ không còn cần duyệt từ 11/12/2026): nguồn duy nhất cho `POST /pos/orders` và đơn giao từ quầy.
  * Cùng bảng `approvals` + màn Duyệt với POS: trả approvalId đã duyệt (chưa dùng), hoặc ném 409 `approval_required`.
  * Phiếu chỉ dùng một lần: bên gọi phải đưa `assertStmt(... approvals.status='approved' AND ref_id IS NULL)` + `UPDATE approvals SET ref_id` vào batch ghi đơn.
  */
 export async function requireDiscountApproval(c: Ctx, clientUuid: string, approvalId: number | undefined, reasons: string[], payload: object, hash: string): Promise<number> {
   const db = c.env.DB;
   const user = c.get("user");
-  const type = reasons.includes("below_cost") ? "order.below_cost" : reasons.includes("discount") ? "order.discount" : "order.credit";
+  const type = reasons.includes("below_cost") ? "order.below_cost" : "order.discount";
   if (approvalId) {
     const a = await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(approvalId).first<any>();
     const okUuid = a && (() => { try { const j = JSON.parse(a.payload_json ?? "{}"); return j.clientUuid === clientUuid && j.hash === hash; } catch { return false; } })();
-    // C2-04: lý do hiện tại phải nằm trong lý do người duyệt đã thấy; duyệt vượt hạn mức bao cả vượt ngưỡng
+    // C2-04: lý do hiện tại phải nằm trong lý do người duyệt đã thấy
     const okReasons = a && (() => {
       try {
         const approved = new Set<string>(JSON.parse(a.payload_json ?? "{}").reasons ?? []);
-        if (approved.has("credit_limit")) approved.add("credit");
         return reasons.every((r) => approved.has(r));
       } catch { return false; }
     })();
@@ -53,7 +52,7 @@ export async function requireDiscountApproval(c: Ctx, clientUuid: string, approv
   }
   throw conflict(
     "approval_required",
-    reasons.includes("below_cost") ? "Giá bán thấp hơn giá vốn, cần quản lý duyệt" : reasons.includes("discount") ? "Giảm giá vượt ngưỡng, cần quản lý duyệt" : reasons.includes("credit_limit") ? "Ghi nợ vượt hạn mức của khách, cần quản lý duyệt" : "Ghi nợ vượt ngưỡng cho phép, cần quản lý duyệt",
+    reasons.includes("below_cost") ? "Giá bán thấp hơn giá vốn, cần quản lý duyệt" : "Giảm giá vượt ngưỡng, cần quản lý duyệt",
     { approvalId: id, reasons },
   );
 }

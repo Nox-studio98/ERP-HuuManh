@@ -19,7 +19,7 @@ import { ReasonDialog } from "./AxParts";
 import { SkeletonRows } from "../../../components/skeleton";
 
 const SOURCE: Record<string, string> = { sheet: "Bảng Excel", image: "Ảnh bảng", chat: "Tin nhắn" };
-const STATUS: Record<string, string> = { created: "Đã tạo", pending_approval: "Chờ duyệt hạn mức", cancelled: "Đã huỷ" };
+const STATUS: Record<string, string> = { created: "Đã tạo", pending_approval: "Chờ duyệt (cũ)", cancelled: "Đã huỷ" };
 const tone = (s: string) => (s === "created" ? "success" : s === "pending_approval" ? "warning" : "error") as "success" | "warning" | "error";
 
 export interface BatchesTabProps {
@@ -90,7 +90,6 @@ function BatchDetail({ id, canWrite, onClose, onChanged }: { id: string; canWrit
   const [cancel, setCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const b = a.data;
-  const approved = b?.approvalStatus === "approved";
   const confirm = async () => {
     setBusy(true);
     try { await post(`/bulk-import/batches/${id}/confirm`, {}); toast("Đã giữ hàng cả lô", "ok"); a.reload(); onChanged(); } catch { /* đã báo lỗi */ } finally { setBusy(false); }
@@ -101,7 +100,7 @@ function BatchDetail({ id, canWrite, onClose, onChanged }: { id: string; canWrit
       <FormDialog title={`Lô ${id}`} onClose={onClose} width={560} tall
         footer={<HStack gap={2} justify="between" wrap="wrap">
           <HStack gap={2} wrap="wrap">
-            {b && canWrite && b.status === "pending_approval" && <Button label="Giữ hàng cả lô" variant="primary" isDisabled={!approved} isLoading={busy} onClick={confirm} />}
+            {b && canWrite && b.status === "pending_approval" && <Button label="Giữ hàng cả lô" variant="primary" isLoading={busy} onClick={confirm} />}
             {b && canWrite && b.status !== "cancelled" && <Button label="Huỷ cả lô" variant="destructive" onClick={() => setCancel(true)} />}
           </HStack>
           <Button label="Đóng" variant="ghost" onClick={onClose} />
@@ -115,11 +114,7 @@ function BatchDetail({ id, canWrite, onClose, onChanged }: { id: string; canWrit
               {row("Tổng lô", money(b.status === "cancelled" ? b.total : b.liveTotal))}
               {row("Tạo bởi", `${b.createdByName ?? "—"} · ${fmtDateTime(b.createdAt)}`)}
             </VStack>
-            {b.status === "pending_approval" && (
-              <Banner status="info" title={approved
-                ? "Chủ cửa hàng đã duyệt vượt hạn mức. Bấm “Giữ hàng cả lô” để giữ hàng các đơn."
-                : b.approvalStatus === "rejected" ? "Chủ cửa hàng đã từ chối duyệt hạn mức — huỷ lô hoặc giảm hàng." : `Đang chờ chủ cửa hàng duyệt vượt hạn mức (yêu cầu #${b.approvalId}).`} />
-            )}
+            {b.status === "pending_approval" && <Banner status="info" title="Lô cũ chưa giữ hàng. Bấm “Giữ hàng cả lô” để giữ hàng các đơn." />}
             <VStack gap={2} data-testid="batch-orders">
               {b.orders.map((o: any) => (
                 <Card key={o.id} padding={3}>

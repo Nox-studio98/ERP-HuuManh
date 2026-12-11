@@ -512,19 +512,27 @@ purchaseReceiptRoutes.get("/purchase-receipts/:id/pdf", requirePerm("inventory.v
   const sup = d.supplier_id ? await db.prepare(`SELECT name, phone FROM suppliers WHERE id = ?`).bind(d.supplier_id).first<any>() : null;
   const bill = debt ? await db.prepare(`SELECT b.total, ${BILL_OUTSTANDING_SQL} AS os FROM supplier_bills b WHERE b.stock_doc_id = ?`).bind(id).first<any>() : null;
   const qty = (m: number) => String(m / 1000);
-  const rows = lines.map((l: any, i: number) => [String(i + 1), l.productName, `${qty(l.qtyMilli)} ${l.unit === "kg" ? "kg" : "đv chính"}`, ...(cost ? [fmtVnd(l.unitCost ?? 0), fmtVnd(l.discount ?? 0), fmtVnd(l.amount ?? 0)] : [])]);
+  const unitOf = (l: any) => (l.unit === "kg" ? "kg" : "đv chính");
+  const rows = lines.map((l: any, i: number) => [String(i + 1), l.productName, unitOf(l), qty(l.qtyMilli), ...(cost ? [fmtVnd(l.unitCost ?? 0), fmtVnd(l.discount ?? 0), fmtVnd(l.amount ?? 0)] : [])]);
   const cols = cost
-    ? [{ header: "#", w: 0.6 }, { header: "Mặt hàng", w: 4 }, { header: "Thực nhận", w: 2, align: "right" as const }, { header: "Đơn giá", w: 2, align: "right" as const }, { header: "Giảm giá", w: 1.8, align: "right" as const }, { header: "Thành tiền", w: 2.2, align: "right" as const }]
-    : [{ header: "#", w: 0.6 }, { header: "Mặt hàng", w: 5 }, { header: "Thực nhận", w: 2.5, align: "right" as const }];
+    ? [{ header: "STT", w: 0.9, align: "center" as const }, { header: "Tên hàng", w: 4 }, { header: "ĐVT", w: 1, align: "center" as const }, { header: "Thực nhận", w: 1.4, align: "right" as const }, { header: "Đơn giá", w: 1.6, align: "right" as const }, { header: "Giảm giá", w: 1.4, align: "right" as const }, { header: "Thành tiền", w: 1.9, align: "right" as const }]
+    : [{ header: "STT", w: 0.9, align: "center" as const }, { header: "Tên hàng", w: 5 }, { header: "ĐVT", w: 1.2, align: "center" as const }, { header: "Thực nhận", w: 2, align: "right" as const }];
   const blocks: PdfBlock[] = [
-    { t: "kv", rows: [{ label: "Nhà cung cấp", value: sup?.name ?? "—", bold: true }, ...(d.supplier_ref ? [{ label: "Số hoá đơn NCC", value: d.supplier_ref }] : []), ...(d.invoice_date ? [{ label: "Ngày hoá đơn", value: fmtDate(d.invoice_date) }] : [])] },
+    { t: "party", items: [
+      { label: "Nhà cung cấp", value: sup?.name ?? "—", bold: true, wide: !sup?.phone },
+      ...(sup?.phone ? [{ label: "Điện thoại", value: sup.phone }] : []),
+      ...(d.supplier_ref ? [{ label: "Số hoá đơn NCC", value: d.supplier_ref }] : []),
+      ...(d.invoice_date ? [{ label: "Ngày hoá đơn", value: fmtDate(d.invoice_date) }] : []),
+    ] },
     { t: "table", cols, rows },
   ];
   if (cost && bill) {
-    blocks.push({ t: "kv", rows: [{ label: "Giảm giá phiếu", value: fmtVnd(d.discount_amount ?? 0) }, { label: "Chi phí nhập", value: fmtVnd(d.cost_amount ?? 0) }, { label: "Cần trả NCC", value: fmtVnd(bill.total), bold: true }, { label: "Còn nợ", value: fmtVnd(Math.max(bill.os, 0)) }] });
+    blocks.push({ t: "pay", totals: [["Giảm giá phiếu", fmtVnd(d.discount_amount ?? 0)], ["Chi phí nhập", fmtVnd(d.cost_amount ?? 0)], ["Còn nợ NCC", fmtVnd(Math.max(bill.os, 0))], ["Cần trả NCC", fmtVnd(bill.total)]] });
+    blocks.push({ t: "words", amount: bill.total });
   }
-  if (d.note) blocks.push({ t: "text", text: `Ghi chú: ${d.note}` });
-  const bytes = await renderReportPdf(c.env, { title: "Phiếu nhập hàng", code: d.code, subtitle: [`Ngày: ${fmtDate(vnDate(new Date(d.posted_at ?? d.created_at)))}`, ...(d.status !== "posted" ? ["Chưa ghi sổ"] : [])], blocks });
+  if (d.note) blocks.push({ t: "text", label: "Ghi chú:", text: d.note });
+  blocks.push({ t: "signatures", labels: ["Người giao hàng", "Thủ kho", "Người lập phiếu"] });
+  const bytes = await renderReportPdf(c.env, { title: "Phiếu nhập hàng", code: d.code, meta: [`Ngày nhập: ${fmtDate(vnDate(new Date(d.posted_at ?? d.created_at)))}`], subtitle: d.status !== "posted" ? ["(Chưa ghi sổ)"] : [], blocks });
   return new Response(bytes as BodyInit, { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${d.code}.pdf"`, "cache-control": "no-store" } });
 });
 

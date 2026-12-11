@@ -59,44 +59,31 @@ describe("A-09: bán offline giữ thời điểm bán, giá đã hiển thị",
   });
 });
 
-describe("A-10: hạn mức nợ / hạn thanh toán", () => {
+describe("A-10 (đã bỏ hạn mức nợ 11/12/2026): hạn thanh toán lưu thẳng, không duyệt", () => {
   const post = (role: string, over: Record<string, unknown>) => api(role, "POST", `${V}/customers`, customerBody(over));
-  it("quản lý tạo khách vượt ngưỡng: cần lý do, tạo với mức trần + yêu cầu duyệt; chủ duyệt mới áp dụng", async () => {
-    const noReason = await post("manager", { name: "KS vượt A10", creditLimit: 10_000_000_000 });
-    expect(noReason.status).toBe(422);
-    expect(noReason.body.error.code).toBe("credit_reason_required");
-    const r = await post("manager", { name: "KS vượt A10", creditLimit: 10_000_000_000, creditReason: "Hợp đồng khung" });
+  it("quản lý tạo khách gửi kèm hạn mức cũ: bỏ qua, không cần lý do, không tạo yêu cầu duyệt", async () => {
+    const r = await post("manager", { name: "KS vượt A10", creditLimit: 10_000_000_000, paymentTermsDays: 120 });
     expect(r.status).toBe(201);
-    expect(r.body.creditApprovalPending).toBe(true);
-    expect(r.body.creditLimit).toBe(50_000_000);
-    const ap = await db().prepare(`SELECT id, status, reason FROM approvals WHERE type='customer.credit_change' AND ref_id=?`).bind(String(r.body.id)).first<any>();
-    expect(ap).toMatchObject({ status: "pending", reason: "Hợp đồng khung" });
-    expect((await api("manager", "POST", `${V}/approvals/${ap.id}/decide`, { decision: "approved" })).status).toBe(403);
-    expect((await api("owner", "POST", `${V}/approvals/${ap.id}/decide`, { decision: "approved" })).status).toBe(200);
-    expect((await api("owner", "GET", `${V}/customers/${r.body.id}`)).body.creditLimit).toBe(10_000_000_000);
-  });
-  it("quản lý nâng hạn mức / hạn thanh toán vượt ngưỡng không đổi ngay, chủ đổi trực tiếp (có lý do)", async () => {
-    const c = (await post("manager", { name: "KS nâng A10" })).body;
-    const noReason = await api("manager", "PUT", `${V}/customers/${c.id}`, { version: c.version, creditLimit: 1e10 });
-    expect(noReason.status).toBe(422);
-    const m = await api("manager", "PUT", `${V}/customers/${c.id}`, { version: c.version, creditLimit: 1e10, paymentTermsDays: 90, creditReason: "Xin nâng" });
-    expect(m.status).toBe(200);
-    expect(m.body.creditApprovalPending).toBe(true);
-    expect(m.body.creditLimit).toBe(10_000_000);
-    expect(m.body.paymentTermsDays).toBe(15);
-    const o = await api("owner", "PUT", `${V}/customers/${c.id}`, { version: m.body.version, creditLimit: 2e10, creditReason: "Chủ chốt" });
-    expect(o.status).toBe(200);
-    expect(o.body.creditApprovalPending).toBeUndefined();
-    expect(o.body.creditLimit).toBe(2e10);
-    const a = await db().prepare(`SELECT reason FROM audit_log WHERE action='customer.update' AND entity_id=? ORDER BY id DESC`).bind(String(c.id)).first<any>();
-    expect(a.reason).toBe("Chủ chốt");
-  });
-  it("trong ngưỡng, hoặc hạ xuống: quản lý tự đổi được (vẫn cần lý do)", async () => {
-    const c = (await post("manager", { name: "KS trong ngưỡng" })).body;
-    const r = await api("manager", "PUT", `${V}/customers/${c.id}`, { version: c.version, creditLimit: 40_000_000, creditReason: "Tăng nhẹ" });
-    expect(r.status).toBe(200);
-    expect(r.body.creditLimit).toBe(40_000_000);
     expect(r.body.creditApprovalPending).toBeUndefined();
+    expect(r.body.creditLimit).toBeUndefined();
+    expect(r.body.paymentTermsDays).toBe(120);
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type='customer.credit_change' AND ref_id=?`).bind(String(r.body.id)).first<any>();
+    expect(ap.n).toBe(0);
+  });
+  it("quản lý đổi hạn thanh toán: áp dụng ngay, không cần lý do; lý do (nếu có) ghi vào nhật ký", async () => {
+    const c = (await post("manager", { name: "KS nâng A10" })).body;
+    const m = await api("manager", "PUT", `${V}/customers/${c.id}`, { version: c.version, creditLimit: 1e10, paymentTermsDays: 90 });
+    expect(m.status).toBe(200);
+    expect(m.body.creditApprovalPending).toBeUndefined();
+    expect(m.body.creditLimit).toBeUndefined();
+    expect(m.body.paymentTermsDays).toBe(90);
+    const o = await api("manager", "PUT", `${V}/customers/${c.id}`, { version: m.body.version, paymentTermsDays: 7, creditReason: "Khách chậm trả" });
+    expect(o.status).toBe(200);
+    expect(o.body.paymentTermsDays).toBe(7);
+    const a = await db().prepare(`SELECT reason FROM audit_log WHERE action='customer.update' AND entity_id=? ORDER BY id DESC`).bind(String(c.id)).first<any>();
+    expect(a.reason).toBe("Khách chậm trả");
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type='customer.credit_change' AND ref_id=?`).bind(String(c.id)).first<any>();
+    expect(ap.n).toBe(0);
   });
 });
 

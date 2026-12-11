@@ -1,6 +1,9 @@
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import type { Env } from "../env";
-import { fmtDate, fmtVnd, loadFonts, shopHeader, wrap } from "./pdf";
+import { fmtDate, fmtVnd, loadFonts } from "./pdf";
+import { PdfWriter, bankLines, openKit, type QrBox } from "./pdf-kit";
+import { printProfile } from "./print-profile";
+import { buildVietQr } from "../../shop/worker/lib/vietqr";
 import { vnDate } from "../lib/time";
 import type { PayslipLine } from "./payroll-calc";
 
@@ -10,120 +13,52 @@ import type { PayslipLine } from "./payroll-calc";
  * Phân quyền do route quyết định TRƯỚC khi gọi các hàm render ở đây (dữ liệu truyền vào đã là dữ liệu người dùng được xem).
  */
 
-export interface PdfCol { header: string; w: number; align?: "left" | "right" }
+export interface PdfCol { header: string; w: number; align?: "left" | "right" | "center" }
 export type PdfBlock =
   | { t: "heading"; text: string }
   | { t: "kv"; rows: { label: string; value: string; bold?: boolean; indent?: number; muted?: boolean }[] }
   | { t: "table"; cols: PdfCol[]; rows: string[][]; total?: string[]; size?: number }
-  | { t: "text"; text: string; muted?: boolean };
-export interface PdfReport { title: string; code?: string; subtitle: string[]; landscape?: boolean; blocks: PdfBlock[] }
+  | { t: "text"; text: string; muted?: boolean; label?: string }
+  /** Thông tin đối tác 2 cột (nhà cung cấp, khách hàng...). */
+  | { t: "party"; items: { label: string; value: string; wide?: boolean; bold?: boolean }[] }
+  /** Bảng tổng tiền bên phải + ô QR / số tài khoản bên trái. */
+  | { t: "pay"; totals: [string, string][]; qr?: QrBox | null }
+  /** "Số tiền bằng chữ: ..." */
+  | { t: "words"; amount: number }
+  | { t: "signatures"; labels: string[]; date?: string };
+export interface PdfReport {
+  title: string;
+  code?: string;
+  /** Dòng nhỏ giữa trang, dưới tiêu đề (kỳ báo cáo, đơn vị tính...). */
+  subtitle: string[];
+  /** Thêm vào cột phải đầu phiếu, dưới "Số: ..." (ngày lập...). */
+  meta?: string[];
+  landscape?: boolean;
+  /** In dòng chân phiếu tuỳ chỉnh ("Cảm ơn quý khách..."): chỉ chứng từ gửi khách. */
+  footerNote?: boolean;
+  blocks: PdfBlock[];
+}
 
-const ink = rgb(0.1, 0.1, 0.12), muted = rgb(0.4, 0.42, 0.46), hair = rgb(0.8, 0.82, 0.85), tint = rgb(0.92, 0.94, 0.96);
-
-/** Font BeVietnamPro không có một số ký hiệu (→, ≤, ≥, −...): đổi sang ký tự thường để không bị khoảng trống. */
-const clean = <T,>(v: T): T =>
-  typeof v === "string" ? (v.replaceAll("→", "thành").replaceAll("≤", "<=").replaceAll("≥", ">=").replaceAll("−", "-").replaceAll("÷", "/") as T)
-  : Array.isArray(v) ? (v.map(clean) as T)
-  : v && typeof v === "object" ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) as T)
-  : v;
-
-export async function renderReportPdf(env: Env, report: PdfReport): Promise<Uint8Array> {
-  const r = clean(report);
+/** Dựng PDF báo cáo / chứng từ theo khung chung kiểu A (services/pdf-kit.ts). */
+export async function renderReportPdf(env: Env, r: PdfReport): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const { regular, bold } = await loadFonts(env, pdf);
-  const shop = await shopHeader(env);
+  const fonts = await loadFonts(env, pdf);
+  const kit = await openKit(env, pdf, fonts);
   pdf.setTitle(r.title + (r.code ? ` ${r.code}` : ""));
   pdf.setProducer("Rau Huy Hùng ERP");
-  const [W, H] = r.landscape ? [841.89, 595.28] : [595.28, 841.89];
-  const M = 40, CW = W - 2 * M;
-  let page: PDFPage = pdf.addPage([W, H]);
-  let y = H - M;
-  const txt = (p: PDFPage, t: string, x: number, yy: number, f: PDFFont, size: number, color = ink) => p.drawText(t, { x, y: yy, size, font: f, color });
-  const rtxt = (p: PDFPage, t: string, xr: number, yy: number, f: PDFFont, size: number, color = ink) => txt(p, t, xr - f.widthOfTextAtSize(t, size), yy, f, size, color);
-  const ensure = (h: number) => {
-    if (y - h < M + 14) {
-      page = pdf.addPage([W, H]);
-      y = H - M;
-    }
-  };
-
-  txt(page, shop.name, M, y - 12, bold, 13);
-  y -= 26;
-  if (shop.address) { txt(page, shop.address, M, y, regular, 9, muted); y -= 14; }
-  y -= 6;
-  txt(page, r.title.toUpperCase(), M, y - 14, bold, 16);
-  y -= 30;
-  for (const m of [...(r.code ? [`Số: ${r.code}`] : []), ...r.subtitle]) {
-    for (const l of wrap(m, regular, 10, CW)) { txt(page, l, M, y, regular, 10); y -= 14; }
-  }
-  y -= 6;
-
+  const meta = [...(r.code ? [`Số: ${r.code}`] : []), ...(r.meta ?? [])];
+  const w = new PdfWriter(kit, { title: r.title, subtitle: r.subtitle, meta: meta.length ? meta : [`Ngày in: ${fmtDate(vnDate())}`], short: r.title + (r.code ? ` ${r.code}` : ""), footerNote: !!r.footerNote }, r.landscape);
   for (const b of r.blocks) {
-    if (b.t === "heading") {
-      ensure(34);
-      y -= 8;
-      txt(page, b.text, M, y, bold, 11.5);
-      y -= 6;
-      page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: ink });
-      y -= 16;
-    } else if (b.t === "text") {
-      for (const l of wrap(b.text, regular, 9.5, CW)) { ensure(14); txt(page, l, M, y, regular, 9.5, b.muted ? muted : ink); y -= 13; }
-      y -= 4;
-    } else if (b.t === "kv") {
-      for (const k of b.rows) {
-        const f = k.bold ? bold : regular;
-        const indent = (k.indent ?? 0) * 14;
-        const lines = wrap(k.label, f, 10, CW - 130 - indent);
-        ensure(lines.length * 14 + 4);
-        lines.forEach((l, i) => txt(page, l, M + indent, y - i * 14, f, 10, k.muted ? muted : ink));
-        rtxt(page, k.value, W - M - 4, y, f, 10, k.muted ? muted : ink);
-        y -= lines.length * 14;
-        if (k.bold) page.drawLine({ start: { x: M, y: y + 10 }, end: { x: W - M, y: y + 10 }, thickness: 0.4, color: hair });
-        y -= 4;
-      }
-    } else {
-      const size = b.size ?? 9;
-      const sum = b.cols.reduce((a, c) => a + c.w, 0);
-      const cw = b.cols.map((c) => (c.w / sum) * CW);
-      const cx: number[] = [];
-      cw.reduce((x, w, i) => ((cx[i] = x), x + w), M);
-      const head = () => {
-        // Tiêu đề cột có thể dài: ngắt dòng theo độ rộng cột, ô nền cao đủ
-        const hl = b.cols.map((c, i) => wrap(c.header, bold, size, cw[i] - 8));
-        const n = Math.max(...hl.map((x) => x.length));
-        const h = n * (size + 3) + 6;
-        ensure(h + 30);
-        page.drawRectangle({ x: M, y: y - h + (size + 3), width: CW, height: h, color: tint });
-        b.cols.forEach((c, i) =>
-          hl[i].forEach((l, k) => (c.align === "right" ? rtxt(page, l, cx[i] + cw[i] - 4, y - k * (size + 3), bold, size) : txt(page, l, cx[i] + 4, y - k * (size + 3), bold, size))),
-        );
-        y -= h + 2;
-      };
-      head();
-      const drawRow = (row: string[], f: PDFFont) => {
-        const cells = row.map((v, i) => (b.cols[i].align === "right" ? [v] : wrap(v, f, size, cw[i] - 8)));
-        const n = Math.max(...cells.map((x) => x.length));
-        const h = n * (size + 3) + 5;
-        if (y - h < M + 14) { page = pdf.addPage([W, H]); y = H - M; head(); }
-        cells.forEach((ls, i) =>
-          ls.forEach((l, k) => (b.cols[i].align === "right" ? rtxt(page, l, cx[i] + cw[i] - 4, y - k * (size + 3), f, size) : txt(page, l, cx[i] + 4, y - k * (size + 3), f, size))),
-        );
-        y -= h;
-        page.drawLine({ start: { x: M, y: y + size + 1 }, end: { x: W - M, y: y + size + 1 }, thickness: 0.4, color: hair });
-      };
-      if (!b.rows.length) { ensure(20); txt(page, "Không có dữ liệu.", M + 4, y, regular, size, muted); y -= 18; }
-      for (const row of b.rows) drawRow(row, regular);
-      if (b.total) drawRow(b.total, bold);
-      y -= 6;
-    }
+    if (b.t === "heading") w.heading(b.text);
+    else if (b.t === "text") { w.para(b.text, { muted: b.muted, label: b.label }); w.gap(3); }
+    else if (b.t === "kv") w.kv(b.rows);
+    else if (b.t === "party") w.party(b.items);
+    else if (b.t === "pay") w.payBlock(b.totals, b.qr);
+    else if (b.t === "words") w.words(b.amount);
+    else if (b.t === "signatures") w.signatures(b.labels, b.date);
+    else w.table(b.cols, b.rows, { size: b.size, ...(b.total ? { total: [b.total] } : {}) });
   }
-
-  const stamp = `Xuất ngày ${fmtDate(vnDate())} ${new Date(Date.now() + 7 * 3600_000).toISOString().slice(11, 16)}`;
-  const pages = pdf.getPages();
-  pages.forEach((p, i) => {
-    txt(p, stamp, M, 22, regular, 8, muted);
-    rtxt(p, `Trang ${i + 1}/${pages.length}`, W - M, 22, regular, 8, muted);
-  });
+  w.finish();
   return pdf.save();
 }
 
@@ -280,6 +215,7 @@ export async function renderPayslipPdf(env: Env, s: { period: string; status: st
   const infoText = info.filter((l) => l.note).map((l) => `${l.label}: ${l.note}`);
   if (infoText.length) blocks.push({ t: "text", text: infoText.join("\n"), muted: true });
   if (s.status !== "approved" && s.status !== "paid") blocks.push({ t: "text", text: "Bản tham khảo: kỳ lương chưa được duyệt, số liệu có thể thay đổi.", muted: true });
+  blocks.push({ t: "words", amount: i.net }, { t: "signatures", labels: ["Người lao động", "Người lập phiếu"] });
   return renderReportPdf(env, {
     title: `Phiếu lương tháng ${periodLabel(s.period)}`,
     code: `${s.employee.code}-${s.period}`,
@@ -292,6 +228,12 @@ export async function renderPayslipPdf(env: Env, s: { period: string; status: st
 export async function renderMonthlyStatementPdf(env: Env, s: import("./monthly-statement").MonthlyStatement): Promise<Uint8Array> {
   const label = `${s.period.slice(5, 7)}/${s.period.slice(0, 4)}`;
   const blocks: PdfBlock[] = [
+    { t: "party", items: [
+      { label: "Khách hàng", value: `${s.customer.name} (${s.customer.code})`, bold: true, wide: !s.customer.taxCode },
+      ...(s.customer.taxCode ? [{ label: "MST", value: s.customer.taxCode }] : []),
+      ...(s.customer.billingAddress ? [{ label: "Địa chỉ", value: s.customer.billingAddress, wide: true }] : []),
+    ] },
+    { t: "heading", text: "Tổng hợp công nợ" },
     { t: "kv", rows: [
       { label: "Số dư đầu kỳ", value: money(s.opening) },
       { label: "Cộng: hoá đơn bán trong tháng", value: money(s.totals.invoiced), indent: 1 },
@@ -325,11 +267,26 @@ export async function renderMonthlyStatementPdf(env: Env, s: import("./monthly-s
           rows: s.payments.map((p) => [fmtDate(p.date), p.code, p.label, ...(s.byBranch ? [p.branch ?? ""] : []), money(p.amount)]) }
       : { t: "text", text: "Không có thanh toán trong tháng.", muted: true },
   );
+  // Còn phải thu: in mã QR + số tài khoản để khách chuyển khoản (nội dung = mã khách + tháng, thu ngân đối soát)
+  if (s.closing > 0) {
+    const prof = await printProfile(env);
+    if (prof.bank) {
+      const content = `${s.customer.code} T${s.period.slice(5, 7)}${s.period.slice(2, 4)}`.replace(/[^0-9A-Za-z ]/g, "");
+      blocks.push({ t: "heading", text: "Thanh toán" }, {
+        t: "pay",
+        totals: [["Còn phải thu", money(s.closing)]],
+        qr: { payload: buildVietQr({ bankBin: prof.bank.bin, accountNo: prof.bank.account, amount: s.closing, content }), lines: bankLines(prof, { title: "Quét mã để chuyển khoản", content, amount: `${money(s.closing)} đ` }) },
+      });
+    }
+  }
+  blocks.push({ t: "signatures", labels: ["Khách hàng xác nhận", "Người lập bảng kê"] });
   return renderReportPdf(env, {
     title: `Bảng kê công nợ tháng ${label}`,
     code: s.customer.code,
+    footerNote: true,
+    meta: [`Kỳ: ${fmtDate(s.from)} - ${fmtDate(s.to)}`],
     landscape: s.byBranch,
-    subtitle: [`Khách hàng: ${s.customer.name}${s.customer.taxCode ? ` — MST ${s.customer.taxCode}` : ""}`, `Kỳ: ${fmtDate(s.from)} → ${fmtDate(s.to)}${s.periodLocked ? "" : " (kỳ chưa khoá sổ, số liệu có thể còn thay đổi)"}`, "Đơn vị tính: đồng (VND)"],
+    subtitle: [`Đơn vị tính: đồng (VND)${s.periodLocked ? "" : " · Kỳ chưa khoá sổ, số liệu có thể còn thay đổi"}`],
     blocks,
   });
 }

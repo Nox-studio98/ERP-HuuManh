@@ -1,5 +1,5 @@
 // E2E cổng khách sỉ trên website: tạo khách sỉ (ERP) → đăng ký tài khoản shop → yêu cầu liên kết → chủ duyệt/liên kết (ERP)
-// → shop hiện giá sỉ → đặt nhanh → đơn xuất hiện ở ERP /b2b/orders → vượt hạn mức hiện thông báo credit_blocked.
+// → shop hiện giá sỉ → đặt nhanh → đơn xuất hiện ở ERP /b2b/orders → đơn lớn vẫn đặt được (bỏ hạn mức công nợ 11/12/2026).
 // Chạy (DB mới): xem docs/SECOPS.md mục e2e; ERP :8794 và shop :8795 đều phục vụ bản BUILD (npm run build && npm run build:shop).
 //   SHOP=http://localhost:8795 ERP=http://localhost:8794 node e2e/shop-b2b.mjs
 // Biến môi trường: SHOP, ERP, OWNER_USER / OWNER_PASS.
@@ -55,7 +55,7 @@ const browser = await chromium.launch();
 let exitCode = 0;
 let page;
 try {
-  step("Dựng dữ liệu qua ERP: tồn kho, giá sỉ, khách sỉ (địa chỉ + người nhận, hạn mức thấp)");
+  step("Dựng dữ liệu qua ERP: tồn kho, giá sỉ, khách sỉ (địa chỉ + người nhận)");
   const lr = await fetch(ERP + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "hm-erp" }, body: JSON.stringify({ username: OWNER.u, password: OWNER.p }) });
   if (!lr.ok) throw new Error("Không đăng nhập được ERP: " + lr.status);
   erpToken = (await lr.json()).token;
@@ -70,12 +70,12 @@ try {
 
   const cust = await erp("POST", "/customers", {
     name: `Quán Cà Phê E2E ${RUN}`, type: "b2b", taxCode: "03" + String(Date.now()).slice(-8), phone: "0281234567",
-    customerGroupId: 3, creditLimit: 2_000_000, paymentTermsDays: 7,
+    customerGroupId: 3, paymentTermsDays: 7,
     contacts: [{ name: "Chị Lan (người nhận)", phone: "0908111222", isReceiver: true }],
     addresses: [{ label: "Quán chính", address: "15 Nguyễn Huệ, Quận 1, TP.HCM", isDefault: true }],
   });
   const custId = cust.id;
-  assert(custId > 0, `đã tạo khách sỉ #${custId} (hạn mức 2.000.000đ)`);
+  assert(custId > 0, `đã tạo khách sỉ #${custId}`);
 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block", locale: "vi-VN", timezoneId: "Asia/Ho_Chi_Minh" });
   page = await ctx.newPage();
@@ -124,7 +124,7 @@ try {
   const online = (await (await fetch(SHOP + "/api/products/cam-my")).json()).price;
   assert(online !== camPrice, `giá sỉ (${camPrice}) khác giá online (${online})`);
   const cred = await page.locator("[data-testid=credit]").innerText();
-  assert(/2\.000\.000/.test(cred), "hiện hạn mức công nợ 2.000.000đ");
+  assert(/Dư nợ hiện tại/.test(cred) && !/[Hh]ạn mức/.test(cred), "thẻ công nợ: dư nợ, không còn hạn mức");
 
   step("Đặt nhanh 2 kg cam → đơn sỉ tạo thành công");
   // Thuế GTGT theo dòng (sau PR #32): khách phải thấy Tổng tiền hàng + Thuế + Tổng thanh toán TRƯỚC khi đặt, khớp số máy chủ ghi nợ
@@ -158,14 +158,15 @@ try {
   await page.goto(SHOP + "/si");
   await page.getByRole("table").waitFor();
 
-  step("Vượt hạn mức → hiển thị credit_blocked");
-  allow(409, /\/api\/b2b\/orders$/, "vượt hạn mức công nợ → 409 credit_blocked (chủ đích)");
-  await page.getByLabel(/^Số lượng Táo Envy/).fill("30"); // 30 × 120.000 = 3.600.000 > 2.000.000
+  step("Đơn lớn (30 kg táo ≈ 3.600.000) vẫn đặt được, không còn chặn công nợ");
+  await page.getByLabel(/^Số lượng Táo Envy/).fill("30");
+  const big = page.waitForResponse((r) => /\/api\/b2b\/orders$/.test(r.url()) && r.request().method() === "POST");
   await page.getByRole("button", { name: "Đặt hàng sỉ" }).click();
-  await page.getByText(/Đơn bị chặn do công nợ/).waitFor();
-  ok("thông báo 'Đơn bị chặn do công nợ' hiển thị");
+  assert((await big).status() === 201, "đặt đơn lớn → 201 (không còn 409 credit_blocked)");
+  await page.getByRole("status").filter({ hasText: /Đã tạo đơn/ }).first().waitFor();
+  assert(!(await page.getByText(/bị chặn do công nợ/).count()), "không có thông báo chặn do công nợ");
   const others = (await erp("GET", `/b2b/orders?customerId=${custId}`)).items.filter((o) => o.id !== mine.id && o.status !== "cancelled");
-  assert(others.every((o) => o.status === "new"), "đơn vượt hạn mức không được xác nhận (còn 'new' chờ duyệt vượt hạn mức)");
+  assert(others.length === 1 && others[0].status === "confirmed", "đơn lớn đã xác nhận, giữ hàng ngay");
 
   if (process.env.SHOT_DIR) {
     const { mkdirSync } = await import("node:fs");

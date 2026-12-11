@@ -63,43 +63,35 @@ describe("PA-6: ngưỡng duyệt trả hàng tính cả thu khác được hoà
   });
 });
 
-describe("PA-2 + C2-04: phiếu duyệt ghi nợ gắn lý do và dư nợ lúc duyệt", () => {
-  it("duyệt vượt hạn mức 50.000; trước khi dùng phiếu có thêm nợ 100.000 → phiếu hết hiệu lực (409), dư nợ không vượt", async () => {
+describe("PA-2 + C2-04 (sau khi bỏ hạn mức 11/12/2026): ghi nợ chỉ cần duyệt khi giảm giá / dưới giá vốn", () => {
+  it("ghi nợ vượt hạn mức cũ không cần phiếu duyệt", async () => {
     const cu = await retail(100000);
-    const body = { clientUuid: uid(), customerId: cu, lines: [line(2)], payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } };
+    const r = await sell("cashier", { customerId: cu, lines: [line(6)], credit: { amount: 600000 } });
+    expect(r.status).toBe(201);
+    expect((await api("cashier", "GET", `${V}/pos/customers/${cu}/debts`)).body.outstanding).toBe(600000);
+  });
+
+  it("ghi nợ kèm giảm giá vượt ngưỡng → phiếu duyệt chỉ mang lý do giảm giá; duyệt xong dùng được một lần", async () => {
+    const cu = await retail(0);
+    const body = { clientUuid: uid(), customerId: cu, lines: [{ ...line(2), discount: 100000 }], payments: [], credit: { amount: 100000 } };
     const r1 = await api("cashier", "POST", `${V}/pos/orders`, body);
+    expect(r1.status).toBe(409);
     expect(r1.body.error.code).toBe("approval_required");
+    const reasons: string[] = r1.body.error.details.reasons;
+    expect(reasons).toContain("discount");
+    expect(reasons).not.toContain("credit");
+    expect(reasons).not.toContain("credit_limit");
     const aid = r1.body.error.details.approvalId;
     const ap = await db().prepare(`SELECT payload_json FROM approvals WHERE id = ?`).bind(aid).first<any>();
-    expect(JSON.parse(ap.payload_json)).toMatchObject({ outstanding: 0, creditAmount: 150000, creditLimit: 100000, reasons: ["credit_limit"] });
+    const payload = JSON.parse(ap.payload_json);
+    expect(payload).not.toHaveProperty("creditLimit");
+    expect(payload).not.toHaveProperty("creditAmount");
     expect((await api("manager", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" })).status).toBe(200);
-    expect((await sell("cashier", { customerId: cu, lines: [line(1)], credit: { amount: 100000 } })).status).toBe(201);
     const ok = await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid });
-    expect(ok.status).toBe(409);
+    expect(ok.status).toBe(201);
     expect((await api("cashier", "GET", `${V}/pos/customers/${cu}/debts`)).body.outstanding).toBe(100000);
-  });
-
-  it("phiếu còn đúng dư nợ lúc duyệt vẫn dùng được", async () => {
-    const cu = await retail(100000);
-    const body = { clientUuid: uid(), customerId: cu, lines: [line(2)], payments: [{ method: "cash", amount: 50000 }], credit: { amount: 150000 } };
-    const aid = (await api("cashier", "POST", `${V}/pos/orders`, body)).body.error.details.approvalId;
-    await api("manager", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" });
-    expect((await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid })).status).toBe(201);
-  });
-
-  it("C2-04: phiếu duyệt 'vượt ngưỡng' (credit) không dùng được khi giờ là 'vượt hạn mức'", async () => {
-    const cu = await retail(1_000_000);
-    const body = { clientUuid: uid(), customerId: cu, lines: [line(6)], payments: [], credit: { amount: 600000 } };
-    const r1 = await api("cashier", "POST", `${V}/pos/orders`, body);
-    expect(r1.body.error.code).toBe("approval_required");
-    expect(r1.body.error.details.reasons).toEqual(["credit"]);
-    const aid = r1.body.error.details.approvalId;
-    expect((await api("manager", "POST", `${V}/approvals/${aid}/decide`, { decision: "approved" })).status).toBe(200);
-    expect((await sell("cashier", { customerId: cu, lines: [line(5)], credit: { amount: 500000 } })).status).toBe(201);
-    const r2 = await api("cashier", "POST", `${V}/pos/orders`, { ...body, approvalId: aid });
-    expect(r2.status).toBe(409);
-    expect(r2.body.error.code).toBe("approval_invalid");
-    expect((await api("cashier", "GET", `${V}/pos/customers/${cu}/debts`)).body.outstanding).toBe(500000);
+    const again = await api("cashier", "POST", `${V}/pos/orders`, { ...body, clientUuid: uid(), approvalId: aid });
+    expect(again.status).toBe(409);
   });
 });
 

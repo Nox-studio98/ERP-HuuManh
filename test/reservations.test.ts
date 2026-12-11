@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedBase, testEnv } from "./helpers";
 import { planReservations, reserveStmts, consumeForDeliveryStmts, releaseOrderStmts, swapBadReservations } from "../src/worker/services/reservations";
-import { customerDebtStatus, checkCredit } from "../src/worker/services/debt";
+import { customerDebtStatus } from "../src/worker/services/debt";
 
 const db = () => testEnv.DB;
 const future = (d: number) => new Date(Date.now() + d * 86400_000).toISOString();
@@ -77,9 +77,7 @@ describe("debt status", () => {
     ]);
     const s = await customerDebtStatus(d, 900, "2026-06-01");
     // I1: 500k −100k −350k = 50k (quá hạn); I2: 300k; payment dư 100k chưa gạch
-    expect(s).toMatchObject({ outstanding: 350000, unapplied: 100000, balance: 250000, overdueAmount: 50000, overdueCount: 1, available: 750000 });
-    const chk = await checkCredit(d, 900, 100000);
-    expect(chk.ok).toBe(false);
-    expect(chk.reasons).toContain("overdue");
+    expect(s).toMatchObject({ outstanding: 350000, unapplied: 100000, balance: 250000, overdueAmount: 50000, overdueCount: 1 });
+    expect(s).not.toHaveProperty("available");
   });
 });

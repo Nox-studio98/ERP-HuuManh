@@ -33,19 +33,22 @@ beforeAll(async () => {
 const sum = (xs: any[], k: string) => xs.reduce((s, x) => s + x[k], 0);
 
 describe("GET /debts/summary", () => {
-  it("theo công ty: dư nợ, quá hạn, hạn mức, số cơ sở, MST, cờ trùng MST", async () => {
+  it("theo công ty: dư nợ, quá hạn, số cơ sở, MST, cờ trùng MST", async () => {
     const r = await api("accountant", "GET", `${V}/debts/summary?group=company`);
     expect(r.status).toBe(200);
     const a = r.body.items.find((x: any) => x.customerId === 5001);
     expect(a).toMatchObject({
       customerCode: "KH-5001", taxCode: "0101234567", outstanding: 2_600_000, balance: 2_600_000, overdueAmount: 1_800_000, oldestDue: d(-10), oldestOverdueDays: 10,
-      creditLimit: 2_000_000, usedPct: 130, overLimit: true, branchCount: 2, dupTaxCode: true, dupWith: { id: 5002, code: "KH-5002" },
+      branchCount: 2, dupTaxCode: true, dupWith: { id: 5002, code: "KH-5002" },
     });
-    expect(r.body.items.find((x: any) => x.customerId === 5002)).toMatchObject({ dupTaxCode: true, dupWith: { id: 5001 }, overdueAmount: 0, overLimit: false });
+    expect(a).not.toHaveProperty("creditLimit");
+    expect(a).not.toHaveProperty("usedPct");
+    expect(a).not.toHaveProperty("overLimit");
+    expect(r.body.items.find((x: any) => x.customerId === 5002)).toMatchObject({ dupTaxCode: true, dupWith: { id: 5001 }, overdueAmount: 0 });
     expect(r.body.items.find((x: any) => x.customerId === 5003)).toMatchObject({ outstanding: 600_000, balance: 500_000, dupTaxCode: false, dupWith: null });
     // sắp theo dư nợ giảm dần
     expect(r.body.items[0].customerId).toBe(5001);
-    expect(r.body.totals).toMatchObject({ outstanding: 3_600_000, balance: 3_500_000, overdueAmount: 1_800_000, overLimit: 1, count: 3 });
+    expect(r.body.totals).toMatchObject({ outstanding: 3_600_000, balance: 3_500_000, overdueAmount: 1_800_000, count: 3 });
   });
 
   it("theo cơ sở: Σ dòng cơ sở của một công ty (kể cả Chưa gán cơ sở) = còn nợ của công ty", async () => {
@@ -104,12 +107,13 @@ describe("GET /debts/summary", () => {
 });
 
 describe("Tổng quan: thẻ Công nợ phải thu", () => {
-  it("có debt.view: tổng phải thu, quá hạn, số khách vượt hạn mức, top 5; không có quyền: không có khoá", async () => {
+  it("có debt.view: tổng phải thu, quá hạn, top 5; không có quyền: không có khoá", async () => {
     const r = await api("owner", "GET", `${V}/dashboard`);
     expect(r.status).toBe(200);
-    expect(r.body.receivables).toMatchObject({ total: 3_500_000, overdue: 1_800_000, debtors: 3, overdueCustomers: 1, overLimit: 1 });
+    expect(r.body.receivables).toMatchObject({ total: 3_500_000, overdue: 1_800_000, debtors: 3, overdueCustomers: 1 });
+    expect(r.body.receivables).not.toHaveProperty("overLimit");
     expect(r.body.receivables.top.map((x: any) => x.id)).toEqual([5001, 5003, 5002]);
-    expect(r.body.receivables.top[0]).toMatchObject({ code: "KH-5001", balance: 2_600_000, overdueAmount: 1_800_000, creditLimit: 2_000_000 });
+    expect(r.body.receivables.top[0]).toMatchObject({ code: "KH-5001", balance: 2_600_000, overdueAmount: 1_800_000 });
     expect(r.body.todo.customerDebtAlerts.items.map((x: any) => x.id)).toContain(5001);
     const cs = await api("cashier", "GET", `${V}/dashboard`);
     expect(cs.status).toBe(200);

@@ -1,5 +1,5 @@
 // Hồ sơ khách hàng — MỘT màn cho mọi khách (PR 4a "Bỏ phân biệt lẻ/sỉ"): trang /khach-hang/:id và bản trong ngăn kéo điện thoại.
-// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Đơn mẫu (quyền b2b.view), Công nợ & hạn mức, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
+// Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Đơn mẫu (quyền b2b.view), Công nợ, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
 // Thao tác mà máy chủ còn chặn theo loại đã lưu (tạo đơn sỉ / báo giá, gộp, ẩn danh) chỉ hiện khi máy chủ cho phép, kèm ghi chú (gỡ ở PR 4b).
 import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
@@ -13,7 +13,6 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Avatar } from "@astryxdesign/core/Avatar";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Table, pixel, useTableSelection, useTableSelectionState } from "@astryxdesign/core/Table";
@@ -66,11 +65,11 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
   const pickedSum = picked.reduce((s, i) => s + i.outstanding, 0);
   const d = c.debt;
   if (d.balance <= 0 && list.length === 0 && !invs.loading)
-    return <EmptyState isCompact title="Khách chưa có nợ" description={c.creditLimit ? "Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." : "Khách chưa có hoá đơn mở. Muốn cho nợ, hãy đặt hạn mức nợ."} actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?mode=si&customerId=${c.id}`)} /> : undefined} />;
+    return <EmptyState isCompact title="Khách chưa có nợ" description="Khách không còn hoá đơn mở. Khi bán nợ, công nợ hiện ở đây." actions={can("b2b.write") ? <Button label="Tạo đơn sỉ" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?mode=si&customerId=${c.id}`)} /> : undefined} />;
   const brRows = branch ? [
     ...branch.branches.map((b: any) => ({ key: String(b.addressId), code: b.code, label: b.label, invoices: b.invoices, outstanding: b.outstanding, overdue: b.overdue, total: false })),
     ...(branch.unassigned && (branch.unassigned.outstanding || branch.unassigned.invoices) ? [{ key: "un", code: "Chưa gán chi nhánh", label: "Đơn cũ chưa có địa chỉ giao", invoices: branch.unassigned.invoices, outstanding: branch.unassigned.outstanding, overdue: branch.unassigned.overdue, total: false }] : []),
-    { key: "tot", code: "Tổng của khách", label: `Hạn mức chung ${vnd(branch.creditLimit)}`, invoices: branch.branches.reduce((s: number, b: any) => s + b.invoices, 0) + (branch.unassigned?.invoices ?? 0), outstanding: branch.total, overdue: (branch.branches.reduce((s: number, b: any) => s + b.overdue, 0)) + (branch.unassigned?.overdue ?? 0), total: true },
+    { key: "tot", code: "Tổng của khách", label: "Công nợ chung", invoices: branch.branches.reduce((s: number, b: any) => s + b.invoices, 0) + (branch.unassigned?.invoices ?? 0), outstanding: branch.total, overdue: (branch.branches.reduce((s: number, b: any) => s + b.overdue, 0)) + (branch.unassigned?.overdue ?? 0), total: true },
   ] : [];
   const brCols: TableColumn<Row>[] = [
     { key: "code", header: "Chi nhánh giao", renderCell: (b: Row) => <VStack gap={0}><Text weight={b.total ? "bold" : "medium"}>{b.code}</Text><Text type="supporting">{b.label}</Text></VStack> },
@@ -108,7 +107,7 @@ function CongNo({ c, branch, onThu, onAdj, onQr, reload }: { c: any; branch: any
       {mode === "branch" && branch ? (
         <VStack gap={2}>
           <Table<Row> data={brRows} columns={brCols} idKey="key" density="compact" />
-          <Text type="supporting">Công nợ và hạn mức tính chung cho cả khách; bảng này chỉ chia nợ theo địa chỉ giao của từng hoá đơn.</Text>
+          <Text type="supporting">Công nợ tính chung cho cả khách; bảng này chỉ chia nợ theo địa chỉ giao của từng hoá đơn.</Text>
         </VStack>
       ) : null}
       {mode === "invoice" ? (
@@ -164,7 +163,6 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const d = c.debt;
   const used = d?.balance ?? 0;
   const owes = canDebt && used > 0;
-  const limit = c.creditLimit ?? 0;
   const anon = !!c.anonymized;
   const branches: any[] = c.addresses ?? [];
   const activeBranches = branches.filter((b) => b.active).length;
@@ -244,11 +242,10 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         <VStack gap={3}>
           <Grid columns={{ minWidth: 150, max: 4 }} gap={3}>
             <Kpi label="Tổng bán" value={vnd(c.spend ?? 0)} sub={`${c.ordersCount ?? 0} đơn, đã trừ trả`} />
-            <Kpi label="Công nợ" value={vnd(used)} sub={d.overdueAmount ? `Quá hạn ${vnd(d.overdueAmount)}` : limit ? `Hạn mức ${vnd(limit)} · ${c.paymentTermsDays ?? 0} ngày` : "Chưa đặt hạn mức"} tone={d.overdueAmount ? "error" : owes ? "warning" : undefined} />
+            <Kpi label="Công nợ" value={vnd(used)} sub={d.overdueAmount ? `Quá hạn ${vnd(d.overdueAmount)}` : `Kỳ hạn ${c.paymentTermsDays ?? 0} ngày`} tone={d.overdueAmount ? "error" : owes ? "warning" : undefined} />
             <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} sub={x.loyalty?.enabled ? `Quy đổi ${vnd((c.points ?? 0) * (x.loyalty.pointValueVnd ?? 0))}` : "Chưa bật tích điểm"} />
             {dense ? null : <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} sub={c.lastPurchaseAt ? undefined : "Chưa có đơn"} />}
           </Grid>
-          {limit > 0 && used > 0 ? <ProgressBar label={`Hạn mức đã dùng: ${vnd(used)} / ${vnd(limit)}`} value={Math.min(used, limit)} max={limit} variant={used / limit > 0.8 ? "warning" : "accent"} /> : null}
         </VStack>
       ) : (
         <VStack gap={3}>
@@ -257,7 +254,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
             <Kpi label="Điểm tích luỹ" value={(c.points ?? 0).toLocaleString(NUM_LOCALE)} />
             <Kpi label="Mua gần nhất" value={c.lastPurchaseAt ? ymd(c.lastPurchaseAt) : "—"} />
           </Grid>
-          <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Công nợ, hạn mức và tab Công nợ được ẩn." collapsible={false} />
+          <Banner status="info" title="Bạn chưa có quyền xem công nợ" description="Công nợ và tab Công nợ được ẩn." collapsible={false} />
         </VStack>
       )}
       <TabList value={tab} onChange={setTab} hasDivider size="sm" aria-label={`Hồ sơ ${c.name}`}>
@@ -298,10 +295,10 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       ) : null}
 
       {tab === "branches" ? (
-        branches.length === 0 ? <EmptyState isCompact title="Chưa có chi nhánh / địa chỉ giao" description={`Thêm khi khách có nhiều nơi nhận hàng. Mã tự sinh dạng ${c.code}-CN01; công nợ và hạn mức vẫn tính chung cho khách.`} actions={can("b2b.write") && !anon ? <Button label="Thêm chi nhánh" variant="primary" icon={<Icon icon={Plus} />} onClick={() => setEditA({})} /> : undefined} /> : (
+        branches.length === 0 ? <EmptyState isCompact title="Chưa có chi nhánh / địa chỉ giao" description={`Thêm khi khách có nhiều nơi nhận hàng. Mã tự sinh dạng ${c.code}-CN01; công nợ vẫn tính chung cho khách.`} actions={can("b2b.write") && !anon ? <Button label="Thêm chi nhánh" variant="primary" icon={<Icon icon={Plus} />} onClick={() => setEditA({})} /> : undefined} /> : (
           <VStack gap={3}>
             <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-              <Text type="supporting">Hạn mức và công nợ tính chung cho khách; chi nhánh là địa chỉ giao và người nhận riêng.</Text>
+              <Text type="supporting">Công nợ tính chung cho khách; chi nhánh là địa chỉ giao và người nhận riêng.</Text>
               {can("b2b.write") && !anon ? <Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setEditA({})} /> : null}
             </HStack>
             <Table<any> data={branches} columns={brCols} idKey="id" density="compact" hasHover />
@@ -335,11 +332,10 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         <VStack gap={4}>
           <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
             <MetadataList columns={dense ? 1 : 3} label={{ position: "top" }}>
-              <MetadataListItem label="Hạn mức nợ">{limit ? vnd(limit) : "Chưa đặt"}</MetadataListItem>
               <MetadataListItem label="Kỳ hạn thanh toán">{`${c.paymentTermsDays ?? 0} ngày`}</MetadataListItem>
-              <MetadataListItem label="Còn được nợ">{vnd(Math.max(0, d.available ?? limit - used))}</MetadataListItem>
+              <MetadataListItem label="Đang nợ">{vnd(used)}</MetadataListItem>
             </MetadataList>
-            {can("b2b.approve") && !anon ? <Button label="Đổi hạn mức" size="sm" variant="ghost" icon={<Icon icon={Settings2} />} onClick={() => open("limit")} /> : null}
+            {can("b2b.write") && !anon ? <Button label="Đổi kỳ hạn nợ" size="sm" variant="ghost" icon={<Icon icon={Settings2} />} onClick={() => open("limit")} /> : null}
           </HStack>
           <CongNo c={c} branch={br.data} onThu={(ids) => open("thu", ids)} onAdj={() => open("adj")} onQr={(ids) => open("qr", ids)} reload={reload} />
         </VStack>

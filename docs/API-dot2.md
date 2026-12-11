@@ -1,5 +1,8 @@
 # Hợp đồng API — Đợt 2 (M4 B2B, M5 Công nợ, MISA, Excel, Fresco)
 
+> **Cập nhật 11/12/2026 — bỏ hạn mức công nợ** (migration 0096, xem `docs/GOP-Y-KHACH-8-12.md`): các chỗ nói về `checkCredit`, `creditLimit`, `available`, `usedPct`, `overLimit`, 409 `credit_blocked`, phiếu `order.credit_override` / `customer.credit_change` / `order.credit`, quyền `b2b.credit_override` trong tài liệu này **không còn đúng**. Đơn sỉ và ghi nợ tại quầy không còn bị chặn hay xin duyệt vì công nợ; nợ quá hạn chỉ hiện để nhắc. API vẫn nhận `creditLimit`, `creditOverrideApprovalId`, `creditReason` nhưng bỏ qua; `paymentTermsDays` lưu thẳng.
+
+
 Áp dụng mọi quy ước của `docs/API.md`. Bổ sung:
 - **Response JSON dùng camelCase** cho mọi endpoint mới (chuyển từ cột snake_case). Danh sách: `{ items, nextCursor }`.
 - Ngày nghiệp vụ (`issueDate`, `dueDate`, `deliveryDate`, `validUntil`) là chuỗi `YYYY-MM-DD` theo giờ VN.

@@ -76,18 +76,18 @@ describe("đơn sỉ lặp tự động (M4-08)", () => {
     expect(await orders(tpl)).toHaveLength(1);
   });
 
-  it("vượt hạn mức: KHÔNG vượt quyền — đơn ở trạng thái new kèm yêu cầu duyệt, không giữ tồn", async () => {
+  it("vượt hạn mức cũ: đơn lặp vẫn xác nhận + giữ tồn, không tạo yêu cầu duyệt (đã bỏ hạn mức nợ)", async () => {
     const c = await customer("KH hạn mức thấp", 100_000);
     const tpl = await template(c, [wdOf(tomorrow())]);
     const before = await lot(820);
     await generateRecurringOrders(testEnv);
     const os = await orders(tpl);
     expect(os).toHaveLength(1);
-    expect(os[0].status).toBe("new");
-    expect((await lot(820)).r).toBe(before.r);
-    const ap = await db().prepare(`SELECT status, type FROM approvals WHERE type='order.credit_override' AND ref_id=?`).bind(String(os[0].id)).first<any>();
-    expect(ap).toMatchObject({ type: "order.credit_override", status: "pending" });
-    await generateRecurringOrders(testEnv); // không tạo trùng đơn / approval
+    expect(os[0].status).toBe("confirmed");
+    expect((await lot(820)).r).toBe(before.r + 10000);
+    const ap = await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE ref_id=?`).bind(String(os[0].id)).first<any>();
+    expect(ap.n).toBe(0);
+    await generateRecurringOrders(testEnv); // không tạo trùng đơn
     expect(await orders(tpl)).toHaveLength(1);
   });
 

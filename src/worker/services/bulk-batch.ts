@@ -5,7 +5,7 @@ import { can } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
 import { vnDate } from "../lib/time";
-import { checkCredit, customerDebtStatus, OPEN_B2B_STATUSES } from "./debt";
+import { customerDebtStatus, openB2bExposure } from "./debt";
 import { assertStmt } from "./guard";
 import { normName } from "./sheet-parse";
 import { b2bPricesFor } from "./pricing";
@@ -93,12 +93,6 @@ async function keepPriceOnlyIfNoList(db: D1Database, customer: { id: number; cus
   });
 }
 
-const OPEN_STATUS_SQL = OPEN_B2B_STATUSES.map((s) => `'${s}'`).join(",");
-/** Cùng cách tính với openB2bExposure (excludeOrderId = 0): dùng làm chốt chặn đồng thời trong batch tạo lô. */
-const EXPOSURE_SQL = `SELECT COALESCE(SUM(o.total), 0) FROM orders o
-  WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status IN (${OPEN_STATUS_SQL})
-    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open')`;
-
 export async function batchesOfDay(db: D1Database, customerId: number, deliveryDate: string) {
   return (
     await db
@@ -111,8 +105,6 @@ export async function batchesOfDay(db: D1Database, customerId: number, deliveryD
 export interface BatchResult {
   batchId: string;
   replay: boolean;
-  creditBlocked: boolean;
-  approvalId: number | null;
   total: number;
   orders: { id: number; code: string; addressId: number; status: string; total: number; error?: string }[];
   /** N15: chi nhánh đã có đơn mở cùng ngày giao (kể cả khi vẫn tạo) và chi nhánh bị bỏ qua. */
@@ -171,33 +163,19 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   }
   const batchTotal = priced.reduce((s, p) => s + p.total, 0);
 
-  // Hạn mức công nợ (EC-23) kiểm trên TỔNG cả lô: dư nợ + đơn đang mở + cả lô
-  const chk = await checkCredit(db, input.customerId, batchTotal);
-  const exposure = chk.openOrders;
-
   const batchId = await nextCode(db, "LO");
   const storeId = await storeIdOf(c);
   const coded = [] as { code: string; clientUuid: string; addressId: number; total: number; subtotal: number; items: PricedLine[]; note?: string; deliveryWindow?: string; discountReason?: string }[];
   for (const p of priced) coded.push({ code: await nextCode(db, "DS"), clientUuid: `${input.clientUuid}:${p.addressId}`, ...p });
 
   const stmts: D1PreparedStatement[] = [];
-  if (chk.ok) {
-    // đồng thời: tổng đơn đang mở của khách không đổi từ lúc kiểm → hai lô cùng lọt hạn mức không thể xảy ra
-    stmts.push(assertStmt(db, "bulk.credit", `SELECT (${EXPOSURE_SQL}) = ?`, [input.customerId, exposure]));
-  } else {
-    stmts.push(
-      db
-        .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('order.credit_override','import_batch',?,?,?,?)`)
-        .bind(batchId, JSON.stringify({ customerId: input.customerId, total: batchTotal, batchId, orderCount: coded.length, reasons: chk.reasons }), chk.reasons.join(","), user.id),
-    );
-  }
   stmts.push(
     db
       .prepare(
         `INSERT INTO import_batches(id, customer_id, delivery_date, source, client_uuid, order_count, total, status, approval_id, created_by)
-         VALUES (?,?,?,?,?,?,?,?, ${chk.ok ? "NULL" : "(SELECT MAX(id) FROM approvals WHERE type='order.credit_override' AND ref_type='import_batch' AND ref_id = ?)"}, ?)`,
+         VALUES (?,?,?,?,?,?,?,'created', NULL, ?)`,
       )
-      .bind(batchId, input.customerId, input.deliveryDate, input.source, input.clientUuid, coded.length, batchTotal, chk.ok ? "created" : "pending_approval", ...(chk.ok ? [] : [batchId]), user.id),
+      .bind(batchId, input.customerId, input.deliveryDate, input.source, input.clientUuid, coded.length, batchTotal, user.id),
   );
   for (const o of coded)
     stmts.push(
@@ -231,7 +209,7 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
   stmts.push(
     auditStmt(c, {
       action: "bulk_batch.create", entity: "import_batch", entityId: batchId,
-      after: { customerId: input.customerId, deliveryDate: input.deliveryDate, source: input.source, orders: coded.map((o) => o.code), total: batchTotal, creditBlocked: !chk.ok, reasons: chk.reasons },
+      after: { customerId: input.customerId, deliveryDate: input.deliveryDate, source: input.source, orders: coded.map((o) => o.code), total: batchTotal },
     }),
   );
   try {
@@ -243,19 +221,19 @@ export async function createBatch(c: Ctx, input: BatchInput): Promise<BatchResul
     throw e;
   }
 
-  if (chk.ok) await confirmBatchOrders(c, batchId, null);
+  await confirmBatchOrders(c, batchId);
   return { ...(await batchSummary(db, batchId)), replay: false, duplicates, skipped };
 }
 
 /** Giữ hàng (FEFO / PO tự động) cho các đơn `new` của lô; lỗi từng đơn không làm hỏng lô (đơn đó ở lại `new`). */
-export async function confirmBatchOrders(c: Ctx, batchId: string, approvalId: number | null) {
+export async function confirmBatchOrders(c: Ctx, batchId: string) {
   const db = c.env.DB;
   const rows = (await db.prepare(`SELECT id FROM orders WHERE import_batch_id = ? AND status = 'new' ORDER BY id`).bind(batchId).all<{ id: number }>()).results;
   for (const r of rows) {
     try {
-      await confirmOrderFlow(c, r.id, approvalId);
+      await confirmOrderFlow(c, r.id);
     } catch (e) {
-      if (!(e instanceof AppError)) throw e; // lỗi nghiệp vụ (hết tồn khi tắt PO tự động, hạn mức…) → để đơn ở `new`, báo trong kết quả
+      if (!(e instanceof AppError)) throw e; // lỗi nghiệp vụ (hết tồn khi tắt PO tự động…) → để đơn ở `new`, báo trong kết quả
     }
   }
 }
@@ -265,7 +243,7 @@ async function batchSummary(db: D1Database, batchId: string): Promise<Omit<Batch
   if (!b) throw notFound("batch_not_found", "Không tìm thấy lô");
   const os = (await db.prepare(`SELECT id, code, address_id, status, total FROM orders WHERE import_batch_id = ? ORDER BY id`).bind(batchId).all<any>()).results;
   return {
-    batchId, creditBlocked: b.status === "pending_approval", approvalId: b.approval_id ?? null, total: b.total,
+    batchId, total: b.total,
     orders: os.map((o) => ({ id: o.id, code: o.code, addressId: o.address_id, status: o.status, total: o.total })),
   };
 }
@@ -273,8 +251,8 @@ async function batchSummary(db: D1Database, batchId: string): Promise<Omit<Batch
 export async function loadBatch(db: D1Database, batchId: string) {
   const b = await db
     .prepare(
-      `SELECT b.*, cu.name AS customer_name, u.full_name AS created_by_name, ap.status AS approval_status
-         FROM import_batches b LEFT JOIN customers cu ON cu.id = b.customer_id LEFT JOIN users u ON u.id = b.created_by LEFT JOIN approvals ap ON ap.id = b.approval_id
+      `SELECT b.*, cu.name AS customer_name, u.full_name AS created_by_name
+         FROM import_batches b LEFT JOIN customers cu ON cu.id = b.customer_id LEFT JOIN users u ON u.id = b.created_by
         WHERE b.id = ?`,
     )
     .bind(batchId)
@@ -293,7 +271,7 @@ export async function loadBatch(db: D1Database, batchId: string) {
   const live = orders.filter((o) => o.status !== "cancelled");
   return {
     id: b.id, customerId: b.customer_id, customerName: b.customer_name, deliveryDate: b.delivery_date, source: b.source, status: b.status,
-    orderCount: b.order_count, total: b.total, liveTotal: live.reduce((s, o) => s + o.total, 0), approvalId: b.approval_id, approvalStatus: b.approval_status ?? null,
+    orderCount: b.order_count, total: b.total, liveTotal: live.reduce((s, o) => s + o.total, 0),
     createdAt: b.created_at, createdByName: b.created_by_name,
     orders: orders.map((o) => ({ id: o.id, code: o.code, status: o.status, total: o.total, addressId: o.address_id, addressLabel: o.address_label, lineCount: o.line_count })),
   };
@@ -319,32 +297,26 @@ export async function cancelBatch(c: Ctx, batchId: string, reason: string) {
   for (const o of orders.filter((x) => x.status !== "cancelled")) stmts.push(...(await cancelOrderStmts(c, o, reason)));
   stmts.push(
     db.prepare(`UPDATE import_batches SET status='cancelled' WHERE id = ?`).bind(batchId),
-    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Lô bị huỷ' WHERE type='order.credit_override' AND ref_type='import_batch' AND ref_id = ? AND status='pending'`).bind(batchId),
     auditStmt(c, { action: "bulk_batch.cancel", entity: "import_batch", entityId: batchId, before: { status: b.status }, after: { status: "cancelled", orders: orders.length }, reason }),
   );
   await db.batch(stmts);
   return loadBatch(db, batchId);
 }
 
-/** Chủ đã duyệt vượt hạn mức cho cả lô → giữ hàng toàn bộ đơn `new` của lô. */
+/** Giữ hàng lại các đơn còn `new` của lô (vd. lần trước thiếu tồn khi tắt PO tự động). Lô cũ còn `pending_approval` (trước khi bỏ hạn mức) → `created`. */
 export async function confirmBatch(c: Ctx, batchId: string) {
   const db = c.env.DB;
   const b = await db.prepare(`SELECT * FROM import_batches WHERE id = ?`).bind(batchId).first<any>();
   if (!b) throw notFound("batch_not_found", "Không tìm thấy lô");
   if (b.status === "cancelled") throw conflict("batch_cancelled", "Lô đã huỷ");
-  if (b.status === "pending_approval") {
-    const ap = b.approval_id ? await db.prepare(`SELECT status FROM approvals WHERE id = ?`).bind(b.approval_id).first<{ status: string }>() : null;
-    if (ap?.status !== "approved") throw conflict("approval_pending", ap?.status === "rejected" ? "Chủ cửa hàng đã từ chối duyệt hạn mức cho lô này" : "Lô đang chờ chủ cửa hàng duyệt vượt hạn mức", { approvalId: b.approval_id, status: ap?.status ?? null });
-  }
-  await confirmBatchOrders(c, batchId, b.approval_id ?? null);
-  const left = await db.prepare(`SELECT COUNT(*) n FROM orders WHERE import_batch_id = ? AND status = 'new'`).bind(batchId).first<{ n: number }>();
-  if (b.status === "pending_approval" && !left?.n)
+  await confirmBatchOrders(c, batchId);
+  if (b.status === "pending_approval")
     await db.batch([db.prepare(`UPDATE import_batches SET status='created' WHERE id = ? AND status='pending_approval'`).bind(batchId), auditStmt(c, { action: "bulk_batch.confirm", entity: "import_batch", entityId: batchId })]);
   return loadBatch(db, batchId);
 }
 
 export async function creditPreview(db: D1Database, customerId: number) {
   const s = await customerDebtStatus(db, customerId);
-  const chk = await checkCredit(db, customerId, 0);
-  return { balance: s.balance, openOrders: chk.openOrders, creditLimit: s.creditLimit, overdueCount: s.overdueCount, available: s.creditLimit - s.balance - chk.openOrders };
+  const openOrders = await openB2bExposure(db, customerId);
+  return { balance: s.balance, openOrders, overdueAmount: s.overdueAmount, overdueCount: s.overdueCount };
 }

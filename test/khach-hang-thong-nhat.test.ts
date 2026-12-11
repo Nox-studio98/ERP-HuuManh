@@ -44,10 +44,12 @@ describe("tạo khách thống nhất", () => {
     expect(r.body.addresses[0].code).toBe(`${r.body.code}-CN01`);
     expect(r.body.addresses[0].receiverContactId).toBeNull();
     expect(r.body.contacts).toEqual([]);
+    // bỏ hạn mức (11/12/2026): creditLimit gửi lên bị bỏ qua, không còn quyết định loại khách
     const lim = await api("manager", "POST", `${V}/customers`, { name: "Có hạn mức", creditLimit: 1_000_000 });
     expect(lim.status).toBe(201);
-    expect(lim.body.type).toBe("b2b");
-    expect(lim.body.creditLimit).toBe(1_000_000);
+    expect(lim.body.type).toBe("retail");
+    expect(lim.body).not.toHaveProperty("creditLimit");
+    expect((await db().prepare(`SELECT credit_limit FROM customers WHERE id = ?`).bind(lim.body.id).first<any>()).credit_limit).toBe(0);
   });
 
   it("trường cá nhân + ngày sinh lưu cho mọi khách", async () => {

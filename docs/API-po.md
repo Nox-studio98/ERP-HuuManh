@@ -1,5 +1,8 @@
 # Hợp đồng API — Đơn đặt NCC (PO) tự động từ phần thiếu SO
 
+> **Cập nhật 11/12/2026 — bỏ hạn mức công nợ** (migration 0096, xem `docs/GOP-Y-KHACH-8-12.md`): các chỗ nói về `checkCredit`, `creditLimit`, `available`, `usedPct`, `overLimit`, 409 `credit_blocked`, phiếu `order.credit_override` / `customer.credit_change` / `order.credit`, quyền `b2b.credit_override` trong tài liệu này **không còn đúng**. Đơn sỉ và ghi nợ tại quầy không còn bị chặn hay xin duyệt vì công nợ; nợ quá hạn chỉ hiện để nhắc. API vẫn nhận `creditLimit`, `creditOverrideApprovalId`, `creditReason` nhưng bỏ qua; `paymentTermsDays` lưu thẳng.
+
+
 Thiết kế: `docs/PO-NCC.md`. Đợt này làm bước 1–3 (ERP). Cổng NCC `/ncc` đã làm (mục 8, 9).
 
 Quy ước như các hợp đồng trước: base `/api/v1`, camelCase, `{items, nextCursor, ...}`, tiền VND nguyên, số lượng `qtyMilli` (1 kg = 1000, **đơn vị chính**), ngày `YYYY-MM-DD` giờ VN, lỗi `{error:{code,message,details}}`.

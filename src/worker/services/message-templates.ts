@@ -13,7 +13,6 @@ export const TEMPLATE_VARS: { name: string; label: string }[] = [
   { name: "so_hoa_don", label: "Số hoá đơn" },
   { name: "han_thanh_toan", label: "Hạn thanh toán" },
   { name: "no_con_lai", label: "Dư nợ hiện tại" },
-  { name: "han_muc", label: "Hạn mức công nợ" },
   { name: "so_tien", label: "Số tiền (thu/nhắc)" },
   { name: "ma_thanh_toan", label: "Mã thanh toán (nội dung chuyển khoản)" },
   { name: "cua_hang", label: "Tên cửa hàng" },

@@ -1,6 +1,6 @@
 // Điện thoại (≤ 768px): bottom sheet "Đơn sỉ" thay cho màn thanh toán khi công tắc ở "Đơn sỉ (giao sau)" (kế hoạch gom giỏ, mục 5).
 // Cùng dữ liệu và cùng hành động với panel máy tính (SiPanel.tsx): toàn bộ logic ở useSiOrder.ts, ở đây chỉ vẽ.
-// Chân sheet dính đáy: dòng báo lý do chưa lưu được + "Lưu nháp" / "Lưu & giữ hàng". Gặp credit_blocked: Pos.tsx dựng hộp Blocked (donsi/order/Blocked.tsx).
+// Chân sheet dính đáy: dòng báo lý do chưa lưu được + "Lưu nháp" / "Lưu & giữ hàng".
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Banner } from "@astryxdesign/core/Banner";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -14,7 +14,6 @@ import { n3 } from "../donsi/order/LinesGrid";
 import { MoneyField } from "./kit";
 import type { SiApi } from "./SiPanel";
 
-const pct = (n: number, d: number) => (d > 0 ? Math.max(0, Math.min(100, (n / d) * 100)) : 0);
 
 export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote, lineCount, onPickCustomer, onClose }: {
   a: SiApi; customer: { id: number; name: string } | null; discount: number; onDiscount: (n: number) => void; note: string; onNote: (v: string) => void;
@@ -25,12 +24,10 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
   const needBranch = !!customer && branches.length > 1 && !si.addressId;
   const branch: any = branches.find((b) => String(b.id) === si.addressId);
   const hasDisc = discount > 0 || order.lines.some((l) => l.disc > 0);
-  const lim: number = cp?.creditLimit || 0;
+  // Công nợ chỉ để tham khảo — không còn hạn mức / chặn duyệt (11/12/2026)
   const debt = (cp?.balance ?? 0) + (cp?.openOrders ?? 0);
   const add = cp?.thisOrder ?? 0;
-  const left = cp ? lim - cp.projected : 0;
-  const pDebt = pct(debt, lim), pAdd = Math.min(100 - pDebt, pct(add, lim));
-  const bad = order.over;
+  const bad = (cp?.overdueCount ?? 0) > 0;
   const hint = order.error || (order.problem && customer && lineCount > 0 && !needBranch ? order.problem : "");
   const blocked = !!order.problem || order.busy;
   return (
@@ -44,7 +41,7 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
 
           {!customer ? (
             <div className="pm-si-note" data-testid="pos-si-need-customer">
-              Chọn khách sỉ để lấy giá theo khách, chi nhánh giao và hạn mức nợ.
+              Chọn khách sỉ để lấy giá theo khách, chi nhánh giao và công nợ.
               <button type="button" className="pm-link" onClick={onPickCustomer}>Chọn khách</button>
             </div>
           ) : (
@@ -70,19 +67,14 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
               </div>
               <div className="pm-si-row"><span>Bảng giá</span><b data-testid="pos-si-pricelist">{order.priceListName ?? "Theo nhóm khách"}</b></div>
 
-              <div className={"pm-si-credit" + (bad ? " is-bad" : "")} data-testid="pos-si-credit" aria-label="Công nợ và hạn mức">
+              <div className={"pm-si-credit" + (bad ? " is-bad" : "")} data-testid="pos-si-credit" aria-label="Công nợ">
                 {cp ? (
                   <>
-                    <div className="pm-si-row"><b>Công nợ công ty mẹ</b>{lim > 0 ? <span className={bad ? "err" : ""}>{left >= 0 ? `còn ${n3(left)}` : `vượt ${n3(-left)}`}</span> : null}</div>
-                    {lim > 0 && <span className="pm-si-meter" role="img" aria-label={`Đã dùng ${Math.round(pDebt + pAdd)}% hạn mức`}><span className="debt" style={{ width: `${pDebt}%` }} /><span className="add" style={{ width: `${pAdd}%` }} /></span>}
+                    <div className="pm-si-row"><b>Công nợ công ty mẹ</b><span>sau đơn {n3(debt + add)}</span></div>
                     <div className="pm-si-row sub"><span>Đang nợ {n3(debt)}</span><span>{order.soDon > 1 ? `+ ${order.soDon} đơn ${n3(add)}` : `+ đơn này ${n3(add)}`}</span></div>
-                    <div className="pm-si-row sub"><span>{lim > 0 ? `Hạn mức chung ${n3(lim)}` : "Chưa đặt hạn mức"}</span></div>
-                    <div className={"pm-si-msg" + (bad ? " err" : "")}>
-                      {cp.overBy > 0 ? `Vượt hạn mức ${n3(cp.overBy)}: đơn vẫn lưu nhưng chưa giữ hàng, chờ chủ duyệt.`
-                        : cp.overdueCount > 0 ? `Có ${cp.overdueCount} hoá đơn quá hạn (${n3(cp.overdueAmount)}): lưu sẽ cần chủ duyệt.` : "Trong hạn mức · không có hoá đơn quá hạn"}
-                    </div>
+                    {bad && <div className="pm-si-msg err">Có {cp.overdueCount} hoá đơn quá hạn ({n3(cp.overdueAmount)}) — nhắc khách thanh toán.</div>}
                   </>
-                ) : <div className="pm-si-note">Đang xem công nợ và hạn mức…</div>}
+                ) : <div className="pm-si-note">Đang xem công nợ…</div>}
               </div>
               {order.dup.length > 0 && (
                 <Banner status="warning" title={`Chi nhánh này đã có đơn giao ${fmtDay(si.date)}`} description={order.dup.map((d: any) => `${d.code} (${d.lines} dòng, ${d.minutesAgo} phút trước)`).join("; ")} />

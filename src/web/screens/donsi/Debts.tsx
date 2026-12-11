@@ -9,7 +9,6 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -62,8 +61,6 @@ function CongTy({ x, onOpen }: { x: any; onOpen: () => void }) {
   );
 }
 
-const hanMuc = (x: any) => (x.creditLimit ? `${vnd(x.creditLimit)}${x.usedPct != null ? ` · ${x.usedPct}%` : ""}` : "—");
-
 function Receivables({ onOther }: { onOther: () => void }) {
   const nho = useNarrow();
   const sp = new URLSearchParams(useSearch());
@@ -85,7 +82,7 @@ function Receivables({ onOther }: { onOther: () => void }) {
   const data: any = list.data;
   // tránh nháy dữ liệu của góc nhìn cũ trong lúc tải góc nhìn mới
   const items: any[] = data?.group === group ? data.items : [];
-  const t = data?.group === group ? data.totals : { outstanding: 0, balance: 0, overdueAmount: 0, overLimit: 0, count: 0, companies: 0 };
+  const t = data?.group === group ? data.totals : { outstanding: 0, balance: 0, overdueAmount: 0, count: 0, companies: 0 };
   const doiNhom = (v: string) => { setGroup(v as Nhom); setQuery({ group: v === "branch" ? "branch" : undefined }); };
   const xuat = downloadHref(`/debts/summary?${new URLSearchParams({ group, ...(q ? { q } : {}), ...(od ? { overdueOnly: "1" } : {}), format: "xlsx" }).toString()}`);
   const coCols: TableColumn<any>[] = [
@@ -93,7 +90,6 @@ function Receivables({ onOther }: { onOther: () => void }) {
     { key: "branchCount", header: "Cơ sở", align: "end", width: pixel(70), renderCell: (x) => <Text hasTabularNumbers justify="end" display="block">{x.branchCount}</Text> },
     { key: "overdueAmount", header: "Quá hạn", align: "end", width: pixel(160), renderCell: (x) => (x.overdueAmount ? <Badge variant="warning" label={`${money(x.overdueAmount)}${x.oldestOverdueDays ? ` · ${x.oldestOverdueDays}n` : ""}`} /> : <Tien v="—" />) },
     { key: "outstanding", header: "Còn nợ HĐ", align: "end", width: pixel(120), renderCell: (x) => <Tien v={vnd(x.outstanding)} /> },
-    { key: "creditLimit", header: "Hạn mức · đã dùng", align: "end", width: pixel(170), renderCell: (x) => (x.overLimit ? <Badge variant="error" label={hanMuc(x)} /> : <Tien v={hanMuc(x)} />) },
     { key: "balance", header: "Số dư", align: "end", width: pixel(130), renderCell: (x) => (x.balance < 0 ? <Badge variant="success" label={`Dư có ${money(-x.balance)}`} /> : <Tien v={vnd(x.balance)} bold />) },
   ];
   const brCols: TableColumn<any>[] = [
@@ -110,17 +106,15 @@ function Receivables({ onOther }: { onOther: () => void }) {
         <HStack justify="between" align="start" gap={2}><VStack gap={0}><Text weight="semibold">{x.customerName}</Text><Text type="supporting" size="xsm">{x.customerCode}{x.taxCode ? ` · MST ${x.taxCode}` : ""}</Text></VStack>{group === "company" && x.branchCount ? <Text type="supporting" size="xsm">{x.branchCount} cơ sở</Text> : null}</HStack>
         {group === "branch" ? <Text size="sm">{x.branchLabel}{x.branchCode ? ` · ${x.branchCode}` : ""}</Text> : null}
         <HStack justify="between"><Text type="supporting" size="sm">{group === "company" ? "Số dư" : "Còn nợ"}</Text><Text hasTabularNumbers weight="semibold">{vnd(group === "company" ? x.balance : x.outstanding)}</Text></HStack>
-        {group === "company" && x.creditLimit ? <HStack justify="between"><Text type="supporting" size="sm">Hạn mức</Text><Text hasTabularNumbers size="sm">{hanMuc(x)}</Text></HStack> : null}
         <HStack gap={2} wrap="wrap">
           {(x.overdueAmount ?? x.overdue) ? <Badge variant="warning" label={`Quá hạn ${money(x.overdueAmount ?? x.overdue)}`} /> : null}
-          {x.overLimit ? <Badge variant="error" label="Vượt hạn mức" /> : null}
           {x.dupWith ? <Badge variant="warning" label={`Trùng MST với ${x.dupWith.code}`} /> : null}
         </HStack>
       </VStack>
     </Card>
   );
   return (
-    <Trang title="Công nợ" hint="Hạn mức tính chung cho công ty (một MST / một mã khách); xem dư nợ, sao kê và thu nợ theo từng cơ sở."
+    <Trang title="Công nợ" hint="Công nợ tính chung cho công ty (một MST / một mã khách); xem dư nợ, sao kê và thu nợ theo từng cơ sở."
       actions={<HStack gap={2} wrap="wrap"><SegmentedControl label="Loại công nợ" value="thu" onChange={(v) => v === "khac" && onOther()} size="sm"><SegmentedControlItem value="thu" label="Phải thu khách sỉ" /><SegmentedControlItem value="khac" label={nho ? "Phải trả, khác" : "Phải trả, phiếu, nhắc nợ…"} /></SegmentedControl><Button label="Xuất Excel" variant="ghost" icon={<FileSpreadsheet size={16} />} href={xuat} /><Button label="Tuổi nợ (PDF)" variant="ghost" href={downloadHref("/debts/aging.pdf?side=receivable")} /></HStack>}
       phai={sel && !nho ? <Customer key={`${sel}-${qrTick}`} id={sel} onClose={() => setSel(null)} onChanged={list.reload} openQr={qr} onQrClosed={() => setQr(false)} /> : undefined} phaiRong={460}>
       <VStack gap={3}>
@@ -130,7 +124,6 @@ function Receivables({ onOther }: { onOther: () => void }) {
             ? <Kpi nhan="Số dư phải thu" gia={vnd(t.balance)} ghi={t.outstanding - t.balance > 0 ? `Đã trừ ${vnd(t.outstanding - t.balance)} trả trước / dư có` : undefined} />
             : <Kpi nhan="Cơ sở còn nợ" gia={String(t.count ?? 0)} ghi={`${t.companies ?? 0} công ty`} />}
           <Kpi nhan="Quá hạn" gia={vnd(t.overdueAmount)} />
-          {group === "company" ? <Kpi nhan="Vượt hạn mức" gia={`${t.overLimit ?? 0} khách`} /> : null}
         </KpiRow>
         <HStack gap={2} wrap="wrap" align="center">
           <SegmentedControl label="Xem theo" value={group} onChange={doiNhom} size="sm" layout={nho ? "fill" : undefined}><SegmentedControlItem value="company" label={nho ? "Công ty (MST)" : "Theo công ty (MST)"} /><SegmentedControlItem value="branch" label={nho ? "Cơ sở" : "Theo cơ sở"} /></SegmentedControl>
@@ -149,7 +142,7 @@ function Receivables({ onOther }: { onOther: () => void }) {
   );
 }
 
-/** Chi tiết công ty mẹ: dư nợ từng chi nhánh, hạn mức chung, thu tiền / thu nợ QR / nhắc nợ / sao kê. */
+/** Chi tiết công ty mẹ: dư nợ từng chi nhánh, thu tiền / thu nợ QR / nhắc nợ / sao kê. */
 function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; onClose: () => void; onChanged: () => void; openQr: boolean; onQrClosed: () => void }) {
   const can = useCan();
   const b = useAsync(() => get(`/debts/customers/${id}/by-branch`), [id]);
@@ -159,7 +152,6 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
   const [stmt, setStmt] = useState(false);
   const [monthly, setMonthly] = useState(false);
   const d: any = b.data;
-  const used = d && d.creditLimit ? Math.round(((d.total + d.openOrders) / d.creditLimit) * 100) : 0;
   const rows = d ? [...d.branches, ...(d.unassigned.outstanding ? [d.unassigned] : [])] : [];
   return (
     <VStack gap={3}>
@@ -167,10 +159,9 @@ function Customer({ id, onClose, onChanged, openQr, onQrClosed }: { id: number; 
       <Gate loading={b.loading} error={!!b.err} onRetry={b.reload}>
         {d && (
           <VStack gap={3}>
-            <Card padding={3} variant={used > 100 ? "red" : used > 85 ? "orange" : "muted"}><VStack gap={2}>
-              <HStack justify="between" wrap="wrap"><Text weight="semibold">Hạn mức chung</Text><Text size="sm" hasTabularNumbers>{vnd(d.total + d.openOrders)} / {vnd(d.creditLimit)}</Text></HStack>
-              <ProgressBar label="Hạn mức đã dùng" isLabelHidden value={Math.min(used, 100)} variant={used > 100 ? "error" : used > 85 ? "warning" : "success"} />
-              <Text type="supporting" size="xsm">Dư nợ hoá đơn {vnd(d.total)} + đơn đang mở {vnd(d.openOrders)}. Còn được nợ {vnd(d.available)}.</Text>
+            <Card padding={3} variant="muted"><VStack gap={1}>
+              <HStack justify="between" wrap="wrap"><Text weight="semibold">Dư nợ + đơn đang mở</Text><Text size="sm" hasTabularNumbers>{vnd(d.total + d.openOrders)}</Text></HStack>
+              <Text type="supporting" size="xsm">Dư nợ hoá đơn {vnd(d.total)} + đơn đang mở {vnd(d.openOrders)}.</Text>
             </VStack></Card>
             <VStack gap={1}><Heading level={6}>Dư nợ theo chi nhánh</Heading>
               <BangDT idKey="label" data={rows} columns={[

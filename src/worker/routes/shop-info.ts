@@ -15,7 +15,7 @@ import { shopHeader } from "../services/pdf";
 export const shopInfoRoutes = new Hono<AppBindings>();
 
 /** requirePerm là AND; ở đây cần "một trong các quyền": thử lần lượt từng requirePerm, không quyền nào qua thì 403. */
-const requireAnyPerm = (...perms: Permission[]): MiddlewareHandler<AppBindings> => async (c, next) => {
+export const requireAnyPerm = (...perms: Permission[]): MiddlewareHandler<AppBindings> => async (c, next) => {
   for (const p of perms) {
     let ok = false;
     try { await requirePerm(p)(c, async () => { ok = true; }); } catch { /* thử quyền kế */ }

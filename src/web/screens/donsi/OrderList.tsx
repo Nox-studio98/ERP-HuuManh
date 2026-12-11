@@ -230,7 +230,7 @@ export default function OrderList() {
   }, [rows]);
 
   return (
-    <Trang title="Đơn bán sỉ" hint="Mỗi chi nhánh một đơn riêng; công nợ và hạn mức tính chung cho công ty mẹ." actions={actions} loc={loc}>
+    <Trang title="Đơn bán sỉ" hint="Mỗi chi nhánh một đơn riêng; công nợ tính chung cho công ty mẹ." actions={actions} loc={loc}>
       <Gate loading={list.loading} error={list.error} onRetry={list.reload} empty={!rows.length} emptyTitle="Chưa có đơn sỉ khớp bộ lọc" emptyHint="Tạo đơn đầu tiên hoặc nhập hàng loạt từ ảnh, tin nhắn Zalo, Excel." emptyAction={can("b2b.write") ? <Button label="Tạo đơn" variant="primary" onClick={taoDon} /> : undefined}>
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" align="center">

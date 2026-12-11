@@ -42,7 +42,7 @@ const SORT_COL: Record<string, string> = { name: "name", code: "code", spend_des
 /** Công nợ dạng ô đánh dấu như concept; API chỉ nhận một điều kiện nên chọn ô này thì bỏ ô kia. */
 /** Đặc điểm hồ sơ thay cho "Loại khách": mỗi ô một điều kiện (bỏ chọn = không lọc). */
 const TRAIT_OPTS: [keyof Pick<Filters, "hasTax" | "hasBranch">, string][] = [["hasTax", "Có mã số thuế"], ["hasBranch", "Có chi nhánh"]];
-const DEBT_OPTS: [string, string][] = [["any", "Đang có nợ"], ["overdue", "Có hoá đơn quá hạn"], ["over_limit", "Vượt hạn mức"], ["none", "Không nợ"]];
+const DEBT_OPTS: [string, string][] = [["any", "Đang có nợ"], ["overdue", "Có hoá đơn quá hạn"], ["none", "Không nợ"]];
 /** "MST · 2 chi nhánh" dưới tên khách (thay nhãn Lẻ/Sỉ). */
 const traits = (k: Cust) => [k.taxCode ? "MST" : "", k.branchCount ? `${k.branchCount} chi nhánh` : ""].filter(Boolean).join(" · ");
 export const DEBT_LABEL: Record<string, string> = Object.fromEntries(DEBT_OPTS);

@@ -82,7 +82,7 @@ const showCart = async (page) => {
 const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
 const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
 async function openPay(page) {
-  // khách có hạn mức công nợ → giỏ tự chuyển sang "Đơn sỉ (giao sau)" (cả máy tính lẫn điện thoại); các bước bán tại quầy gạt về "Thu tiền ngay"
+  // khách sỉ (≥ 2 chi nhánh hoặc có MST) → giỏ tự chuyển sang "Đơn sỉ (giao sau)" (cả máy tính lẫn điện thoại); các bước bán tại quầy gạt về "Thu tiền ngay"
   const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
   if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
   if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
@@ -134,34 +134,30 @@ try {
     "pos.retail_credit_enabled": 1, "sepay.enabled": 1, "payment.bank_account": "0123456789", "payment.bank_account_name": "HUU MANH", "payment.bank_bin": "970436",
   } });
   const cfg = await apiGet(o.ctx, "/pos/credit-config");
-  assert(cfg.enabled === true && cfg.approvalVnd === 500000, "bán nợ đã bật, ngưỡng duyệt 500.000đ");
-  const NAME_A = `Chị Nợ ${RUN}`, NAME_B = `Anh Chưa Hạn Mức ${RUN}`;
+  assert(cfg.enabled === true && cfg.approvalVnd === undefined, "bán nợ đã bật, không còn ngưỡng duyệt ghi nợ");
+  const NAME_A = `Chị Nợ ${RUN}`, NAME_B = `Anh Khách Mới ${RUN}`;
   const custA = await apiPost(o.ctx, "/pos/customers", { name: NAME_A, phone: "0903" + String(Math.floor(Math.random() * 900000) + 100000) });
   const custB = await apiPost(o.ctx, "/pos/customers", { name: NAME_B, phone: "0904" + String(Math.floor(Math.random() * 900000) + 100000) });
   assert(custA.id > 0 && custB.id > 0, "tạo 2 khách lẻ");
 
-  // ============================================================ Khách lẻ: đặt hạn mức (PC 1440)
-  step("[PC 1440] Khách lẻ: đặt hạn mức nợ 2.000.000đ + kỳ hạn 10 ngày cho khách A");
+  // ============================================================ Khách lẻ: kỳ hạn nợ (PC 1440) — bỏ hạn mức 11/12/2026
+  step("[PC 1440] Khách lẻ: đặt kỳ hạn nợ 10 ngày cho khách A (lưu ngay, không còn hạn mức / duyệt)");
   await go(o.page, "/khach-hang?type=retail");
   await o.page.getByPlaceholder("Tìm theo mã, tên, SĐT, MST").fill(NAME_A);
   await o.page.getByRole("button", { name: NAME_A }).first().click(); // mở chi tiết ngay trong dòng
   await o.page.getByRole("button", { name: "Mở hồ sơ đầy đủ" }).first().click(); // thao tác công nợ ở trang hồ sơ
   await o.page.getByRole("button", { name: "Công nợ", exact: true }).click();
-  // hồ sơ khách thống nhất (PR #96): tab Công nợ trống gợi ý "Muốn cho nợ, hãy đặt hạn mức nợ"; nút "Đổi hạn mức"
-  await o.page.getByText("Muốn cho nợ, hãy đặt hạn mức nợ", { exact: false }).first().waitFor();
-  assert(true, "khách mới: chưa có nợ, gợi ý đặt hạn mức (mặc định 0)");
-  await o.page.getByRole("button", { name: "Đổi hạn mức" }).click();
+  await o.page.getByText("Khách chưa có nợ", { exact: false }).first().waitFor();
+  assert(!(await o.page.getByText(/[Hh]ạn mức/).count()), "hồ sơ khách không còn chữ 'hạn mức'");
+  await o.page.getByRole("button", { name: "Đổi kỳ hạn nợ" }).click();
   const cs = o.page.getByRole("dialog").last();
-  await typeNum(o.page, cs.getByLabel("Hạn mức nợ", { exact: true }), 2000000);
   await typeNum(o.page, cs.getByLabel("Kỳ hạn thanh toán"), 10);
-  await cs.getByLabel("Lý do").fill("khách quen mua thường xuyên");
-  await shot(o.page, "pos-kv-b-1440-khach-le-han-muc.png");
+  await shot(o.page, "pos-kv-b-1440-khach-le-ky-han.png");
   await cs.getByRole("button", { name: "Lưu", exact: true }).click();
-  await toastOk(o.page, /Đã lưu hạn mức|gửi chủ duyệt/);
-  await o.page.getByText(/Hạn mức 2,000,000/).first().waitFor();
-  assert(true, "chi tiết khách: hạn mức 2.000.000đ hiện trên thẻ Công nợ");
+  await toastOk(o.page, /Đã lưu kỳ hạn nợ/);
+  await o.page.getByText(/Kỳ hạn 10 ngày/).first().waitFor();
   const dA = await apiGet(o.ctx, "/retail-customers/" + custA.id);
-  assert(dA.creditLimit === 2000000 && dA.paymentTermsDays === 10, "API: creditLimit 2.000.000, terms 10");
+  assert(dA.creditLimit === undefined && dA.paymentTermsDays === 10, "API: không còn creditLimit, terms 10");
 
   // ============================================================ Cài đặt: loại thu khác (PC 1440)
   step("[PC 1440] Cài đặt → Thu khác: chủ thêm loại 'Phí gói tết' 15.000đ");
@@ -237,7 +233,7 @@ try {
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh2.getByTestId("pos-credit").waitFor();
   const total2 = digits(await sh2.getByTestId("pos-total").innerText());
-  assert(/2,000,000/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ hiện hạn mức 2.000.000đ");
+  assert(!/[Hh]ạn mức|còn được nợ/.test(await sh2.getByTestId("pos-credit").innerText()), "thẻ Ghi nợ không còn hạn mức / còn được nợ");
   await sh2.getByTestId("pos-credit-all").click();
   await sh2.getByTestId("pos-credit-row").waitFor();
   assert(digits(await sh2.getByTestId("pos-credit-row").innerText()) === total2, `Ghi nợ = toàn bộ ${total2}`);
@@ -277,20 +273,25 @@ try {
   const ord3 = await findOrder(o.ctx, code3);
   assert(ord3.paidTotal === 40000 && ord3.credit.outstanding === total3 - 40000, "API: đã thu 40.000, còn nợ phần còn lại");
 
-  step("[PC 1440] B1 Khách B chưa có hạn mức: không ghi nợ được, nút bị khoá + thông báo");
+  step("[PC 1440] B1 Khách B mới tạo (không hạn mức): ghi nợ được ngay, không cần duyệt");
   await addProduct(o.page, "Dưa lưới Đài Loan");
   await showCart(o.page);
   await attachCustomer(o.page, NAME_B);
   const sh4 = await openPay(o.page);
   await pickMethod(o.page, "credit", "Ghi nợ");
   await sh4.getByTestId("pos-credit").waitFor();
+  const total4 = digits(await sh4.getByTestId("pos-total").innerText());
   await sh4.getByTestId("pos-credit-all").click();
-  await sh4.getByText(/Khách chưa có hạn mức nợ — đặt hạn mức/).waitFor();
-  assert(await (await payButton(o.page, /^Ghi nợ & hoàn tất/)).isDisabled(), "nút Ghi nợ & hoàn tất bị khoá khi vượt hạn mức (0)");
-  await shot(o.page, "pos-kv-b-1440-vuot-han-muc.png");
-  await o.page.keyboard.press("Escape");
-  await o.page.locator(".sheet-back").waitFor({ state: "detached" });
-  await o.page.getByRole("button", { name: "Xoá giỏ" }).click();
+  await sh4.getByTestId("pos-credit-row").waitFor();
+  assert(await (await payButton(o.page, /^Ghi nợ & hoàn tất/)).isEnabled(), "nút Ghi nợ & hoàn tất bấm được (không còn khoá vì hạn mức)");
+  await shot(o.page, "pos-kv-b-1440-ghi-no-khach-moi.png");
+  await donePay(o.page, /^Ghi nợ & hoàn tất/);
+  const r4 = o.page.getByRole("dialog", { name: "Hoá đơn" });
+  await r4.getByTestId("receipt-credit").waitFor();
+  const code4 = await receiptCode(r4);
+  await r4.getByRole("button", { name: "Đơn mới" }).click();
+  const ord4 = await findOrder(o.ctx, code4);
+  assert(ord4.credit.outstanding === total4, `API: khách B nợ ${total4}, không phiếu duyệt`);
 
   step("[PC 1440] B1 Thu nợ tại quầy: khách A trả 100.000đ tiền mặt vào két ca; hiện QR thu nợ");
   const before = (await apiGet(o.ctx, `/shifts/${shiftId}/summary`)).cashFormula;
@@ -329,7 +330,7 @@ try {
   assert(/Công nợ/.test(dailyText) && /gồm thu khác 27,000/.test(dailyText), "báo cáo cuối ngày: có dòng Công nợ và 'gồm thu khác 27.000'");
   const daily = await apiGet(o.ctx, "/reports/daily");
   const credRow = daily.byPayment.find((p) => p.method === "credit");
-  assert(credRow.sold === total2 + (total3 - 40000), "byPayment: Công nợ = tổng phần ghi nợ");
+  assert(credRow.sold === total2 + (total3 - 40000) + total4, "byPayment: Công nợ = tổng phần ghi nợ");
   await shot(o.page, "pos-kv-b-1440-bao-cao-ngay.png");
 
   step("[PC 1440] Khách lẻ → khách A: tab Công nợ");

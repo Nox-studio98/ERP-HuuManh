@@ -13,7 +13,7 @@ export type SettingType = "vnd" | "bp" | "int" | "bool" | "enum" | "multi" | "in
 
 export const GROUPS = [
   "Ngưỡng duyệt", "Bán hàng & giá", "Công nợ", "Online/website", "Tích điểm & khuyến mãi",
-  "Thanh toán SePay", "Nhân sự & lương", "Chấm công", "Thuế TNCN", "Giá đối thủ", "Hệ thống",
+  "Thanh toán SePay", "Nhân sự & lương", "Chấm công", "Thuế TNCN", "Giá đối thủ", "In ấn", "Hệ thống",
 ] as const;
 export type SettingGroup = (typeof GROUPS)[number];
 
@@ -47,7 +47,6 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "approval.writeoff_vnd", group: "Ngưỡng duyệt", label: "Xoá nợ / chiết khấu công nợ cần chủ duyệt khi vượt", help: "Đặt 0 = luôn phải duyệt.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.pos_return_vnd", group: "Ngưỡng duyệt", label: "Trả hàng tại quầy cần quản lý duyệt khi vượt", help: "Thu ngân chỉ tự trả hàng cho đơn của ca đang mở, giá trị không vượt mức này và hàng nhập lại kho; ngoài ra cần quản lý duyệt.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.shift_cash_out_vnd", group: "Ngưỡng duyệt", label: "Chi két trong ca cần quản lý duyệt khi vượt", help: "Thu ngân chi tiền mặt từ két trong ca (chi lặt vặt, tạm ứng, nộp két giữa ca) vượt mức này phải có quản lý duyệt bằng PIN.", type: "vnd", min: 0, max: 10_000_000_000 },
-  { key: "approval.pos_credit_vnd", group: "Ngưỡng duyệt", label: "Ghi nợ khách lẻ tại quầy cần quản lý duyệt khi vượt", help: "Thu ngân tự ghi nợ khách lẻ (còn trong hạn mức) từng lần không vượt mức này; vượt thì cần quản lý duyệt. Quản lý/chủ không bị giới hạn.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.quote_discount_bp", group: "Ngưỡng duyệt", label: "Báo giá thấp hơn bảng giá cần duyệt khi vượt", help: "Báo giá sỉ thấp hơn bảng giá quá % này cần duyệt.", type: "bp", min: 0, max: 10000 },
   { key: "approval.po_vnd", group: "Ngưỡng duyệt", label: "Đơn đặt NCC cần chủ duyệt khi vượt", help: "Đơn đặt NCC có giá trị lớn hơn mức này phải chờ chủ cửa hàng duyệt (quản lý chỉ duyệt được đơn nhỏ hơn).", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "approval.purchase_return_vnd", group: "Ngưỡng duyệt", label: "Trả hàng nhà cung cấp cần chủ duyệt khi vượt", help: "Phiếu trả hàng NCC có giá trị lớn hơn mức này cần chủ duyệt (vì giảm công nợ phải trả). Người lập không có quyền duyệt kho thì luôn chờ duyệt. [Cần xác nhận]", type: "vnd", min: 0, max: 10_000_000_000 },
@@ -66,7 +65,6 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "purchase.provisional_alert_days", group: "Công nợ", label: "Cảnh báo hoá đơn mua tạm tính quá", help: "Phiếu nhập chưa có số hoá đơn NCC (tạm tính) quá số ngày này thì báo nhắc chốt hoá đơn.", type: "int", unit: "ngày", min: 1, max: 365 },
   { key: "purchase.warehouse_cash_limit_vnd", group: "Công nợ", label: "Hạn mức thủ kho trả tiền mặt cho NCC mỗi ngày", help: "Thủ kho được ghi \"đã trả tiền mặt cho NCC\" ngay khi nhập hàng (ở chợ) tới mức này mỗi ngày; kế toán đối soát sau. 0 = không cho thủ kho trả. [Cần xác nhận]", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "pos.retail_credit_enabled", group: "Công nợ", label: "Cho phép bán nợ tại quầy", help: "Bật: thu ngân ghi nợ phần còn thiếu cho khách đã được đặt hạn mức nợ. Hạn mức dùng chung với đơn sỉ (nợ hoá đơn + đơn sỉ đang mở). Mặc định bật; khách chưa có hạn mức thì POS báo đặt hạn mức.", type: "bool" },
-  { key: "pos.retail_credit_default_limit", group: "Công nợ", label: "Hạn mức nợ mặc định của khách mới", help: "Áp cho khách tạo mới khi không nhập hạn mức. 0 = phải đặt hạn mức riêng cho từng khách ở hồ sơ khách.", type: "vnd", min: 0, max: 10_000_000_000 },
   { key: "pos.retail_credit_default_terms_days", group: "Công nợ", label: "Kỳ hạn nợ mặc định khi bán nợ tại quầy", help: "Số ngày khách phải trả kể từ ngày mua, dùng khi khách chưa được đặt kỳ hạn riêng.", type: "int", unit: "ngày", min: 0, max: 365 },
   { key: "customers.debt_alert_enabled", group: "Công nợ", label: "Cảnh báo khách nợ trên Tổng quan", help: "Bật: Tổng quan hiện danh sách khách nợ vượt hạn mức hoặc quá hạn (chỉ người có quyền xem công nợ). Chỉ cảnh báo, không chặn bán hàng.", type: "bool" },
   { key: "customers.debt_max_days", group: "Công nợ", label: "Số ngày nợ tối đa trước khi cảnh báo", help: "Khách có hoá đơn nợ quá số ngày này kể từ ngày xuất thì vào danh sách cảnh báo. 0 = không dùng. Chỉ cảnh báo, không chặn.", type: "int", unit: "ngày", min: 0, max: 365 },
@@ -99,8 +97,6 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "debt.aging_buckets", group: "Công nợ", label: "Mốc tuổi nợ", help: "Các mốc ngày, cách nhau dấu phẩy và tăng dần. Ví dụ 30,60,90.", type: "intlist", min: 1, max: 3650 },
   { key: "debt.allocation", group: "Công nợ", label: "Cách gạch nợ khi khách trả tiền", help: "Hiện hệ thống gạch hoá đơn cũ nhất trước.", type: "enum", options: o(["oldest_first", "Hoá đơn cũ nhất trước"]) },
   { key: "debt.small_writeoff_vnd", group: "Công nợ", label: "Khách chuyển thiếu: được chấp nhận một chạm", help: "Khách chuyển khoản thiếu dưới số tiền này thì nhân viên ghi xoá nợ ngay (kèm lý do); trên mức này phải chờ duyệt.", type: "int", unit: "VND", min: 0, max: 100000000 },
-  { key: "b2b.new_credit_limit_max_vnd", group: "Công nợ", label: "Hạn mức nợ quản lý được tự đặt cho khách sỉ", help: "Quản lý đặt hạn mức cao hơn mức này (khi tạo khách hoặc nâng hạn mức) phải chờ chủ duyệt. Chủ không bị giới hạn.", type: "vnd", min: 0, max: 10_000_000_000 },
-  { key: "b2b.new_payment_terms_max_days", group: "Công nợ", label: "Hạn thanh toán quản lý được tự đặt cho khách sỉ", help: "Quản lý đặt hạn thanh toán dài hơn mức này phải chờ chủ duyệt.", type: "int", unit: "ngày", min: 0, max: 365 },
   { key: "remind.days_before_due", group: "Công nợ", label: "Nhắc nợ trước hạn", help: "Nhắc khách sỉ trước ngày đến hạn bao nhiêu ngày.", type: "int", unit: "ngày", min: 0, max: 60 },
   { key: "einvoice.provider", group: "Công nợ", label: "Nhà cung cấp hoá đơn điện tử", help: "fake = chạy thử; misa chỉ chọn được khi đã cấu hình kết nối MISA (secrets). Có thể đổi thêm ở màn Tích hợp.", type: "enum", options: o(["fake", "Chạy thử (fake)"], ["misa", "MISA"]) },
   { key: "einvoice.auto_issue_b2b", group: "Công nợ", label: "Tự phát hành hoá đơn điện tử khi xuất hoá đơn sỉ", help: "Bật: phát hành HĐĐT tự động cho hoá đơn B2B.", type: "bool" },
@@ -142,16 +138,20 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "shop.tagline", group: "Online/website", label: "Khẩu hiệu cửa hàng", help: "Hiện dưới tên cửa hàng ở đầu trang website.", type: "text", maxLen: 60, allowEmpty: true },
   { key: "shop.zalo", group: "Online/website", label: "Số Zalo", help: "Số Zalo nhận tin nhắn của khách, hiện ở chân trang website.", type: "text", maxLen: 30, allowEmpty: true },
   { key: "shop.email", group: "Online/website", label: "Email liên hệ", help: "Hiện ở chân trang website.", type: "text", maxLen: 100, allowEmpty: true },
-  { key: "shop.address", group: "Online/website", label: "Địa chỉ cửa hàng", help: "Hiện ở chân trang website.", type: "text", maxLen: 200, allowEmpty: true },
+  { key: "shop.address", group: "Online/website", label: "Địa chỉ cửa hàng", help: "Hiện ở chân trang website. Mẫu in dùng địa chỉ cửa hàng trong danh mục Cửa hàng, trống thì dùng địa chỉ này.", type: "text", maxLen: 200, allowEmpty: true },
   { key: "shop.hours", group: "Online/website", label: "Giờ mở cửa", help: "Ví dụ: 6:00 – 21:00, hằng ngày.", type: "text", maxLen: 100, allowEmpty: true },
-  { key: "shop.legal_name", group: "Online/website", label: "Tên hộ kinh doanh", help: "Hiện ở chân trang theo quy định về website thương mại điện tử.", type: "text", maxLen: 150, allowEmpty: true },
-  { key: "shop.tax_code", group: "Online/website", label: "Mã số thuế (MST)", help: "Hiện ở chân trang website.", type: "text", maxLen: 20, allowEmpty: true },
+  { key: "shop.legal_name", group: "Online/website", label: "Tên hộ kinh doanh", help: "Hiện ở chân trang website và đầu các mẫu in (hoá đơn, phiếu giao...).", type: "text", maxLen: 150, allowEmpty: true },
+  { key: "shop.tax_code", group: "Online/website", label: "Mã số thuế (MST)", help: "Hiện ở chân trang website và đầu các mẫu in.", type: "text", maxLen: 20, allowEmpty: true },
   { key: "shop.legal_line", group: "Online/website", label: "Dòng pháp lý cuối trang", help: "Ví dụ: số đăng ký kinh doanh và nơi cấp. Để trống nếu không cần.", type: "text", maxLen: 250, allowEmpty: true },
   { key: "shop.facebook_url", group: "Online/website", label: "Liên kết Facebook", help: "Phải bắt đầu bằng https://. Để trống thì chân trang ẩn liên kết.", type: "text", maxLen: 300, allowEmpty: true },
   { key: "shop.zalo_oa_url", group: "Online/website", label: "Liên kết Zalo OA", help: "Phải bắt đầu bằng https://. Để trống thì chân trang ẩn liên kết.", type: "text", maxLen: 300, allowEmpty: true },
   { key: "fresco.enabled", group: "Online/website", label: "Nhận đơn từ sàn Fresco", help: "Bật khi đã có tài khoản và khoá webhook Fresco.", type: "bool" },
 
   // ===== Thanh toán SePay =====
+  { key: "print.footer_note", group: "In ấn", label: "Dòng chân phiếu", help: "In ở cuối hoá đơn, phiếu giao, phiếu thu... Ví dụ: Cảm ơn quý khách, hẹn gặp lại! Để trống nếu không cần.", type: "text", maxLen: 200, allowEmpty: true },
+  { key: "print.receipt_paper", group: "In ấn", label: "Khổ giấy in nhiệt tại quầy", help: "Khổ giấy của máy in hoá đơn tại quầy: 80mm (phổ biến) hoặc 58mm (máy in nhỏ). Áp dụng cho hoá đơn bán lẻ, phiếu giao, phiếu thu chi, báo cáo ca.", type: "enum", options: o(["80", "80mm"], ["58", "58mm"]) },
+  { key: "print.show_bank", group: "In ấn", label: "In số tài khoản trên chứng từ còn nợ", help: "Bật: hoá đơn và bảng kê công nợ còn nợ in thêm ngân hàng, số tài khoản, chủ tài khoản (lấy ở nhóm Online/website) cạnh mã QR.", type: "bool" },
+  { key: "print.show_signatures", group: "In ấn", label: "In ô ký tên trên chứng từ A4", help: "Bật: hoá đơn, phiếu giao, phiếu nhập, phiếu thu chi in ô ký tên (Người mua / Người giao / Người bán...).", type: "bool" },
   { key: "sepay.enabled", group: "Thanh toán SePay", label: "Bật xác nhận chuyển khoản qua SePay", help: "Chỉ bật sau khi đã tạo webhook ở my.sepay.vn và đặt secret SEPAY_WEBHOOK_SECRET (xem docs/SEPAY.md). Tắt: mọi giao dịch SePay gửi tới đều bị ghi là chưa khớp. [Cần xác nhận]", type: "bool" },
   { key: "sepay.account_numbers", group: "Thanh toán SePay", label: "Tài khoản nhận tiền đăng ký ở SePay", help: "Số tài khoản (hoặc số VA) SePay báo về; nhiều số cách nhau dấu phẩy. Để trống = dùng 'Số tài khoản nhận tiền' của website. Giao dịch vào tài khoản khác bị bỏ qua. [Cần xác nhận]", type: "text", maxLen: 200 },
   { key: "sepay.flow_web", group: "Thanh toán SePay", label: "Tự xác nhận đơn website chuyển khoản", help: "Tiền về đúng mã đơn và đúng số tiền thì đơn tự chuyển sang đã thanh toán.", type: "bool" },

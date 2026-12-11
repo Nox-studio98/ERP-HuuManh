@@ -126,3 +126,9 @@ Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Ca
 - Thuế GTGT ở giỏ (10/12/2026): đầu cột "Thuế GTGT" là ô chọn `.pk-vatall` (`VatAll` trong `PosDesk.tsx`) — chọn một mức là áp cho mọi dòng. Thu tiền ngay mặc định 0%, thuế **cộng thêm**; số tiền tính bằng hàm thuần `posVat` (`pos-vat.ts`, test `test/pos-vat.test.ts`) — phải khớp máy chủ `POST /pos/orders`.
 - Hoá đơn in bán lẻ: `components/Receipt.tsx` (khổ 80mm, lớp `.rc-*` trong `app.css`). Giữ các dòng `.l` "Số", "TỔNG CỘNG" và `data-testid` `receipt-credit` / `receipt-charge` / `receipt-vat` vì E2E đọc.
 - Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.
+
+## Mẫu in (`src/web/components/print-kit.tsx`, 11/12/2026)
+- Thông tin đầu phiếu: `usePrintProfile()` / `loadPrintProfile()` (GET `/print/profile`, có cache; gọi `invalidatePrintProfile()` sau khi lưu Cài đặt).
+- A4 kiểu A: `A4Head`, `Party`, bảng class `pk-table`, `Words` (số tiền bằng chữ), `PayBlock` + `BankLines` (QR + số tài khoản), `Signatures`, `A4Foot`. Cửa sổ in riêng: `printA4Window({...})` (HTML đã escape).
+- Giấy nhiệt: `ThermalHead`, class `receipt th-80|th-58`. In bằng `printElement(el, paper)` (chép khối vào `#pk-print-root`, đặt `@page` theo chiều cao đo được) hoặc `printPaper(paper)`; không tự viết `@page`.
+- Báo cáo in A4/nhiệt: `PrintDoc` + `PrintButtons` + `usePrintDoc` trong `report-print.tsx`. PDF máy chủ: `PdfWriter` trong `src/worker/services/pdf-kit.ts`.

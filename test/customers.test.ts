@@ -66,22 +66,27 @@ describe("customers", () => {
     expect(mg.body.phone).toBe("0901234567");
     const list = await api("warehouse", "GET", "/api/v1/customers?type=b2b&q=PII");
     expect(list.body.items[0].phone).toBe("090****567");
-    expect(list.body.items[0].debt).toMatchObject({ balance: 0, overdueAmount: 0, overdueCount: 0, overLimit: false });
+    expect(list.body.items[0].debt).toMatchObject({ balance: 0, overdueAmount: 0, overdueCount: 0 });
+    expect(list.body.items[0].debt.overLimit).toBeUndefined();
     expect((await api("cashier", "GET", "/api/v1/customers")).status).toBe(403);
   });
 
-  it("updates with optimistic locking and audits credit limit changes", async () => {
+  it("updates with optimistic locking and audits payment terms changes (hạn mức nợ bị bỏ qua)", async () => {
     const c = (await api("manager", "POST", "/api/v1/customers", customerBody({ name: "Khách sửa" }))).body;
-    const ok = await api("manager", "PUT", `/api/v1/customers/${c.id}`, { version: c.version, creditLimit: 20_000_000, creditReason: "Khách tăng đơn đều" });
+    const before = c.paymentTermsDays;
+    const ok = await api("manager", "PUT", `/api/v1/customers/${c.id}`, { version: c.version, creditLimit: 20_000_000, paymentTermsDays: 45 });
     expect(ok.status).toBe(200);
-    expect(ok.body.creditLimit).toBe(20_000_000);
+    expect(ok.body.creditLimit).toBeUndefined();
+    expect(ok.body.paymentTermsDays).toBe(45); // lưu thẳng, không cần duyệt / lý do
+    expect(ok.body.creditApprovalPending).toBeUndefined();
     expect(ok.body.version).toBe(c.version + 1);
     const stale = await api("manager", "PUT", `/api/v1/customers/${c.id}`, { version: c.version, name: "X" });
     expect(stale.status).toBe(409);
     expect(stale.body.error.code).toBe("version_conflict");
     const a = await db().prepare(`SELECT before_json b, after_json a FROM audit_log WHERE action='customer.update' AND entity_id=?`).bind(String(c.id)).first<any>();
-    expect(JSON.parse(a.b).credit_limit).toBe(10_000_000);
-    expect(JSON.parse(a.a).credit_limit).toBe(20_000_000);
+    expect(JSON.parse(a.b).payment_terms_days).toBe(before);
+    expect(JSON.parse(a.a).payment_terms_days).toBe(45);
+    expect((await db().prepare(`SELECT credit_limit l FROM customers WHERE id=?`).bind(c.id).first<any>()).l).toBe(0);
   });
 
   it("cannot remove the last address or last receiver", async () => {

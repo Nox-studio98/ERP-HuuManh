@@ -65,7 +65,6 @@ export async function mergeOrders(c: Ctx, orderIds: number[], note?: string) {
   const notes = [...new Set(orders.map((o) => (o.note as string | null)?.trim()).filter(Boolean))] as string[];
   const reasons = [...new Set(orders.map((o) => (o.discount_reason as string | null)?.trim()).filter(Boolean))] as string[];
   const noteOut = [`Gộp từ ${orders.map((o) => o.code).join(", ")}`, ...(note ? [note] : []), ...notes].join(" | ").slice(0, 500);
-  const override = orders.map((o) => o.credit_override_approval_id).find((x) => x != null) ?? null;
   const status = first.status as string;
   const nid = `(SELECT id FROM orders WHERE code = ?)`;
 
@@ -77,9 +76,9 @@ export async function mergeOrders(c: Ctx, orderIds: number[], note?: string) {
           AND NOT EXISTS (SELECT 1 FROM so_shortages WHERE order_id IN (${ph}) AND status = 'open')`,
       [...ids, status, first.customer_id, first.address_id, first.delivery_date, ids.length, ...ids, resv!.n, ...ids, resv!.q, ...ids]),
     db.prepare(
-      `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by, address_id, delivery_date, credit_override_approval_id, vat_by_line, delivery_window, receiver_name, receiver_phone, discount_reason, source_code)
-       VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,'si')`,
-    ).bind(code, `merge-${crypto.randomUUID()}`, storeId, first.customer_id, status, subtotal, discount, total, noteOut, user.id, first.address_id, first.delivery_date, override,
+      `INSERT INTO orders(code, client_uuid, channel, kind, store_id, customer_id, status, subtotal, discount, total, note, created_by, address_id, delivery_date, vat_by_line, delivery_window, receiver_name, receiver_phone, discount_reason, source_code)
+       VALUES (?,?,'b2b','sale',?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,'si')`,
+    ).bind(code, `merge-${crypto.randomUUID()}`, storeId, first.customer_id, status, subtotal, discount, total, noteOut, user.id, first.address_id, first.delivery_date,
       windows.sort()[0] ?? null, orders.find((o) => o.receiver_name)?.receiver_name ?? null, orders.find((o) => o.receiver_phone)?.receiver_phone ?? null, reasons.join("; ").slice(0, 200) || null),
   ];
   for (const m of merged)
@@ -97,7 +96,6 @@ export async function mergeOrders(c: Ctx, orderIds: number[], note?: string) {
         ).bind(code, code, m.productId, m.unit, m.unitPrice, m.vatRateBp, m.note ?? "", sl));
   stmts.push(
     db.prepare(`UPDATE orders SET status='cancelled', voided_by = ?, void_reason = ?, merged_into_order_id = ${nid} WHERE id IN (${ph}) AND status = ?`).bind(user.id, `Gộp vào ${code}`, code, ...ids, status),
-    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Đơn đã gộp' WHERE type='order.credit_override' AND ref_type='order' AND status='pending' AND ref_id IN (${ph})`).bind(...ids.map(String)),
     auditStmt(c, { action: "b2b_order.merge", entity: "b2b_order", entityId: code, before: { sources: orders.map((o) => ({ code: o.code, status: o.status, total: o.total })) }, after: { status, subtotal, total, lines: merged.length, reservations: resv!.n } }),
   );
   await db.batch(stmts); // assertStmt sai → rollback, trình xử lý lỗi chung trả 409 state_changed

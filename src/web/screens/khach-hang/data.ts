@@ -3,11 +3,11 @@ import { get, post, put, del } from "../../api";
 import { todayVN } from "../../format";
 import type { Dir } from "./kit";
 
-export type DebtInfo = { balance: number; outstanding: number; overdueAmount: number; overdueCount: number; oldestOverdueDays: number; overLimit: boolean };
+export type DebtInfo = { balance: number; outstanding: number; overdueAmount: number; overdueCount: number; oldestOverdueDays: number };
 export type Cust = {
   id: number; code: string; type: Dir; name: string; phone: string | null; email: string | null; taxCode?: string | null; note?: string | null;
   customerGroupId: number | null; groupName: string | null; ownerUserId: number | null; ownerName: string | null; active: boolean; version: number;
-  creditLimit?: number; paymentTermsDays?: number; debt?: DebtInfo; area: string | null; points: number; anonymized: boolean; merged: boolean; groupLocked: boolean;
+  paymentTermsDays?: number; debt?: DebtInfo; area: string | null; points: number; anonymized: boolean; merged: boolean; groupLocked: boolean;
   spend: number; ordersCount: number; lastPurchaseAt: string | null; branchCount: number; birthday: string | null; linkedRetailId: number | null;
 };
 export type ListSummary = { count: number; totalSpend: number; byType: { retail: number; b2b: number; all: number }; withTaxCode?: number; withBranch?: number; totalDebt?: number; totalOverdue?: number; overdueCustomers?: number };

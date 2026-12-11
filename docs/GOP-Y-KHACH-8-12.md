@@ -127,3 +127,49 @@ Góp ý của anh Mạnh qua Messenger 10/12/2026 (ảnh giỏ "Thu tiền ngay"
 - Ảnh tự rà (1440 + 390, DB local mới; `docs/screenshots/pos-thue-cong-them-1440.png`, `hoa-don-ban-le-in.png`, `hoa-don-ban-le-390.png`): giỏ 0% → áp 5% cả giỏ: 248,000 + thuế 12,400 = 260,400; phiếu in có dòng Thuế GTGT 5%; gợi ý "tồn 0 kg · bán âm được".
 - **E2E 10/12/2026: chạy đủ 32 bộ, tất cả đạt** (gồm các bộ trước đó còn nợ: `pos-don-si`, `don-mau`, `pos-kv`, `pos-kv-b`, `khach-si`, `sidebar`, `in-hang-loat`, `smoke`, `bulk-*`, `hr`, `settings`). Lỗi thật tìm ra: ở màn 1280px cột **Giảm giá theo dòng** bị ẩn khi bật cột thuế (từ PR #110) → đã sửa CSS `pos-desk.css`, ô giảm giá và tiêu đề "Thuế GTGT" hiện đủ. Các sửa còn lại là cập nhật test cũ theo luồng 9/12 (`manCu=1` cho màn Đơn sỉ cũ, tắt `b2b.suggest_before_general` trong bộ bulk, menu mobile không còn "Đơn sỉ", chờ toast tắt).
 - Lưu ý môi trường E2E: bộ `hr` cần `ATTENDANCE_QR_SECRET` trong `dist/huu_manh_erp/.dev.vars`; `e2e/settings.mjs` ghi đè `.dev.vars` (đổi BOOTSTRAP_TOKEN) nên chạy **cuối cùng**; chạy song song tối đa 2 bộ để workerd không ăn hết RAM.
+
+## Bổ sung 11/12/2026: bỏ hạn mức công nợ
+
+Khách thấy luồng duyệt công nợ quá rườm rà. Chủ chốt: **vẫn cho ghi nợ, bỏ hạn mức**, bỏ chặn cả nợ quá hạn (chỉ nhắc), bỏ ngưỡng duyệt ghi nợ ở quầy, **giữ kỳ hạn nợ** nhưng bỏ duyệt.
+
+### Hành vi
+- Đơn sỉ (Bán hàng → Đơn sỉ, màn Đơn sỉ cũ, chốt báo giá, nhập hàng loạt, đơn lặp tự động, website B2B): không còn 409 `credit_blocked`, không tạo phiếu `order.credit_override`; lưu là giữ hàng ngay (nếu đủ tồn). Lô nhập hàng loạt luôn `created`.
+- Ghi nợ tại quầy: chỉ cần bật `pos.retail_credit_enabled` và chọn khách; không cần hạn mức, không cần quản lý duyệt.
+- Khách hàng: bỏ ô "Hạn mức nợ", "Còn được nợ", thanh % đã dùng, bộ lọc "Vượt hạn mức". Nút "Đổi hạn mức" → "Đổi kỳ hạn nợ" (quyền `b2b.write`, lưu ngay). Nhận diện khách sỉ: ≥ 2 chi nhánh hoặc có MST.
+- Công nợ, Tổng quan, Excel: bỏ cột hạn mức / % đã dùng / vượt hạn mức; giữ dư nợ, quá hạn, tuổi nợ, nhắc nợ.
+- Tham số bỏ: `approval.pos_credit_vnd`, `pos.retail_credit_default_limit`, `b2b.new_credit_limit_max_vnd`, `b2b.new_payment_terms_max_days`. Quyền bỏ: `b2b.credit_override`.
+- DB giữ cột `customers.credit_limit`, `orders.credit_override_approval_id`, `import_batches.approval_id` (dữ liệu cũ, code không đọc/ghi; khách mới ghi 0).
+
+### Migration 0096 — báo chủ trước khi phát hành
+- Phiếu duyệt công nợ đang chờ (`order.credit_override`, `customer.credit_change`, `order.credit`) chuyển **Từ chối** với ghi chú "Bỏ hạn mức công nợ (11/12/2026)".
+- Lô nhập hàng loạt đang "Chờ duyệt" → "Đã tạo". **Đơn đang ở "Mới" vì từng bị chặn cần bấm "Giữ hàng" lại.**
+- Xoá 4 tham số trên. Mọi thay đổi có dòng `audit_log`.
+
+### Kiểm thử
+- `test/bo-han-muc.test.ts` (mới) + sửa các test cũ kiểm chặn/duyệt hạn mức thành kiểm hành vi mới.
+- vitest toàn bộ đạt (1.856 test). E2E 11/12/2026 đạt 15 bộ liên quan: `smoke`, `b2b`, `pos-don-si`, `pos-kv-b`, `khach-hang`, `khach-si`, `bulk-batch`, `bulk-chat`, `bulk-image`, `gaps2`, `po`, `d4`, `don-mau`, `shop-b2b`, `settings` (mỗi bộ một DB mới, chạy `smoke` trước trên cùng DB; `d4`/`shop-b2b` cần thêm worker shop dùng chung DB với `APP_ENV=dev` trong `dist-shop/huu_manh_shop/.dev.vars`; ERP cần `AI_MOCK=1` khi không có token Cloudflare).
+- Đã chụp và rà ảnh 1440 + 390: giỏ Bán hàng ở Đơn sỉ (khách có nợ quá hạn — chỉ nhắc, nút Lưu & giữ hàng bấm được), hồ sơ khách (tab Công nợ, hộp Đổi kỳ hạn nợ), Công nợ, Tổng quan.
+
+## Bổ sung 11/12/2026 (tối): làm lại toàn bộ mẫu in
+
+Chủ chốt: **khổ A4 kiểu A — đen trắng, bảng kẻ ô đủ đường**; **giấy nhiệt 80mm và 58mm** (chọn trong Cài đặt); phiếu giao sỉ **A4, 1 bản**; đầu phiếu có **logo, tên hộ kinh doanh + MST, số tài khoản ngân hàng** (in cạnh QR ở chứng từ còn nợ), **dòng chân phiếu tuỳ chỉnh**.
+
+### Cài đặt → In ấn (migration 0097)
+| Khoá | Mặc định | Ý nghĩa |
+|---|---|---|
+| `print.receipt_paper` | `80` | Khổ giấy nhiệt: `80` (vùng in 72mm) hoặc `58` (48mm) — hoá đơn bán lẻ, phiếu giao từ quầy, báo cáo cuối ngày, bàn giao ca, phiếu thu chi |
+| `print.footer_note` | "Cảm ơn quý khách, hẹn gặp lại!" | Dòng chân phiếu — chỉ in trên chứng từ gửi khách (hoá đơn, báo giá, phiếu giao, bảng kê) |
+| `print.show_bank` | `1` | In số tài khoản (`payment.bank_*`) + QR khi chứng từ còn nợ |
+| `print.show_signatures` | `1` | In ô ký tên |
+| Logo | — | Cài đặt → In ấn → "Logo trên phiếu in": PNG/JPG ≤ 300KB, lưu R2 `print/logo` (`PUT/DELETE /api/v1/print/logo`, quyền `settings.manage`) |
+
+Tên hộ KD / MST / địa chỉ / hotline lấy từ `shop.legal_name`, `shop.tax_code`, `stores` (tên, địa chỉ chi nhánh) rồi `shop.*`. Mọi màn in đọc chung `GET /api/v1/print/profile` (mọi vai trò có in chứng từ).
+
+### Các mẫu
+- **Máy chủ (PDF, pdf-lib)** dùng chung `src/worker/services/pdf-kit.ts` (`PdfWriter`: đầu phiếu, bảng kẻ ô lặp tiêu đề khi sang trang, khối thanh toán QR + tổng, số tiền bằng chữ `lib/doc-so.ts`, ô ký, chân trang "In lúc … · Trang x/y"): hoá đơn sỉ (QR SePay; không bật SePay mà có số tài khoản + còn nợ → VietQR nội dung = số hoá đơn), báo giá (cache R2 theo phiên bản mẫu `quotes/<mã>-m2.pdf`), phiếu giao có giá / không giá (in hàng loạt), đơn đặt hàng NCC, phiếu nhập kho, bảng kê công nợ tháng (QR + số tài khoản khi còn nợ), tuổi nợ, lãi lỗ, phiếu lương (giá vốn / lương vẫn theo quyền như cũ).
+- **Trình duyệt** dùng `src/web/components/print-kit.tsx`: hoá đơn bán lẻ + phiếu giao từ quầy (giấy nhiệt, mỗi mặt hàng 2 dòng), báo cáo cuối ngày / bàn giao ca / phiếu thu chi (nút "In A4" + "In 80mm|58mm"), phiếu soạn gộp + phiếu giao chi tiết (Giao hàng sỉ, cửa sổ A4), phiếu soạn đơn online, tiêu đề in các báo cáo danh sách, tem cân (50×30 / 72×22 / A4).
+- Giấy nhiệt: Chrome không nhận `@page { size: 80mm auto }` → đo chiều cao khối in rồi đặt `size: 80mm <h>mm` (một trang liền, không thừa giấy); khối in được chép vào `#pk-print-root` ngay dưới `<body>` để không bị khung ứng dụng che hoặc kéo dài nhiều trang.
+
+### Kiểm thử
+- `test/mau-in.test.ts` (mới): số tiền bằng chữ; `/print/profile` (thu ngân đọc được, ẩn tài khoản khi tắt); logo chỉ chủ tải, chỉ PNG/JPG, có audit. vitest toàn bộ đạt.
+- Đã xuất PDF và tự rà: hoá đơn sỉ (QR + tài khoản), báo giá, phiếu giao có / không giá, đơn đặt hàng NCC, phiếu nhập, bảng kê tháng, tuổi nợ, phiếu lương; hoá đơn bán lẻ 80/58mm (màn 1440 + 390 và bản in), phiếu thu A4, báo cáo cuối ngày A4 + 58mm, bàn giao ca A4 + 58mm, phiếu soạn gộp, tem 50×30; Cài đặt → In ấn ở 1440 + 390.

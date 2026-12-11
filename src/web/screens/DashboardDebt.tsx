@@ -10,12 +10,12 @@ import { money, num } from "../format";
 import { navigate } from "../router";
 
 export type Receivables = {
-  total: number; overdue: number; debtors: number; overdueCustomers: number; overLimit: number;
-  top: { id: number; code: string; name: string; taxCode: string | null; balance: number; overdueAmount: number; creditLimit: number }[];
+  total: number; overdue: number; debtors: number; overdueCustomers: number;
+  top: { id: number; code: string; name: string; taxCode: string | null; balance: number; overdueAmount: number}[];
 };
-export type DebtAlerts = { count: number; items: { id: number; code: string; name: string; balance: number; overdueAmount: number; creditLimit: number; overdueDays: number; reasons: string[] }[] };
+export type DebtAlerts = { count: number; items: { id: number; code: string; name: string; balance: number; overdueAmount: number; overdueDays: number; reasons: string[] }[] };
 
-const REASON: Record<string, string> = { overdue: "Quá hạn", over_limit: "Vượt hạn mức", over_days: "Nợ quá lâu" };
+const REASON: Record<string, string> = { overdue: "Quá hạn", over_days: "Nợ quá lâu" };
 
 function So({ nhan, gia, ghi }: { nhan: string; gia: string; ghi?: string }) {
   return (
@@ -38,7 +38,6 @@ export function DebtCard({ r, alerts }: { r: Receivables; alerts?: DebtAlerts })
         <Grid columns={{ minWidth: 140, repeat: "fit" }} gap={3}>
           <So nhan="Tổng phải thu" gia={money(r.total)} ghi={`${num(r.debtors)} khách còn nợ`} />
           <So nhan="Quá hạn" gia={money(r.overdue)} ghi={`${num(r.overdueCustomers)} khách`} />
-          <So nhan="Vượt hạn mức" gia={`${num(r.overLimit)} khách`} />
         </Grid>
         <Grid columns={{ minWidth: 300, max: 2 }} gap={4}>
           <VStack gap={1}>
@@ -60,11 +59,11 @@ export function DebtCard({ r, alerts }: { r: Receivables; alerts?: DebtAlerts })
                 <List density="compact" hasDividers edge="flush">
                   {al.slice(0, 6).map((x) => (
                     <ListItem key={x.id} itemKey={x.id} onClick={() => moKhach(x.id)} label={x.name}
-                      description={<HStack gap={1} wrap="wrap">{x.reasons.map((k) => <Badge key={k} variant={k === "over_limit" ? "error" : "warning"} label={k === "overdue" && x.overdueDays ? `${REASON[k]} ${x.overdueDays} ngày` : REASON[k] ?? k} />)}</HStack>}
+                      description={<HStack gap={1} wrap="wrap">{x.reasons.map((k) => <Badge key={k} variant="warning" label={k === "overdue" && x.overdueDays ? `${REASON[k]} ${x.overdueDays} ngày` : REASON[k] ?? k} />)}</HStack>}
                       endContent={<Text hasTabularNumbers justify="end" display="block">{money(x.balance)}</Text>} />
                   ))}
                 </List>
-              ) : <Text type="supporting" size="sm">Không khách nào quá hạn hay vượt hạn mức.</Text>}
+              ) : <Text type="supporting" size="sm">Không khách nào quá hạn.</Text>}
             </VStack>
           ) : null}
         </Grid>

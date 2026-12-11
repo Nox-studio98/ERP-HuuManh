@@ -246,9 +246,11 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
 });
 
 // ---------------------------------------------------------------- PDF
+/** Đổi khi đổi mẫu in: bản PDF đã lưu theo mẫu cũ sẽ được dựng lại (m2 = mẫu in 11/12/2026). */
+const PDF_TEMPLATE = "m2";
 async function ensurePdf(c: Ctx, q: any): Promise<R2ObjectBody | null> {
-  const key = q.pdf_key ?? `quotes/${q.code}.pdf`;
-  if (q.pdf_key) {
+  const key = `quotes/${q.code}-${PDF_TEMPLATE}.pdf`;
+  if (q.pdf_key === key) {
     const o = await c.env.FILES.get(q.pdf_key);
     if (o) return o;
   }
@@ -351,7 +353,7 @@ quoteRoutes.post("/quotes/:id/convert", requirePerm("b2b.write"), async (c) => {
     customerId: q.customer_id, quoteId: id, addressId: b.addressId, deliveryDate: b.deliveryDate, note: b.note,
     lines, clientUuid: b.clientUuid ?? `quote:${id}`,
   });
-  // Trình tự bắt buộc: kiểm hạn mức rồi mới giữ tồn (ném 409 credit_blocked / insufficient_stock, đơn vẫn `new`)
+  // Giữ tồn (ném 409 insufficient_stock, đơn vẫn `new`)
   try {
     if (!res.replay || (await db.prepare(`SELECT status FROM orders WHERE id = ?`).bind(res.orderId).first<{ status: string }>())?.status === "new")
       await confirmOrderFlow(cc, res.orderId);
