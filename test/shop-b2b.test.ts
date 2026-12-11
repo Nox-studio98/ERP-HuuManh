@@ -67,7 +67,7 @@ describe("B2B from the shop", () => {
     const cam = r.body.items.find((p: any) => p.id === 901);
     expect(cam).toMatchObject({ price: 40000, availableMilli: 99000, slug: "cam-sanh" });
     expect(r.body.items.find((p: any) => p.id === 902).price).toBe(200000); // không có giá sỉ riêng → giá chung
-    expect(r.body.creditStatus).toMatchObject({ creditLimit: 100_000_000, balance: 0, available: 100_000_000, overdue: false });
+    expect(r.body.creditStatus).toEqual({ balance: 0, overdueAmount: 0, overdue: false }); // bỏ hạn mức 11/12/2026
     expect((await call("GET", "/api/products/cam-sanh")).body.price).toBe(50000); // catalog công khai vẫn là giá online
     const addrs = await call("GET", "/api/b2b/addresses", undefined, { headers: s.headers });
     expect(addrs.body.items[0]).toMatchObject({ id: b2bAddr, isDefault: true });
@@ -103,17 +103,16 @@ describe("B2B from the shop", () => {
     expect((await call("POST", "/api/b2b/orders", { ...body, addressId: poorAddr }, { headers: s2.headers })).status).toBe(409);
   });
 
-  it("cannot override credit from the shop: over-limit gives 409 credit_blocked and an approval, no reservation", async () => {
+  it("không còn hạn mức: khách hạn mức thấp đặt được (giữ hàng ngay); shop không tự đổi giá / gắn phiếu duyệt", async () => {
     const s = await register("poor-b2b@example.com", "Matkhau-123", "0910000007");
     await approve(s.account.id, poorCustomer);
     const before = await lot(901);
     const r = await call("POST", "/api/b2b/orders", { clientUuid: uuid(), addressId: poorAddr, deliveryDate: tomorrow(), lines: [{ productId: 901, unit: "kg", qty: 5 }], creditOverrideApprovalId: 1, unitPrice: 1 }, { headers: s.headers });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe("credit_blocked");
-    expect(r.body.error.details.reasons).toContain("over_limit");
-    expect((await lot(901)).r).toBe(before.r);
+    expect(r.status).toBe(201);
+    expect((await lot(901)).r).toBe(before.r + 5000);
     const ord = await db().prepare(`SELECT status, total, credit_override_approval_id FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 1`).bind(poorCustomer).first<any>();
-    expect(ord).toMatchObject({ status: "new", total: 200000, credit_override_approval_id: null }); // vẫn giá sỉ 40000 × 5, không bị đổi giá
+    expect(ord).toMatchObject({ status: "confirmed", total: 200000, credit_override_approval_id: null }); // vẫn giá sỉ 40000 × 5, không bị đổi giá
+    expect((await db().prepare(`SELECT COUNT(*) n FROM approvals WHERE type = 'order.credit_override'`).first<any>()).n).toBe(0);
     // địa chỉ của khách khác bị từ chối
     expect((await order(s.headers, { addressId: b2bAddr })).status).toBe(422);
   });
@@ -139,16 +138,16 @@ describe("B2B from the shop: thuế GTGT theo dòng", () => {
     await db().prepare(`UPDATE products SET vat_rate_bp = NULL WHERE id = 901`).run();
   });
 
-  it("hạn mức công nợ so với tổng CÓ thuế: tiền hàng 800.000 < hạn mức 830.000 < tổng 840.000 → credit_blocked", async () => {
+  it("bỏ hạn mức: tổng CÓ thuế 840.000 vượt hạn mức cũ 830.000 vẫn đặt được, ghi đúng tổng có thuế", async () => {
     await db().prepare(`UPDATE products SET vat_rate_bp = 500 WHERE id = 901`).run();
     const c = await makeB2bCustomer("B2B-SHOP-VAT", "Quán Hạn Mức Thuế", 830_000);
     const s = await register("vat-limit@example.com", "Matkhau-123", "0910000032");
     await approve(s.account.id, c.id);
     const cat = await call("GET", "/api/b2b/catalog", undefined, { headers: s.headers });
-    expect(cat.body.creditStatus).toMatchObject({ creditLimit: 830000, available: 830000 });
+    expect(cat.body.creditStatus).toEqual({ balance: 0, overdueAmount: 0, overdue: false });
     const r = await order(s.headers, { addressId: c.addr });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe("credit_blocked");
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ status: "confirmed", subtotal: 800000, total: 840000 });
     await db().prepare(`UPDATE products SET vat_rate_bp = NULL WHERE id = 901`).run();
   });
 });
