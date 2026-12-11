@@ -60,7 +60,7 @@ function TrungMst({ dup, onOpen }: { dup: { id: number; code: string; name: stri
   if (!dup || dup.reason !== "tax_code") return null;
   return (
     <Banner status="warning" collapsible={false} title={`MST này đã có ở khách ${dup.code} · ${dup.name}`}
-      description="Một công ty thường chỉ có một MST. Nếu đây là chi nhánh mới, hãy thêm cơ sở vào hồ sơ đã có để công nợ và hạn mức gộp chung."
+      description="Một công ty thường chỉ có một MST. Nếu đây là chi nhánh mới, hãy thêm cơ sở vào hồ sơ đã có để công nợ gộp chung."
       endContent={<Button label={`Mở ${dup.code}`} size="sm" onClick={() => { onOpen?.(); navigate(`/khach-hang/${dup.id}`); }} />} />
   );
 }
@@ -77,7 +77,7 @@ const useOwners = () => {
 const HONORIFICS = [{ value: "", label: "Quý khách (mặc định)" }, { value: "anh", label: "Anh" }, { value: "chị", label: "Chị" }, { value: "cô", label: "Cô" }, { value: "chú", label: "Chú" }, { value: "bác", label: "Bác" }, { value: "anh/chị", label: "Anh/chị" }];
 const GENDERS = [{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }];
 
-const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", limit: 0, terms: 15, reason: "", code: "", owner: "", honorific: "" };
+const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", terms: 15, code: "", owner: "", honorific: "" };
 
 export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & { onCreated: (c: any) => void }) {
   const can = useCan();
@@ -93,7 +93,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const dup = useDuplicate(f.phone, f.taxCode);
   // PR 4b: hai khách cùng KHÔNG có MST không dùng chung SĐT (máy chủ từ chối, gợi ý gộp) → khoá Lưu sớm; có MST thì chỉ cảnh báo
   const blocked = !!dup && dup.reason === "phone" && dup.active && !dup.hasTaxCode && !f.taxCode.trim();
-  // PR 4b: mọi nhóm dùng được cho mọi khách; bỏ trống → máy chủ chọn nhóm mặc định (có MST / chi nhánh / hạn mức → Sỉ cấp 1, còn lại Khách lẻ)
+  // PR 4b: mọi nhóm dùng được cho mọi khách; bỏ trống → máy chủ chọn nhóm mặc định (có MST / chi nhánh → Sỉ cấp 1, còn lại Khách lẻ)
   const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = !!f.name.trim() && branches.every((b) => b.address.trim().length >= 3) && !blocked;
   const reset = () => { setF(EMPTY_FORM); setBranches([]); setMore(false); };
@@ -111,11 +111,11 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
         name: f.name.trim(), phone: opt(f.phone), email: opt(f.email), taxCode: opt(f.taxCode), billingAddress: opt(f.billing), honorific: f.honorific || undefined, note: opt(f.note),
         birthday: opt(f.birthday), gender: f.gender || undefined, area: opt(f.area), address: opt(f.address), ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}),
         customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined,
-        ...(f.limit > 0 ? { creditLimit: f.limit, paymentTermsDays: f.terms, creditReason: opt(f.reason) } : {}),
+        paymentTermsDays: f.terms,
         contacts, addresses,
       };
       const r = await post<any>("/customers", body);
-      toast(r.creditApprovalPending ? `Đã tạo ${r.code}; hạn mức vượt ngưỡng đang chờ chủ duyệt` : `Đã tạo khách ${r.code}`, "ok");
+      toast(`Đã tạo khách ${r.code}`, "ok");
       onCreated(r);
       if (again) reset(); else { reset(); onOpenChange(false); }
     } catch { /* toast do api hiển thị */ } finally { setBusy(false); }
@@ -131,7 +131,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
       </Grid>
       <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
-      <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin thêm: MST, chi nhánh, hạn mức, nhóm, ngày sinh</Text>}>
+      <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin thêm: MST, chi nhánh, kỳ hạn nợ, nhóm, ngày sinh</Text>}>
         <VStack gap={5} paddingBlockStart={3}>
           <VStack gap={3}>
             {sub("Hoá đơn")}
@@ -163,15 +163,13 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           <VStack gap={3}>
             {sub("Công nợ")}
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <MoneyBox label="Hạn mức nợ" value={f.limit} onChange={(v) => set({ limit: v ?? 0 })} min={0} description="0 = theo mặc định cửa hàng. Dùng chung cho mọi chi nhánh." />
-              <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} isDisabled={f.limit <= 0} />
+              <NumberInput label="Kỳ hạn nợ" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
             </Grid>
-            {f.limit > 0 ? <TextArea label="Lý do đề nghị hạn mức" isOptional rows={2} value={f.reason} onChange={(v) => set({ reason: v })} description="Bắt buộc khi hạn mức hoặc kỳ hạn vượt ngưỡng của quản lý (gửi chủ duyệt)." /> : null}
           </VStack>
           <VStack gap={3}>
             {sub("Nhóm và phụ trách")}
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || f.limit > 0 || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
+              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
               {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
               <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
               <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
@@ -320,29 +318,22 @@ export function XoaKhachDialog({ isOpen, onOpenChange, c, onDeleted, onChanged }
   );
 }
 
-// ---------------------------------------------------------------- Hạn mức nợ / kỳ hạn
+// ---------------------------------------------------------------- Kỳ hạn nợ
 export function HanMucDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c: any; onDone: () => void }) {
-  const [limit, setLimit] = useState<number | null>(c.creditLimit ?? 0);
   const [terms, setTerms] = useState<number | null>(c.paymentTermsDays ?? 0);
-  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      const r: any = await put(`/customers/${c.id}`, { version: c.version, creditLimit: limit ?? 0, paymentTermsDays: terms ?? 0, creditReason: why.trim() });
-      toast(r.creditApprovalPending ? "Phần vượt ngưỡng đã gửi chủ duyệt" : "Đã lưu hạn mức", "ok");
+      await put(`/customers/${c.id}`, { version: c.version, paymentTermsDays: terms ?? 0 });
+      toast("Đã lưu kỳ hạn nợ", "ok");
       onDone(); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={480} title="Hạn mức nợ và kỳ hạn" subtitle={`${c.name} · ${c.code}`}
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={why.trim().length < 3} onClick={save} /></>}>
-      <Grid columns={{ minWidth: 200, max: 2 }} gap={3}>
-        <MoneyBox label="Hạn mức nợ" value={limit} onChange={setLimit} min={0} />
-        <NumberInput label="Kỳ hạn thanh toán" value={terms} onChange={setTerms} units="ngày" min={0} />
-      </Grid>
-      <TextArea label="Lý do" isRequired rows={2} value={why} onChange={setWhy} />
-      <Banner status="info" title="Hạn mức vượt ngưỡng của quản lý cần chủ duyệt" description="Phần vượt ngưỡng được gửi duyệt; số hiện tại giữ nguyên cho tới khi được duyệt." collapsible={false} />
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={420} title="Đổi kỳ hạn nợ" subtitle={`${c.name} · ${c.code}`}
+      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} onClick={save} /></>}>
+      <NumberInput label="Kỳ hạn nợ" value={terms} onChange={setTerms} units="ngày" min={0} />
     </Modal>
   );
 }
@@ -634,7 +625,7 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Nhập khách từ file Excel" subtitle="Tối đa 1,000 dòng mỗi lần; dùng lúc go-live để nhập khách và điểm đầu kỳ"
       footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label={s ? `Nhập ${s.create + (mode === "update" ? s.exists : 0)} dòng hợp lệ` : "Nhập"} variant="primary" isLoading={busy} isDisabled={!s || s.create + (mode === "update" ? s.exists : 0) === 0} onClick={commit} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh, hạn mức" }]} />
+        <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh" }]} />
         <Selector label="Dòng trùng khách đã có" value={mode} onChange={setMode} options={[{ value: "skip", label: "Bỏ qua" }, { value: "update", label: "Cập nhật" }]} />
       </Grid>
       <HStack gap={3} wrap="wrap">

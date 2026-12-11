@@ -42,34 +42,22 @@ export function DeliveryCard(p: {
   );
 }
 
-/** Công nợ công ty mẹ: thanh hạn mức (đang nợ / + đơn này / còn lại), cảnh báo quá hạn. `soDon` > 1 = cộng cả các tab cùng khách. */
+/** Công nợ công ty mẹ: dư nợ + đơn đang mở + đơn này, nhắc nhẹ khi có hoá đơn quá hạn. `soDon` > 1 = cộng cả các tab cùng khách. */
 export function CreditCard({ cp, soDon, canCollect, customerId }: { cp: any; soDon: number; canCollect: boolean; customerId: string }) {
-  if (!cp) return <section className="ds-card ds-credit"><b>Công nợ công ty mẹ</b><Text type="supporting" size="sm">Chọn khách để xem công nợ và hạn mức.</Text></section>;
-  const lim: number = cp.creditLimit || 0;
+  if (!cp) return <section className="ds-card ds-credit"><b>Công nợ công ty mẹ</b><Text type="supporting" size="sm">Chọn khách để xem công nợ.</Text></section>;
   const debt = (cp.balance ?? 0) + (cp.openOrders ?? 0);
   const add = cp.thisOrder ?? 0;
-  const pctDebt = lim > 0 ? Math.min(100, (debt / lim) * 100) : 0;
-  const pctAdd = lim > 0 ? Math.min(100 - pctDebt, (add / lim) * 100) : 0;
-  const vuot = cp.overBy > 0 || cp.overdueCount > 0;
-  const left = lim - cp.projected;
+  const qua = cp.overdueCount > 0;
   const addLabel = soDon > 1 ? `+ ${soDon} đơn ${vnd0(add)}` : `+ đơn này ${vnd0(add)}`;
   return (
-    <section className={"ds-card ds-credit" + (vuot ? " is-bad" : pctDebt + pctAdd > 85 ? " is-warn" : "")} aria-label="Công nợ công ty mẹ">
+    <section className={"ds-card ds-credit" + (qua ? " is-warn" : "")} aria-label="Công nợ công ty mẹ">
       <b>Công nợ công ty mẹ</b>
-      {lim > 0 ? (
-        <span className="ds-meter" role="img" aria-label={`Đã dùng ${Math.round(pctDebt + pctAdd)}% hạn mức`}>
-          <span className="debt" style={{ width: `${pctDebt}%` }} /><span className="add" style={{ width: `${pctAdd}%` }} />
-        </span>
-      ) : null}
       <span className="ds-kv"><span>Đang nợ {vnd0(debt)}</span><span className="warn">{addLabel}</span></span>
-      <span className="ds-kv muted"><span>{lim > 0 ? `Hạn mức chung ${vnd0(lim)}` : "Chưa đặt hạn mức"}</span>{lim > 0 ? <span>{left >= 0 ? `Còn ${vnd0(left)}` : `Vượt ${vnd0(-left)}`}</span> : null}</span>
-      <span className={"ds-credit-msg" + (vuot ? " bad" : "")}>
-        {cp.overBy > 0 ? `Vượt hạn mức ${vnd0(cp.overBy)}: lưu sẽ bị chặn, cần thu bớt nợ hoặc chủ duyệt.`
-          : cp.overdueCount > 0 ? `Có ${cp.overdueCount} hoá đơn quá hạn (${vnd0(cp.overdueAmount)}): lưu sẽ cần chủ duyệt.`
-          : soDon > 1 ? `Cả ${soDon} đơn vẫn trong hạn mức chung · không có hoá đơn quá hạn` : "Trong hạn mức · không có hoá đơn quá hạn"}
+      <span className={"ds-credit-msg" + (qua ? " bad" : "")}>
+        {qua ? `Có ${cp.overdueCount} hoá đơn quá hạn (${vnd0(cp.overdueAmount)}) — nhắc khách thanh toán.` : "Không có hoá đơn quá hạn"}
       </span>
-      {vuot && cp.branches?.length ? <Text type="supporting" size="xsm">Theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${vnd0(b.outstanding)}${b.overdue ? ` (quá hạn ${vnd0(b.overdue)})` : ""}`).join(" · ")}</Text> : null}
-      {vuot && canCollect ? <Button label="Thu bớt nợ bằng QR" size="sm" onClick={() => navigate(`/debts?customer=${customerId}&qr=1`)} /> : null}
+      {qua && cp.branches?.length ? <Text type="supporting" size="xsm">Theo chi nhánh: {cp.branches.map((b: any) => `${b.code ?? b.label} ${vnd0(b.outstanding)}${b.overdue ? ` (quá hạn ${vnd0(b.overdue)})` : ""}`).join(" · ")}</Text> : null}
+      {qua && canCollect ? <Button label="Thu bớt nợ bằng QR" size="sm" onClick={() => navigate(`/debts?customer=${customerId}&qr=1`)} /> : null}
     </section>
   );
 }

@@ -23,7 +23,7 @@ import { Empty, ErrorBox, MoneyRow, Page, s, useAsync, useMobile } from "../kit"
 import { Notice } from "../kit-more";
 import { SkFormPage, SkList } from "../kit-skeleton";
 
-interface Credit { creditLimit: number; balance: number; available: number; overdueAmount: number; overdue: boolean }
+interface Credit { balance: number; overdueAmount: number; overdue: boolean }
 interface B2bAddr { id: number; label: string | null; address: string; isDefault: boolean }
 
 function LinkRequest() {
@@ -80,7 +80,7 @@ function QuickOrder() {
   const [date, setDate] = useState(todayVN(1));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<{ msg: string; blocked?: boolean } | null>(null);
+  const [err, setErr] = useState<{ msg: string } | null>(null);
   const [done, setDone] = useState<OrderView | null>(null);
   const [uid, setUid] = useState(uuid());
   useEffect(() => { if (addr === "" && addrs.data?.items.length) setAddr((addrs.data.items.find((a) => a.isDefault) ?? addrs.data.items[0]).id); }, [addrs.data, addr]);
@@ -98,7 +98,6 @@ function QuickOrder() {
   const vatRows = [...new Set(taxed.filter((l) => l.bp > 0).map((l) => l.bp))].sort((a, b) => a - b).map((bp) => ({ bp, vat: taxed.filter((l) => l.bp === bp).reduce((s, l) => s + l.vat, 0) }));
   const total = subtotal + vatTotal;
   const credit = cat.data?.creditStatus;
-  const overLimit = !!credit && credit.creditLimit > 0 && total > Math.max(0, credit.available);
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -112,7 +111,7 @@ function QuickOrder() {
     } catch (x) {
       const a = x as ApiError;
       if (a.status !== 0 && a.status < 500) setUid(uuid());
-      setErr({ msg: a.code === "credit_blocked" ? `Đơn bị chặn do công nợ: ${a.message}` : a.message, blocked: a.code === "credit_blocked" });
+      setErr({ msg: a.message });
       cat.reload();
     } finally { setBusy(false); }
   };
@@ -125,12 +124,10 @@ function QuickOrder() {
           <VStack gap={3}>
             <Heading level={2}>Công nợ của bạn</Heading>
             <Grid columns={{ minWidth: 180, max: 4 }} gap={4}>
-              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Hạn mức</Text><Text weight="bold" hasTabularNumbers>{money(credit.creditLimit)}</Text></VStack>
               <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Dư nợ hiện tại</Text><Text weight="bold" hasTabularNumbers>{money(credit.balance)}</Text></VStack>
-              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Còn có thể đặt</Text><Text weight="bold" hasTabularNumbers color="accent" xstyle={credit.available <= 0 ? s.errorText : undefined}>{money(Math.max(0, credit.available))}</Text></VStack>
               {credit.overdue && <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Quá hạn</Text><Text weight="bold" hasTabularNumbers xstyle={s.errorText}>{money(credit.overdueAmount)}</Text></VStack>}
             </Grid>
-            {credit.overdue && <Text type="supporting" size="sm" xstyle={s.errorText}>Bạn có công nợ quá hạn; đơn mới có thể bị chặn đến khi thanh toán.</Text>}
+            {credit.overdue && <Text type="supporting" size="sm" xstyle={s.errorText}>Bạn có công nợ quá hạn — vui lòng thanh toán sớm.</Text>}
           </VStack>
         </Card>
       )}
@@ -171,7 +168,6 @@ function QuickOrder() {
                   <MoneyRow label="Tổng thanh toán" value={money(total)} strong valueTestId="b2b-total" />
                 </VStack>
               )}
-              {overLimit && <Notice kind="warn">Tổng thanh toán (đã gồm thuế) {money(total)} vượt phần còn có thể đặt {money(Math.max(0, credit!.available))}. Đơn có thể bị chặn do công nợ.</Notice>}
               <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
                 <Text>{lines.length} mặt hàng · <b>{money(total)}</b>{vatTotal > 0 && <Text type="inherit" color="secondary"> đã gồm thuế</Text>}</Text>
                 <Button type="submit" label={busy ? "Đang gửi…" : "Đặt hàng sỉ"} variant="primary" size="lg" isLoading={busy} />

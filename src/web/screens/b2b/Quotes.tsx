@@ -8,7 +8,7 @@ import { navigate } from "../../router";
 import { useCan } from "../../store";
 import { MessageSheet } from "../../components/MessageSheet";
 import { quoteMessage } from "../../lib/message-templates";
-import { CreditBlocked, CustomerSelect, Lnk, QUOTE_STATUS, ReasonSheet, errCode, qparam, qtyU, quoteTone, ymd, type CustomerLite } from "./kit";
+import { CustomerSelect, Lnk, QUOTE_STATUS, ReasonSheet, errCode, qparam, qtyU, quoteTone, ymd, type CustomerLite } from "./kit";
 import { OrderLinesGrid, gridPayload, gridPrice, gridTotals, vatLabel, type GridLine } from "./OrderLines";
 import { ApiError } from "../../api";
 import { SkeletonDetail, SkeletonRows } from "../../components/skeleton";
@@ -186,7 +186,7 @@ function ConvertSheet({ q, onClose, onDone, onExtend }: { q: any; onClose: () =>
   const [addr, setAddr] = useState(""), [date, setDate] = useState(todayVN(1)), [note, setNote] = useState("");
   const [qtys, setQtys] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<{ kind: "ok" | "blocked" | "expired" | "stock"; data?: any } | null>(null);
+  const [res, setRes] = useState<{ kind: "ok" | "expired" | "stock"; data?: any } | null>(null);
   const addrs = (cu.data?.addresses ?? []).filter((a: any) => a.active);
   const addrId = addr || String(addrs.find((a: any) => a.isDefault)?.id ?? addrs[0]?.id ?? "");
   const missing = q.lines.filter((l: any) => l.qty == null && !(qtys[l.productId] > 0));
@@ -197,8 +197,7 @@ function ConvertSheet({ q, onClose, onDone, onExtend }: { q: any; onClose: () =>
       setRes({ kind: "ok", data: r });
     } catch (e) {
       if (e instanceof ApiError) {
-        if (e.code === "credit_blocked") setRes({ kind: "blocked", data: e.details });
-        else if (e.code === "quote_expired") setRes({ kind: "expired", data: e.details });
+        if (e.code === "quote_expired") setRes({ kind: "expired", data: e.details });
         else if (e.code === "insufficient_stock") setRes({ kind: "stock", data: e.details });
         else toast(e.message, "error");
       }
@@ -214,8 +213,6 @@ function ConvertSheet({ q, onClose, onDone, onExtend }: { q: any; onClose: () =>
           {warn.length > 0 && <Banner>Cảnh báo biên lợi nhuận âm theo giá vốn hiện tại: {warn.map((w: any) => `${pname(w.productId)} (${(w.marginBp / 100).toFixed(1)}%)`).join("; ")}. Giá báo vẫn được giữ.</Banner>}
           <Button onClick={() => navigate(`/b2b-orders/${res.data.id}`)}>Mở đơn {res.data.code}</Button>
         </div>
-      ) : res?.kind === "blocked" ? (
-        <CreditBlocked details={res.data} orderLink={res.data?.orderId ? <Button onClick={() => navigate(`/b2b-orders/${res.data.orderId}`)}>Mở đơn đã tạo</Button> : undefined} />
       ) : res?.kind === "expired" ? (
         <div className="stack"><Banner tone="danger">Báo giá đã hết hạn ({ymd(res.data?.validUntil)}). Không chuyển thành đơn được.</Banner>{can("b2b.approve") ? <Button onClick={onExtend}>Gia hạn báo giá</Button> : <div className="hint">Nhờ chủ / quản lý gia hạn hoặc tạo báo giá mới.</div>}</div>
       ) : res?.kind === "stock" ? (
@@ -229,7 +226,7 @@ function ConvertSheet({ q, onClose, onDone, onExtend }: { q: any; onClose: () =>
           ))}
           <TextArea label="Ghi chú đơn" value={note} onChange={(e) => setNote(e.target.value)} />
           <Card className="flat" title="Hệ thống sẽ">
-            <div className="small">1) Kiểm tra hạn mức & nợ quá hạn → 2) giữ tồn theo lô. Nếu vượt hạn mức, đơn được tạo và gửi chủ duyệt.</div>
+            <div className="small">Giữ tồn theo lô. Nếu khách có nợ quá hạn thì chỉ nhắc, không chặn.</div>
           </Card>
         </div>
       )}

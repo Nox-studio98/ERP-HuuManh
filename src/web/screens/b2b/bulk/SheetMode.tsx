@@ -7,7 +7,6 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Grid } from "@astryxdesign/core/Grid";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -37,7 +36,7 @@ type SheetRow = { line: number; name: string; unit: string | null; declaredTotal
 type Parsed = {
   customer: { id: number; name: string }; addresses: Addr[]; columns: SheetColumn[]; rows: SheetRow[];
   warnings: { kind: string; message: string; line?: number }[]; droppedEmptyColumns: string[];
-  credit: { balance: number; openOrders: number; creditLimit: number; overdueCount: number; available: number };
+  credit: { balance: number; openOrders: number; overdueAmount: number; overdueCount: number };
 };
 type Choice = number | "skip" | null; // địa chỉ giao | bỏ cột | chưa ghép
 /** Sản phẩm đã gắn cho một hàng của bảng: `unit` = đơn vị trong danh mục SP, `mult` = hệ số nhân số lượng ô (lạng → kg = 0,1); `issue` = chưa quy đổi được ĐVT. */
@@ -248,7 +247,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
 
   /**
    * Sau bước duyệt lưới: KHÔNG tạo lô ngay mà mở màn Tạo đơn sỉ, mỗi chi nhánh một tab điền sẵn dòng hàng
-   * (xem donsi/order/handoff.ts). Việc tạo đơn / lô, kiểm hạn mức chung, chặn biên… do màn đó làm khi bấm Lưu.
+   * (xem donsi/order/handoff.ts). Việc tạo đơn / lô, chặn biên… do màn đó làm khi bấm Lưu.
    */
   const openTabs = async () => {
     if (!parsed || !model) return;
@@ -314,9 +313,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
   const totalBad = parsed.rows.filter((r) => r.totalMismatch).length;
   const cr = parsed.credit;
   const after = cr.balance + cr.openOrders + model.total;
-  const over = cr.creditLimit > 0 && after > cr.creditLimit;
-  const blocked = over || cr.overdueCount > 0;
-  const pct = cr.creditLimit > 0 ? Math.min(100, Math.round((after / cr.creditLimit) * 100)) : 0;
+  const quaHan = cr.overdueCount > 0;
   const optsFor = (c: SheetColumn) => {
     const mine = choice[c.index];
     const taken = new Set(Object.entries(choice).filter(([k, v]) => Number(k) !== c.index && typeof v === "number").map(([, v]) => v as number));
@@ -513,13 +510,12 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
       <Grid columns={{ minWidth: 300, repeat: "fit" }} gap={3}>
         <Card padding={3}>
           <VStack gap={2}>
-            <HStack justify="between" align="center" gap={2}><Heading level={6}>Hạn mức công nợ</Heading><Badge variant={blocked ? "error" : "success"} label={cr.overdueCount > 0 ? "Có nợ quá hạn" : over ? "Vượt hạn mức" : "Trong hạn mức"} /></HStack>
+            <HStack justify="between" align="center" gap={2}><Heading level={6}>Công nợ khách</Heading><Badge variant={quaHan ? "warning" : "success"} label={quaHan ? "Có nợ quá hạn" : "Không nợ quá hạn"} /></HStack>
             <HStack justify="between"><Text type="supporting">Nợ hiện tại</Text><Text hasTabularNumbers>{money(cr.balance)}</Text></HStack>
             {cr.openOrders > 0 && <HStack justify="between"><Text type="supporting">Đơn đang mở chưa xuất hoá đơn</Text><Text hasTabularNumbers>{money(cr.openOrders)}</Text></HStack>}
             <HStack justify="between"><Text type="supporting">Lô này ({model.orders.length} đơn)</Text><Text hasTabularNumbers>+ {money(model.total)}</Text></HStack>
-            <ProgressBar label="Hạn mức đã dùng" isLabelHidden value={pct} variant={over ? "error" : pct > 85 ? "warning" : "success"} />
-            <HStack justify="between"><Text weight="semibold">Sau lô / hạn mức</Text><Text weight="semibold" hasTabularNumbers>{money(after)} / {money(cr.creditLimit)}</Text></HStack>
-            <Text type="supporting" size="xsm">{blocked ? "Cả lô sẽ chờ chủ cửa hàng duyệt, chưa giữ hàng." : "Kiểm trên tổng cả lô — vượt thì cả lô chờ chủ duyệt."}</Text>
+            <HStack justify="between"><Text weight="semibold">Dư nợ sau lô</Text><Text weight="semibold" hasTabularNumbers>{money(after)}</Text></HStack>
+            {quaHan && <Text type="supporting" size="xsm">{`Có ${cr.overdueCount} hoá đơn quá hạn (${money(cr.overdueAmount)}) — nhắc khách thanh toán.`}</Text>}
           </VStack>
         </Card>
         <Card padding={3}>

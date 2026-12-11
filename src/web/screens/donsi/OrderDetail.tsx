@@ -58,15 +58,13 @@ export default function OrderDetail({ id }: { id: number }) {
   const [mode, setMode] = useState("");
   const [plOpen, setPlOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [blocked, setBlocked] = useState<any>(null);
   const [stockMsg, setStockMsg] = useState("");
   const d: any = o.data;
   const confirm = async () => {
-    setBusy(true); setBlocked(null); setStockMsg("");
+    setBusy(true); setStockMsg("");
     try { await post(`/b2b/orders/${id}/confirm`, {}, { silent: true }); toast("Đã giữ hàng", "ok"); o.reload(); }
     catch (e) {
-      if (e instanceof ApiError && e.code === "credit_blocked") setBlocked(e.details);
-      else if (e instanceof ApiError && e.code === "insufficient_stock") setStockMsg(e.message);
+      if (e instanceof ApiError && e.code === "insufficient_stock") setStockMsg(e.message);
       else toast((e as Error).message, "error");
     } finally { setBusy(false); }
   };
@@ -96,7 +94,6 @@ export default function OrderDetail({ id }: { id: number }) {
         <VStack gap={4}>
           <VStack gap={2}><Heading level={5}>Công nợ công ty mẹ</Heading>
             <Text size="sm">Dư nợ {vnd(d.credit.balance)} · quá hạn {vnd(d.credit.overdueAmount)}</Text>
-            <Text size="sm">Hạn mức {vnd(d.credit.creditLimit)} · còn được nợ {vnd(d.credit.available)}</Text>
             <Button label="Xem công nợ theo chi nhánh" size="sm" onClick={() => navigate(`/debts?customer=${d.customerId}`)} />
           </VStack>
           <VStack gap={2}><Heading level={5}>Lịch sử</Heading>
@@ -110,9 +107,8 @@ export default function OrderDetail({ id }: { id: number }) {
           <VStack gap={4}>
             {d.mergedInto && <Banner status="info" title={`Đã gộp vào đơn ${d.mergedInto.code}`} description="Đơn này không còn hiệu lực; hàng và giữ tồn nằm ở đơn gộp." endContent={<Button label="Mở đơn gộp" size="sm" onClick={() => navigate(`/b2b-orders/${d.mergedInto.id}`)} />} />}
             {d.mergedFrom?.length > 0 && <Banner status="info" title={`Gộp từ ${d.mergedFrom.map((x: any) => x.code).join(", ")}`} />}
-            {d.status === "draft" && <Banner status="info" title="Đơn nháp" description="Chưa giữ hàng, chưa tính vào hạn mức. Bấm “Giữ hàng” khi khách chốt." />}
-            {(blocked || (d.status === "new" && d.credit && (d.credit.overdueCount > 0 || d.credit.available < d.total))) && !blocked && <Banner status="warning" title="Đơn chưa giữ hàng" description={`Khách ${d.credit.overdueCount > 0 ? "đang có nợ quá hạn" : "có thể vượt hạn mức"}: nếu bị chặn, đơn sẽ được gửi chủ duyệt.`} />}
-            {blocked && <Banner data-testid="credit-blocked" status="error" title="Đơn bị chặn công nợ" description={`Đã gửi chủ duyệt${blocked.approvalId ? ` — yêu cầu #${blocked.approvalId}` : ""}. Sau khi chủ duyệt, bấm “Giữ hàng lại”.`} />}
+            {d.status === "draft" && <Banner status="info" title="Đơn nháp" description="Chưa giữ hàng, Bấm “Giữ hàng” khi khách chốt." />}
+            {d.credit?.overdueCount > 0 && <Banner status="warning" title="Khách có nợ quá hạn" description={`Có ${d.credit.overdueCount} hoá đơn quá hạn (${vnd(d.credit.overdueAmount)}) — nhắc khách thanh toán.`} />}
             {stockMsg && <Banner status="error" title={stockMsg} description="Nhập thêm hàng rồi bấm “Giữ hàng lại”." />}
             {d.awaitingStock && ["confirmed", "preparing"].includes(d.status) && <Banner status="info" title="Đơn đang chờ hàng về" description="Đã giữ phần có tồn, phần thiếu được gom vào đơn đặt NCC." />}
             {d.status !== "cancelled" && d.lines.some((l: any) => l.unitPrice === 0) && (
@@ -124,7 +120,6 @@ export default function OrderDetail({ id }: { id: number }) {
               <Kpi nhan="Giá trị đơn" gia={vnd(d.total)} />
               <Kpi nhan="Công nợ khách" gia={vnd(d.credit.balance)} />
               <Kpi nhan="Quá hạn" gia={vnd(d.credit.overdueAmount)} />
-              <Kpi nhan="Còn được nợ" gia={vnd(d.credit.available)} />
             </KpiRow>
             <VStack gap={2} data-testid="order-invoice-info">
               <Heading level={5}>Thông tin xuất hoá đơn</Heading>

@@ -33,7 +33,6 @@ import { setCellQty, skipNote, splitEmpty } from "./order/templates";
 import "./order/order.css";
 import "./order/mau.css";
 import { MoneyBox } from "../../components/money-box";
-import Blocked from "./order/Blocked";
 
 /** Ngữ cảnh lô khi các tab đến từ "Nhập từ ảnh · Excel" (để Lưu tất cả ghi vào "Lô đã nhập" + nhớ ghép cột / tên riêng). */
 type Bulk = Pick<Handoff, "source" | "clientUuid" | "title" | "columnsToRemember" | "aliasesToRemember" | "unmatchedNames" | "imageSrc">;
@@ -59,7 +58,6 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
   const [menu, setMenu] = useState(false);
   const [moRong, setMoRong] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [block, setBlock] = useState<any>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [anh, setAnh] = useState(false);
@@ -151,14 +149,14 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
   const sameCust = tabs.map((x, i) => ({ x, i })).filter(({ x }) => x.customerId === t.customerId && !x.orderId);
   const amount = t.orderId ? so.total : sameCust.reduce((s, { i }) => s + totals[i], 0);
   const soDon = t.orderId ? 1 : sameCust.length;
-  // gõ số lượng làm tổng đổi liên tục → chờ ngừng gõ 400ms mới hỏi lại hạn mức (trước đây mỗi phím một lệnh)
+  // gõ số lượng làm tổng đổi liên tục → chờ ngừng gõ 400ms mới hỏi lại công nợ (trước đây mỗi phím một lệnh)
   const amountD = useDebounced(amount, 400);
   const prev = useAsync(
     () => (t.customerId ? get("/b2b/credit-preview", { customerId: t.customerId, amount: amountD, excludeOrderId: t.orderId }, { silent: true }).catch(() => null) : Promise.resolve(null)),
     [t.customerId, amountD, t.orderId],
   );
   const cp: any = prev.data;
-  const vuot = !!cp && (cp.overBy > 0 || cp.overdueCount > 0);
+  const vuot = !!cp && cp.overdueCount > 0;
   const dup = useAsync(
     () => (t.customerId && t.addressId && t.date && !t.orderId ? get("/b2b/duplicate-check", { customerId: t.customerId, addressId: t.addressId, deliveryDate: t.date }, { silent: true }).then((r: any) => r.duplicates as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])),
     [t.customerId, t.addressId, t.date, t.orderId],
@@ -292,8 +290,7 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
       if (tabs.length > 1) closeTab(x.key); else { setHandoff(null); navigate(`/b2b-orders/${o.id}`); }
       return true;
     } catch (ex) {
-      if (ex instanceof ApiError && ex.code === "credit_blocked") { setBlock(ex.details ?? {}); if (tabs.length > 1) closeTab(x.key); }
-      else { const m = (ex as Error).message || "Không lưu được đơn"; setErr(x.key, m); toast(m, "error"); }
+      { const m = (ex as Error).message || "Không lưu được đơn"; setErr(x.key, m); toast(m, "error"); }
       return false;
     } finally { setBusy(false); }
   };
@@ -325,8 +322,7 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
         ...(b.aliasesToRemember.length ? { aliasesToRemember: b.aliasesToRemember } : {}), ...(b.unmatchedNames.length ? { unmatchedNames: b.unmatchedNames } : {}),
       }, { silent: true });
       setDupBatch(null); setHandoff(null);
-      if (r.creditBlocked) { setBlock({ approvalId: r.approvalId, batchId: r.batchId }); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
-      else {
+      {
         const ids: number[] = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
         toast(`Đã lưu ${r.orders.length} đơn · lô ${r.batchId}${bo ? ` · ${bo}` : ""}`, "ok", ids.length ? { label: `In phiếu giao cho ${ids.length} chi nhánh`, onClick: () => { void openPdf("/b2b/print/delivery-notes", { orderIds: ids, withPrice: false }, "phieu-giao.pdf"); } } : undefined);
         navigate(`/b2b-orders/bulk?tab=batches&open=${r.batchId}&customerId=${tabs[0].customerId}`); }
@@ -354,7 +350,6 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
     const bo = skipNote(boQua.length);
     setBusy(true);
     const done: string[] = [], fail: string[] = [];
-    let blocked: any = null;
     for (let i = 0; i < tabs.length; i++) {
       const x = tabs[i];
       try {
@@ -362,14 +357,12 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
         else await post("/b2b/orders", { ...bodyOf(x), clientUuid: x.uuid }, { silent: true });
         done.push(x.key);
       } catch (ex) {
-        if (ex instanceof ApiError && ex.code === "credit_blocked") { done.push(x.key); blocked = ex.details ?? {}; }
-        else { const m = (ex as Error).message || "Không lưu được"; setErr(x.key, m); fail.push(`${tabName(x, i)}: ${m}`); }
+        { const m = (ex as Error).message || "Không lưu được"; setErr(x.key, m); fail.push(`${tabName(x, i)}: ${m}`); }
       }
     }
     setBusy(false);
     setTabs((a) => { const n = a.filter((x) => !done.includes(x.key) && !boQua.some((e) => e.key === x.key)); return n.length ? n : [newTab()]; }); setCur(0);
-    if (blocked) setBlock(blocked);
-    if (!fail.length && !blocked) { toast(`Đã lưu ${done.length} đơn${bo ? ` · ${bo}` : ""}`, "ok"); setHandoff(null); navigate("/b2b-orders"); }
+    if (!fail.length) { toast(`Đã lưu ${done.length} đơn${bo ? ` · ${bo}` : ""}`, "ok"); setHandoff(null); navigate("/b2b-orders"); }
     else if (fail.length) toast(`Đã lưu ${done.length}/${tabs.length} đơn. Chưa lưu được: ${fail.join("; ")}`, "error");
   };
 
@@ -514,8 +507,8 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
   const mfoot = nho ? (
     <section className="ds-mfoot" aria-label="Tổng và lưu đơn">
       <div className="row1">
-        <span>{cp ? `Nợ ${tr((cp.balance ?? 0) + (cp.openOrders ?? 0))} + ${soDon > 1 ? `${soDon} đơn` : "đơn này"}${cp.creditLimit ? ` / hạn mức ${tr(cp.creditLimit)}` : ""}` : "Chọn khách để xem công nợ"}</span>
-        {cp ? <span className={vuot ? "bad" : "ok"}>{vuot ? (cp.overBy > 0 ? "Vượt hạn mức" : "Có nợ quá hạn") : "Trong hạn mức"}</span> : null}
+        <span>{cp ? `Nợ ${tr((cp.balance ?? 0) + (cp.openOrders ?? 0))} + ${soDon > 1 ? `${soDon} đơn` : "đơn này"}` : "Chọn khách để xem công nợ"}</span>
+        {cp ? <span className={vuot ? "bad" : "ok"}>{vuot ? "Có nợ quá hạn" : "Không nợ quá hạn"}</span> : null}
       </div>
       <div className="row2"><b>Tổng cộng (gồm VAT)</b><b className="ds-total">{n3(so.total)}</b></div>
       <div className="ds-actions">
@@ -560,7 +553,6 @@ export default function OrderForm({ editId, embedded }: { editId?: number; embed
 
       <PickMany open={picker} onClose={() => setPicker(false)} have={new Set(t.lines.map((l) => l.product.id))} onAdd={addMany} />
       {nguon && <Nguon customerId={t.customerId} onClose={() => setNguon(false)} onApply={(ls, ex) => set({ lines: ganDong(t.lines, ls.map((l) => ({ ...l, disc: 0, note: "" }))), mode: modeOf(t), modePicked: true, ...(ex.quoteId ? { quoteId: ex.quoteId } : {}), ...(ex.note && !t.note ? { note: ex.note } : {}) })} />}
-      <Blocked info={block} onClose={() => setBlock(null)} customerId={t.customerId} cp={cp} />
       {menu && (
         <BottomSheet isOpen onOpenChange={(o) => !o && setMenu(false)} label="Nhập nhanh" padding={4}>
           <VStack gap={2}>
