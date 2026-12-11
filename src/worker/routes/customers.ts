@@ -15,7 +15,6 @@ import { retailExtras } from "./retail-customers";
 import { pointsStmts } from "../services/loyalty-points";
 import { assertStmt } from "../services/guard";
 import { getSettingInt } from "../services/settings";
-import { registerApprovalHandler } from "../services/approval-registry";
 import { nextBranchCode } from "../services/branch-code";
 import { customerHistory, deleteCustomerStmts, HAS_HISTORY_SQL } from "../services/customer-delete";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
@@ -50,48 +49,17 @@ const addressSchema = z.object({
   isDefault: z.boolean().default(false),
 });
 
-// ---------------------------------------------------------------- A-10: hạn mức nợ / hạn thanh toán
-/**
- * Chỉ người có `b2b.credit_override` (chủ) được tự đặt hạn mức nợ / hạn thanh toán tuỳ ý. Người khác (quản lý) chỉ tự đặt trong ngưỡng
- * (settings b2b.new_credit_limit_max_vnd, b2b.new_payment_terms_max_days) hoặc hạ xuống; phần vượt ngưỡng thành yêu cầu duyệt `customer.credit_change` gửi chủ.
- */
-async function creditThresholds(c: Ctx) {
-  const db = c.env.DB;
-  return {
-    maxLimit: await getSettingInt(db, "b2b.new_credit_limit_max_vnd", 50_000_000),
-    maxDays: await getSettingInt(db, "b2b.new_payment_terms_max_days", 30),
-    owner: can(c.get("user").role, "b2b.credit_override"),
-  };
-}
-
-registerApprovalHandler("customer.credit_change", {
-  perm: "b2b.credit_override",
-  async onApprove(c, a, note) {
-    const db = c.env.DB;
-    const id = Number(a.ref_id);
-    const cur = await db.prepare(`SELECT id, credit_limit, payment_terms_days FROM customers WHERE id = ?`).bind(id).first<any>();
-    if (!cur) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
-    let p: { creditLimit?: number; paymentTermsDays?: number } = {};
-    try { p = JSON.parse(a.payload_json ?? "{}"); } catch { /* bỏ qua */ }
-    const next = { credit_limit: p.creditLimit ?? cur.credit_limit, payment_terms_days: p.paymentTermsDays ?? cur.payment_terms_days };
-    return [
-      c.env.DB.prepare(`UPDATE customers SET credit_limit = ?, payment_terms_days = ?, version = version + 1 WHERE id = ?`).bind(next.credit_limit, next.payment_terms_days, id),
-      auditStmt(c, { action: "customer.credit_approved", entity: "customer", entityId: id, before: { credit_limit: cur.credit_limit, payment_terms_days: cur.payment_terms_days }, after: next, reason: note ?? a.reason ?? undefined }),
-    ];
-  },
-});
-
 const SEL = `SELECT cu.*, g.name AS group_name, u.full_name AS owner_name
                FROM customers cu LEFT JOIN customer_groups g ON g.id = cu.customer_group_id LEFT JOIN users u ON u.id = cu.owner_user_id`;
 
-/** `dv` = người xem có debt.view: thiếu thì KHÔNG trả hạn mức / kỳ hạn / công nợ (N7). */
+/** `dv` = người xem có debt.view: thiếu thì KHÔNG trả kỳ hạn / công nợ (N7). */
 function shape(r: any, pii: boolean, dv = true) {
   return {
     id: r.id, code: r.code, type: r.type, name: r.name,
     phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii),
     taxCode: r.tax_code, billingAddress: r.billing_address, honorific: r.honorific ?? null, note: r.note,
     customerGroupId: r.customer_group_id, groupName: r.group_name,
-    ...(dv ? { creditLimit: r.credit_limit, paymentTermsDays: r.payment_terms_days } : {}),
+    ...(dv ? { paymentTermsDays: r.payment_terms_days } : {}),
     ownerUserId: r.owner_user_id, ownerName: r.owner_name, active: !!r.active, version: r.version,
   };
 }
@@ -167,7 +135,6 @@ function listItem(r: any, pii: boolean, dv: boolean, today: string) {
     debt: {
       balance: bal, outstanding: r.outstanding ?? 0, overdueAmount: r.overdue_amount ?? 0, overdueCount: r.overdue_count ?? 0,
       oldestOverdueDays: r.oldest_due ? Math.max(0, Math.round((Date.parse(today) - Date.parse(r.oldest_due)) / 86400_000)) : 0,
-      overLimit: bal > 0 && bal > (r.credit_limit ?? 0),
     },
   };
 }
@@ -264,9 +231,9 @@ const unifiedCreateSchema = z.object({
   area: z.string().trim().max(60).nullish(),
   customerGroupId: z.number().int().positive().nullish(),
   ownerUserId: z.number().int().positive().nullish(),
-  creditLimit: z.number().int().min(0).max(10_000_000_000).optional(),
+  creditLimit: z.number().int().min(0).max(10_000_000_000).optional(), // trường cũ, bỏ qua (đã bỏ hạn mức nợ 11/12/2026)
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
-  creditReason: z.string().trim().min(3).max(300).optional(),
+  creditReason: z.string().trim().max(300).optional(), // trường cũ, bỏ qua
   contacts: z.array(contactSchema).max(20).default([]),
   addresses: z.array(addressSchema).max(20).default([]),
   marketingConsent: z.object({ source: z.enum(["store", "web", "phone", "import"]) }).nullish(),
@@ -275,10 +242,10 @@ type UnifiedCreate = z.infer<typeof unifiedCreateSchema>;
 
 /**
  * Giá trị cột cũ `customers.type` cho khách mới — CHỈ để điền cột (báo cáo/xuất dữ liệu cũ), không quyết định quyền nào (PR 4b):
- * 'b2b' khi có MST, hạn mức nợ > 0, chi nhánh/địa chỉ giao, hoặc nhóm khách cũ đánh dấu sỉ; còn lại 'retail'.
+ * 'b2b' khi có MST, chi nhánh/địa chỉ giao, hoặc nhóm khách cũ đánh dấu sỉ; còn lại 'retail'.
  */
-export function inferType(b: { taxCode?: string | null; creditLimit?: number; addresses?: unknown[] }, groupAppliesTo: string | null): "retail" | "b2b" {
-  if (b.taxCode?.trim() || (b.creditLimit ?? 0) > 0 || (b.addresses?.length ?? 0) > 0 || groupAppliesTo === "b2b") return "b2b";
+export function inferType(b: { taxCode?: string | null; addresses?: unknown[] }, groupAppliesTo: string | null): "retail" | "b2b" {
+  if (b.taxCode?.trim() || (b.addresses?.length ?? 0) > 0 || groupAppliesTo === "b2b") return "b2b";
   return "retail";
 }
 
@@ -310,20 +277,12 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
     const other = await db.prepare(`SELECT id, code, name FROM customers WHERE phone = ? AND merged_into IS NULL ORDER BY id LIMIT 1`).bind(phone).first<any>();
     if (other) warnings.samePhone = { id: other.id, code: other.code, name: other.name };
   }
-  // Không chọn nhóm: có MST / chi nhánh / hạn mức nhập tay → nhóm giá sỉ mặc định 'si_1' (nếu có), còn lại 'le' (xem defaultGroupFor)
+  // Không chọn nhóm: có MST / chi nhánh → nhóm giá sỉ mặc định 'si_1' (nếu có), còn lại 'le' (xem defaultGroupFor)
   const groupId = b.customerGroupId ?? (await defaultGroupFor(db, b));
   for (const a of b.addresses)
     if (a.receiverContactIndex != null && a.receiverContactIndex >= b.contacts.length) throw new AppError(422, "validation_error", "receiverContactIndex vượt quá số liên hệ");
-  // Hạn mức: không gửi = mặc định bán nợ tại quầy (pos.retail_credit_default_*); A-10 áp cho mọi khách
-  const defLimit = await getSettingInt(db, "pos.retail_credit_default_limit", 0);
-  const defTerms = await getSettingInt(db, "pos.retail_credit_default_terms_days", 7);
-  const reqLimit = b.creditLimit ?? defLimit;
-  const reqDays = b.paymentTermsDays ?? defTerms;
-  const th = await creditThresholds(c);
-  const overLimit = !th.owner && (reqLimit > Math.max(th.maxLimit, defLimit) || reqDays > Math.max(th.maxDays, defTerms));
-  if (overLimit && !b.creditReason) throw new AppError(422, "credit_reason_required", "Hạn mức / hạn thanh toán vượt ngưỡng cho phép, cần nhập lý do để gửi chủ duyệt", { maxLimit: th.maxLimit, maxDays: th.maxDays });
-  const startLimit = overLimit ? Math.min(reqLimit, Math.max(th.maxLimit, defLimit)) : reqLimit;
-  const startDays = overLimit ? Math.min(reqDays, Math.max(th.maxDays, defTerms)) : reqDays;
+  // Kỳ hạn nợ: không gửi = mặc định bán nợ tại quầy (pos.retail_credit_default_terms_days). Không còn hạn mức / duyệt kỳ hạn (11/12/2026).
+  const startDays = b.paymentTermsDays ?? (await getSettingInt(db, "pos.retail_credit_default_terms_days", 7));
   // Mã khách: nhập tay (kiểm trùng) hoặc tự sinh KH-xxxx (bỏ qua số đã bị mã nhập tay chiếm)
   let code: string;
   if (b.code) {
@@ -353,7 +312,7 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
                                birthday, gender, address, area, marketing_consent_at, marketing_consent_source, created_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
       )
-      .bind(code, type, b.name, phone, b.email || null, groupId, b.taxCode || null, startLimit, startDays, b.ownerUserId ?? null, b.billingAddress || null, b.note || null, b.honorific || null,
+      .bind(code, type, b.name, phone, b.email || null, groupId, b.taxCode || null, 0, startDays, b.ownerUserId ?? null, b.billingAddress || null, b.note || null, b.honorific || null,
         b.birthday || null, b.gender ?? null, b.address || null, b.area || null, consentAt, b.marketingConsent?.source ?? null),
     ...b.contacts.map((x) =>
       db
@@ -371,22 +330,14 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
     }),
     auditStmt(c, {
       action: "customer.create", entity: "customer", entityId: code,
-      after: { name: b.name, type, phone, taxCode: b.taxCode || null, creditLimit: startLimit, paymentTermsDays: startDays, requestedCreditLimit: reqLimit, requestedPaymentTermsDays: reqDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null },
-      reason: b.creditReason,
+      after: { name: b.name, type, phone, taxCode: b.taxCode || null, paymentTermsDays: startDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null },
     }),
   ];
-  if (overLimit)
-    stmts.push(
-      db
-        .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('customer.credit_change','customer',(SELECT CAST(id AS TEXT) FROM customers WHERE code = ?),?,?,?)`)
-        .bind(code, JSON.stringify({ creditLimit: reqLimit, paymentTermsDays: reqDays, code }), b.creditReason!, c.get("user").id),
-    );
   await guarded(() => db.batch(stmts));
   const row = await db.prepare(`SELECT id FROM customers WHERE code = ?`).bind(code).first<{ id: number }>();
   return c.json(
     {
       ...(await customerDetail(c, row!.id)),
-      ...(overLimit ? { creditApprovalPending: true, requestedCreditLimit: reqLimit, requestedPaymentTermsDays: reqDays } : {}),
       ...(Object.keys(warnings).length ? { warnings } : {}),
     },
     201,
@@ -416,13 +367,13 @@ const updateSchema = z.object({
   honorific: z.string().trim().max(30).nullish(),
   note: z.string().trim().max(500).nullish(),
   customerGroupId: z.number().int().positive().optional(),
-  creditLimit: z.number().int().min(0).optional(),
+  creditLimit: z.number().int().min(0).optional(), // trường cũ, bỏ qua (đã bỏ hạn mức nợ 11/12/2026)
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
   ownerUserId: z.number().int().positive().nullish(),
   active: z.boolean().optional(),
   confirmOpenDocs: z.boolean().optional(),
   area: z.string().trim().max(60).nullish(),
-  creditReason: z.string().trim().min(3).max(300).optional(), // A-10: bắt buộc khi đổi hạn mức / hạn thanh toán
+  creditReason: z.string().trim().max(300).optional(), // lý do đổi kỳ hạn (tuỳ chọn, ghi vào nhật ký)
   // PR 4a: trường cá nhân sửa được cho mọi khách qua cùng một API
   birthday: z.string().trim().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "Ngày sinh dạng YYYY-MM-DD hoặc MM-DD").nullish(),
   gender: z.enum(["male", "female", "other"]).nullish(),
@@ -448,7 +399,6 @@ async function updateCustomer(c: Ctx) {
     const taxRemoved = !!cur.tax_code?.trim() && !tax?.trim();
     if (ph && willBeActive && (ph !== cur.phone || taxRemoved || (b.active === true && !cur.active))) await assertPhoneFree(db, ph, id, tax);
   }
-  const limitChanged = b.creditLimit !== undefined && b.creditLimit !== cur.credit_limit;
   const termsChanged = b.paymentTermsDays !== undefined && b.paymentTermsDays !== cur.payment_terms_days;
   const groupChanged = b.customerGroupId !== undefined && b.customerGroupId !== cur.customer_group_id;
   const user = c.get("user");
@@ -466,21 +416,13 @@ async function updateCustomer(c: Ctx) {
   }
   // PR 4b — một luật cho mọi khách: đổi nhóm cần quyền duyệt khi làm đổi giá bán (nhóm cũ/mới có bảng giá nhóm hoặc giảm giá mặc định)
   const groupPriceChange = groupChanged && (await groupChangeAffectsPrice(db, cur.customer_group_id, b.customerGroupId));
-  if ((limitChanged || termsChanged || groupPriceChange) && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi hạn mức, hạn thanh toán hoặc nhóm khách có bảng giá riêng cần quyền duyệt");
-  // A-10: đổi hạn mức / hạn thanh toán phải có lý do; quản lý nâng vượt ngưỡng → yêu cầu duyệt của chủ (các thay đổi khác vẫn lưu ngay)
-  if ((limitChanged || termsChanged) && !b.creditReason) throw new AppError(422, "credit_reason_required", "Đổi hạn mức hoặc hạn thanh toán cần nhập lý do");
+  if (groupPriceChange && !can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi nhóm khách có bảng giá riêng cần quyền duyệt");
+  // Kỳ hạn nợ: người sửa được khách đặt thẳng, không cần lý do / duyệt (chủ bỏ hạn mức + luồng duyệt công nợ 11/12/2026)
   const codeChanged = b.code !== undefined && b.code !== cur.code;
   if (codeChanged) {
     if (!can(user.role, "b2b.approve")) throw new AppError(403, "forbidden", "Đổi mã khách cần quyền duyệt");
     if (await db.prepare(`SELECT 1 FROM customers WHERE code = ? AND id <> ?`).bind(b.code, id).first()) throw conflict("customer_code_taken", `Mã khách ${b.code} đã có, hãy nhập mã khác`);
   }
-  const th = await creditThresholds(c);
-  const needApproval =
-    !th.owner &&
-    ((limitChanged && b.creditLimit! > Math.max(th.maxLimit, cur.credit_limit)) || (termsChanged && b.paymentTermsDays! > Math.max(th.maxDays, cur.payment_terms_days)));
-  const deferred = needApproval
-    ? { creditLimit: limitChanged && b.creditLimit! > Math.max(th.maxLimit, cur.credit_limit) ? b.creditLimit : undefined, paymentTermsDays: termsChanged && b.paymentTermsDays! > Math.max(th.maxDays, cur.payment_terms_days) ? b.paymentTermsDays : undefined }
-    : null;
   const next = {
     code: codeChanged ? b.code! : cur.code,
     name: b.name ?? cur.name,
@@ -491,8 +433,7 @@ async function updateCustomer(c: Ctx) {
     honorific: b.honorific !== undefined ? (b.honorific || null) : cur.honorific,
     note: b.note !== undefined ? b.note : cur.note,
     customer_group_id: b.customerGroupId ?? cur.customer_group_id,
-    credit_limit: deferred?.creditLimit !== undefined ? cur.credit_limit : (b.creditLimit ?? cur.credit_limit),
-    payment_terms_days: deferred?.paymentTermsDays !== undefined ? cur.payment_terms_days : (b.paymentTermsDays ?? cur.payment_terms_days),
+    payment_terms_days: b.paymentTermsDays ?? cur.payment_terms_days,
     owner_user_id: b.ownerUserId !== undefined ? b.ownerUserId : cur.owner_user_id,
     active: b.active !== undefined ? (b.active ? 1 : 0) : cur.active,
     birthday: b.birthday !== undefined ? b.birthday || null : cur.birthday,
@@ -502,34 +443,27 @@ async function updateCustomer(c: Ctx) {
     marketing_consent_source: b.marketingConsent !== undefined ? b.marketingConsent?.source ?? null : cur.marketing_consent_source,
   };
   const pick = (o: any) => ({
-    code: o.code, name: o.name, phone: o.phone ?? null, tax_code: o.tax_code, billing_address: o.billing_address, honorific: o.honorific ?? null, customer_group_id: o.customer_group_id, credit_limit: o.credit_limit,
+    code: o.code, name: o.name, phone: o.phone ?? null, tax_code: o.tax_code, billing_address: o.billing_address, honorific: o.honorific ?? null, customer_group_id: o.customer_group_id,
     payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active, birthday: o.birthday ?? null, gender: o.gender ?? null, address: o.address ?? null, marketing_consent_source: o.marketing_consent_source ?? null,
   });
   const res = await db.batch([
     assertStmt(db, "customer.update", `SELECT version = ? FROM customers WHERE id = ?`, [b.version, id]),
     db
       .prepare(
-        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, honorific=?, customer_group_id=?, credit_limit=?, payment_terms_days=?, owner_user_id=?, active=?, area=?,
+        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, honorific=?, customer_group_id=?, payment_terms_days=?, owner_user_id=?, active=?, area=?,
                 birthday=?, gender=?, address=?, marketing_consent_at=?, marketing_consent_source=?, group_locked = CASE WHEN ? THEN 1 ELSE group_locked END, version = version + 1
           WHERE id = ? AND version = ?`,
       )
-      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.honorific, next.customer_group_id, next.credit_limit, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area,
+      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.honorific, next.customer_group_id, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area,
         next.birthday, next.gender, next.address, next.marketing_consent_at, next.marketing_consent_source, groupChanged ? 1 : 0, id, b.version),
     // "đổi theo mã khách mới": chỉ chi nhánh có dạng <mã cũ>-CN… được đổi tiền tố; chi nhánh nhập tay mã riêng giữ nguyên
     ...(codeChanged && b.renameBranches
       ? [db.prepare(`UPDATE customer_addresses SET code = ? || substr(code, ?) WHERE customer_id = ? AND code LIKE ? ESCAPE '\\'`).bind(next.code, cur.code.length + 1, id, `${cur.code.replace(/[%_\\]/g, "\\$&")}-CN%`)]
       : []),
-    auditStmt(c, { action: "customer.update", entity: "customer", entityId: id, before: pick(cur), after: pick(next), reason: limitChanged || termsChanged ? b.creditReason : undefined }),
-    ...(deferred
-      ? [
-          db
-            .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('customer.credit_change','customer',?,?,?,?)`)
-            .bind(String(id), JSON.stringify({ ...deferred, code: cur.code, currentCreditLimit: cur.credit_limit, currentPaymentTermsDays: cur.payment_terms_days }), b.creditReason!, user.id),
-        ]
-      : []),
+    auditStmt(c, { action: "customer.update", entity: "customer", entityId: id, before: pick(cur), after: pick(next), reason: termsChanged ? b.creditReason || undefined : undefined }),
   ]);
   if (res[1].meta.changes === 0) throw conflict("version_conflict", "Khách hàng đã được người khác cập nhật");
-  return c.json({ ...(await customerDetail(c, id)), ...(deferred ? { creditApprovalPending: true, requestedCreditLimit: deferred.creditLimit ?? null, requestedPaymentTermsDays: deferred.paymentTermsDays ?? null } : {}) });
+  return c.json(await customerDetail(c, id));
 }
 
 customerRoutes.put("/customers/:id", requirePerm("b2b.write"), updateCustomer);
@@ -578,7 +512,7 @@ customerRoutes.delete("/customers/:id", requirePerm("b2b.approve"), async (c) =>
       ...deleteCustomerStmts(db, id),
       auditStmt(c, {
         action: "customer.delete", entity: "customer", entityId: id,
-        before: { code: cur.code, type: cur.type, name: cur.name, taxCode: cur.tax_code ?? null, customerGroupId: cur.customer_group_id, creditLimit: cur.credit_limit, active: !!cur.active, contacts, branches },
+        before: { code: cur.code, type: cur.type, name: cur.name, taxCode: cur.tax_code ?? null, customerGroupId: cur.customer_group_id, active: !!cur.active, contacts, branches },
         reason: body.reason,
       }),
     ]),

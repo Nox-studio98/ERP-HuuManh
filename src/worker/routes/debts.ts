@@ -131,8 +131,8 @@ async function summarize(c: Ctx, side: "receivable" | "payable") {
   const cr = side === "receivable" ? await creditMap(db) : new Map<number, number>();
   const partners = (
     await db
-      .prepare(side === "receivable" ? `SELECT id, code, name, credit_limit, tax_code FROM customers` : `SELECT id, code, name, tax_code FROM suppliers`)
-      .all<{ id: number; code: string; name: string; credit_limit?: number; tax_code?: string | null }>()
+      .prepare(side === "receivable" ? `SELECT id, code, name, tax_code FROM customers` : `SELECT id, code, name, tax_code FROM suppliers`)
+      .all<{ id: number; code: string; name: string; tax_code?: string | null }>()
   ).results;
   const qTax = q.replace(/\s/g, "");
   const items: any[] = [];
@@ -158,7 +158,7 @@ async function summarize(c: Ctx, side: "receivable" | "payable") {
     const base: any = { outstanding, unapplied, invoiceCredit, credit: Math.max(0, -balance), balance, overdueAmount, oldestOverdueDays: oldest, buckets };
     totals.outstanding += outstanding; totals.unapplied += unapplied; totals.invoiceCredit += invoiceCredit; totals.balance += base.balance; totals.overdueAmount += overdueAmount;
     totals.credit += base.credit;
-    if (side === "receivable") items.push({ customerId: p.id, customerCode: p.code, customerName: p.name, taxCode: p.tax_code ?? null, ...base, creditLimit: p.credit_limit ?? 0 });
+    if (side === "receivable") items.push({ customerId: p.id, customerCode: p.code, customerName: p.name, taxCode: p.tax_code ?? null, ...base });
     else
       items.push({
         supplierId: p.id, supplierCode: p.code, supplierName: p.name, ...base,

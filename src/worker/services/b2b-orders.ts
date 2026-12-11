@@ -7,7 +7,7 @@ import { lineAmount } from "../lib/money";
 import { getSettingInt } from "./settings";
 import { vnDate } from "../lib/time";
 import { can } from "../lib/rbac";
-import { INVOICE_OUTSTANDING_SQL, checkCredit, customerDebtStatus, openB2bExposure } from "./debt";
+import { INVOICE_OUTSTANDING_SQL, customerDebtStatus } from "./debt";
 import { assertStmt } from "./guard";
 import { planReservations, releaseOrderStmts, reserveStmts } from "./reservations";
 import { allowShortConfirm, closeOrderShortagesStmt, planPartialReservations, shortageUpsertStmts, shortageView } from "./shortages";
@@ -261,7 +261,7 @@ export function orderInsertStmts(db: D1Database, o: OrderInsertInput): D1Prepare
   ];
 }
 
-/** Câu lệnh huỷ một đơn sỉ (nhả giữ tồn, đóng phần thiếu PO, huỷ phiếu giao chưa đi, đóng duyệt hạn mức) — dùng chung cho huỷ đơn lẻ và huỷ cả lô. */
+/** Câu lệnh huỷ một đơn sỉ (nhả giữ tồn, đóng phần thiếu PO, huỷ phiếu giao chưa đi) — dùng chung cho huỷ đơn lẻ và huỷ cả lô. */
 export async function cancelOrderStmts(c: Ctx, o: { id: number; code: string; status: string }, reason: string): Promise<D1PreparedStatement[]> {
   const db = c.env.DB;
   return [
@@ -271,7 +271,6 @@ export async function cancelOrderStmts(c: Ctx, o: { id: number; code: string; st
     closeOrderShortagesStmt(db, o.id), // PO: phần thiếu của đơn đóng lại (PO đã đặt vẫn giữ, hàng về thành tồn bán lẻ)
     db.prepare(`UPDATE deliveries SET status='cancelled' WHERE order_id=? AND status IN ('picking','ready')`).bind(o.id),
     db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=? WHERE id=? AND status = ?`).bind(c.get("user").id, reason, o.id, o.status),
-    db.prepare(`UPDATE approvals SET status='rejected', decision_note='Đơn bị huỷ' WHERE type='order.credit_override' AND ref_type='order' AND ref_id=? AND status='pending'`).bind(String(o.id)),
     auditStmt(c, { action: "b2b_order.cancel", entity: "b2b_order", entityId: o.code, before: { status: o.status }, after: { status: "cancelled" }, reason }),
   ];
 }
@@ -298,6 +297,7 @@ export interface CreateOrderInput {
   note?: string;
   lines: LineIn[];
   clientUuid: string;
+  /** Trường cũ (duyệt vượt hạn mức) — bỏ qua từ 11/12/2026. */
   creditOverrideApprovalId?: number;
   recurringTemplateId?: number;
   /** Nhập hàng loạt: tên khách gọi → sản phẩm nhân viên đã chọn, lưu thành tên riêng của khách (cùng batch tạo đơn). */
@@ -337,7 +337,6 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
     if (!["draft", "sent"].includes(q.status)) throw conflict("quote_not_valid", `Báo giá đang ở trạng thái ${q.status}`, { status: q.status });
     quoteLines = (await db.prepare(`SELECT product_id, unit_price FROM quote_lines WHERE quote_id = ?`).bind(q.id).all<any>()).results;
   }
-  if (input.creditOverrideApprovalId) await assertOverrideUsable(db, input.creditOverrideApprovalId, input.customerId);
 
   await assertDeliveryWindow(db, input.deliveryWindow);
   const items = spreadOrderDiscount(await priceLines(c, customer, input.lines, quoteLines, input.priceListId), input.orderDiscount ?? 0);
@@ -382,89 +381,24 @@ export async function createB2bOrder(c: Ctx, input: CreateOrderInput) {
   return { orderId: row!.id, replay: false, warnings };
 }
 
-/** Approval credit_override dùng được: đã duyệt, đúng khách. */
-async function assertOverrideUsable(db: D1Database, approvalId: number, customerId: number) {
-  const a = await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(approvalId).first<any>();
-  let payload: any = {};
-  try { payload = JSON.parse(a?.payload_json ?? "{}"); } catch { /* bỏ qua */ }
-  if (!a || a.type !== "order.credit_override" || a.status !== "approved" || payload.customerId !== customerId)
-    throw conflict("approval_invalid", "Mã duyệt vượt hạn mức không hợp lệ", { approvalId });
-}
-
-async function findOverride(db: D1Database, order: { id: number; customer_id: number; total: number; import_batch_id?: string | null }, explicitId?: number | null) {
-  const a = explicitId
-    ? await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(explicitId).first<any>()
-    : await db
-        .prepare(`SELECT * FROM approvals WHERE type='order.credit_override' AND ref_type='order' AND ref_id = ? AND status='approved' ORDER BY id DESC LIMIT 1`)
-        .bind(String(order.id))
-        .first<any>();
-  if (!a) {
-    if (explicitId) throw conflict("approval_invalid", "Mã duyệt vượt hạn mức không hợp lệ", { approvalId: explicitId });
-    return null;
-  }
-  let payload: any = {};
-  try { payload = JSON.parse(a.payload_json ?? "{}"); } catch { /* bỏ qua */ }
-  const ok =
-    a.type === "order.credit_override" && a.status === "approved" && payload.customerId === order.customer_id &&
-    // duyệt của cả lô nhiều chi nhánh (bulk-batch.ts): ref_type 'import_batch', payload.batchId = mã lô của đơn
-    (a.ref_id == null || a.ref_id === String(order.id) || (!!order.import_batch_id && a.ref_type === "import_batch" && payload.batchId === order.import_batch_id)) &&
-    (payload.total ?? 0) >= order.total;
-  if (!ok) {
-    if (explicitId) throw conflict("approval_invalid", "Mã duyệt vượt hạn mức không hợp lệ hoặc không đủ cho giá trị đơn", { approvalId: explicitId });
-    return null;
-  }
-  return a.id as number;
-}
-
 /**
- * EC-23: kiểm hạn mức TRƯỚC khi giữ tồn. Không đạt (và chưa có duyệt của chủ) → tạo approval + 409 credit_blocked.
- * Đạt → giữ tồn FEFO + status confirmed trong một batch. Thiếu tồn → 409 insufficient_stock (đơn vẫn new).
+ * Giữ hàng đơn sỉ: giữ tồn FEFO + status confirmed trong một batch. Thiếu tồn → ghi phần thiếu (PO tự động) hoặc 409 insufficient_stock (đơn vẫn new).
+ * Không còn kiểm hạn mức / nợ quá hạn (chủ bỏ hạn mức công nợ 11/12/2026).
  */
-export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApprovalId?: number | null) {
+export async function confirmOrderFlow(c: Ctx, orderId: number) {
   const db = c.env.DB;
-  const user = c.get("user");
   const o = await db.prepare(`SELECT * FROM orders WHERE id = ? AND channel = 'b2b' AND kind = 'sale'`).bind(orderId).first<any>();
   if (!o) throw notFound("order_not_found", "Không tìm thấy đơn sỉ");
   if (o.status !== "new" && o.status !== "delivery_failed" && o.status !== "draft") throw conflict("invalid_status", `Đơn đang ở trạng thái ${o.status}`, { status: o.status });
   if (o.status === "draft" && (!o.delivery_date || o.delivery_date < vnDate())) throw new AppError(422, "invalid_delivery_date", "Ngày giao của đơn nháp đã qua, hãy đổi ngày giao trước khi giữ hàng");
-
-  // Hạn mức nợ so theo orders.total = tổng thanh toán (đã gồm thuế GTGT theo dòng với đơn mới; đơn cũ không có thuế theo dòng nên không đổi), xem checkCredit
-  const chk = await checkCredit(db, o.customer_id, o.total, orderId);
-  let override: number | null = null;
-  if (!chk.ok) {
-    override = await findOverride(db, o, overrideApprovalId);
-    if (!override) {
-      const pending = await db
-        .prepare(`SELECT id FROM approvals WHERE type='order.credit_override' AND ref_type='order' AND ref_id = ? AND status='pending' LIMIT 1`)
-        .bind(String(orderId))
-        .first<{ id: number }>();
-      let approvalId = pending?.id;
-      if (!approvalId) {
-        const res = await db.batch([
-          db
-            .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('order.credit_override','order',?,?,?,?)`)
-            .bind(String(orderId), JSON.stringify({ customerId: o.customer_id, total: o.total, reasons: chk.reasons, orderCode: o.code }), chk.reasons.join(","), user.id),
-          auditStmt(c, { action: "approval.request", entity: "b2b_order", entityId: o.code, after: { type: "order.credit_override", reasons: chk.reasons } }),
-        ]);
-        approvalId = res[0].meta.last_row_id as number;
-      }
-      throw conflict("credit_blocked", "Khách vượt hạn mức hoặc có nợ quá hạn, cần chủ cửa hàng duyệt", {
-        approvalId, reasons: chk.reasons, status: chk.status, orderId, orderAmount: o.total,
-      });
-    }
-  }
 
   const lines = (await db.prepare(`SELECT id, product_id, qty_milli FROM order_lines WHERE order_id = ? ORDER BY id`).bind(orderId).all<any>()).results;
   // Dịch vụ không có lô: không giữ tồn, không tính thiếu hàng (chỉ dòng hàng thường vào FEFO)
   const services = await serviceIdSet(db, lines.map((l) => l.product_id));
   const toReserve = lines.filter((l) => !services.has(l.product_id)).map((l) => ({ orderLineId: l.id, productId: l.product_id, qtyMilli: l.qty_milli }));
   // PO tự động (docs/PO-NCC.md 4.1): thiếu hàng không bị từ chối nữa — giữ phần có tồn, ghi phần thiếu; tắt po.allow_short_confirm = 409 như cũ.
-  // Hạn mức nợ ở trên vẫn tính trên TOÀN BỘ giá trị đơn.
   const allowShort = await allowShortConfirm(db);
-  // Chốt chặn đồng thời (audit #7/#9): trạng thái đơn còn như đã đọc; và khi KHÔNG có duyệt vượt hạn mức, tổng các đơn đã
-  // cam kết (confirmed/preparing/shipping) của khách chưa đổi so với lúc kiểm hạn mức — hai đơn cùng confirm song song không
-  // thể cùng lọt hạn mức (đơn thứ hai nhận 409 state_changed, thử lại sẽ tính lại). Đơn 'new' không đổi bất biến này nên không gây xung đột.
-  const committed = override ? null : await openB2bExposure(db, o.customer_id, orderId, ["confirmed", "preparing", "shipping"]);
+  // Chốt chặn đồng thời (audit #7): trạng thái đơn còn như đã đọc.
   for (let attempt = 0; ; attempt++) {
     let plans: Awaited<ReturnType<typeof planReservations>>;
     let short: Awaited<ReturnType<typeof planPartialReservations>>["short"] = [];
@@ -473,26 +407,14 @@ export async function confirmOrderFlow(c: Ctx, orderId: number, overrideApproval
     try {
       await db.batch([
         assertStmt(db, "b2b.confirm", `SELECT status = ? FROM orders WHERE id = ?`, [o.status, orderId]),
-        ...(committed == null
-          ? []
-          : [
-              assertStmt(
-                db,
-                "b2b.credit",
-                `SELECT COALESCE(SUM(o.total), 0) = ? FROM orders o
-                  WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale' AND o.status IN ('confirmed','preparing','shipping') AND o.id <> ?
-                    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open')`,
-                [committed, o.customer_id, orderId],
-              ),
-            ]),
         ...reserveStmts(db, orderId, plans),
         // K-B2B1: xác nhận lại (vd. sau giao thất bại) khi đã đủ tồn → đóng mọi phần thiếu cũ của đơn; upsert ngay sau đây mở lại đúng dòng còn thiếu
         db.prepare(`UPDATE so_shortages SET status = 'filled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE order_id = ? AND status = 'open'`).bind(orderId),
         ...shortageUpsertStmts(db, orderId, o.delivery_date ?? null, short),
-        db.prepare(`UPDATE orders SET status='confirmed', credit_override_approval_id = COALESCE(?, credit_override_approval_id) WHERE id = ? AND status IN ('draft','new','delivery_failed')`).bind(override, orderId),
+        db.prepare(`UPDATE orders SET status='confirmed' WHERE id = ? AND status IN ('draft','new','delivery_failed')`).bind(orderId),
         auditStmt(c, {
           action: "b2b_order.confirm", entity: "b2b_order", entityId: o.code, before: { status: o.status },
-          after: { status: "confirmed", creditOverrideApprovalId: override, ...(short.length ? { shortages: short.map((x) => ({ productId: x.productId, missingMilli: x.missingMilli })) } : {}) },
+          after: { status: "confirmed", ...(short.length ? { shortages: short.map((x) => ({ productId: x.productId, missingMilli: x.missingMilli })) } : {}) },
         }),
       ]);
       break;
@@ -549,7 +471,7 @@ export async function loadOrderDetail(db: D1Database, id: number) {
     id: o.id, code: o.code, customerId: o.customer_id, customerName: o.customer_name, customerHonorific: o.customer_honorific ?? null, status: o.status,
     deliveryDate: o.delivery_date, subtotal: o.subtotal, total: o.total, vatAmount: o.total - o.subtotal, vatByLine: !!o.vat_by_line, note: o.note,
     addressId: o.address_id, addressLabel: o.address_label, address: o.address_text, addressPrintTitle: o.address_print_title ?? null, addressPrintNote: o.address_print_note ?? null, quoteId: o.quote_id, paymentTermsDays: o.terms_days ?? 0,
-    creditOverrideApprovalId: o.credit_override_approval_id, recurringTemplateId: o.recurring_template_id,
+    recurringTemplateId: o.recurring_template_id,
     deliveryWindow: o.delivery_window ?? null, receiverName: o.receiver_name ?? null, receiverPhone: o.receiver_phone ?? null,
     discount: o.discount ?? 0, discountReason: o.discount_reason ?? null, isDraft: o.status === "draft",
     createdAt: o.created_at, completedAt: o.completed_at,

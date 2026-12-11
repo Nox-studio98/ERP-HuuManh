@@ -10,7 +10,6 @@ import { assertStmt } from "../services/guard";
 import { addVnRange, guarded, likeOf, pageParams, parseBody } from "../services/http";
 import { pointsStmts, loyaltyConfig } from "../services/loyalty-points";
 import { customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
-import { getSettingInt } from "../services/settings";
 import { vnDate } from "../lib/time";
 import { assertGroupExists, groupChangeAffectsPrice } from "../services/customer-groups";
 import { assertPhoneFree } from "./customers";
@@ -43,8 +42,8 @@ function shape(r: any, pii: boolean, dv = true) {
     customerGroupId: r.customer_group_id, groupName: r.group_name ?? null,
     points: r.points, active: !!r.active, mergedInto: r.merged_into ?? null, version: r.version, createdAt: r.created_at ?? null,
     spend: r.spend ?? 0, ordersCount: r.orders_count ?? 0, lastPurchaseAt: r.last_purchase_at ?? null,
-    // B1: bán nợ khách lẻ — hạn mức / kỳ hạn chỉ cho người có debt.view (N7)
-    ...(dv ? { creditLimit: r.credit_limit ?? 0, paymentTermsDays: r.payment_terms_days ?? 0 } : {}),
+    // B1: bán nợ khách lẻ — kỳ hạn chỉ cho người có debt.view (N7)
+    ...(dv ? { paymentTermsDays: r.payment_terms_days ?? 0 } : {}),
     area: r.area ?? null, anonymized: !!r.anonymized_at, groupLocked: !!r.group_locked,
     marketingConsentAt: pii ? r.marketing_consent_at ?? null : null, marketingConsentSource: pii ? r.marketing_consent_source ?? null : null,
   };
@@ -147,7 +146,7 @@ export async function retailExtras(c: Context<AppBindings>, r: any) {
         .all<any>()
     ).results;
     debt = {
-      outstanding: st.outstanding, balance: st.balance, unapplied: st.unapplied, overdueAmount: st.overdueAmount, oldestOverdueDays: st.oldestOverdueDays, available: Math.max(0, st.creditLimit - st.outstanding),
+      outstanding: st.outstanding, balance: st.balance, unapplied: st.unapplied, overdueAmount: st.overdueAmount, oldestOverdueDays: st.oldestOverdueDays,
       invoices: invoices.map((i) => ({ id: i.id, code: i.code, orderCode: i.order_code, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, outstanding: i.os, overdueDays: i.os > 0 ? Math.max(0, Math.round((Date.parse(today) - Date.parse(i.due_date)) / 86400_000)) : 0 })),
       payments: payments.map((p) => ({ code: p.code, amount: p.amount, method: p.method, paidAt: p.paid_at, status: p.status, note: p.note })),
     };
@@ -245,19 +244,16 @@ retailCustomerRoutes.patch("/retail-customers/:id", requirePerm("b2b.write"), as
   return c.json(shape(await loadRetail(db, id), pii, can(c.get("user").role, "debt.view")));
 });
 
-// ---------------------------------------------------------------- B1: hạn mức nợ + kỳ hạn (luồng A-10 như khách sỉ)
+// ---------------------------------------------------------------- B1: kỳ hạn nợ (không còn hạn mức / duyệt từ 11/12/2026)
 const creditSchema = z.object({
   version: z.number().int().positive(),
-  creditLimit: z.number().int().min(0).max(10_000_000_000).optional(),
+  creditLimit: z.number().int().min(0).max(10_000_000_000).optional(), // trường cũ, bỏ qua
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
-  reason: z.string().trim().min(3).max(300),
+  reason: z.string().trim().max(300).optional(),
 });
 
-/**
- * Đặt hạn mức nợ / kỳ hạn cho khách lẻ. Cần b2b.write + b2b.approve (quản lý, chủ). Chủ (b2b.credit_override) đặt tuỳ ý; quản lý chỉ đặt tới
- * `b2b.new_credit_limit_max_vnd` / `b2b.new_payment_terms_max_days` (hoặc hạ xuống) — phần vượt thành yêu cầu duyệt `customer.credit_change` gửi chủ (A-10).
- */
-retailCustomerRoutes.put("/retail-customers/:id/credit", requirePerm("b2b.write", "b2b.approve"), async (c) => {
+/** Đặt kỳ hạn nợ cho khách. Cần b2b.write (người sửa được khách); lưu ngay, ghi nhật ký. */
+retailCustomerRoutes.put("/retail-customers/:id/credit", requirePerm("b2b.write"), async (c) => {
   const db = c.env.DB;
   const user = c.get("user");
   const id = idParam(c.req.param("id"));
@@ -265,36 +261,21 @@ retailCustomerRoutes.put("/retail-customers/:id/credit", requirePerm("b2b.write"
   const cur = await loadRetail(db, id);
   if (cur.merged_into) throw conflict("customer_merged", "Khách này đã được gộp vào hồ sơ khác");
   if (cur.version !== b.version) throw conflict("version_conflict", "Hồ sơ vừa được người khác sửa — hãy tải lại", { version: cur.version });
-  const limitChanged = b.creditLimit !== undefined && b.creditLimit !== cur.credit_limit;
   const termsChanged = b.paymentTermsDays !== undefined && b.paymentTermsDays !== cur.payment_terms_days;
-  if (!limitChanged && !termsChanged) throw new AppError(422, "validation_error", "Không có thay đổi hạn mức hoặc kỳ hạn");
-  const owner = can(user.role, "b2b.credit_override");
-  const maxLimit = await getSettingInt(db, "b2b.new_credit_limit_max_vnd", 50_000_000);
-  const maxDays = await getSettingInt(db, "b2b.new_payment_terms_max_days", 30);
-  const overLimit = limitChanged && b.creditLimit! > Math.max(maxLimit, cur.credit_limit);
-  const overTerms = termsChanged && b.paymentTermsDays! > Math.max(maxDays, cur.payment_terms_days);
-  const deferred = !owner && (overLimit || overTerms) ? { creditLimit: overLimit ? b.creditLimit : undefined, paymentTermsDays: overTerms ? b.paymentTermsDays : undefined } : null;
-  const nextLimit = deferred?.creditLimit !== undefined ? cur.credit_limit : b.creditLimit ?? cur.credit_limit;
-  const nextTerms = deferred?.paymentTermsDays !== undefined ? cur.payment_terms_days : b.paymentTermsDays ?? cur.payment_terms_days;
+  if (!termsChanged) throw new AppError(422, "validation_error", "Không có thay đổi kỳ hạn nợ");
+  const nextTerms = b.paymentTermsDays!;
   await guarded(() =>
     db.batch([
       assertStmt(db, "retail_customer.credit", `SELECT version = ? AND merged_into IS NULL FROM customers WHERE id = ?`, [b.version, id]),
-      db.prepare(`UPDATE customers SET credit_limit = ?, payment_terms_days = ?, version = version + 1 WHERE id = ?`).bind(nextLimit, nextTerms, id),
+      db.prepare(`UPDATE customers SET payment_terms_days = ?, version = version + 1 WHERE id = ?`).bind(nextTerms, id),
       auditStmt(c, {
         action: "retail_customer.credit", entity: "customer", entityId: id,
-        before: { credit_limit: cur.credit_limit, payment_terms_days: cur.payment_terms_days }, after: { credit_limit: nextLimit, payment_terms_days: nextTerms }, reason: b.reason,
+        before: { payment_terms_days: cur.payment_terms_days }, after: { payment_terms_days: nextTerms }, reason: b.reason || undefined,
       }),
-      ...(deferred
-        ? [
-            db
-              .prepare(`INSERT INTO approvals(type, ref_type, ref_id, payload_json, reason, requested_by) VALUES ('customer.credit_change','customer',?,?,?,?)`)
-              .bind(String(id), JSON.stringify({ ...deferred, code: cur.code, currentCreditLimit: cur.credit_limit, currentPaymentTermsDays: cur.payment_terms_days }), b.reason, user.id),
-          ]
-        : []),
     ]),
   );
   const pii = can(user.role, "customers.view_pii");
-  return c.json({ ...shape(await loadRetail(db, id), pii, true), ...(deferred ? { creditApprovalPending: true, requestedCreditLimit: deferred.creditLimit ?? null, requestedPaymentTermsDays: deferred.paymentTermsDays ?? null } : {}) });
+  return c.json(shape(await loadRetail(db, id), pii, true));
 });
 
 // ---------------------------------------------------------------- ngừng / kích hoạt
@@ -385,7 +366,7 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
       // Hoá đơn còn nợ kiểm TRONG batch: đơn ghi nợ đồng thời không để lại hoá đơn nợ trên hồ sơ đã gộp
       assertStmt(db, "retail_customer.merge.invoices", `SELECT NOT (${UNPAID_INVOICES_SQL})`, [srcId]),
       db.prepare(`UPDATE orders SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
-      // C2-09: dữ liệu gắn với khách nguồn — địa chỉ giao, người liên hệ, bảng giá riêng; phiếu chờ đổi hạn mức của nguồn bị huỷ (từ chối)
+      // C2-09: dữ liệu gắn với khách nguồn — địa chỉ giao, người liên hệ, bảng giá riêng
       db
         .prepare(`UPDATE customer_addresses SET is_default = CASE WHEN EXISTS (SELECT 1 FROM customer_addresses d WHERE d.customer_id = ?1 AND d.is_default = 1) THEN 0 ELSE is_default END, customer_id = ?1 WHERE customer_id = ?2`)
         .bind(b.targetId, srcId),
@@ -395,9 +376,6 @@ retailCustomerRoutes.post("/retail-customers/:id/merge", requirePerm("b2b.write"
       db.prepare(`UPDATE recurring_orders SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
       db.prepare(`UPDATE customers SET linked_retail_id = NULL WHERE id = ? AND linked_retail_id = ?`).bind(b.targetId, srcId),
       db.prepare(`UPDATE customers SET linked_retail_id = ? WHERE linked_retail_id = ? AND id <> ?`).bind(b.targetId, srcId, b.targetId),
-      db
-        .prepare(`UPDATE approvals SET status = 'rejected', decided_by = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decision_note = ? WHERE type = 'customer.credit_change' AND ref_type = 'customer' AND ref_id = ? AND status = 'pending'`)
-        .bind(user.id, `Hồ sơ khách đã gộp vào ${dst.code}`, String(srcId)),
       db.prepare(`UPDATE voucher_redemptions SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
       db.prepare(`UPDATE vouchers SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),
       db.prepare(`UPDATE shop_accounts SET customer_id = ? WHERE customer_id = ?`).bind(b.targetId, srcId),

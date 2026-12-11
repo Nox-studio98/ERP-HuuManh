@@ -1,7 +1,7 @@
 // Đơn sỉ ngay trong giỏ của màn Bán hàng (gom 2 luồng thành 1, góp ý khách 8/12 mục 6–7).
 // Máy chủ vẫn hai cách ghi sổ: bán tại quầy POST /pos/orders (trừ kho ngay) và đơn sỉ POST /b2b/orders (giữ hàng → giao → hoá đơn).
 // Hook này chỉ lo phần ĐƠN SỈ của một giỏ: định giá lại theo khách (bảng giá kênh b2b), tính tiền hàng / thuế / tổng, xem trước
-// hạn mức, kiểm trùng, lưu (nháp / giữ hàng) và lưu nhiều tab. Hàm thuần (dựng thân yêu cầu, kiểm hợp lệ, tổng) dùng chung với
+// công nợ, kiểm trùng, lưu (nháp / giữ hàng) và lưu nhiều tab. Hàm thuần (dựng thân yêu cầu, kiểm hợp lệ, tổng) dùng chung với
 // màn Đơn sỉ cũ qua donsi/order/model.ts — không chép lại.
 //
 // Trạng thái riêng của từng tab giỏ nằm ở `Cart.si` (Pos.tsx, lưu cùng giỏ trong localStorage): mỗi tab = một đơn = một chi nhánh.
@@ -60,7 +60,8 @@ export const siOf = (c: Cart): SiState => c.si ?? newSi();
 export const isSiKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS";
 
 /**
- * Khách sỉ — tiêu chí tự bật công tắc Đơn sỉ: khách có TỪ 2 CHI NHÁNH đang dùng, HOẶC có HẠN MỨC NỢ > 0.
+ * Khách sỉ — tiêu chí tự bật công tắc Đơn sỉ: khách có TỪ 2 CHI NHÁNH đang dùng, HOẶC có MÃ SỐ THUẾ (công ty / hộ kinh doanh).
+ * (Trước 11/12/2026 dùng "hạn mức nợ > 0" — đã bỏ hạn mức nợ.)
  * Lấy từ `/pos/customers/:id/debts` (quyền pos.sell, cùng nguồn với ô Ghi nợ / chọn chi nhánh của panel thanh toán).
  * Không dùng "bảng giá sỉ" vì bảng giá có thể áp cho cả khách lẻ theo nhóm / khung giờ — dễ báo nhầm.
  */
@@ -69,8 +70,8 @@ export function useWholesale(customerId: number | null | undefined, enabled: boo
   const d: any = r.data;
   if (!enabled || !customerId || !d || d.customer?.id !== customerId) return null;
   const branches = Array.isArray(d.branches) ? d.branches.length : 0;
-  const limit = Number(d.customer?.creditLimit) || 0;
-  return branches >= 2 || limit > 0 ? { branches, limit } : null;
+  const hasTaxCode = !!d.customer?.hasTaxCode;
+  return branches >= 2 || hasTaxCode ? { branches, hasTaxCode } : null;
 }
 
 const factorOf = (p: ProductLite, unit: string) => (unit === p.baseUnit ? 1000 : p.units?.find((u) => u.unit === unit)?.factorMilli ?? 1000);
@@ -109,20 +110,19 @@ export function cartToTab(c: Cart, tpl: Map<number, GridLine>): { tab: Tab; line
 export const listPriceOf = (t: GridLine) => (t.source === "suggested" && t.sug ? t.sug.suggested : t.listPrice ?? 0);
 
 export type SiSaved = { id: number; code: string; status?: string };
-export type SaveAllResult = { saved: string[]; failed: { cartId: string; message: string }[]; blocked: any | null; orderIds: number[] };
+export type SaveAllResult = { saved: string[]; failed: { cartId: string; message: string }[]; orderIds: number[] };
 
 type Params = {
   cart: Cart; /** mọi tab giỏ — để cộng công nợ các tab cùng khách và "Lưu tất cả" */ tabs: Cart[];
   /** công tắc đang bật (và không phải điện thoại): chỉ khi đó mới gọi máy chủ */ enabled: boolean;
   patch: (p: Partial<SiState>) => void;
-  /** đã ghi đơn (nháp / giữ hàng / bị chặn hạn mức nhưng đơn đã lưu): bỏ giỏ đó. `cartId` có thể là mã giỏ ảo của một chi nhánh (`tab::addressId`, xem si-branches.ts); `addressId` = chi nhánh vừa lưu. */ onSaved: (cartId: string, addressId?: string) => void;
+  /** đã ghi đơn (nháp / giữ hàng): bỏ giỏ đó. `cartId` có thể là mã giỏ ảo của một chi nhánh (`tab::addressId`, xem si-branches.ts); `addressId` = chi nhánh vừa lưu. */ onSaved: (cartId: string, addressId?: string) => void;
 };
 
 export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
   const si = siOf(cart);
   const cid = cart.customer?.id ?? null;
   const [busy, setBusy] = useState(false);
-  const [block, setBlock] = useState<any>(null);
   const [err, setErr] = useState("");
 
   // hồ sơ khách (nhóm khách + danh sách chi nhánh); cd.loading true lúc đầu → chờ xong mới định giá
@@ -199,7 +199,6 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
   const amountD = useDebounced(amount, 400);
   const prev = useAsync(() => (enabled && cid ? get("/b2b/credit-preview", { customerId: cid, amount: amountD }, { silent: true }).catch(() => null) : Promise.resolve(null)), [enabled, cid, amountD]);
   const cp: any = cid ? prev.data : null;
-  const over = !!cp && (cp.overBy > 0 || cp.overdueCount > 0);
   const dup = useAsync(
     () => (enabled && cid && si.addressId && si.date ? get("/b2b/duplicate-check", { customerId: cid, addressId: si.addressId, deliveryDate: si.date }, { silent: true }).then((r: any) => r.duplicates as any[]).catch(() => [] as any[]) : Promise.resolve([] as any[])),
     [enabled, cid, si.addressId, si.date],
@@ -226,8 +225,7 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
       onSaved(cart.id, si.addressId);
       return { id: Number(o.id), code: o.code, status: o.status };
     } catch (ex) {
-      if (ex instanceof ApiError && ex.code === "credit_blocked") { setBlock({ ...(ex.details ?? {}), customerId: cid }); onSaved(cart.id, si.addressId); } // đơn đã lưu nhưng chưa giữ hàng, chờ chủ duyệt
-      else { const m = (ex as Error).message || "Không lưu được đơn"; setErr(m); toast(m, "error"); }
+      const m = (ex as Error).message || "Không lưu được đơn"; setErr(m); toast(m, "error");
       return null;
     } finally { setBusy(false); }
   };
@@ -258,7 +256,7 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
    * hoặc có đơn nào lỗi thì không tạo đơn nào); còn lại lưu độc lập từng tab, tab lỗi giữ lại. Tab được lưu thì gọi `onSaved(cartId)`.
    */
   const saveAll = async (carts: Cart[]): Promise<SaveAllResult> => {
-    const res: SaveAllResult = { saved: [], failed: [], blocked: null, orderIds: [] };
+    const res: SaveAllResult = { saved: [], failed: [], orderIds: [] };
     if (busy || !carts.length) return res;
     setBusy(true); setErr("");
     try {
@@ -273,11 +271,8 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
       if (batchable) {
         try {
           const r: any = await post("/b2b/orders/batch", { customerId: Number(first.customerId), deliveryDate: first.date, source: "sheet", clientUuid: uuid(), allowDuplicate: false, orders: rs.map((x) => batchItem(x.tab)), columnsToRemember: [] }, { silent: true });
-          if (r.creditBlocked) { res.blocked = { approvalId: r.approvalId, batchId: r.batchId, customerId: Number(first.customerId) }; setBlock(res.blocked); toast("Lô vượt hạn mức — đã gửi chủ cửa hàng duyệt", "info"); }
-          else {
-            res.orderIds = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
-            toast(`Đã lưu ${r.orders.length} đơn sỉ · lô ${r.batchId}`, "ok", printNote(res.orderIds, `In phiếu giao cho ${res.orderIds.length} chi nhánh`));
-          }
+          res.orderIds = (r.orders ?? []).map((o: any) => Number(o.id)).filter(Boolean);
+          toast(`Đã lưu ${r.orders.length} đơn sỉ · lô ${r.batchId}`, "ok", printNote(res.orderIds, `In phiếu giao cho ${res.orderIds.length} chi nhánh`));
           for (const x of rs) { res.saved.push(x.c.id); onSaved(x.c.id, x.tab.addressId); }
         } catch (ex) {
           const aid = (ex instanceof ApiError ? (ex.details as any)?.addressId : null) as number | null;
@@ -292,13 +287,11 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
           const o: any = await post("/b2b/orders", { ...orderBody(x.tab), clientUuid: x.tab.uuid }, { silent: true });
           res.saved.push(x.c.id); res.orderIds.push(Number(o.id)); onSaved(x.c.id, x.tab.addressId);
         } catch (ex) {
-          if (ex instanceof ApiError && ex.code === "credit_blocked") { res.saved.push(x.c.id); res.blocked = { ...(ex.details ?? {}), customerId: x.c.customer?.id ?? null }; onSaved(x.c.id, x.tab.addressId); }
-          else res.failed.push({ cartId: x.c.id, message: `${x.tab.branch ?? "Đơn"}: ${(ex as Error).message || "Không lưu được"}` });
+          res.failed.push({ cartId: x.c.id, message: `${x.tab.branch ?? "Đơn"}: ${(ex as Error).message || "Không lưu được"}` });
         }
       }
-      if (res.blocked) setBlock(res.blocked);
       if (res.failed.length) toast(`Đã lưu ${res.saved.length}/${rs.length} đơn. Chưa lưu được: ${res.failed.map((f) => f.message).join("; ")}`, "error");
-      else if (!res.blocked) toast(`Đã lưu ${res.saved.length} đơn sỉ`, "ok", printNote(res.orderIds, `In phiếu giao cho ${res.orderIds.length} đơn`));
+      else toast(`Đã lưu ${res.saved.length} đơn sỉ`, "ok", printNote(res.orderIds, `In phiếu giao cho ${res.orderIds.length} đơn`));
       return res;
     } finally { setBusy(false); }
   };
@@ -310,11 +303,10 @@ export function useSiOrder({ cart, tabs, enabled, patch, onSaved }: Params) {
     tab, lines, ready, totals: so, totalOf: (id: string) => totalsRef.current.get(id), kg, rowNet, listByProduct, listLabelByProduct, generalByProduct,
     // nhiều chi nhánh trong tab: số dòng + tiền từng chi nhánh, tổng cả tab, tab (kiểu Đơn sỉ cũ) của một chi nhánh, các giỏ cần lưu
     perBranch, grand, branchTab, cartsToSave,
-    // hạn mức, trùng đơn
-    credit: cp, over, soDon, dup: dup.data ?? [],
+    // công nợ (tham khảo, không chặn), trùng đơn
+    credit: cp, soDon, dup: dup.data ?? [],
     // lưu
     problem, error: err, clearError: clearErr, busy, save, saveAll,
-    block, clearBlock: () => setBlock(null),
   };
 }
 export type SiOrder = ReturnType<typeof useSiOrder>;

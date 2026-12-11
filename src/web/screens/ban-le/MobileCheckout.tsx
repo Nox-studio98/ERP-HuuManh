@@ -18,13 +18,13 @@ import { reasonText } from "../d4/voucher-text";
 import { MoneyField } from "./kit";
 import { MScreen } from "./mobile-kit";
 import { PinApprovalPanel } from "./PinApproval";
-import { QrLine, ROWS, Row, NoLimitNotice, BranchPick, useCheckout, type CheckoutProps } from "./Checkout";
+import { QrLine, ROWS, Row, BranchPick, useCheckout, type CheckoutProps } from "./Checkout";
 
 export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }) {
   const { charges, customer, onClose, noteValue, onNote, onDelivery } = props;
   const k = useCheckout(props);
   const vatSum = (props.vat ?? []).reduce((s, x) => s + x[1], 0);
-  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, avail, branches, addressId, setAddressPick, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, limit, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
+  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
   const [on, setOn] = useState<string[]>(["cash"]);
   const methods = [...ROWS.map((r) => ({ m: r.m, label: r.label })), ...(creditCard ? [{ m: "credit", label: "Ghi nợ" }] : [])];
   const nonCash = (list: string[]) => list.filter((m) => m !== "cash" && m !== "credit");
@@ -118,16 +118,14 @@ export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }
         <VStack gap={2} data-testid="pos-credit">
           <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
             <Text weight="medium">Ghi nợ</Text>
-            <Text type="supporting" color="secondary">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}</Text>
+            {debts.data.outstanding > 0 ? <Text type="supporting" color="secondary">Đang nợ {money(debts.data.outstanding)}</Text> : null}
           </HStack>
           <MoneyField label="Ghi nợ (₫)" value={credit} onChange={(n) => setCredit(Math.max(0, Math.min(total, n)))} size="lg" width="100%" />
           <HStack gap={2} wrap="wrap">
             <span data-testid="pos-credit-all"><Button label="Nợ toàn bộ" size="sm" onClick={() => setCredit(total)} /></span>
             {paid < need ? <Button label="Nợ phần còn thiếu" size="sm" onClick={() => setCredit(Math.max(0, total - paid))} /> : null}
           </HStack>
-          {limit <= 0 && props.customer ? <NoLimitNotice customerId={props.customer.id} /> : null}
           <BranchPick branches={branches} value={addressId} onChange={setAddressPick} />
-          {credit > avail && limit > 0 ? <Banner status="warning" title={`Vượt hạn mức nợ (còn được nợ ${money(avail)}) — cần quản lý duyệt.`} /> : null}
         </VStack>
       ) : null}
 

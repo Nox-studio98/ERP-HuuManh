@@ -4,7 +4,7 @@ import type { AppBindings } from "../env";
 import { requirePerm } from "../lib/rbac";
 import { AppError } from "../lib/errors";
 import { vnDate } from "../lib/time";
-import { checkCredit, customerDebtStatus, INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import { customerDebtStatus, INVOICE_OUTSTANDING_SQL, openB2bExposure } from "../services/debt";
 import { z } from "zod";
 import { ensurePayCode, sepayConfig } from "../services/sepay";
 import { renderTemplate, honorificOf, TEMPLATE_DEFS, TEMPLATE_VARS, unknownVars } from "../services/message-templates";
@@ -20,36 +20,24 @@ import { b2bPricesFor } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { NUM_LOCALE } from "../lib/num";
 
-/** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước hạn mức, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
+/** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước công nợ, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
 export const b2bExtraRoutes = new Hono<AppBindings>();
 
 const RANK = (w: string | null) => (w ? w : "99:99");
 
-/** N3: hạn mức theo KHÁCH MẸ trước khi lưu — dư nợ mọi chi nhánh + đơn đang mở chưa lập hoá đơn + đơn này. */
+/** N3 (đã bỏ hạn mức 11/12/2026): công nợ KHÁCH MẸ để tham khảo khi lập đơn — dư nợ mọi chi nhánh + đơn đang mở chưa lập hoá đơn + đơn này. Không chặn. */
 b2bExtraRoutes.get("/b2b/credit-preview", requirePerm("b2b.view"), async (c) => {
   const db = c.env.DB;
   const customerId = Number(c.req.query("customerId"));
   const amount = Math.max(0, Math.round(Number(c.req.query("amount")) || 0));
   const exclude = Number(c.req.query("excludeOrderId")) || 0;
   if (!customerId) throw new AppError(422, "customer_required", "Thiếu customerId");
-  const chk = await checkCredit(db, customerId, amount, exclude);
-  const s = chk.status;
-  const projected = s.balance + chk.openOrders + amount;
-  const overBy = Math.max(0, projected - s.creditLimit);
+  const s = await customerDebtStatus(db, customerId);
+  const openOrders = await openB2bExposure(db, customerId, exclude);
   const branches = await debtByBranch(db, customerId);
   return c.json({
-    customerId, creditLimit: s.creditLimit, balance: s.balance, outstanding: s.outstanding, overdueAmount: s.overdueAmount, overdueCount: s.overdueCount,
-    openOrders: chk.openOrders, thisOrder: amount, projected, available: s.creditLimit - s.balance - chk.openOrders, overBy,
-    usedBp: s.creditLimit > 0 ? Math.round((projected * 10000) / s.creditLimit) : 0,
-    ok: chk.ok, reasons: chk.reasons,
-    // 3 lối ra khi vượt (N3): thu bớt nợ bằng QR / gửi chủ duyệt / giảm đơn
-    options: overBy > 0 || s.overdueCount > 0
-      ? [
-          { type: "collect_qr", amount: Math.min(Math.max(overBy, s.overdueAmount), s.outstanding) },
-          { type: "request_approval" },
-          ...(overBy > 0 ? [{ type: "reduce_order", maxOrderAmount: Math.max(0, amount - overBy) }] : []),
-        ]
-      : [],
+    customerId, balance: s.balance, outstanding: s.outstanding, overdueAmount: s.overdueAmount, overdueCount: s.overdueCount,
+    openOrders, thisOrder: amount, projected: s.balance + openOrders + amount,
     branches: branches.branches.filter((b) => b.outstanding > 0).concat(branches.unassigned.outstanding > 0 ? [branches.unassigned] : []),
   });
 });
@@ -345,7 +333,7 @@ b2bExtraRoutes.post("/b2b/message-templates/render", requirePerm("b2b.view"), as
   if (customerId) {
     const cu = await db.prepare(`SELECT name, honorific FROM customers WHERE id = ?`).bind(customerId).first<{ name: string; honorific: string | null }>();
     const s = await customerDebtStatus(db, customerId);
-    Object.assign(vars, { ten_khach: cu?.name ?? "", xung_ho: honorificOf(cu?.honorific), no_con_lai: vnd(Math.max(0, s.balance)), han_muc: vnd(s.creditLimit) });
+    Object.assign(vars, { ten_khach: cu?.name ?? "", xung_ho: honorificOf(cu?.honorific), no_con_lai: vnd(Math.max(0, s.balance)) });
     if (!vars.so_tien) vars.so_tien = vnd(Math.max(0, s.overdueAmount || s.outstanding));
   }
   if (b.amount) vars.so_tien = vnd(b.amount);

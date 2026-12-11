@@ -33,26 +33,6 @@ export type Preview = { discounts: { promotionId: number; voucherId: number | nu
 
 export type Branch = { id: number; code?: string | null; label: string; address?: string; isDefault?: boolean };
 
-/** Khách chưa có hạn mức nợ: báo rõ + nút mở hồ sơ khách (tab mới, giữ nguyên giỏ) nếu có quyền chỉnh khách. */
-export function NoLimitNotice({ customerId, plain }: { customerId: number; plain?: boolean }) {
-  const can = useCan();
-  const open = () => window.open(`/khach-hang/${customerId}`, "_blank", "noopener");
-  const canEdit = can("b2b.write");
-  if (plain)
-    return (
-      <div className="pk-hint" data-testid="pos-credit-nolimit" style={{ color: "var(--danger, #b42318)" }}>
-        Khách chưa có hạn mức nợ — đặt hạn mức{canEdit ? " " : " (nhờ quản lý)."}
-        {canEdit ? <button type="button" className="pk-mini" onClick={open}>Mở hồ sơ khách</button> : null}
-      </div>
-    );
-  return (
-    <span data-testid="pos-credit-nolimit">
-      <Banner status="error" title="Khách chưa có hạn mức nợ — đặt hạn mức" description={canEdit ? "Mở hồ sơ khách để đặt hạn mức nợ, rồi quay lại thanh toán." : "Nhờ quản lý đặt hạn mức nợ ở hồ sơ khách."} />
-      {canEdit ? <Button label="Mở hồ sơ khách" size="sm" onClick={open} /> : null}
-    </span>
-  );
-}
-
 /** Chọn chi nhánh giao / ghi nợ của khách nhiều chi nhánh. */
 export function BranchPick({ branches, value, onChange, plain, placeholder }: { branches: Branch[]; value: number | null; onChange: (id: number) => void; plain?: boolean; /** có thì thêm lựa chọn trống đầu danh sách (chưa chọn); onChange nhận 0 khi chọn lại ô trống */ placeholder?: string }) {
   if (branches.length < 2) return null;
@@ -181,13 +161,12 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
   const promoOnly = (prev?.discounts ?? []).filter((d) => d.voucherId == null);
   const total = serverTotal ?? Math.max(0, localTotal - (prev?.discount ?? 0));
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
-  // B1: bán nợ khách lẻ — chỉ khi bật ở cài đặt, có khách lẻ (SĐT), có mạng (không kiểm được hạn mức khi offline)
+  // B1: bán nợ — chỉ khi bật ở cài đặt, có khách, có mạng (đơn ghi nợ không lưu offline)
   const cc = useAsync(() => get("/pos/credit-config", undefined, { silent: true }).catch(() => null), []);
   const online = navigator.onLine;
   const debts = useAsync(() => (cc.data?.enabled && customer && online ? get(`/pos/customers/${customer.id}/debts`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customer?.id, !!cc.data?.enabled, online]);
   const creditCard = !!(cc.data?.enabled && customer && online && debts.data);
   const [credit, setCredit] = useState(0);
-  const avail = debts.data?.available ?? 0;
   // Chi nhánh giao / ghi nợ: khách có từ 2 chi nhánh thì chọn (mặc định chi nhánh mặc định); lưu vào đơn + hoá đơn ghi nợ
   const branches: Branch[] = debts.data?.customer?.id === customer?.id ? (debts.data?.branches ?? []) : []; // bỏ dữ liệu cũ của khách trước khi tải xong khách mới
   const [addressPick, setAddressPick] = useState<number | null>(null);
@@ -209,8 +188,7 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
   const change = over > 0 ? over : 0;
   const qrAmt = amt.qr ?? 0;
   const qrPending = sepayPos && qrAmt > 0 && !(qr && qr.status === "paid" && qr.amount === qrAmt);
-  const limit = debts.data?.customer?.creditLimit ?? 0;
-  const creditOk = creditAmt === 0 || (limit > 0 && over === 0 && !!customer); // vượt hạn mức → máy chủ trả approval_required, quản lý duyệt
+  const creditOk = creditAmt === 0 || (over === 0 && !!customer); // không còn hạn mức nợ (11/12/2026)
   const valid = paid >= need && (over === 0 || cash >= over) && !qrPending && creditOk;
   const quickBase = Math.max(0, need - (paid - cash)); // tiền mặt cần thu để đủ, sau khi trừ các phương thức khác
   const quick = Array.from(new Set([quickBase, ...[50000, 100000, 200000, 500000].map((s) => Math.ceil(quickBase / s) * s)])).filter((v) => v > 0 && v >= quickBase).slice(0, 4);
@@ -228,9 +206,8 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
       onDone(order, order.change ?? change);
     } catch (e) {
       if (e instanceof ApiError) {
-        if (e.code === "network" && creditAmt > 0) toast("Mất mạng — đơn ghi nợ không lưu offline được (không kiểm được hạn mức). Thu đủ tiền hoặc thử lại khi có mạng.", "error");
+        if (e.code === "network" && creditAmt > 0) toast("Mất mạng — đơn ghi nợ không lưu offline được. Thu đủ tiền hoặc thử lại khi có mạng.", "error");
         else if (e.code === "network") { const { promotionId: _p, ...rest } = payload; await enqueue({ ...rest, soldAt }); onQueued(); } // offline: bỏ lựa chọn KM tay, máy chủ tự lấy KM tốt nhất khi đồng bộ
-        else if (e.code === "credit_limit_exceeded") { setPromoErr(e.message + (e.details?.available != null ? ` Còn được nợ ${money(e.details.available)}.` : "")); debts.reload(); }
         else if (e.code === "credit_disabled" || e.code === "credit_needs_customer" || e.code === "credit_mismatch") { setPromoErr(e.message); cc.reload(); }
         else if (e.code === "override_reason_required") { setNeedReason(true); toast("Cần nhập lý do trước khi tự duyệt đơn này", "error"); }
         else if (e.code === "approval_required") setApproval({ id: e.details?.approvalId, message: e.message });
@@ -246,12 +223,12 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
     } finally { setBusy(false); }
   };
 
-  return { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, lbody, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, branches, addressId, setAddressPick, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal };
+  return { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, lbody, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, branches, addressId, setAddressPick, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal };
 }
 
 export function CheckoutDialog(props: CheckoutProps) {
   const { charges, customer, onClose, noteValue, onNote } = props;
-  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, branches, addressId, setAddressPick, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = useCheckout(props);
+  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, branches, addressId, setAddressPick, sepay, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = useCheckout(props);
   const vatSum = (props.vat ?? []).reduce((s, x) => s + x[1], 0);
   const doneLabel = `${approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · ${money(total)}`;
   return (
@@ -299,7 +276,6 @@ export function CheckoutDialog(props: CheckoutProps) {
               <Divider />
               <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                 <Text type="label">Ghi nợ</Text>
-                <Text type="supporting" color="secondary">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}</Text>
               </HStack>
               <MoneyField label="Ghi nợ (₫)" value={credit} onChange={(n) => setCredit(Math.max(0, Math.min(total, n)))} />
               <HStack gap={2} wrap="wrap">
@@ -308,10 +284,7 @@ export function CheckoutDialog(props: CheckoutProps) {
                 {credit > 0 ? <Button label="Bỏ ghi nợ" size="sm" variant="ghost" onClick={() => setCredit(0)} /> : null}
               </HStack>
               {debts.data.outstanding > 0 ? <Text type="supporting" color="secondary">Khách đang nợ {money(debts.data.outstanding)}.</Text> : null}
-              {limit <= 0 && customer ? <NoLimitNotice customerId={customer.id} /> : null}
               <BranchPick branches={branches} value={addressId} onChange={setAddressPick} />
-              {credit > avail && limit > 0 ? <Banner status="warning" title={`Vượt hạn mức nợ (còn được nợ ${money(avail)}) — cần quản lý duyệt.`} /> : null}
-              {credit > (cc.data?.approvalVnd ?? Infinity) && !cc.data?.canOverride ? <Text type="supporting" color="secondary">Ghi nợ trên {money(cc.data.approvalVnd)} cần quản lý duyệt.</Text> : null}
             </VStack>
           ) : null}
         </VStack>

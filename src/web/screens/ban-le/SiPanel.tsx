@@ -38,7 +38,6 @@ export function SiSwitch({ sw }: { sw: SiSwitchApi }) {
   );
 }
 
-const pct = (n: number, d: number) => (d > 0 ? Math.max(0, Math.min(100, (n / d) * 100)) : 0);
 
 export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer, onNewCustomer, onClearCustomer, sellerName, lineCount }: {
   sw: SiSwitchApi; a: SiApi; customer: Cust | null; discount: number; onDiscount: (n: number) => void;
@@ -53,12 +52,10 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
   const nBr = a.br.count;
   const branch = branches.find((b) => String(b.id) === si.addressId);
   const hasDisc = discount > 0 || order.lines.some((l) => l.disc > 0);
-  const lim: number = cp?.creditLimit || 0;
+  // Công nợ chỉ để tham khảo — không còn hạn mức / chặn duyệt (11/12/2026)
   const debt = (cp?.balance ?? 0) + (cp?.openOrders ?? 0);
   const add = cp?.thisOrder ?? 0;
-  const left = cp ? lim - cp.projected : 0;
-  const pDebt = pct(debt, lim), pAdd = Math.min(100 - pDebt, pct(add, lim));
-  const bad = order.over;
+  const bad = (cp?.overdueCount ?? 0) > 0;
   const hint = order.error || (order.problem && cust && lineCount > 0 && !needBranch && !multi ? order.problem : "");
   const blocked = !!order.problem || order.busy;
   return (
@@ -82,7 +79,7 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
       )}
 
       <div className="pk-sums">
-        {!cust ? <div className="pk-hint" data-testid="pos-si-need-customer">Chọn khách sỉ để lấy giá theo khách, chi nhánh giao và hạn mức nợ.</div> : (
+        {!cust ? <div className="pk-hint" data-testid="pos-si-need-customer">Chọn khách sỉ để lấy giá theo khách, chi nhánh giao và công nợ.</div> : (
           <>
             {branches.length > 1 ? (
               <BranchPick branches={branches} value={si.addressId ? Number(si.addressId) : null} placeholder="Chọn chi nhánh giao"
@@ -105,19 +102,14 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
       </div>
 
       {cust && (
-        <div className={"pk-credit-card" + (bad ? " is-bad" : "")} data-testid="pos-si-credit" aria-label="Công nợ và hạn mức">
+        <div className={"pk-credit-card" + (bad ? " is-bad" : "")} data-testid="pos-si-credit" aria-label="Công nợ">
           {cp ? (
             <>
-              <div className="pk-line"><b>Công nợ công ty mẹ</b>{lim > 0 ? <span className={"pk-dim" + (bad ? " err" : "")}>{left >= 0 ? `còn ${n3(left)}` : `vượt ${n3(-left)}`}</span> : null}</div>
-              {lim > 0 && <span className="pk-meter" role="img" aria-label={`Đã dùng ${Math.round(pDebt + pAdd)}% hạn mức`}><span className="debt" style={{ width: `${pDebt}%` }} /><span className="add" style={{ width: `${pAdd}%` }} /></span>}
+              <div className="pk-line"><b>Công nợ công ty mẹ</b><span className="pk-dim">sau đơn {n3(debt + add)}</span></div>
               <div className="pk-line sub"><span>Đang nợ {n3(debt)}</span><span>{order.soDon > 1 ? `+ ${order.soDon} đơn ${n3(add)}` : `+ đơn này ${n3(add)}`}</span></div>
-              <div className="pk-line sub"><span>{lim > 0 ? `Hạn mức chung ${n3(lim)}` : "Chưa đặt hạn mức"}</span></div>
-              <div className={"pk-hint" + (bad ? " err" : " acc")}>
-                {cp.overBy > 0 ? `Vượt hạn mức ${n3(cp.overBy)}: đơn vẫn lưu nhưng chưa giữ hàng, chờ chủ duyệt.`
-                  : cp.overdueCount > 0 ? `Có ${cp.overdueCount} hoá đơn quá hạn (${n3(cp.overdueAmount)}): lưu sẽ cần chủ duyệt.` : "Trong hạn mức · không có hoá đơn quá hạn"}
-              </div>
+              {bad && <div className="pk-hint err">Có {cp.overdueCount} hoá đơn quá hạn ({n3(cp.overdueAmount)}) — nhắc khách thanh toán.</div>}
             </>
-          ) : <div className="pk-hint">Đang xem công nợ và hạn mức…</div>}
+          ) : <div className="pk-hint">Đang xem công nợ…</div>}
         </div>
       )}
       {order.dup.length > 0 && (

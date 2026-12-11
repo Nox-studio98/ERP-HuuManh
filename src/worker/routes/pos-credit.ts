@@ -12,7 +12,6 @@ import { AppError, conflict, forbidden, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { vnDate } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
-import { registerApprovalHandler } from "../services/approval-registry";
 import { createPayment } from "../services/debt-ledger";
 import { creditExposureOf, creditSettings } from "../services/pos-credit";
 import { assertStmt } from "../services/guard";
@@ -22,8 +21,6 @@ import { buildVietQr } from "../../shop/worker/lib/vietqr";
 
 export const posCreditRoutes = new Hono<AppBindings>();
 
-// Duyệt ghi nợ khách lẻ vượt ngưỡng / vượt hạn mức: người duyệt cần pos.credit (chủ, quản lý); thu ngân gửi lại đơn kèm approvalId
-registerApprovalHandler("order.credit", { perm: "pos.credit" });
 
 const idParam = (v: string) => {
   const n = Number(v);
@@ -33,9 +30,9 @@ const idParam = (v: string) => {
 
 async function posCustomer(db: D1Database, id: number) {
   const r = await db
-    .prepare(`SELECT id, code, name, phone, credit_limit, payment_terms_days, active FROM customers WHERE id = ? AND merged_into IS NULL`)
+    .prepare(`SELECT id, code, name, phone, tax_code, payment_terms_days, active FROM customers WHERE id = ? AND merged_into IS NULL`)
     .bind(id)
-    .first<{ id: number; code: string; name: string; phone: string | null; credit_limit: number; payment_terms_days: number; active: number }>();
+    .first<{ id: number; code: string; name: string; phone: string | null; tax_code: string | null; payment_terms_days: number; active: number }>();
   if (!r) throw notFound("customer_not_found", "Không tìm thấy khách hàng");
   return r;
 }
@@ -57,10 +54,10 @@ async function openInvoices(db: D1Database, customerId: number) {
   }));
 }
 
-/** Quầy chỉ cần biết có cho bán nợ không và ngưỡng nào cần quản lý duyệt. */
+/** Quầy chỉ cần biết có cho bán nợ không (không còn hạn mức / ngưỡng duyệt ghi nợ từ 11/12/2026). */
 posCreditRoutes.get("/pos/credit-config", requirePerm("pos.sell"), async (c) => {
   const cs = await creditSettings(c.env.DB);
-  return c.json({ enabled: cs.enabled, approvalVnd: cs.approvalVnd, canOverride: can(c.get("user").role, "pos.credit") });
+  return c.json({ enabled: cs.enabled });
 });
 
 // ---------------------------------------------------------------- B1: nợ của một khách (cho nút "Thu nợ"; mọi khách, PR 4b)
@@ -79,13 +76,13 @@ posCreditRoutes.get("/pos/customers/:id/debts", requirePerm("pos.sell"), async (
       .first<{ u: number }>()
   )?.u ?? 0;
   return c.json({
-    customer: { id: cu.id, code: cu.code, name: cu.name, phone: can(c.get("user").role, "customers.view_pii") ? cu.phone : maskPhone(cu.phone, "warehouse"), creditLimit: cu.credit_limit },
+    customer: { id: cu.id, code: cu.code, name: cu.name, phone: can(c.get("user").role, "customers.view_pii") ? cu.phone : maskPhone(cu.phone, "warehouse"), hasTaxCode: !!cu.tax_code?.trim() },
     outstanding, unapplied,
     branches: (await db.prepare(`SELECT id, code, label, address, is_default FROM customer_addresses WHERE customer_id = ? AND active = 1 ORDER BY is_default DESC, id`).bind(cu.id).all<any>()).results
       .map((a) => ({ id: a.id, code: a.code, label: a.label, address: a.address, isDefault: !!a.is_default })),
     overdueAmount: invoices.filter((i) => i.overdueDays > 0).reduce((s, i) => s + i.outstanding, 0),
-    // hạn mức chung với đơn sỉ: trừ cả đơn sỉ đang mở chưa lập hoá đơn (PR 4b)
-    available: Math.max(0, cu.credit_limit - (await creditExposureOf(db, cu.id))),
+    // dư nợ gồm cả đơn sỉ đang mở chưa lập hoá đơn (tham khảo, không chặn)
+    exposure: await creditExposureOf(db, cu.id),
     invoices,
   });
 });

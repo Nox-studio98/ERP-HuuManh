@@ -16,7 +16,6 @@ import { releaseOrderStmts, consumeForDeliveryStmts } from "../services/reservat
 import { allocateForSale, allocationCost, allowNegativeStock, moveStatements, type LotAllocation } from "../services/stock";
 import { IN_J, jarr } from "../lib/sql-in";
 import { kickJobs } from "../services/outbox";
-import { registerApprovalHandler } from "../services/approval-registry";
 import { getSettingInt } from "../services/settings";
 import { costMaps } from "../services/price-data";
 import { assertStmt, onceStmt } from "../services/guard";
@@ -39,7 +38,6 @@ const parse = async <T extends z.ZodTypeAny>(c: Ctx, s: T): Promise<z.infer<T>> 
 const id = (c: Ctx, name = "id") => Number(c.req.param(name));
 
 // Duyệt vượt hạn mức (EC-23): chỉ đánh dấu đã duyệt; người tạo gọi /confirm để giữ hàng.
-registerApprovalHandler("order.credit_override", { perm: "b2b.credit_override", onApprove: async () => [], onReject: async () => [] });
 
 const lineIn = z.object({
   productId: z.number().int().positive(),
@@ -63,7 +61,7 @@ async function orderRow(db: D1Database, oid: number) {
 async function createAndConfirm(c: Ctx, input: Parameters<typeof createB2bOrder>[1]) {
   const res = await createB2bOrder(c, input);
   const st = (await c.env.DB.prepare(`SELECT status FROM orders WHERE id = ?`).bind(res.orderId).first<{ status: string }>())?.status;
-  if (st === "new" && !input.draft) await confirmOrderFlow(c, res.orderId, input.creditOverrideApprovalId);
+  if (st === "new" && !input.draft) await confirmOrderFlow(c, res.orderId);
   return res;
 }
 
@@ -152,7 +150,7 @@ const createSchema = z.object({
   note: z.string().trim().max(500).optional(),
   lines: z.array(lineIn).min(1).max(200),
   clientUuid: z.string().min(8).max(64),
-  creditOverrideApprovalId: z.number().int().positive().optional(),
+  creditOverrideApprovalId: z.number().int().positive().optional(), // trường cũ, bỏ qua (đã bỏ hạn mức 11/12/2026)
   // Nhập hàng loạt (tin nhắn chat): nhớ tên riêng theo khách + gom tên chưa nhận ra
   aliasesToRemember: z.array(z.object({ alias: z.string().trim().min(1).max(100), productId: z.number().int().positive(), unit: z.string().max(20).nullish() })).max(200).optional(),
   unmatchedNames: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
@@ -174,9 +172,9 @@ b2bRoutes.post("/b2b/orders", requirePerm("b2b.write"), async (c) => {
 
 b2bRoutes.post("/b2b/orders/:id/confirm", requirePerm("b2b.write"), async (c) => {
   const oid = id(c);
-  const b = await parse(c, z.object({ creditOverrideApprovalId: z.number().int().positive().optional() }));
+  await parse(c, z.object({ creditOverrideApprovalId: z.number().int().positive().optional() })); // trường cũ, bỏ qua
   await orderRow(c.env.DB, oid);
-  await confirmOrderFlow(c, oid, b.creditOverrideApprovalId);
+  await confirmOrderFlow(c, oid);
   return c.json(await loadOrderDetail(c.env.DB, oid));
 });
 

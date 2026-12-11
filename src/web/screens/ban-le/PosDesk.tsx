@@ -13,7 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { focusNextField } from "../../components/ui";
 import { fmtDateTime, money, parseDec, qtyText, unitLabel, NUM_LOCALE } from "../../format";
 import { Dlg, MoneyField } from "./kit";
-import { ROWS, QrLine, NoLimitNotice, BranchPick, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
+import { ROWS, QrLine, BranchPick, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
 import { PinApprovalPanel } from "./PinApproval";
 import { reasonText } from "../d4/voucher-text";
 import { PromoPickDialog, hintText, type PromoEligible, type PromoHint } from "./PromoPanel";
@@ -384,7 +384,7 @@ type MethodKey = (typeof METHOD_OPTS)[number]["k"];
 
 export function PosPanel({ a }: { a: DeskApi }) {
   const c = useCheckout(a.checkoutProps);
-  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, avail, branches, addressId, setAddressPick, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, limit, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
+  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
   const clock = useClock();
   const [method, setMethod] = useState<MethodKey>("cash");
   const [split, setSplit] = useState(false);
@@ -438,7 +438,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
         <div className="pk-chips">
           {cust.code ? <span className="pk-pill ok">{cust.code}{cust.groupName ? ` · ${cust.groupName}` : ""}</span> : cust.groupName ? <span className="pk-pill ok">{cust.groupName}</span> : null}
           {loy.data?.enabled && <span className="pk-pill warn" data-testid="pos-points-chip">{(loy.data.points ?? 0).toLocaleString(NUM_LOCALE)} điểm</span>}
-          {debts.data && <span className="pk-pill">Nợ {money(debts.data.outstanding ?? 0)}{limit > 0 ? ` / hạn mức ${money(limit)}` : ""}</span>}
+          {debts.data && <span className="pk-pill">Nợ {money(debts.data.outstanding ?? 0)}</span>}
         </div>
       )}
 
@@ -494,7 +494,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {method === "qr" && sepayPos && <div className="pk-hint">{qr?.status === "paid" && qr.amount === qrAmt ? "Đã nhận tiền qua mã QR." : "Bấm Thanh toán để hiện mã VietQR cho khách quét."}</div>}
         {creditCard && method === "credit" && (
           <div className="pk-credit" data-testid="pos-credit">
-            <div className="pk-hint">Hạn mức {debts.data.customer.creditLimit > 0 ? money(debts.data.customer.creditLimit) : "chưa đặt"} · còn được nợ {money(avail)}{debts.data.outstanding > 0 ? ` · đang nợ ${money(debts.data.outstanding)}` : ""}</div>
+            {debts.data.outstanding > 0 && <div className="pk-hint">Khách đang nợ {money(debts.data.outstanding)}{debts.data.overdueAmount > 0 ? ` · quá hạn ${money(debts.data.overdueAmount)}` : ""}</div>}
             <div className="pk-line"><span>Ghi nợ (₫)</span>
               <MoneyRawInput className="pk-uline" aria-label="Ghi nợ (₫)" placeholder="0" value={credit} max={total} onValue={setCredit} /></div>
             <div className="pk-btnrow">
@@ -502,10 +502,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
               <button type="button" className="pk-mini" onClick={() => setCredit(Math.max(0, total - paid))}>Nợ phần còn thiếu</button>
               {credit > 0 && <button type="button" className="pk-mini ghost" onClick={() => setCredit(0)}>Bỏ ghi nợ</button>}
             </div>
-            {limit <= 0 && customer && <NoLimitNotice customerId={customer.id} plain />}
             <BranchPick branches={branches} value={addressId} onChange={setAddressPick} plain />
-            {credit > avail && limit > 0 && <Banner status="warning" title={`Vượt hạn mức nợ (còn được nợ ${money(avail)}) — cần quản lý duyệt.`} />}
-            {credit > (cc.data?.approvalVnd ?? Infinity) && !cc.data?.canOverride && <div className="pk-hint">Ghi nợ trên {money(cc.data.approvalVnd)} cần quản lý duyệt.</div>}
           </div>
         )}
         {creditAmt > 0 && <div className="pk-line sub" data-testid="pos-credit-row"><span>Ghi nợ</span><span className="num">{vnd(creditAmt)}</span></div>}

@@ -61,7 +61,7 @@ posBanLeRoutes.get("/pos/pin-approvers", requirePerm("pos.sell"), async (c) => {
   return c.json({ enabled: true, items: results.filter((r) => can(r.role, "approvals.decide")).map(({ id, name }) => ({ id, name })) });
 });
 
-const PIN_TYPES = new Set(["order.discount", "order.below_cost", "order.credit", "order.return"]);
+const PIN_TYPES = new Set(["order.discount", "order.below_cost", "order.return"]);
 
 /**
  * Duyệt tại quầy: người yêu cầu gửi kèm PIN của quản lý. Chỉ áp cho yêu cầu duyệt của chính mình ở bán hàng/trả hàng.

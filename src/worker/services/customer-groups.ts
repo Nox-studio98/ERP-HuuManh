@@ -351,11 +351,11 @@ export async function groupChangeAffectsPrice(db: D1Database, from: number | nul
 export const DEFAULT_WHOLESALE_GROUP_CODE = "si_1";
 
 /**
- * Nhóm mặc định cho khách mới khi người tạo KHÔNG chọn nhóm (PR 4b, sửa rủi ro PR 4a): khách có dấu hiệu mua sỉ (MST, chi nhánh,
- * hạn mức nợ nhập tay > 0) → nhóm 'si_1' nếu còn tồn tại; còn lại (hoặc không có 'si_1') → nhóm 'le'. Null nếu không có nhóm nào.
+ * Nhóm mặc định cho khách mới khi người tạo KHÔNG chọn nhóm (PR 4b, sửa rủi ro PR 4a): khách có dấu hiệu mua sỉ (MST, chi nhánh)
+ * → nhóm 'si_1' nếu còn tồn tại; còn lại (hoặc không có 'si_1') → nhóm 'le'. Null nếu không có nhóm nào.
  */
-export async function defaultGroupFor(db: D1Database, b: { taxCode?: string | null; creditLimit?: number; addresses?: unknown[] }): Promise<number | null> {
-  const wholesale = !!b.taxCode?.trim() || (b.creditLimit ?? 0) > 0 || (b.addresses?.length ?? 0) > 0;
+export async function defaultGroupFor(db: D1Database, b: { taxCode?: string | null; addresses?: unknown[] }): Promise<number | null> {
+  const wholesale = !!b.taxCode?.trim() || (b.addresses?.length ?? 0) > 0;
   const codes = wholesale ? [DEFAULT_WHOLESALE_GROUP_CODE, "le"] : ["le"];
   for (const code of codes) {
     const g = await db.prepare(`SELECT id FROM customer_groups WHERE code = ?`).bind(code).first<{ id: number }>();

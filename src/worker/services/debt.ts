@@ -54,8 +54,6 @@ export interface PartnerDebtStatus {
   overdueAmount: number;
   overdueCount: number;
   oldestOverdueDays: number;
-  creditLimit: number;
-  available: number;        // creditLimit − balance (có thể âm)
 }
 
 export async function customerDebtStatus(db: D1Database, customerId: number, today = vnDate()): Promise<PartnerDebtStatus> {
@@ -79,16 +77,14 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
                      FROM debt_payments p WHERE p.partner_type='customer' AND p.partner_id=?1 AND p.direction='in' AND p.status='posted'), 0) AS unapplied_pay,
          COALESCE((SELECT SUM(d.amount) - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x JOIN debt_adjustments d2 ON d2.id = x.adjustment_id
                                                      WHERE d2.partner_type='customer' AND d2.partner_id=?1 AND d2.status='posted'), 0)
-                     FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.status='posted'), 0) AS unapplied_adj,
-         (SELECT credit_limit FROM customers WHERE id = ?1) AS credit_limit`,
+                     FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.status='posted'), 0) AS unapplied_adj`,
     )
     .bind(customerId, today)
-    .first<{ outstanding: number; neg_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number; credit_limit: number }>();
+    .first<{ outstanding: number; neg_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number }>();
   const outstanding = r?.outstanding ?? 0;
   const unapplied = (r?.unapplied_pay ?? 0) + (r?.unapplied_adj ?? 0);
   const invoiceCredit = Math.max(0, (r?.neg_credit ?? 0) - (r?.used_credit ?? 0) - (r?.refunded ?? 0));
   const balance = outstanding - unapplied - invoiceCredit;
-  const creditLimit = r?.credit_limit ?? 0;
   const oldestOverdueDays = r?.oldest_due ? Math.round((Date.parse(today) - Date.parse(r.oldest_due)) / 86400_000) : 0;
   return {
     balance,
@@ -99,12 +95,10 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
     overdueAmount: r?.overdue_amount ?? 0,
     overdueCount: r?.overdue_count ?? 0,
     oldestOverdueDays,
-    creditLimit,
-    available: creditLimit - balance,
   };
 }
 
-/** Trạng thái đơn sỉ đã cam kết hàng/giá nhưng CHƯA lập hoá đơn → chưa nằm trong công nợ nhưng vẫn là rủi ro tín dụng. */
+/** Trạng thái đơn sỉ đã cam kết hàng/giá nhưng CHƯA lập hoá đơn → chưa nằm trong công nợ (hiện để tham khảo, không chặn). */
 export const OPEN_B2B_STATUSES = ["new", "confirmed", "preparing", "shipping"] as const;
 
 /**
@@ -122,24 +116,6 @@ export async function openB2bExposure(db: D1Database, customerId: number, exclud
     .bind(customerId, ...statuses, excludeOrderId, excludeOrderId, excludeOrderId)
     .first<{ s: number }>();
   return r?.s ?? 0;
-}
-
-/**
- * Kiểm tra hạn mức trước khi tạo/giữ hàng đơn sỉ (EC-23, M4-04, M5-05):
- * chặn nếu có nợ quá hạn hoặc balance + các đơn đang mở chưa xuất hoá đơn + giá trị đơn mới > hạn mức.
- * (Audit #9: trước đây bỏ qua đơn đang mở → nhiều đơn nhỏ cùng vượt hạn mức.) Chỉ chủ (b2b.credit_override) duyệt tay.
- * `exposure` = tổng đơn đang mở (trừ đơn đang xét) đã dùng để so — confirm dùng nó để chốt chặn đồng thời trong batch.
- * Cơ sở tính (A11-05, quyết định của chủ 30/11 thay cho A-25 cũ): hạn mức nợ so theo `orders.total` = tổng thanh toán ĐÃ GỒM thuế GTGT
- * (đơn sỉ thuế theo dòng: tiền hàng + thuế; đơn cũ không có thuế theo dòng thì total = tiền hàng như trước), khớp với công nợ ghi theo hoá đơn có VAT.
- * Báo cáo doanh thu thì ngược lại dùng tiền hàng chưa thuế (A11-01, lib/revenue-sql.ts).
- */
-export async function checkCredit(db: D1Database, customerId: number, newOrderAmount: number, excludeOrderId = 0) {
-  const s = await customerDebtStatus(db, customerId);
-  const exposure = await openB2bExposure(db, customerId, excludeOrderId);
-  const reasons: string[] = [];
-  if (s.overdueCount > 0) reasons.push("overdue");
-  if (s.balance + exposure + newOrderAmount > s.creditLimit) reasons.push("over_limit");
-  return { ok: reasons.length === 0, reasons, status: s, openOrders: exposure };
 }
 
 export async function supplierDebtStatus(db: D1Database, supplierId: number, today = vnDate()) {

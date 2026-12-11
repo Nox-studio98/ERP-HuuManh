@@ -14,7 +14,6 @@ import { getSettingInt } from "./settings";
 export async function creditSettings(db: D1Database) {
   return {
     enabled: (await getSettingInt(db, "pos.retail_credit_enabled", 1)) === 1,
-    approvalVnd: await getSettingInt(db, "approval.pos_credit_vnd", 500_000),
     defaultTermsDays: await getSettingInt(db, "pos.retail_credit_default_terms_days", 7),
   };
 }
@@ -22,7 +21,7 @@ export async function creditSettings(db: D1Database) {
 /** Kỳ hạn nợ bán tại quầy: kỳ hạn riêng của khách nếu > 0, không thì mặc định chung. */
 export const creditTermsDays = (customerTerms: number | null | undefined, defaultDays: number) => (customerTerms && customerTerms > 0 ? customerTerms : defaultDays);
 
-/** Tổng còn nợ dương của các hoá đơn bán đang mở của khách (cùng cách tính với hạn mức nợ). */
+/** Tổng còn nợ dương của các hoá đơn bán đang mở của khách. */
 export const OPEN_DEBT_SQL = `COALESCE((SELECT SUM(os) FROM (SELECT ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement')) WHERE os > 0), 0)`;
 
 export async function openDebtOf(db: D1Database, customerId: number): Promise<number> {
@@ -30,34 +29,16 @@ export async function openDebtOf(db: D1Database, customerId: number): Promise<nu
   return r?.d ?? 0;
 }
 
-/**
- * PR 4b — MỘT hạn mức nợ cho mỗi khách (công ty mẹ, mọi chi nhánh): bán nợ tại quầy tính cả đơn sỉ đang mở chưa lập hoá đơn
- * (cùng điều kiện `openB2bExposure` ở services/debt.ts mà `checkCredit` của đơn sỉ dùng). Ngược lại, `checkCredit` đã tính hoá đơn ghi nợ POS
- * vì chúng là hoá đơn bán mở. Hai bind: (customerId, customerId).
- */
+/** Dư nợ của khách (công ty mẹ, mọi chi nhánh) để hiện ở quầy: nợ hoá đơn mở + đơn sỉ đang mở chưa lập hoá đơn (cùng điều kiện `openB2bExposure`). Hai bind: (customerId, customerId). */
 const OPEN_B2B_ORDERS_SQL = `COALESCE((SELECT SUM(o.total) FROM orders o WHERE o.customer_id = ? AND o.channel = 'b2b' AND o.kind = 'sale'
      AND o.status IN (${OPEN_B2B_STATUSES.map((x) => `'${x}'`).join(",")})
      AND NOT EXISTS (SELECT 1 FROM invoices ii WHERE ii.order_id = o.id AND ii.kind = 'sale' AND ii.status = 'open')), 0)`;
 export const CREDIT_EXPOSURE_SQL = `(${OPEN_DEBT_SQL} + ${OPEN_B2B_ORDERS_SQL})`;
 
-/** Dư nợ dùng để so hạn mức khi bán nợ tại quầy: nợ hoá đơn đang mở + đơn sỉ đang mở chưa lập hoá đơn. */
+/** Dư nợ hiện tại của khách (tham khảo khi bán nợ tại quầy): nợ hoá đơn đang mở + đơn sỉ đang mở chưa lập hoá đơn. */
 export async function creditExposureOf(db: D1Database, customerId: number): Promise<number> {
   const r = await db.prepare(`SELECT ${CREDIT_EXPOSURE_SQL} AS d`).bind(customerId, customerId).first<{ d: number }>();
   return r?.d ?? 0;
-}
-
-/**
- * Điều kiện (assertStmt, đặt ĐẦU batch): khách có hạn mức > 0 và nợ đang mở + phần ghi nợ ≤ hạn mức → hai quầy ghi nợ đồng thời chỉ một quầy qua.
- * `overApprovalId`: đơn có phiếu duyệt vượt hạn mức → được vượt, nhưng dư nợ sau ghi nợ không quá dư nợ lúc duyệt + số ghi nợ đã duyệt
- * (dư nợ tăng do đơn khác sau lúc duyệt → phiếu hết hiệu lực). Phiếu cũ không có dư nợ lúc duyệt thì chỉ cần hạn mức > 0.
- */
-export function creditLimitGuard(customerId: number, amount: number, overApprovalId: number | null = null) {
-  if (overApprovalId == null)
-    return { sql: `SELECT c.credit_limit > 0 AND ${CREDIT_EXPOSURE_SQL} + ? <= c.credit_limit FROM customers c WHERE c.id = ?`, binds: [customerId, customerId, amount, customerId] as unknown[] };
-  return {
-    sql: `SELECT c.credit_limit > 0 AND ${CREDIT_EXPOSURE_SQL} + ? <= COALESCE((SELECT json_extract(a.payload_json, '$.outstanding') FROM approvals a WHERE a.id = ?), ${CREDIT_EXPOSURE_SQL}) + ? FROM customers c WHERE c.id = ?`,
-    binds: [customerId, customerId, amount, overApprovalId, customerId, customerId, amount, customerId] as unknown[],
-  };
 }
 
 /** INSERT hoá đơn ghi nợ của đơn POS (đơn nhận id sau khi tạo nháp nên truyền orderId). Mã hoá đơn do bên gọi cấp bằng nextCode(db, "HDB"). */

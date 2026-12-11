@@ -47,7 +47,6 @@ const EXPORT_COLS: Record<string, { header: string; type?: XlsxColumn["type"]; w
   lastPurchase: { header: "Mua gần nhất", type: "date", width: 12, get: (r) => (r.last_purchase_at ? String(r.last_purchase_at).slice(0, 10) : null) },
   debt: { header: "Công nợ", type: "money", width: 14, debt: true, get: (r) => r.balance },
   overdue: { header: "Nợ quá hạn", type: "money", width: 14, debt: true, get: (r) => r.overdue_amount },
-  creditLimit: { header: "Hạn mức nợ", type: "money", width: 14, debt: true, get: (r) => r.credit_limit },
   terms: { header: "Hạn thanh toán (ngày)", type: "int", width: 12, debt: true, get: (r) => r.payment_terms_days },
   active: { header: "Trạng thái", width: 12, get: (r) => (r.anonymized_at ? "Đã ẩn danh" : r.active ? "Đang hoạt động" : "Ngừng") },
 };
