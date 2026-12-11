@@ -24,8 +24,13 @@ describe("settings registry", () => {
         for (const m of stmt.matchAll(/\(\s*'([a-z0-9_.]+)'\s*,/g)) keys.add(m[1]);
       }
     }
+    // khoá migration sau đã xoá (DELETE FROM settings WHERE key IN (...)) thì không cần khai báo
+    const retired = new Set<string>();
+    for (const sql of Object.values(sqlFiles))
+      for (const m of sql.matchAll(/DELETE\s+FROM\s+settings\s+WHERE\s+key\s+IN\s*\(([^)]*)\)/gi))
+        for (const k of m[1].matchAll(/'([a-z0-9_.]+)'/g)) retired.add(k[1]);
     expect(keys.size).toBeGreaterThan(50);
-    const missing = [...keys].filter((k) => !DEF_BY_KEY.has(k));
+    const missing = [...keys].filter((k) => !DEF_BY_KEY.has(k) && !retired.has(k));
     expect(missing, `Khoá chưa có trong settings-registry.ts: ${missing.join(", ")}`).toEqual([]);
   });
 
