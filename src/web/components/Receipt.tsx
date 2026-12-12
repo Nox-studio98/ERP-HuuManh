@@ -65,10 +65,10 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
         {o.subtotal != null ? <div className="l"><span>Tiền hàng</span><span>{money(o.subtotal)}</span></div> : null}
         {o.discount ? <div className="l"><span>Giảm giá</span><span>-{money(o.discount)}</span></div> : null}
         {promos.map((d, i) => <div key={i} className="l rc-sub"><span>trong đó: {d.description}</span><span>-{money(d.amount)}</span></div>)}
-        {vat.map(([bp, v]) => <div key={`v${bp}`} className="l" data-testid="receipt-vat"><span>Thuế GTGT {bp / 100}%</span><span>+{money(v)}</span></div>)}
+        {vat.length ? <div className="l" data-testid="receipt-vat"><span>Thuế GTGT</span><span>+{money(vat.reduce((a, [, v]) => a + v, 0))}</span></div> : null}
         {(o.charges ?? []).map((c: any, i: number) => <div key={`ch${i}`} className="l" data-testid="receipt-charge"><span>{c.name}</span><span>+{money(c.amount)}</span></div>)}
         <div className="l rc-total"><span>TỔNG CỘNG</span><span>{money(o.total)}</span></div>
-        {vat.length ? <div className="rc-sub" data-testid="receipt-total-note">{vat.length === 1 ? `(Tổng cộng đã bao gồm thuế GTGT ${vat[0][0] / 100}% trên toàn bộ hoá đơn)` : "(Tổng cộng đã bao gồm thuế GTGT theo các dòng thuế ở trên)"}</div> : null}
+        {vat.length ? <div className="rc-sub" data-testid="receipt-total-note">(Tổng cộng đã bao gồm thuế GTGT)</div> : null}
         {(o.payments ?? []).map((p: any, i: number) => <div className="l" key={i}><span>{METHODS[p.method] ?? p.method}</span><span>{money(p.tendered ?? p.amount)}</span></div>)}
         {ch ? <div className="l"><span>Tiền thừa</span><span>{money(ch)}</span></div> : null}
         {o.total ? <Words amount={Math.abs(o.total)} thermal /> : null}

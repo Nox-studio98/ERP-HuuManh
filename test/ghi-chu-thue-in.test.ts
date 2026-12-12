@@ -11,13 +11,10 @@ import { newCustomer, newOrder, seedProducts, V } from "./don-si-fixtures";
 const fromDataUri = (u: string) => Uint8Array.from(atob(u.slice(u.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
 describe("ghi chú thuế dưới ô tổng", () => {
-  it("một mức → nói thuế của cả đơn; nhiều mức → trỏ về dòng thuế; không có thuế thì không ghi", () => {
-    expect(totalVatNote([500])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
-    expect(totalVatNote([500, 500, 0])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
-    expect(totalVatNote([500, 800])).toBe("(Tổng cộng đã bao gồm thuế GTGT theo các dòng thuế ở trên)");
-    expect(totalVatNote([500], "Tổng thanh toán")).toBe("(Tổng thanh toán đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
-    expect(totalVatNote([0, -1, -2])).toBeNull();
-    expect(totalVatNote([])).toBeNull();
+  it("không ghi thuế suất; chỉ ghi khi có tiền thuế; theo tên dòng tổng", () => {
+    expect(totalVatNote(6300)).toBe("(Tổng cộng đã bao gồm thuế GTGT)");
+    expect(totalVatNote(6300, "Tổng thanh toán")).toBe("(Tổng thanh toán đã bao gồm thuế GTGT)");
+    expect(totalVatNote(0)).toBeNull();
   });
 });
 
@@ -35,7 +32,7 @@ describe("phiếu giao hàng có thuế", () => {
     orderId = o.id;
   });
 
-  it("đơn có thuế 5% và 8% vẫn in ra một trang PDF (có dòng thuế + ghi chú)", async () => {
+  it("đơn có thuế 5% và 8% vẫn in ra một trang PDF (một dòng Thuế GTGT + ghi chú)", async () => {
     const token = await login("manager");
     const r = await app.request(`${V}/b2b/print/delivery-notes`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ orderIds: [orderId], withPrice: true }) }, testEnv);
     expect(r.status).toBe(200);

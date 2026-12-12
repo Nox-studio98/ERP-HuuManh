@@ -42,14 +42,11 @@ const fmtQty = (milli: number) => {
   return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
 /**
- * Ghi chú dưới ô tổng, nói về thuế của CẢ ĐƠN (không phải từng mặt hàng):
- * một mức thuế → "(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)";
- * nhiều mức → trỏ về các dòng thuế đã in ngay trên ô tổng; không có thuế (> 0) thì không ghi.
+ * Ghi chú dưới ô tổng: số tổng đã gồm thuế GTGT của cả đơn (không ghi thuế suất, mỗi khách một mức).
+ * Không có tiền thuế (> 0) thì không ghi.
  */
-export function totalVatNote(rates: Iterable<number>, label = "Tổng cộng"): string | null {
-  const r = [...new Set([...rates].filter((bp) => bp > 0))].sort((a, b) => a - b);
-  if (!r.length) return null;
-  return r.length === 1 ? `(${label} đã bao gồm thuế GTGT ${r[0] / 100}% trên toàn bộ đơn hàng)` : `(${label} đã bao gồm thuế GTGT theo các dòng thuế ở trên)`;
+export function totalVatNote(vatAmount: number, label = "Tổng cộng"): string | null {
+  return vatAmount > 0 ? `(${label} đã bao gồm thuế GTGT)` : null;
 }
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 
@@ -178,12 +175,9 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
       ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKK" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }
-  const qVat: [string, number][] = [];
-  if (q.vat_by_line) {
-    const byRate = new Map<number, number>();
-    for (const l of results) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
-    for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) qVat.push([`Thuế GTGT ${bp / 100}%`, v]);
-  }
+  // một dòng thuế GTGT cho cả báo giá (gộp mọi mức, không ghi thuế suất)
+  const qVatSum = q.vat_by_line ? results.reduce((a, l) => a + (l.vat_rate_bp > 0 ? l.vat_amount : 0), 0) : 0;
+  const qVat: [string, number][] = qVatSum > 0 ? [["Thuế GTGT", qVatSum]] : [];
   return render(env, {
     title: "Báo giá",
     code: q.code,
@@ -197,7 +191,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     ],
     lines,
     totals: q.vat_by_line ? [["Cộng tiền hàng", q.subtotal], ...qVat, ["Tổng thanh toán", q.subtotal + q.vat_amount]] : [["Cộng tiền hàng", q.subtotal]],
-    vatNote: q.vat_by_line ? totalVatNote(results.map((l) => l.vat_rate_bp), "Tổng thanh toán") : null,
+    vatNote: totalVatNote(qVatSum, "Tổng thanh toán"),
     // báo giá theo bảng giá (không có số lượng) → không đọc số tiền
     words: results.some((l) => l.qty_milli == null) ? null : undefined,
     note: q.note,
@@ -280,12 +274,9 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       };
     });
     // tính thuế theo dòng: gom tiền thuế theo từng mức; đơn cũ giữ một dòng thuế cấp hoá đơn
-    const vatTotals: [string, number][] = [];
-    if (i.vat_by_line) {
-      const byRate = new Map<number, number>();
-      for (const l of results) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
-      for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) vatTotals.push([`Thuế GTGT ${bp / 100}%`, v]);
-    } else if (i.vat_amount) vatTotals.push([`Thuế GTGT (${i.vat_rate_bp / 100}%)`, i.vat_amount]);
+    // một dòng thuế GTGT cho cả hoá đơn (gộp mọi mức, không ghi thuế suất)
+    const vatSum = i.vat_by_line ? results.reduce((a, l) => a + (l.vat_rate_bp > 0 ? l.vat_amount : 0), 0) : i.vat_amount ?? 0;
+    const vatTotals: [string, number][] = vatSum ? [["Thuế GTGT", vatSum]] : [];
     const buyer = i.buyer_name ?? i.customer_name;
     const qr = await invoiceQrBox(env, prof, i, qrOn);
     const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
@@ -306,7 +297,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
       lines,
       totals: [["Cộng tiền hàng", i.subtotal], ...vatTotals, ["Tổng thanh toán", i.total]],
-      vatNote: totalVatNote(i.vat_by_line ? results.map((l) => l.vat_rate_bp) : i.vat_amount ? [i.vat_rate_bp] : [], "Tổng thanh toán"),
+      vatNote: totalVatNote(vatSum, "Tổng thanh toán"),
       note: i.note,
       qr,
       signatures: ["Người mua hàng", "Người giao hàng", "Người bán hàng"],
@@ -377,11 +368,9 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       });
     const totals: [string, number][] = [["Cộng tiền hàng", o.subtotal]];
     if (o.discount) totals.push(["Giảm giá", -o.discount]);
-    // thuế GTGT theo từng mức (đơn sỉ lưu thuế cộng thêm theo dòng; tổng đơn = tiền hàng + thuế)
-    const oLines = lines.filter((l) => l.order_id === o.id);
-    const byRate = new Map<number, number>();
-    for (const l of oLines) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
-    for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) totals.push([`Thuế GTGT ${bp / 100}%`, v]);
+    // một dòng thuế GTGT cho cả đơn (đơn sỉ lưu thuế cộng thêm theo dòng; tổng đơn = tiền hàng + thuế)
+    const vatSum = lines.filter((l) => l.order_id === o.id && l.vat_rate_bp > 0).reduce((a, l) => a + l.vat_amount, 0);
+    if (vatSum > 0) totals.push(["Thuế GTGT", vatSum]);
     if (o.shipping_fee) totals.push(["Phí giao hàng", o.shipping_fee]);
     totals.push(["Tổng cộng", o.total]);
     const branch = [o.print_title || o.branch_code, o.branch_label].filter(Boolean).join(" — ");
@@ -400,7 +389,7 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
       lines: dl,
       totals: opt.withPrice ? totals : [],
-      vatNote: totalVatNote(byRate.keys()),
+      vatNote: totalVatNote(vatSum),
       note: o.note,
       noPrice: !opt.withPrice,
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],
