@@ -8,7 +8,7 @@ Ký hiệu: 👤 = chủ cửa hàng / người phụ trách dự án làm · �
 
 ## Trạng thái go-live (29/11/2026) — tên miền rauhuyhung.com, thương hiệu "Rau Huy Hùng"
 
-Phạm vi đợt này: **dựng production trống** (chưa mở bán). **Kết quả:** release `v1.0.1` đã deploy (29/11), tài khoản chủ đã tạo; bước tiếp theo là Bước 3 (nạp dữ liệu thật) — danh sách việc ở `docs/WIP.md`. Website `https://rauhuyhung.com` (+ `www`), ERP `https://app.rauhuyhung.com`.
+Phạm vi đợt này: **dựng production trống** (chưa mở bán). **Kết quả:** release `v1.0.1` đã deploy (29/11), tài khoản chủ đã tạo; từ đó đã phát hành tiếp đến `v1.4.3` (11/12/2026), xem `docs/BAN-GIAO.md` mục 1. Bước tiếp theo là Bước 3 (nạp dữ liệu thật) — danh sách việc ở `docs/WIP.md`. Website `https://rauhuyhung.com` (+ `www`), ERP `https://app.rauhuyhung.com`.
 
 | Việc | Trạng thái |
 |---|---|

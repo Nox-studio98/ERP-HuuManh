@@ -29,7 +29,7 @@ Tài liệu cho tài khoản/phiên Claude Code mới tiếp quản **toàn bộ
 
 ### 1.4 Đã xong trước đợt này
 - PR #38 (đã gộp): bỏ hẳn "Giỏ quà & đặt trước" ở ERP và website (giữ bảng/API để đảo lại được).
-- Production đang chạy release `v1.1.0` (website mới bản cũ, CMS, logo mới).
+- Production đang chạy release `v1.1.0` tại thời điểm bàn giao này (website mới bản cũ, CMS, logo mới). Hiện đã là `v1.4.3` (xem `docs/BAN-GIAO.md`).
 
 ### 1.5 Cách làm chủ yêu cầu
 - Opus điều phối, Sonnet thực thi; **tối đa 2 agent con chạy cùng lúc**.

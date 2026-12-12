@@ -13,12 +13,13 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 
 | Hạng mục | Trạng thái |
 |---|---|
-| `main` | Gồm mọi thứ tới PR [#27](https://github.com/Nox-studio98/ERP-HuuManh/pull/27) (29/11/2026). Không còn PR nào đang mở. |
+| `main` | Gồm mọi thứ tới PR [#113](https://github.com/Nox-studio98/ERP-HuuManh/pull/113) (11/12/2026, commit `ea3cf2a`). Không còn PR nào đang mở. |
 | **Production** | ✅ **Đang chạy**, dữ liệu trống (chưa nạp dữ liệu thật, chưa mở bán). ERP `https://app.rauhuyhung.com`, website `https://rauhuyhung.com` (+ `www`). Tài khoản chủ đã tạo. |
-| Bản đang chạy trên production | Release **`v1.0.1`** (commit `a7e7461`). `main` đã có thêm PR #27 (tắt `*.workers.dev`, sửa smoke test, sửa script E2E local) — **chưa deploy**, lên ở release kế tiếp. |
+| Bản đang chạy trên production | Release **`v1.4.3`** (11/12/2026). Lịch sử release: trang Releases trên GitHub và `docs/GOP-Y-KHACH-8-12.md`. Với v1.4.0 → v1.4.3, các bước migration, deploy ERP và website đều xong; chỉ bước smoke test báo đỏ (xem dòng dưới). |
+| Job `deploy-production` | ⚠️ Bước **Smoke test** báo lỗi ở v1.4.0, v1.4.1, v1.4.2, v1.4.3. Nguyên nhân: `https://rauhuyhung.com/api/health` trả trang challenge "Just a moment..." của Cloudflare (Bot Fight Mode hoặc quy tắc chặn) cho GitHub Actions. Deploy vẫn xong. Chưa sửa. |
 | Bản demo `*.noxelis.co` | **Đã gỡ** (29/11): xoá 2 Worker demo + D1 demo, bỏ `env.demo` và job `deploy-demo`. R2 `huu-manh-erp-files` (demo) có thể còn, xoá tay nếu muốn. |
-| Kiểm thử trên `main` | `tsc` sạch; vitest **1271/1271**; E2E 17 bộ ERP + 4 bộ website đạt (lần chạy đủ cuối: trước khi gộp PR #24; các PR sau chỉ đổi cấu hình/cron/tên hiển thị và chạy vitest đủ). |
-| Đang dở / tạm dừng | AI đọc ảnh bảng (code xong ở PR nháp `claude/bulk-ocr`, chờ gộp + đo ảnh thật), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
+| Kiểm thử trên `main` | CI job `test` xanh ở v1.4.0 → v1.4.3. Ghi nhận 11/12/2026: vitest toàn bộ đạt (1.856 test); E2E 15 bộ liên quan đạt (chi tiết ở `docs/GOP-Y-KHACH-8-12.md`). E2E đủ 32 bộ lần cuối: 10/12/2026 (trước PR #113). |
+| Đang dở / tạm dừng | Sửa smoke test; AI đọc ảnh bảng (code xong ở PR nháp `claude/bulk-ocr`, chờ gộp + đo ảnh thật), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
 
 ### Những gì đã có (tóm tắt theo PR gần đây)
 - **PR #23** (26–28/11): POS kiểu KiotViet đợt A+B (tab nhiều hoá đơn, bán nợ khách lẻ, thu khác, giao hàng tại quầy), báo cáo cuối ngày/ca, khách lẻ, báo cáo bán hàng + hoa hồng, nhập Excel, xuất dùng nội bộ, chuyển quỹ, SePay ↔ sổ quỹ, audit đợt 8–9.
