@@ -41,10 +41,15 @@ const fmtQty = (milli: number) => {
   const frac = String(m % 1000).padStart(3, "0").replace(/0+$/, "");
   return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
-/** Ghi chú dưới ô tổng: nêu rõ thuế suất đã nằm trong số tổng. Không có thuế (> 0) thì không ghi. */
+/**
+ * Ghi chú dưới ô tổng, nói về thuế của CẢ ĐƠN (không phải từng mặt hàng):
+ * một mức thuế → "(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)";
+ * nhiều mức → trỏ về các dòng thuế đã in ngay trên ô tổng; không có thuế (> 0) thì không ghi.
+ */
 export function totalVatNote(rates: Iterable<number>, label = "Tổng cộng"): string | null {
-  const r = [...new Set([...rates].filter((bp) => bp > 0))].sort((a, b) => a - b).map((bp) => `${bp / 100}%`);
-  return r.length ? `(${label} đã bao gồm thuế GTGT ${r.join(", ")})` : null;
+  const r = [...new Set([...rates].filter((bp) => bp > 0))].sort((a, b) => a - b);
+  if (!r.length) return null;
+  return r.length === 1 ? `(${label} đã bao gồm thuế GTGT ${r[0] / 100}% trên toàn bộ đơn hàng)` : `(${label} đã bao gồm thuế GTGT theo các dòng thuế ở trên)`;
 }
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 

@@ -11,11 +11,11 @@ import { newCustomer, newOrder, seedProducts, V } from "./don-si-fixtures";
 const fromDataUri = (u: string) => Uint8Array.from(atob(u.slice(u.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
 describe("ghi chú thuế dưới ô tổng", () => {
-  it("nêu đúng thuế suất; nhiều mức thì liệt kê; không có thuế thì không ghi", () => {
-    expect(totalVatNote([500])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5%)");
-    expect(totalVatNote([500, 500, 800])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5%, 8%)");
-    expect(totalVatNote([1000, 500])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5%, 10%)");
-    expect(totalVatNote([500], "Tổng thanh toán")).toBe("(Tổng thanh toán đã bao gồm thuế GTGT 5%)");
+  it("một mức → nói thuế của cả đơn; nhiều mức → trỏ về dòng thuế; không có thuế thì không ghi", () => {
+    expect(totalVatNote([500])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
+    expect(totalVatNote([500, 500, 0])).toBe("(Tổng cộng đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
+    expect(totalVatNote([500, 800])).toBe("(Tổng cộng đã bao gồm thuế GTGT theo các dòng thuế ở trên)");
+    expect(totalVatNote([500], "Tổng thanh toán")).toBe("(Tổng thanh toán đã bao gồm thuế GTGT 5% trên toàn bộ đơn hàng)");
     expect(totalVatNote([0, -1, -2])).toBeNull();
     expect(totalVatNote([])).toBeNull();
   });
