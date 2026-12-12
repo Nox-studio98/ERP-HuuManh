@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   switchBranch, copyToBranches, setBranchQty, afterSaved, cartsToSave, filledBranches, branchCount,
-  overwriteTargets, loadBranches, cleanByBranch, vid, parseVid, mergeLines, gridToLine, clearOtherBranches, linesOf,
+  overwriteTargets, loadBranches, cleanByBranch, vid, parseVid, mergeLines, gridToLine, clearOtherBranches, linesOf, appendLine,
 } from "../src/web/screens/ban-le/si-branches";
 
 const prod = (id: number) => ({ id, name: `SP${id}` }) as any;
@@ -103,5 +103,30 @@ describe("si-branches: đổi / cất / chép chi nhánh", () => {
     const m = mergeLines([line(1, 1000)], [line(1, 4000), line(2, 1000)]);
     expect(m).toHaveLength(2);
     expect(m[0].qty).toBe(4000);
+  });
+});
+
+describe("Thêm hàng đã có trong giỏ → dòng mới (góp ý khách 12/12/2026)", () => {
+  it("appendLine: bắp cải 1 kg rồi 5 kg → hai dòng riêng, khoá khác nhau", () => {
+    const p = { id: 7, name: "Bắp cải", baseUnit: "kg", sellByWeight: true } as any;
+    let ls = appendLine([], p, "kg");
+    expect(ls).toHaveLength(1);
+    expect(ls[0].qty).toBe(1); // hàng cân mặc định 1 kg
+    ls = appendLine(ls, p, "kg", 5);
+    expect(ls.map((l) => l.qty)).toEqual([1, 5]);
+    expect(ls[0].key).not.toBe(ls[1].key);
+  });
+  it("appendLine: hàng đếm thêm hai lần → hai dòng số lượng 1, không cộng dồn", () => {
+    const p = { id: 8, name: "Dứa", baseUnit: "qua", sellByWeight: false } as any;
+    const ls = appendLine(appendLine([line(1, 2)], p, "qua"), p, "qua", undefined, "kx");
+    expect(ls).toHaveLength(3);
+    expect(ls.slice(1).map((l) => [l.product.id, l.qty, l.discount])).toEqual([[8, 1, 0], [8, 1, 0]]);
+    expect(ls[2].key).toBe("kx");
+  });
+  it("setBranchQty: ô lưới là tổng — gõ số mới dồn về dòng đầu, bỏ dòng trùng; 0 bỏ hết", () => {
+    const base = cart([line(1, 1, "a"), line(2, 3, "b"), line(1, 5, "c")]);
+    const c = setBranchQty(base, "A1", "CN01", 1, 4);
+    expect(c.lines.map((l) => [l.key, l.qty])).toEqual([["a", 4], ["b", 3]]);
+    expect(setBranchQty(base, "A1", "CN01", 1, 0).lines.map((l) => l.key)).toEqual(["b"]);
   });
 });

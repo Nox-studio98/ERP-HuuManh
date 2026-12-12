@@ -58,7 +58,8 @@ export default function BranchMatrix({ tabs, codes, nho, onQty, onOpen }: Props)
   const rows = useMemo(() => matrixRows(tabs), [tabs]);
   const [loc, setLoc] = useState("");
   const shown = useMemo(() => { const f = fold(loc.trim()); return f ? rows.filter((r) => fold(`${r.name} ${r.sku ?? ""}`).includes(f)) : rows; }, [rows, loc]);
-  const qtyOf = useMemo(() => tabs.map((t) => new Map(t.lines.map((l) => [l.product.id, l.qty]))), [tabs]);
+  // một hàng có thể nằm ở nhiều dòng của cùng chi nhánh (mỗi lần thêm một dòng) → ô lưới hiện tổng
+  const qtyOf = useMemo(() => tabs.map((t) => { const m = new Map<number, number>(); for (const l of t.lines) m.set(l.product.id, Math.round(((m.get(l.product.id) ?? 0) + l.qty) * 1000) / 1000); return m; }), [tabs]);
   const totals = useMemo(() => tabs.map((t) => tong(linesToSave(t), t.discount).total), [tabs]);
   const entered = tabs.map((t) => linesToSave(t).length);
   const blank = entered.filter((n) => n === 0).length;

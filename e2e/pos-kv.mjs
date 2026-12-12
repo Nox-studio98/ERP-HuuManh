@@ -158,7 +158,7 @@ try {
     assert((await tabCount(page)) === 1, "bắt đầu với 1 tab");
     await addProduct(page, "Dưa lưới Đài Loan");
     await addProduct(page, "Dưa lưới Đài Loan");
-    assert((await tabBadge(page, 1)) === 1, "tab 1 có 1 dòng (Dưa lưới ×2)");
+    assert((await tabBadge(page, 1)) === 2, "tab 1 có 2 dòng Dưa lưới (thêm hàng đã có → dòng mới, góp ý 12/12)");
     await page.getByTestId("pos-tab-add").click(); // nút +
     assert((await tabCount(page)) === 2, "bấm + → có tab 2");
     await page.keyboard.press("F1");               // phím tắt
@@ -166,7 +166,7 @@ try {
     await page.getByRole("button", { name: "Đóng hoá đơn 3" }).click();
     assert((await tabCount(page)) === 2, "đóng tab 3 (trống) → còn 2 tab");
     await page.getByTestId("pos-tab-2").click();
-    assert((await tabBadge(page, 1)) === 1, "sang tab 2: tab 1 vẫn giữ hàng");
+    assert((await tabBadge(page, 1)) === 2, "sang tab 2: tab 1 vẫn giữ hàng");
     await addProduct(page, "Bưởi da xanh");
     await showCart(page);
     assert(digits(await page.locator(".grand, [data-testid=m-cart-total]").first().innerText()) === 65000, "tab 2 tổng 65.000 (chỉ có Bưởi, không lẫn hàng tab 1)");
@@ -175,14 +175,14 @@ try {
     const ord = await findOrder(o.ctx, code);
     assert(ord.lines.length === 1 && /Bưởi/.test(ord.lines[0].productName ?? ord.lines[0].name ?? JSON.stringify(ord.lines[0])), `đơn ${code} chỉ có Bưởi`);
     assert((await tabCount(page)) === 1, "bán xong tab 2 → tab đó đóng, còn tab 1");
-    assert((await tabBadge(page, 1)) === 1, "tab 1 vẫn giữ Dưa lưới sau khi bán tab 2");
+    assert((await tabBadge(page, 1)) === 2, "tab 1 vẫn giữ Dưa lưới sau khi bán tab 2");
     await page.reload();
     await page.getByLabel("Tìm sản phẩm").waitFor();
-    assert((await tabBadge(page, 1)) === 1, "tải lại trang: tab 1 còn hàng");
+    assert((await tabBadge(page, 1)) === 2, "tải lại trang: tab 1 còn hàng");
     await showCart(page);
     // máy tính: ô số lượng trong bảng giỏ; điện thoại (P2, thẻ giỏ): ô khối lượng giữa nút −/+
     const qtyIn = page.getByLabel("Số lượng Dưa lưới Đài Loan").last();
-    assert((await qtyIn.inputValue()) === "2", `tải lại trang: Dưa lưới số lượng 2${big ? "" : " (giỏ điện thoại)"}`);
+    assert((await qtyIn.inputValue()) === "1" && (await page.locator(".pk-row, [data-testid=m-cart-lines] .pm-line").count()) === 2, `tải lại trang: Dưa lưới hai dòng, mỗi dòng 1${big ? "" : " (giỏ điện thoại)"}`);
     // dọn: bỏ giỏ tab 1 để các bước sau bắt đầu sạch
     await page.getByRole("button", { name: "Xoá giỏ" }).click();
     if (!big) await page.getByRole("button", { name: /← Thêm hàng|Quay lại chọn hàng/ }).click().catch(() => {});
@@ -259,8 +259,8 @@ try {
   assert((await tabBadge(o.page, 2)) === 1, "máy quét BẬT: quét mã nhanh thêm đúng 1 dòng");
   await o.page.keyboard.type(BC_DUA, { delay: 5 });
   await o.page.keyboard.press("Enter");
-  await o.page.waitForFunction(() => document.querySelector('.pk-cartbox input[aria-label="Số lượng Dưa lưới Đài Loan"]')?.value === "2");
-  ok("quét lần 2 → cộng dồn số lượng 2");
+  await o.page.waitForFunction(() => [...document.querySelectorAll('.pk-cartbox input[aria-label="Số lượng Dưa lưới Đài Loan"]')].map((x) => x.value).join() === "1,1");
+  ok("quét lần 2 → thêm dòng mới (hai dòng Dưa lưới, mỗi dòng 1)");
   // quét khi ô tìm đang focus: mã không nằm lại trong ô
   await o.page.getByLabel("Tìm sản phẩm").focus();
   await o.page.keyboard.type(BC_LE_THUNG, { delay: 5 });
@@ -275,7 +275,7 @@ try {
   await o.page.keyboard.type(BC_DUA, { delay: 120 }); // gõ tay chậm
   await o.page.keyboard.press("Enter");
   await o.page.waitForTimeout(700);
-  assert((await o.page.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "2" && (await o.page.locator(".pk-row").count()) === before, "gõ tay chậm (120ms/phím) + Enter không bị nhận nhầm là quét");
+  assert((await o.page.getByLabel("Số lượng Dưa lưới Đài Loan").last().inputValue()) === "1" && (await o.page.locator(".pk-row").count()) === before, "gõ tay chậm (120ms/phím) + Enter không bị nhận nhầm là quét");
   await o.page.keyboard.type(BC_UNKNOWN, { delay: 5 });
   await o.page.keyboard.press("Enter");
   await toastOk(o.page, new RegExp(`Không có hàng với mã ${BC_UNKNOWN}`));
@@ -283,7 +283,7 @@ try {
   await shot(o.page, "pos-kv-e2e-1440-quet-ma.png");
 
   step("[PC 1440] Chọn Người bán khác người đăng nhập khi bán");
-  // tab 2 đang có Dưa ×2 + Lê thùng
+  // tab 2 đang có Dưa (2 dòng × 1) + Lê thùng
   const sel = o.page.getByTestId("pos-seller");
   await sel.waitFor();
   assert((await sel.locator("option").allInnerTexts()).some((t) => t.includes(SELLER_NAME)), "ô Người bán liệt kê người bán mới");

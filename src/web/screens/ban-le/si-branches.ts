@@ -149,8 +149,9 @@ export const clearOtherBranches = (c: Cart): Cart => (c.si?.byBranch ? { ...c, s
 export function setBranchQty(c: Cart, addr: string, label: string | undefined, productId: number, qty: number, proto?: Line): Cart {
   const si = c.si as SiState;
   const edit = (lines: Line[]): Line[] => {
-    const has = lines.some((l) => l.product.id === productId);
-    if (has) return qty > 0 ? lines.map((l) => (l.product.id === productId ? { ...l, qty } : l)) : lines.filter((l) => l.product.id !== productId);
+    // Một hàng có thể nằm ở nhiều dòng (mỗi lần thêm một dòng): ô lưới là TỔNG → gõ số mới thì dồn về dòng đầu, bỏ các dòng trùng còn lại
+    const first = lines.find((l) => l.product.id === productId);
+    if (first) return qty > 0 ? lines.flatMap((l) => (l === first ? [{ ...l, qty }] : l.product.id === productId ? [] : [l])) : lines.filter((l) => l.product.id !== productId);
     if (!(qty > 0) || !proto) return lines;
     return [...lines, { ...proto, key: uuid(), qty, discount: 0, discountReason: undefined, note: undefined }];
   };
@@ -217,6 +218,14 @@ export function gridToLine(l: { product: any; unit: string; qty: number; unitPri
     ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}),
   };
   return { line, ...(o.withVat && l.vatRateBp != null ? { vat: [key, l.vatRateBp] as [string, number] } : {}) };
+}
+
+/**
+ * Thêm tay một hàng vào giỏ (bấm hàng, quét mã, gợi ý tìm, chọn nhiều): LUÔN là dòng MỚI ở cuối giỏ, kể cả hàng đã có trong giỏ
+ * (góp ý khách 12/12/2026: bắp cải 1 kg rồi gọi thêm 5 kg → hai dòng để khách biết gọi hai lần). `qty` trống = 1 (hàng cân: 1 kg).
+ */
+export function appendLine(lines: Line[], product: Line["product"], unit: string, qty?: number, key: string = uuid()): Line[] {
+  return [...lines, { key, product, unit, qty: qty ?? 1, discount: 0 }];
 }
 
 /** Thêm dòng vào giỏ đang xem: trùng hàng + đơn vị thì thay số lượng (như nạp báo giá), không thì thêm cuối. */
