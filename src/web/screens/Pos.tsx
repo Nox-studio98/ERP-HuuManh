@@ -38,7 +38,7 @@ import { putPosCart } from "./donsi/order/from-pos";
 import SiTools from "./ban-le/SiTools";
 import BranchStrip from "./ban-le/BranchStrip";
 import { useSiBranches } from "./ban-le/useSiBranches";
-import { afterSaved as branchSaved, cartsToSave, hasOtherBranchLines, parseVid } from "./ban-le/si-branches";
+import { afterSaved as branchSaved, cartsToSave, appendLine, hasOtherBranchLines, parseVid } from "./ban-le/si-branches";
 import { noteDefaultVat, productsByIds } from "./b2b/OrderLines";
 import { MoneyRawInput } from "../components/money-box";
 import { cleanSi, isSiKey, newSi, siOf, useSiOrder, useWholesale, type SiState } from "./ban-le/useSiOrder";
@@ -402,20 +402,11 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
 
   const add = (p: Product, unit?: string, qty?: number) => {
     const u = unit ?? p.baseUnit;
-    if (p.sellByWeight && qty === undefined && u === p.baseUnit) {
-      // Hàng cân: vào giỏ ngay (mặc định 1 kg), thu ngân gõ khối lượng ngay trong dòng giỏ — đã có dòng thì chỉ focus dòng đó
-      const ex = lines.find((l) => l.product.id === p.id && l.unit === u);
-      const key = ex?.key ?? uuid();
-      if (!ex) setLines((ls) => (ls.some((l) => l.product.id === p.id && l.unit === u) ? ls : [...ls, { key, product: p, unit: u, qty: 1, discount: 0 }]));
-      setFocusReq((r) => ({ key, n: (r?.n ?? 0) + 1 }));
-      return;
-    }
-    setLines((ls) => {
-      const ex = ls.find((l) => l.product.id === p.id && l.unit === u);
-      if (ex && !p.sellByWeight) return ls.map((l) => (l === ex ? { ...l, qty: l.qty + (qty ?? 1) } : l));
-      if (ex) return ls.map((l) => (l === ex ? { ...l, qty: Math.round((l.qty + (qty ?? 1)) * 1000) / 1000 } : l));
-      return [...ls, { key: uuid(), product: p, unit: u, qty: qty ?? 1, discount: 0 }];
-    });
+    // Góp ý khách 12/12/2026: thêm hàng đã có trong giỏ → LUÔN thêm DÒNG MỚI (không cộng vào dòng cũ) để khách thấy gọi mấy lần
+    // (bắp cải 1 kg rồi gọi thêm 5 kg → hai dòng). Hàng cân: dòng mới mặc định 1 kg, focus ô khối lượng của dòng mới.
+    const key = uuid();
+    setLines((ls) => appendLine(ls, p, u, qty, key));
+    if (p.sellByWeight && qty === undefined && u === p.baseUnit) setFocusReq((r) => ({ key, n: (r?.n ?? 0) + 1 }));
   };
   useEffect(() => {
     if (!focusReq) return;
@@ -511,8 +502,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
         if (!f) { skipped.push(p.name); continue; }
         const raw = l.qtyMilli / f; // qtyMilli tính theo đơn vị chính (như cột order_lines.qty_milli) → quy ra số lượng theo đơn vị của dòng
         const qty = p.sellByWeight ? Math.round(raw * 1000) / 1000 : Math.max(1, Math.round(raw));
-        const ex = out.find((o) => o.product.id === p.id && o.unit === l.unit);
-        if (ex) ex.qty = Math.round((ex.qty + qty) * 1000) / 1000; else out.push({ key: uuid(), product: p, unit: l.unit, qty, discount: 0 });
+        out.push({ key: uuid(), product: p, unit: l.unit, qty, discount: 0 }); // giữ nguyên từng dòng của hoá đơn gốc (không gộp hàng trùng)
       }
       if (!out.length) { toast("Không có hàng nào còn bán để sao chép", "error"); return; }
       const c: Cart = { ...newCart(), lines: out, customer: req.customerId ? { id: Number(req.customerId), name: String(req.customerName ?? `Khách #${req.customerId}`) } : null };
@@ -669,7 +659,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
       <QuickAddDialog isOpen={quickCust} setOpen={setQuickCust} initialTab="khach" onCustomer={(c) => { setCustomer(c); setQuickCust(false); }} onProduct={() => {}} />
       {pickCustomer && <CustomerSheet onClose={() => setPickCustomer(false)} onPick={(c) => { setCustomer(c); setPickCustomer(false); }} />}
-      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
+      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" wide="a4" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
         {receipt && <Receipt order={receipt.order} names={receipt.names} />}
       </Sheet>
     </>

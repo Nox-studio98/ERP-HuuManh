@@ -373,7 +373,7 @@ export function printReport(head?: PrintHead) {
   document.querySelectorAll(".rpt-printhead").forEach((e) => e.remove());
   const el = buildPrintHead(head ?? { title: document.title.split(" · ")[0] });
   const main = document.getElementById("main"); main?.insertBefore(el, main.firstChild);
-  // lề trang A4 (khổ giấy để người dùng chọn A4 dọc/ngang; không đặt trong app.css để khỏi ảnh hưởng bản in tem/phiếu 80mm)
+  // lề trang A4 (khổ giấy để người dùng chọn A4 dọc/ngang; không đặt trong app.css để khỏi ảnh hưởng bản in tem cuộn)
   document.getElementById("rpt-printing-page")?.remove();
   const pg = document.createElement("style");
   pg.id = "rpt-printing-page";

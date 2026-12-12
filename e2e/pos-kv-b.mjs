@@ -106,7 +106,7 @@ const findOrder = async (ctx, code) => {
   if (!o) throw new Error("không thấy đơn " + code);
   return apiGet(ctx, "/orders/" + o.id);
 };
-const receiptCode = async (rcpt) => (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+const receiptCode = async (rcpt) => (await rcpt.getByTestId("receipt-code").innerText()).trim();
 /** Mở gắn khách ở giỏ, tìm theo tên và chọn khách đầu tiên. */
 async function attachCustomer(page, name) {
   const pc = page.getByRole("button", { name: /^(Gắn khách|Đổi khách)$/ });
@@ -246,7 +246,7 @@ try {
   const credTxt = await r2.getByTestId("receipt-credit").innerText();
   assert(/CÒN NỢ/.test(credTxt) && digits(credTxt.match(/CÒN NỢ\s*([\d.,]+)/)?.[1]) === total2, `phiếu in: CÒN NỢ ${total2}`);
   assert(/HDS\d{8}/.test(credTxt), "phiếu in: mã thanh toán HDS…");
-  assert(/Công nợ/.test(await r2.locator(".receipt").innerText()), "phiếu in: dòng thanh toán 'Công nợ'");
+  assert(/Công nợ/.test(await r2.getByTestId("receipt").innerText()), "phiếu in: dòng thanh toán 'Công nợ'");
   await shot(o.page, "pos-kv-b-1440-phieu-no-qr.png");
   await r2.getByRole("button", { name: "Đơn mới" }).click();
   const ord2 = await findOrder(o.ctx, code2);

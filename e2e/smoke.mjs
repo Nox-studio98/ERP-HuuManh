@@ -225,11 +225,13 @@ try {
   await c.page.getByLabel("Tìm sản phẩm").fill("Dưa lưới");
   await c.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await c.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
-  const taoAmt = Math.round(tao.price * 1.25), duaAmt = dua.price * 2, total = taoAmt + duaAmt;
-  await c.page.getByRole("button", { name: /^Xem giỏ \(2\)/ }).click();
-  await c.page.getByTestId("m-cart-lines").waitFor(); // giỏ điện thoại là màn riêng (ban-le/MobileCart): 2 dòng
-  await c.page.waitForFunction(() => document.querySelectorAll('[data-testid="m-cart-lines"] [aria-label^="Sửa "]').length === 2);
-  assert((await c.page.locator(".grand, [data-testid=m-cart-total]").first().innerText()).replace(/\D/g, "") === String(total), `tổng giỏ = ${vnd(total)} (Táo 1,25kg ${vnd(taoAmt)} + Dưa 2 trái ${vnd(duaAmt)})`);
+  // thuế GTGT theo loại khách (mặc định từ migration 0098): khách lẻ chịu 5% cộng thêm, làm tròn theo từng dòng
+  const vat5 = (x) => Math.round((x * 500) / 10000);
+  const taoAmt = Math.round(tao.price * 1.25), duaAmt = dua.price * 2, total = taoAmt + duaAmt + vat5(taoAmt) + 2 * vat5(dua.price);
+  await c.page.getByRole("button", { name: /^Xem giỏ \(3\)/ }).click();
+  await c.page.getByTestId("m-cart-lines").waitFor(); // giỏ điện thoại là màn riêng (ban-le/MobileCart): 3 dòng — thêm Dưa lưới hai lần thành hai dòng riêng (góp ý 12/12)
+  await c.page.waitForFunction(() => document.querySelectorAll('[data-testid="m-cart-lines"] [aria-label^="Sửa "]').length === 3);
+  assert((await c.page.locator(".grand, [data-testid=m-cart-total]").first().innerText()).replace(/\D/g, "") === String(total), `tổng giỏ = ${vnd(total)} (Táo 1,25kg ${vnd(taoAmt)} + Dưa 2 trái ${vnd(duaAmt)} + thuế 5%)`);
   await shot(c.page, "pos-gio-m.png");
   await c.page.getByRole("button", { name: /^Thanh toán/ }).click();
   // điện thoại: thanh toán là màn P3 riêng (ban-le/MobileCheckout), phương thức chọn bằng chip
@@ -246,11 +248,11 @@ try {
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
   const rcpt = c.page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const rtxt = await rcpt.locator(".receipt").innerText();
-  assert(/1[.,]25 kg/.test(rtxt), "hoá đơn ghi 1,25 kg");
+  const rtxt = await rcpt.getByTestId("receipt").innerText();
+  assert(/kg\s+1[.,]25\b/.test(rtxt), "hoá đơn ghi 1,25 kg (cột ĐVT | SL)");
   assert(/Tiền thừa[\s\S]*50,000/.test(rtxt), "hoá đơn ghi tiền thừa 50.000");
   assert(/QR/.test(rtxt) && /Tiền mặt/.test(rtxt), "hoá đơn ghi cả Tiền mặt và QR");
-  const orderCode = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const orderCode = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await shot(c.page, "hoa-don-m.png");
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
 
@@ -269,7 +271,7 @@ try {
   await toastOk(c.page, /Đã tạo phiếu trả hàng/);
   const ords = (await apiGet(c.ctx, "/orders?limit=20")).items;
   const ret = ords.find((x) => x.kind === "return");
-  assert(ret && ret.total === Math.round(tao.price * 0.5), `phiếu trả ${ret?.code} = ${vnd(Math.round(tao.price * 0.5))} (0,5 kg × giá)`);
+  assert(ret && Math.abs(Math.abs(ret.total) - (Math.round(tao.price * 0.5) + vat5(Math.round(tao.price * 0.5)))) <= 1, `phiếu trả ${ret?.code} = ${vnd(Math.round(tao.price * 0.5))} + thuế 5% (0,5 kg × giá; thực tế ${ret?.total})`);
   // trả vượt phải bị chặn (409 có chủ đích)
   allow(409, /\/orders\/\d+\/return$/, "trả vượt số đã mua");
   await c.page.getByTestId("m-order-menu").getByRole("button").waitFor();
@@ -283,7 +285,7 @@ try {
 
   // ============ 7. Chốt ca ============
   step("Chốt ca: kiểm đếm lệch 500đ → backend đòi lý do (diff_reason_required) → nhập lý do → tổng kết");
-  const expectedCash = 500000 + 300000 - Math.round(tao.price * 0.5);
+  const expectedCash = 500000 + 300000 - Math.abs(ret.total); // hoàn tiền mặt = giá trị phiếu trả (đã gồm thuế 5%)
   const counted = expectedCash - 500;
   await go(c.page, "/shift-close");
   await noDenom(c.page);
@@ -299,7 +301,7 @@ try {
   const sum = await c.page.locator("#main").innerText();
   assert(sum.includes(vnd(expectedCash)) && /Chênh lệch/.test(sum), "tổng kết hiển thị dự kiến + chênh lệch");
   const kRev = parseVnd(await c.page.locator(".kpi", { hasText: "Doanh thu" }).locator(".v").innerText());
-  assert(kRev === total - Math.round(tao.price * 0.5), `doanh thu ca = bán − trả = ${vnd(kRev)}`);
+  assert(kRev === total - Math.abs(ret.total), `doanh thu ca = bán − trả = ${vnd(kRev)}`);
   await c.page.locator(".card", { hasText: "Theo hình thức TT" }).locator(".dt-card", { hasText: "QR" }).first().waitFor();
   await c.page.locator(".card", { hasText: "Top 10 bán chạy" }).locator(".dt-card", { hasText: "Táo Envy" }).first().waitFor();
   ok("bảng theo kênh / theo hình thức TT / top bán chạy có dữ liệu thật");
@@ -385,7 +387,8 @@ try {
   await d.page.getByLabel("Tìm sản phẩm").fill("Dưa lưới");
   await d.page.getByRole("button", { name: "Thêm Dưa lưới Đài Loan" }).click();
   await d.page.getByLabel("Giảm giá dòng Dưa lưới Đài Loan").fill(String(Math.round(dua.price * 0.6)));
-  const total2 = Math.round(tao.price * 2) + dua.price - Math.round(dua.price * 0.6);
+  const tao2 = Math.round(tao.price * 2), duaNet = dua.price - Math.round(dua.price * 0.6);
+  const total2 = tao2 + vat5(tao2) + duaNet + vat5(duaNet); // thuế 5% khách lẻ tính trên tiền hàng sau giảm giá từng dòng
   await d.page.waitForFunction(() => document.querySelectorAll(".pk-row").length === 2);
   await d.page.waitForTimeout(150);
   await shot(d.page, "pos-d.png");
@@ -406,7 +409,7 @@ try {
   await sheet2.getByRole("button", { name: /^Thử lại/ }).click();
   const r2 = d.page.getByRole("dialog", { name: "Hoá đơn" });
   await r2.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  assert(parseVnd(await r2.locator(".receipt .l", { hasText: "TỔNG CỘNG" }).innerText()) === total2, `đơn giảm giá được duyệt: tổng ${vnd(total2)}`);
+  assert(parseVnd(await r2.getByTestId("receipt-total").innerText()) === total2, `đơn giảm giá được duyệt: tổng ${vnd(total2)}`);
   await r2.getByRole("button", { name: "Đơn mới" }).click();
   // thử lại lần 2 với cùng approvalId sẽ không xảy ra (đã dùng) — kiểm DB qua API
   const ap = (await apiGet(o.ctx, "/approvals?status=approved&limit=5")).items.find((x) => x.id === apprId);

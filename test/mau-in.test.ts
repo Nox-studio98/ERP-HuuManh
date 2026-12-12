@@ -36,11 +36,10 @@ describe("số tiền bằng chữ", () => {
 describe("/print/profile + logo", () => {
   it("thu ngân đọc được thông tin đầu phiếu; tài khoản ngân hàng ẩn khi tắt", async () => {
     await setSetting("payment.bank_account", "0071001234567");
-    await setSetting("print.receipt_paper", "58");
     await setSetting("print.footer_note", "Hẹn gặp lại");
     const r = await api("cashier", "GET", `${V}/print/profile`);
     expect(r.status).toBe(200);
-    expect(r.body.paper).toBe("58");
+    expect(r.body).not.toHaveProperty("paper"); // 12/12/2026: mọi mẫu in khổ A4, bỏ giấy nhiệt
     expect(r.body.footer).toBe("Hẹn gặp lại");
     expect(r.body.bank?.account).toBe("0071001234567");
     expect(r.body.hasLogo).toBe(false);

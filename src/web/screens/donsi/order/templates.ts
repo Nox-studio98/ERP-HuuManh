@@ -67,8 +67,9 @@ export function matrixRows(tabs: Tab[]): MatrixRow[] {
 export function setCellQty(tabs: Tab[], tabKey: string, row: MatrixRow, qty: number): Tab[] {
   return tabs.map((t) => {
     if (t.key !== tabKey) return t;
-    const has = t.lines.some((l) => l.product.id === row.productId);
-    if (has) return { ...t, lines: t.lines.map((l) => (l.product.id === row.productId ? { ...l, qty } : l)) };
+    const first = t.lines.find((l) => l.product.id === row.productId);
+    // ô lưới là tổng của hàng: nhiều dòng cùng hàng thì dồn về dòng đầu
+    if (first) return { ...t, lines: t.lines.flatMap((l) => (l === first ? [{ ...l, qty }] : l.product.id === row.productId ? [] : [l])) };
     if (!(qty > 0)) return t;
     return { ...t, lines: [...t.lines, { ...row.proto, key: key(row.productId), qty, disc: 0, note: "" }] };
   });

@@ -34,7 +34,7 @@ export default function ShiftClose() {
   const [srvExpected, setSrvExpected] = useState<number | undefined>();
   // Tổng kết theo hình thức thanh toán ngay trên màn chốt ca để đối chiếu máy POS thẻ / sao kê chuyển khoản
   const sum = useAsync(async () => (cur.data?.id ? get(`/shifts/${cur.data.id}/summary`, undefined, { silent: true }).catch(() => null) : null), [cur.data?.id]);
-  const { paper, print } = usePrintDoc();
+  const { print } = usePrintDoc();
   // F9 = chốt ca (máy bàn); ref luôn trỏ tới hàm chốt của lần vẽ mới nhất, null khi chưa được phép chốt
   const closeRef = useRef<null | (() => void)>(null);
   useEffect(() => {
@@ -174,14 +174,14 @@ export default function ShiftClose() {
             </div>
           )}
           <div className="sc-actions">
-            <Button variant="soft" size="lg" disabled={!sum.data} onClick={() => print("a4")}>In báo cáo ca</Button>
+            <Button variant="soft" size="lg" disabled={!sum.data} onClick={() => print()}>In báo cáo ca</Button>
             <Button size="lg" loading={busy} disabled={!canClose} onClick={close} aria-keyshortcuts="F9" aria-label="Chốt ca" title="Phím tắt F9">Chốt ca (F9)</Button>
           </div>
           <div className="hint">Phím tắt F9 để chốt ca. Hệ thống tự tính tiền dự kiến từ các đơn tiền mặt; lệch thì cần ghi lý do.</div>
         </section>
       </div>
       <CashMoveDialog shiftId={s.id} isOpen={moveOpen} setOpen={setMoveOpen} onDone={() => sum.reload()} />
-      {sum.data && <ShiftHandoverDoc s={sum.data} paper={paper} />}
+      {sum.data && <ShiftHandoverDoc s={sum.data} />}
     </div>
   );
 }
@@ -216,7 +216,7 @@ function NoShift() {
 }
 
 function Summary({ r }: { r: any }) {
-  const { paper, print } = usePrintDoc();
+  const { print } = usePrintDoc();
   const hand = useAsync(async () => (r.shift?.id ? get(`/shifts/${r.shift.id}/summary`, undefined, { silent: true }).catch(() => null) : null), [r.shift?.id]);
   const sh = r.shift ?? r;
   const rep = r.report ?? {};
@@ -236,7 +236,7 @@ function Summary({ r }: { r: any }) {
         <Card title="Theo hình thức TT">{hand.data ? <PayTable rows={hand.data.byPayment} /> : <DataTable rows={pm} rowKey={(x) => x.label} cols={[{ key: "l", label: "Hình thức", render: (x) => METHODS[x.label] ?? x.label }, { key: "v", label: "Số tiền", right: true, render: (x) => money(x.value) }]} />}</Card>
         <Card title="Top 10 bán chạy"><DataTable rows={top} rowKey={(x) => x.label} cols={[{ key: "l", label: "Hàng", render: (x) => <>{x.label} {x.extra && <Badge>{x.extra}</Badge>}</> }, { key: "v", label: "Doanh thu", right: true, render: (x) => money(x.value) }]} /></Card>
       </div>
-      {hand.data && <ShiftHandoverDoc s={hand.data} paper={paper} />}
+      {hand.data && <ShiftHandoverDoc s={hand.data} />}
       <div className="hint">Phiếu bàn giao ca có thể in lại bất cứ lúc nào ở Lịch sử ca.</div>
     </div>
   );

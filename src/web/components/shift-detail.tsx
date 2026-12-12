@@ -1,6 +1,6 @@
 import { Badge, Banner, Card, DataTable } from "./ui";
 import { PAY_LABEL, PayTable, payTotals } from "./pay-breakdown";
-import { PrintDoc, type DocSection, type Paper } from "./report-print";
+import { PrintDoc, type DocSection } from "./report-print";
 import { CHANNELS, fmtDateTime, money } from "../format";
 
 /** Kết quả GET /shifts/:id/summary (đã camelize). */
@@ -82,6 +82,6 @@ export function shiftSections(s: ShiftSummary): DocSection[] {
   ];
 }
 
-export function ShiftHandoverDoc({ s, paper }: { s: ShiftSummary; paper: Paper }) {
-  return <PrintDoc paper={paper} title="PHIẾU BÀN GIAO CA" docMeta={[`Ca #${s.shift.id}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={shiftSections(s)} signatures={["Người giao ca", "Người nhận ca"]} />;
+export function ShiftHandoverDoc({ s }: { s: ShiftSummary }) {
+  return <PrintDoc title="PHIẾU BÀN GIAO CA" docMeta={[`Ca #${s.shift.id}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={shiftSections(s)} signatures={["Người giao ca", "Người nhận ca"]} />;
 }

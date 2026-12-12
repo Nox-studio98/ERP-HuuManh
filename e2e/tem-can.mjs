@@ -105,7 +105,7 @@ async function payCash(page) {
   await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const code = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
   return code;
 }
@@ -188,9 +188,12 @@ try {
   const ord = await findOrder(o.ctx, code);
   const svcLine = ord.lines.find((l) => l.productId === svc.id);
   const taoLines = ord.lines.filter((l) => l.productId === 1);
-  assert(svcLine && svcLine.qtyMilli === 2000 && svcLine.lineTotal === 40000, `đơn ${code}: dịch vụ 2 lần = 40.000`);
+  // thuế GTGT theo loại khách (mặc định từ migration 0098): khách lẻ chịu 5% cộng thêm → so tiền hàng trước thuế, tổng = tiền hàng + thuế
+  const net = (l) => l.lineTotal - (l.vatAmount ?? 0);
+  const vatSum = ord.lines.reduce((s, l) => s + (l.vatAmount ?? 0), 0);
+  assert(svcLine && svcLine.qtyMilli === 2000 && net(svcLine) === 40000, `đơn ${code}: dịch vụ 2 lần = 40.000 trước thuế (${svcLine && net(svcLine)})`);
   assert(taoLines.reduce((s, l) => s + l.qtyMilli, 0) === 1750, "đơn: Táo Envy 1,75 kg");
-  assert(ord.total === Math.round(1.75 * taoPrice) + 40000 || Math.abs(ord.total - (Math.round(1.75 * taoPrice) + 40000)) <= 2, `tổng đơn ${ord.total} = 1,75 kg × giá + 40.000`);
+  assert(Math.abs(ord.total - vatSum - (Math.round(1.75 * taoPrice) + 40000)) <= 2, `tổng đơn ${ord.total} = 1,75 kg × giá + 40.000 + thuế ${vatSum}`);
   const lotAfter = (await apiGet(o.ctx, "/stock/lots?productId=1")).items.reduce((s, l) => s + (l.qtyOnHandMilli ?? 0), 0);
   assert(lotBefore - lotAfter === 1750, `kho Táo Envy giảm đúng 1,75 kg (${lotBefore - lotAfter} milli)`);
   const svcLots = (await apiGet(o.ctx, `/stock/lots?productId=${svc.id}`)).items ?? [];
@@ -202,7 +205,7 @@ try {
   await addProduct(o.page, SVC);
   const code2 = await payCash(o.page);
   const ord2 = await findOrder(o.ctx, code2);
-  assert(ord2.total === 20000 && ord2.lines.length === 1, `đơn ${code2} chỉ dịch vụ = 20.000`);
+  assert(ord2.total - (ord2.lines[0]?.vatAmount ?? 0) === 20000 && ord2.lines.length === 1, `đơn ${code2} chỉ dịch vụ = 20.000 trước thuế (tổng ${ord2.total})`);
 
   step("[390] Quét tem cân trên điện thoại (máy quét ngoài) → giỏ có Táo Envy");
   const m = await newPage(mobile, "mobile");

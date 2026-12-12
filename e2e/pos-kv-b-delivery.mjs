@@ -1,5 +1,5 @@
 // E2E POS-KV đợt B3: bán giao hàng tại quầy (docs/POS-KV-B.md mục B3). Giao diện thật + backend thật, 1440×900 và 390×844.
-// Giỏ POS → nút "Giao hàng" → sheet (người nhận, khu vực/phí, người giao, trả trước + COD) → đơn sang "Đang giao" → phiếu giao 80mm
+// Giỏ POS → nút "Giao hàng" → sheet (người nhận, khu vực/phí, người giao, trả trước + COD) → đơn sang "Đang giao" → phiếu giao A4
 // → màn Đơn online (lọc "Từ quầy") → hoàn tất / giao thất bại. Chạy trên DB MỚI:
 //   npm run build && bash scripts/e2e-db.sh .wrangler/e-pkb3 8951
 //   BASE=http://localhost:8951 PERSIST=.wrangler/e-pkb3 SHOTS=1 node e2e/pos-kv-b-delivery.mjs
@@ -108,7 +108,7 @@ async function payCash(page) {
   await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const code = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
   return code;
 }
@@ -169,10 +169,10 @@ async function deliveryFlow(page, tag, { mode, name, phoneNo, addr, shotName }) 
   await done.waitFor();
   const slip = done.getByTestId("delivery-slip");
   await slip.getByText("PHIẾU GIAO HÀNG").waitFor();
-  const code = (await slip.locator(".l", { hasText: "Mã đơn" }).first().innerText()).replace(/Mã đơn\s*/, "").trim();
+  const code = (await slip.getByTestId("slip-code").innerText()).trim();
   assert(/^DH/.test(code), `[${tag}] phiếu giao có mã đơn ${code}`);
   assert((await slip.innerText()).includes(name) && (await slip.innerText()).includes(addr), `[${tag}] phiếu giao có người nhận + địa chỉ`);
-  assert(digits(await slip.locator(".l", { hasText: "THU HỘ" }).innerText()) === cod, `[${tag}] phiếu giao: THU HỘ ${cod}`);
+  assert(digits(await slip.getByTestId("slip-cod").innerText()) === cod, `[${tag}] phiếu giao: THU HỘ ${cod}`);
   assert((await slip.locator("svg[aria-label^='Mã vạch']").count()) === 1, `[${tag}] phiếu giao có mã vạch`);
   assert(/Tra cứu: .*\/track\//.test(await slip.getByTestId("slip-track").innerText()), `[${tag}] phiếu giao có link tra cứu`);
   if (shotName) await shot(page, shotName.replace(".png", "-phieu.png"));
@@ -244,7 +244,7 @@ try {
   await toastOk(o.page, /giao thất bại/i);
   const failed = await orderByCode(o.ctx, b.code);
   assert(failed.status === "delivery_failed", "đơn chuyển Giao thất bại");
-  await apiPost(o.ctx, `/online-orders/${failed.id}/return-to-stock`, { lines: failed.lines.map((l) => ({ orderLineId: l.id, qty: l.qtyShown ?? 2, restock: true, reason: "Hàng còn nguyên" })) });
+  await apiPost(o.ctx, `/online-orders/${failed.id}/return-to-stock`, { lines: failed.lines.map((l) => ({ orderLineId: l.id, qty: l.qtyShown ?? (l.qtyMilli != null ? l.qtyMilli / 1000 : 2), restock: true, reason: "Hàng còn nguyên" })) });
   const ret = await orderByCode(o.ctx, b.code);
   assert(ret.status !== "completed" && ret.status !== "shipping", `trả hàng xong: đơn ở trạng thái ${ret.status}, không tính doanh thu`);
   assert((await onHand()) === stockBefore + 2000, "trả hàng nhập lại kho đúng 2 trái (tồn tăng 2.000 milli)");
@@ -255,7 +255,7 @@ try {
   await addProduct(o.page, "Bưởi da xanh");
   await addProduct(o.page, "Bưởi da xanh");
   await showCart(o.page);
-  await o.page.getByLabel("Giảm giá dòng Bưởi da xanh").fill("5000");
+  await o.page.getByLabel("Giảm giá dòng Bưởi da xanh").first().fill("5000");
   await o.page.getByTestId("pos-delivery").click();
   const ds = o.page.getByTestId("delivery-sheet");
   await ds.waitFor();
@@ -272,8 +272,8 @@ try {
   const dDone = o.page.getByRole("dialog", { name: "Đã tạo đơn giao hàng" });
   const dSlip = dDone.getByTestId("delivery-slip");
   await dSlip.waitFor();
-  const dCode = (await dSlip.locator(".l", { hasText: "Mã đơn" }).first().innerText()).replace(/Mã đơn\s*/, "").trim();
-  assert(digits(await dSlip.locator(".l", { hasText: "Giảm giá" }).first().innerText()) === 5000, "phiếu giao có dòng Giảm giá 5.000");
+  const dCode = (await dSlip.getByTestId("slip-code").innerText()).trim();
+  assert(digits(await dSlip.getByTestId("slip-discount").innerText()) === 5000, "phiếu giao có dòng Giảm giá 5.000");
   await dDone.getByRole("button", { name: "Đơn mới" }).click();
   const dOrder = await orderByCode(o.ctx, dCode);
   assert(dOrder.discount === 5000 && dOrder.total === dTotal, `đơn giao: giảm giá 5.000, tổng ${dTotal} khớp sheet`);
@@ -309,8 +309,8 @@ try {
   await m.page.getByRole("button", { name: /^Tạo đơn giao/ }).click();
   const md = m.page.getByRole("dialog", { name: "Đã tạo đơn giao hàng" });
   await md.getByTestId("delivery-slip").waitFor();
-  const mcode = (await md.getByTestId("delivery-slip").locator(".l", { hasText: "Mã đơn" }).first().innerText()).replace(/Mã đơn\s*/, "").trim();
-  assert(digits(await md.getByTestId("delivery-slip").locator(".l", { hasText: "THU HỘ" }).innerText()) === 0, "trả trước đủ → phiếu giao THU HỘ 0");
+  const mcode = (await md.getByTestId("delivery-slip").getByTestId("slip-code").innerText()).trim();
+  assert(digits(await md.getByTestId("delivery-slip").getByTestId("slip-cod").innerText()) === 0, "trả trước đủ → phiếu giao THU HỘ 0");
   await noOverflow(m.page, "phiếu giao");
   await shot(m.page, "pos-kv-b3-390-phieu.png");
   await md.getByRole("button", { name: "Đơn mới" }).click();

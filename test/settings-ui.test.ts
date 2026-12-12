@@ -30,7 +30,7 @@ describe("settings registry", () => {
       for (const m of sql.matchAll(/DELETE\s+FROM\s+settings\s+WHERE\s+key\s+IN\s*\(([^)]*)\)/gi))
         for (const k of m[1].matchAll(/'([a-z0-9_.]+)'/g)) retired.add(k[1]);
     expect(keys.size).toBeGreaterThan(50);
-    const missing = [...keys].filter((k) => !DEF_BY_KEY.has(k) && !retired.has(k));
+    const missing = [...keys].filter((k) => !DEF_BY_KEY.has(k) && !retired.has(k) && !isInternalKey(k));
     expect(missing, `Khoá chưa có trong settings-registry.ts: ${missing.join(", ")}`).toEqual([]);
   });
 

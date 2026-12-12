@@ -41,6 +41,8 @@ Các release này đều chạy job `deploy-production`; bước smoke test báo
 | [#114](https://github.com/Nox-studio98/ERP-HuuManh/pull/114) | Mẫu in: một dòng "Thuế GTGT" cho cả đơn + ghi chú "(Tổng cộng đã bao gồm thuế GTGT)" dưới ô tổng (phiếu giao, hoá đơn, báo giá, giấy nhiệt, phiếu giao A4, bảng kê). Cập nhật tài liệu theo v1.4.3. | — |
 | [#115](https://github.com/Nox-studio98/ERP-HuuManh/pull/115) | **Thuế GTGT theo loại khách** (góp ý khách 12/12). Hồ sơ khách có ô "Loại khách (thuế)": Công ty/HTX → **KKKNT**, Hộ kinh doanh / Cá nhân → **5%**. Cả đơn một mức, nhân viên không đổi được trên đơn. Áp cho đơn sỉ, báo giá, website B2B (tham số `b2b.vat_by_customer`) và bán lẻ tại quầy (`pos.vat_by_customer`), cả hai mặc định bật. Phiếu in ghi "Thuế GTGT 5%" / "Thuế GTGT KKKNT". Chi tiết: `docs/GOP-Y-KHACH-8-12.md`. | `0098_customer_tax_type.sql` |
 
+Trên nhánh `claude/sharp-einstein-m14azz` (chưa gộp, 12/12/2026): thêm hàng đã có trong giỏ → luôn thêm dòng mới; **mọi mẫu in chỉ còn khổ A4, bỏ giấy nhiệt 80/58mm** (hoá đơn bán lẻ, phiếu trả hàng, phiếu giao tại quầy, báo cáo cuối ngày, bàn giao ca, phiếu thu chi; bỏ tham số `print.receipt_paper` khỏi Cài đặt). Chi tiết: `docs/GOP-Y-KHACH-8-12.md`.
+
 **Trước khi phát hành bản tiếp theo** (gợi ý `v1.5.0`, vì đổi cách tính thuế):
 1. Chủ rà lại "Loại khách (thuế)" của khách cũ trên production. Migration 0098 chỉ đoán theo tên (Công ty / TNHH / Cổ phần / HTX → Công ty) và MST (có MST → Hộ kinh doanh, còn lại → Cá nhân). Hiện production chưa có dữ liệu thật nên rủi ro thấp.
 2. Chốt với chủ: bán lẻ tại quầy giờ **mặc định cộng 5%** cho khách lẻ, khác quyết định 0% ngày 10/12. Muốn giữ 0% thì tắt "Bán lẻ: thuế GTGT theo loại khách" ở Cài đặt → Bán hàng & giá.
