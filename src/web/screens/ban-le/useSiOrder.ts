@@ -89,7 +89,8 @@ export function cartToTab(c: Cart, tpl: Map<number, GridLine>): { tab: Tab; line
       ...base, key: l.key, product: l.product as unknown as ProductLite, unit: l.unit, qty: l.qty,
       // giá sửa tay của quầy (VND / đơn vị chính) giữ nguyên; hàng chưa có bảng giá sỉ dùng giá gợi ý từ giá nhập (như thêm hàng ở màn Đơn sỉ)
       unitPrice: l.priceOverride ?? (base.source === "suggested" && base.sug ? base.sug.suggested : 0),
-      vatRateBp: si.vat[l.key] ?? base.vatRateBp,
+      // thuế khoá theo loại khách (12/12/2026): báo giá theo khách đã trả đúng mức; bỏ qua mức chọn tay cũ (si.vat)
+      vatRateBp: base.vatLocked ? base.vatRateBp : si.vat[l.key] ?? base.vatRateBp,
     };
     // giảm giá dòng của quầy là số tiền; đơn sỉ lưu theo phần vạn (discountBp)
     const gross = gridAmount(g);

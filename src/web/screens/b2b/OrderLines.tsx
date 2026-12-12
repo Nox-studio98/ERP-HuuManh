@@ -22,7 +22,7 @@ const sugOf = (r: any): Suggest => ({ suggested: r.suggested, basis: r.basis, ge
 /** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá nhập tay / dùng giá gợi ý. */
 export type GridLine = {
   key: string; product: ProductLite; unit: string; qty: number; unitPrice: number;
-  listPrice: number | null; source: PriceSource; sug?: Suggest; vatRateBp: number;
+  listPrice: number | null; source: PriceSource; sug?: Suggest; vatRateBp: number; /** thuế khoá theo loại khách (12/12/2026): chỉ hiển thị */ vatLocked?: boolean;
 };
 
 /** Nhãn nguồn của giá gợi ý: giá bán lần trước cho khách, hoặc giá nhập + % lãi (của nhóm khách nếu nhóm có đặt). */
@@ -63,10 +63,13 @@ export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; cu
   let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined;
   // A11-03: mặc định theo hàng (vatRateBp) ?? tham số product.default_vat_bp, không ghi cứng 5%; quote thành công thì lấy thuế quote trả về
   let vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
+  let locked = false;
   try {
     const r = await get("/prices/quote", { productId: p.id, channel: "b2b", customerGroupId: ctx.groupId ?? undefined, customerId: ctx.customerId ?? undefined }, { silent: true });
     listPrice = r?.unitPrice ?? null;
     vat = r?.vatRateBp ?? vat;
+    // có khách: thuế khoá theo loại khách (12/12/2026) — bỏ mức cũ chép từ đơn / mẫu
+    if (r?.vatLocked) { locked = true; if (init) init = { ...init, vat: undefined }; }
     if (r?.source === "suggested") { source = "suggested"; sug = sugOf(r); } else if (listPrice != null) source = "price_list";
   } catch {
     // chưa có giá và chưa từng nhập hàng, hoặc không có quyền xem giá: thuế theo hàng; hàng chưa đặt thuế riêng mà chưa biết mặc định → hỏi một lần
@@ -75,11 +78,11 @@ export async function lineFor(p: ProductLite, ctx: { groupId?: number | null; cu
       vat = fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache);
     }
   }
-  return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
+  return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat, ...(locked ? { vatLocked: true } : {}) };
 }
 
 /** Dòng lưới từ một kết quả báo giá (cùng dạng GET /prices/quote; null = chưa có giá và không có gợi ý). */
-function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty?: number; unit?: string; vat?: number }): GridLine {
+function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty?: number; unit?: string; vat?: number }, locked = false): GridLine {
   let listPrice: number | null = null, source: PriceSource = "none", sug: Suggest | undefined;
   let vat = fallbackVat;
   if (r) {
@@ -87,7 +90,7 @@ function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty
     vat = r.vatRateBp ?? vat;
     if (r.source === "suggested") { source = "suggested"; sug = sugOf(r); } else if (listPrice != null) source = "price_list";
   }
-  return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat };
+  return { key: `${p.id}-${Math.random().toString(36).slice(2, 8)}`, product: p, unit: init?.unit ?? p.baseUnit, qty: init?.qty ?? 0, unitPrice: 0, listPrice, source, sug, vatRateBp: init?.vat ?? vat, ...(locked ? { vatLocked: true } : {}) };
 }
 
 /**
@@ -96,12 +99,14 @@ function lineFromQuote(p: ProductLite, r: any, fallbackVat: number, init?: { qty
  */
 export async function linesFor(ps: ProductLite[], ctx: { groupId?: number | null; customerId?: number | null }, inits: ({ qty?: number; unit?: string; vat?: number } | undefined)[] = []): Promise<GridLine[]> {
   if (!ps.length) return [];
-  let res: { items: Record<string, any>; defaultVatBp?: number } | null = null;
+  let res: { items: Record<string, any>; defaultVatBp?: number; vatLocked?: boolean } | null = null;
   try {
     res = await post("/prices/quote-batch", { productIds: [...new Set(ps.map((p) => p.id))], channel: "b2b", ...(ctx.groupId ? { customerGroupId: ctx.groupId } : {}), ...(ctx.customerId ? { customerId: Number(ctx.customerId) } : {}) }, { silent: true });
-    if (typeof res?.defaultVatBp === "number") defaultVatCache = res.defaultVatBp;
+    if (typeof res?.defaultVatBp === "number" && !res.vatLocked) defaultVatCache = res.defaultVatBp;
   } catch { /* không có quyền xem giá: để trống giá */ }
-  return ps.map((p, i) => lineFromQuote(p, res?.items?.[p.id] ?? null, fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache), inits[i]));
+  // có khách: thuế cả đơn khoá theo loại khách (12/12/2026) — mọi dòng một mức, bỏ mức cũ chép từ đơn / mẫu / báo giá
+  const lock = res?.vatLocked && typeof res.defaultVatBp === "number" ? res.defaultVatBp : null;
+  return ps.map((p, i) => lineFromQuote(p, res?.items?.[p.id] ?? null, lock ?? fallbackVatBp(p as { vatRateBp?: number | null }, defaultVatCache), lock != null ? { ...inits[i], vat: lock } : inits[i], lock != null));
 }
 
 /** Thông tin hàng (đơn vị, thuế, tồn khả dụng) cho nhiều mã: GET /products?ids= (100 mã/lần) thay cho mỗi hàng một GET /products/:id. */

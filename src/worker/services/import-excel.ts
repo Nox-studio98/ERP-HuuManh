@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { guessTaxType } from "../lib/customer-vat";
 import type { AppBindings } from "../env";
 import type { Permission } from "../lib/rbac";
 import { can } from "../lib/rbac";
@@ -469,8 +470,8 @@ async function analyzeCustomers(c: Ctx, sheet: ParsedSheet): Promise<Analysis> {
           // cột `type` cũ chỉ điền cho dữ liệu cũ/báo cáo (như inferType ở routes/customers.ts), không quyết định quyền
           const legacyType = it.taxCode || it.address ? "b2b" : "retail";
           stmts.push(
-            db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
-              .bind(it.code, legacyType, it.name, it.phone, it.email, it.groupId, it.taxCode, 0, it.terms ?? 0, it.address || null, it.note),
+            db.prepare(`INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, tax_type, credit_limit, payment_terms_days, billing_address, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+              .bind(it.code, legacyType, it.name, it.phone, it.email, it.groupId, it.taxCode, guessTaxType(it.name, it.taxCode), 0, it.terms ?? 0, it.address || null, it.note),
           );
           if (it.address)
             stmts.push(

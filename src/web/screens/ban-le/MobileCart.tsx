@@ -2,6 +2,8 @@
 // giỏ dạng thẻ (−/ô khối lượng/+, "kg × giá"), dải khuyến mãi, chân cố định (Tổng tiền hàng, Giảm giá · KM, Khách cần trả,
 // Giao hàng + THANH TOÁN). Chỉ khác phần hiển thị so với giỏ máy tính: dữ liệu, tính tiền và hành động (sửa dòng, gắn khách,
 // thu khác, thanh toán, giao hàng) đều do màn Pos truyền xuống — không nhân đôi nghiệp vụ. Kiểu dáng: lớp `pm-*` trong pos-desk.css.
+import { siVatLabel } from "./pos-vat";
+import { vatRateText } from "../../../worker/lib/customer-vat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Scale } from "lucide-react";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -48,6 +50,7 @@ export type MobileCartProps = {
   charges: { key: string; name: string; amount: number }[]; onAddCharge: () => void; onRemoveCharge: (key: string) => void;
   promo?: { eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   subtotal: number; promoRows: { description: string; amount: number }[]; total: number;
+  /** Thu tiền ngay: thuế GTGT cộng thêm (khoá theo loại khách thì có nhãn mức, 12/12/2026) */ vat?: { total: number; label: string } | null;
   patchLine: (key: string, p: Partial<MCartLine>) => void; removeLine: (key: string) => void; onWeigh: (key: string) => void;
   price?: PriceCtl;
   onBack: () => void; onClear: () => void; onPay: () => void; onDelivery: () => void;
@@ -177,7 +180,7 @@ export function MobileCart(p: MobileCartProps) {
         {sa ? (
           <>
             <div className="pm-sumline"><span>Tiền hàng ({count}, trước thuế)</span><span className="num">{vnd(sa.order.totals.goods)}</span></div>
-            <div className="pm-sumline"><span>Thuế GTGT</span><span className="num">{vnd(sa.order.totals.vat)}</span></div>
+            <div className="pm-sumline"><span>{siVatLabel(sa.order.lines)}</span><span className="num">{vnd(sa.order.totals.vat)}</span></div>
             <div className="pm-sumline big"><b>Tổng cộng</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(sa.order.totals.total)}</b></div>
             <div className="pm-actions">
               <button type="button" className="pm-btn solid" data-testid="m-si-open" disabled={count <= 0} onClick={() => setSiOpen(true)}>Lưu đơn sỉ</button>
@@ -187,6 +190,7 @@ export function MobileCart(p: MobileCartProps) {
           <>
             <div className="pm-sumline"><span>Tổng tiền hàng ({count})</span><span className="num">{vnd(p.subtotal)}</span></div>
             {off > 0 ? <div className="pm-sumline"><span>Giảm giá · KM</span><span className="num">−{vnd(off)}</span></div> : null}
+            {p.vat && (p.vat.total > 0 || p.vat.label !== "Thuế GTGT") ? <div className="pm-sumline" data-testid="m-cart-vat"><span>{p.vat.label}</span><span className="num">+{vnd(p.vat.total)}</span></div> : null}
             {chargeSum > 0 ? <div className="pm-sumline"><span>Thu khác</span><span className="num">+{vnd(chargeSum)}</span></div> : null}
             <div className="pm-sumline big"><b>Khách cần trả</b><b className="pm-grand num" data-testid="m-cart-total">{vnd(p.total)}</b></div>
             <div className="pm-actions">
@@ -201,7 +205,8 @@ export function MobileCart(p: MobileCartProps) {
 
       <BottomSheet isOpen={!!cur} onOpenChange={(v) => { if (!v) setEditKey(null); }} label="Sửa dòng hàng" height="hug">
         {cur ? <LineEditor key={cur.key} l={cur} up={p.unitPrice(cur)} gross={Math.round(p.gross(cur))} tare={p.tare} patch={(x) => p.patchLine(cur.key, x)} price={p.price}
-          vat={sa ? { bp: vatOf(cur.key), onChange: (bp) => sa.setVat(cur.key, bp) } : undefined}
+          vatLocked={sa && sa.order.lines.find((x) => x.key === cur.key)?.vatLocked ? vatOf(cur.key) : undefined}
+          vat={sa && !sa.order.lines.find((x) => x.key === cur.key)?.vatLocked ? { bp: vatOf(cur.key), onChange: (bp) => sa.setVat(cur.key, bp) } : undefined}
           onRemove={() => { p.removeLine(cur.key); setEditKey(null); }} onWeigh={() => { const k = cur.key; setEditKey(null); p.onWeigh(k); }} onClose={() => setEditKey(null)} /> : null}
       </BottomSheet>
     </div>
@@ -209,8 +214,8 @@ export function MobileCart(p: MobileCartProps) {
 }
 
 /** Nội dung BottomSheet sửa một dòng: số lượng, đơn vị, giảm giá (₫ hoặc %) + lý do, ghi chú, bì. Mọi thay đổi áp vào giỏ ngay. */
-function LineEditor({ l, up, gross, tare, patch, price, vat, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; /** Đơn sỉ: thuế GTGT của dòng */ vat?: { bp: number; onChange: (bp: number) => void }; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
-  const byWeight = !!l.product.sellByWeight, dec = byWeight || !!vat; // vat chỉ có khi Đơn sỉ → cho số lẻ
+function LineEditor({ l, up, gross, tare, patch, price, vatLocked, vat, onRemove, onWeigh, onClose }: { l: MCartLine; up: number; gross: number; tare?: Tare | null; patch: (p: Partial<MCartLine>) => void; price?: PriceCtl; /** Đơn sỉ: thuế GTGT của dòng — khoá theo loại khách (12/12/2026), chỉ hiển thị */ vatLocked?: number; vat?: { bp: number; onChange: (bp: number) => void }; onRemove: () => void; onWeigh: () => void; onClose: () => void }) {
+  const byWeight = !!l.product.sellByWeight, dec = byWeight || vatLocked != null || !!vat; // thuế chỉ có khi Đơn sỉ → cho số lẻ
   const opts: string[] = [l.product.baseUnit, ...(l.product.units ?? []).map((u: any) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
   const [mode, setMode] = useState<"vnd" | "pct">(l.discount > 0 ? "vnd" : "pct");
   const [val, setVal] = useState(l.discount);
@@ -253,6 +258,9 @@ function LineEditor({ l, up, gross, tare, patch, price, vat, onRemove, onWeigh, 
         <div data-testid="m-line-vat">
           <Selector label="Thuế GTGT" value={String(vat.bp)} onChange={(v) => v != null && vat.onChange(Number(v))} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} />
         </div>
+      ) : null}
+      {vatLocked != null ? (
+        <Text type="supporting" color="secondary" data-testid="m-line-vat">Thuế GTGT {vatRateText(vatLocked)} — theo loại khách (đổi ở hồ sơ khách)</Text>
       ) : null}
       <TextInput label="Ghi chú dòng" value={l.note ?? ""} onChange={(v) => patch({ note: v.slice(0, 200) })} placeholder="vd chọn quả chín" />
       {tare?.enabled && byWeight ? (

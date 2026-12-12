@@ -1,5 +1,6 @@
 // Panel phải của màn Bán hàng (máy tính) khi công tắc ở "Đơn sỉ (giao sau)": thay phần thanh toán bằng giao hàng + hạn mức + giữ hàng.
 // Logic nằm ở useSiOrder.ts; ở đây chỉ vẽ. Dùng lại các lớp pk-* của PosDesk (pos-desk.css) để cùng phong cách với panel thu tiền.
+import { siVatLabel } from "./pos-vat";
 import type { ReactNode } from "react";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -126,7 +127,7 @@ export function SiPanel({ sw, a, customer, discount, onDiscount, onPickCustomer,
             <input id="pk-si-reason" className="pk-uline wide" data-testid="pos-si-reason" maxLength={200} placeholder="Bắt buộc khi có chiết khấu" value={si.reason} onChange={(e) => patch({ reason: e.target.value })} /></div>
         )}
         {totals.discount > 0 && <div className="pk-line sub"><span>Đã trừ chiết khấu</span><span className="num acc">−{n3(totals.discount)}</span></div>}
-        <div className="pk-line"><span>Thuế GTGT</span><b className="num" data-testid="pos-si-vat">{n3(totals.vat)}</b></div>
+        <div className="pk-line"><span>{siVatLabel(order.lines)}</span><b className="num" data-testid="pos-si-vat">{n3(totals.vat)}</b></div>
         <div className="pk-line big"><b>{nBr >= 2 || multi ? "Chi nhánh này" : "Tổng cộng"}</b><b className="grand num" data-testid="pos-total">{n3(totals.total)}</b></div>
         {nBr >= 2 && <div className="pk-line big" data-testid="pos-si-grand-line"><b>Tất cả {nBr} chi nhánh</b><b className="grand num" data-testid="pos-si-grand">{n3(order.grand)}</b></div>}
       </div>

@@ -9,6 +9,7 @@ import { b2bPricesFor, noPriceError, resolvePrice, resolvePricesFor, suggestFrom
 import { costMaps, currentPosPrices } from "../services/price-data";
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
+import { b2bVatContext, b2bVatLockBp } from "../services/customer-vat";
 import { assertStmt } from "../services/guard";
 import { forbidden } from "../lib/errors";
 import { groupIdsWithChildren } from "../services/product-meta";
@@ -213,9 +214,13 @@ priceRoutes.get("/prices/quote", requirePerm("prices.view_sell"), async (c) => {
     if (group == null && q.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(q.customerId).first<{ g: number | null }>())?.g ?? null;
     const { prices, sugs, general } = await b2bPricesFor(db, { productIds: [q.productId], customerGroupId: group, customerId: q.customerId, priceListId: q.priceListId });
     const r = prices.get(q.productId), s = sugs.get(q.productId);
-    if (r) return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
+    // đơn sỉ: thuế khoá theo loại khách (12/12/2026); chưa chọn khách thì theo mặt hàng như trước
+    const lock = q.customerId ? await b2bVatLockBp(db, q.customerId) : null;
+    const vatRateBp = lock ?? (await productVatBp(db, q.productId));
+    const vatLocked = lock != null;
+    if (r) return c.json({ ...r, source: "price_list" as const, vatRateBp, vatLocked });
     if (!s) throw noPriceError(q.productId);
-    return c.json({ unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: await productVatBp(db, q.productId), ...sugView(s, canCost, general.get(q.productId)) });
+    return c.json({ unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp, vatLocked, ...sugView(s, canCost, general.get(q.productId)) });
   }
   const r = await resolvePrice(db, q.productId, { channel: q.channel, customerGroupId: q.customerGroupId, customerId: q.customerId, priceListId: q.priceListId });
   return c.json({ ...r, source: "price_list" as const, vatRateBp: await productVatBp(db, q.productId) });
@@ -258,19 +263,22 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
     ? await b2bPricesFor(db, { productIds: ids, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId })
     : { prices: await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId }), sugs: new Map<number, CostSuggestion>(), general: new Map<number, number>() };
   const { results: vats } = await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<{ id: number; vat_rate_bp: number | null }>();
-  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
-  const vat = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defaultVat]));
+  // đơn sỉ có khách: thuế cả đơn khoá theo loại khách (12/12/2026)
+  const vc = await b2bVatContext(db, b.channel === "b2b" ? b.customerId : null);
+  const lockVat = vc.lockBp;
+  const defaultVat = lockVat ?? vc.defaultVatBp;
+  const vat = new Map(vats.map((v) => [v.id, lockVat ?? v.vat_rate_bp ?? defaultVat]));
   const items: Record<string, unknown> = {};
   for (const id of ids) {
     const r = prices.get(id);
     const s = sugs.get(id);
     items[id] = r
-      ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat }
+      ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat, ...(b.channel === "b2b" ? { vatLocked: lockVat != null } : {}) }
       : s
-        ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, ...sugView(s, canCost, general.get(id)) }
+        ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, vatLocked: lockVat != null, ...sugView(s, canCost, general.get(id)) }
         : null;
   }
-  return c.json({ items, defaultVatBp: defaultVat, ...(hints ? { hints } : {}) });
+  return c.json({ items, defaultVatBp: defaultVat, vatLocked: lockVat != null, ...(hints ? { hints } : {}) });
 });
 
 /**

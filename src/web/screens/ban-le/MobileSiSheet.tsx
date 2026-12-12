@@ -1,6 +1,7 @@
 // Điện thoại (≤ 768px): bottom sheet "Đơn sỉ" thay cho màn thanh toán khi công tắc ở "Đơn sỉ (giao sau)" (kế hoạch gom giỏ, mục 5).
 // Cùng dữ liệu và cùng hành động với panel máy tính (SiPanel.tsx): toàn bộ logic ở useSiOrder.ts, ở đây chỉ vẽ.
 // Chân sheet dính đáy: dòng báo lý do chưa lưu được + "Lưu nháp" / "Lưu & giữ hàng".
+import { siVatLabel } from "./pos-vat";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Banner } from "@astryxdesign/core/Banner";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -93,7 +94,7 @@ export function MobileSiSheet({ a, customer, discount, onDiscount, note, onNote,
           <div className="pm-si-sums">
             <div className="pm-si-row"><span>Tiền hàng (trước thuế){order.kg ? ` · ${n3(order.kg)} kg` : ""}</span><b className="num" data-testid="pos-subtotal">{n3(totals.goods)}</b></div>
             {totals.discount > 0 && <div className="pm-si-row sub"><span>Đã trừ chiết khấu</span><span className="num">−{n3(totals.discount)}</span></div>}
-            <div className="pm-si-row"><span>Thuế GTGT</span><b className="num" data-testid="pos-si-vat">{n3(totals.vat)}</b></div>
+            <div className="pm-si-row"><span>{siVatLabel(order.lines)}</span><b className="num" data-testid="pos-si-vat">{n3(totals.vat)}</b></div>
             <div className="pm-si-row big"><b>Tổng cộng</b><b className="pm-grand num" data-testid="pos-total">{n3(totals.total)}</b></div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 // Hộp thoại Khách hàng (Astryx): Thêm / Sửa khách, Thu tiền, Điều chỉnh công nợ, Thu nợ QR, Điều chỉnh điểm, Nhập / Xuất / Cột, Xác nhận có lý do.
+import { TAX_TYPES, TAX_TYPE_LABEL, guessTaxType, vatBpForTaxType, vatRateText, type TaxType } from "../../../worker/lib/customer-vat";
 import { useEffect, useMemo, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -77,7 +78,7 @@ const useOwners = () => {
 const HONORIFICS = [{ value: "", label: "Quý khách (mặc định)" }, { value: "anh", label: "Anh" }, { value: "chị", label: "Chị" }, { value: "cô", label: "Cô" }, { value: "chú", label: "Chú" }, { value: "bác", label: "Bác" }, { value: "anh/chị", label: "Anh/chị" }];
 const GENDERS = [{ value: "female", label: "Nữ" }, { value: "male", label: "Nam" }, { value: "other", label: "Khác" }];
 
-const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", billing: "", terms: 15, code: "", owner: "", honorific: "" };
+const EMPTY_FORM = { name: "", phone: "", email: "", birthday: "", gender: "", area: "", address: "", note: "", groupId: "", consent: false, taxCode: "", taxType: "", billing: "", terms: 15, code: "", owner: "", honorific: "" };
 
 export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & { onCreated: (c: any) => void }) {
   const can = useCan();
@@ -108,7 +109,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
       });
       const opt = (v: string) => v.trim() || undefined;
       const body: any = {
-        name: f.name.trim(), phone: opt(f.phone), email: opt(f.email), taxCode: opt(f.taxCode), billingAddress: opt(f.billing), honorific: f.honorific || undefined, note: opt(f.note),
+        name: f.name.trim(), phone: opt(f.phone), email: opt(f.email), taxCode: opt(f.taxCode), taxType: (f.taxType || guessTaxType(f.name, f.taxCode)) as TaxType, billingAddress: opt(f.billing), honorific: f.honorific || undefined, note: opt(f.note),
         birthday: opt(f.birthday), gender: f.gender || undefined, area: opt(f.area), address: opt(f.address), ...(f.code.trim() ? { code: f.code.trim().toUpperCase() } : {}),
         customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined,
         paymentTermsDays: f.terms,
@@ -139,6 +140,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
               <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
                 status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
               <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} description="Nhận hoá đơn điện tử." />
+              <TaxTypeField value={(f.taxType || guessTaxType(f.name, f.taxCode)) as TaxType} auto={!f.taxType} onChange={(v) => set({ taxType: v })} />
             </Grid>
             <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
           </VStack>
@@ -193,11 +195,21 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
 }
 
 // ---------------------------------------------------------------- Sửa khách (một biểu mẫu, PUT /customers/:id)
+/** Loại khách theo thuế GTGT (góp ý khách 12/12/2026): quyết định thuế cả đơn — Công ty/HTX → KKKNT, Hộ kinh doanh / Cá nhân → 5%. */
+function TaxTypeField({ value, auto, onChange }: { value: TaxType; auto?: boolean; onChange: (v: TaxType) => void }) {
+  const bp = vatBpForTaxType(value);
+  return (
+    <Selector label="Loại khách (thuế)" value={value} onChange={(v) => v && onChange(v as TaxType)} data-testid="cust-tax-type"
+      options={TAX_TYPES.map((t) => ({ value: t, label: TAX_TYPE_LABEL[t] }))}
+      description={`${auto ? "Tự đoán theo tên và MST. " : ""}Thuế GTGT trên đơn: ${vatRateText(bp)}${bp === -2 ? " (không kê khai, tính nộp thuế GTGT)" : ""}.`} />
+  );
+}
+
 export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c: any; onDone: () => void }) {
   const owners = useOwners();
   const groups = useLoad(async () => (await getGroups()).items, []);
   const can = useCan();
-  const init = { code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: c.birthday ?? "", gender: c.gender ?? "", address: c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" };
+  const init = { code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", taxType: (c.taxType ?? "personal") as string, billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: c.birthday ?? "", gender: c.gender ?? "", address: c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
@@ -211,6 +223,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
       const str = (k: keyof typeof f, key: string) => { const v = String(f[k]).trim(); if (v !== String(init[k]).trim() && !masked(String(init[k]))) body[key] = v || null; };
       str("name", "name"); str("phone", "phone"); str("email", "email"); str("taxCode", "taxCode"); str("billing", "billingAddress"); str("note", "note"); str("area", "area"); str("birthday", "birthday"); str("address", "address");
       if (body.name === null) delete body.name;
+      if (f.taxType !== init.taxType) body.taxType = f.taxType;
       if (f.gender !== init.gender) body.gender = f.gender || null;
       if (f.honorific !== init.honorific) body.honorific = f.honorific || null;
       if (f.groupId && f.groupId !== init.groupId) body.customerGroupId = Number(f.groupId);
@@ -229,6 +242,7 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
         <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
         <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+        <TaxTypeField value={f.taxType as TaxType} onChange={(v) => set({ taxType: v })} />
         <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} />
         <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
         {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}

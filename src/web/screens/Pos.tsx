@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { vatRateText, type TaxType } from "../../worker/lib/customer-vat";
 import { ApiError, get, items, post } from "../api";
 import { Badge, Banner, Button, Card, DecInput, EmptyState, Input, MoneyInput, NumberPad, QtyStepper, Segmented, Select, Sheet, TextArea, focusNextField, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
@@ -17,7 +18,7 @@ import { MobileCart } from "./ban-le/MobileCart";
 import { MobileBar } from "./ban-le/MobileBar";
 import { MobileCheckout } from "./ban-le/MobileCheckout";
 import { PromoPanel } from "./ban-le/PromoPanel";
-import { PosDesk, type DeskApi, type PosMode } from "./ban-le/PosDesk";
+import { PosDesk, type DeskApi, type PosMode, type VatLock } from "./ban-le/PosDesk";
 import type { PriceHint } from "./ban-le/price-edit";
 import { MobileOpenShift } from "./ban-le/MobileShift";
 import { useMobile } from "./ban-le/mobile-kit";
@@ -377,10 +378,24 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     const { priceOverride: _old, ...rest } = l;
     return base == null || base === list ? rest : { ...rest, priceOverride: base };
   }));
+  // Thuế GTGT theo loại khách (góp ý khách 12/12/2026): đơn sỉ luôn khoá; Thu tiền ngay khoá khi bật Cài đặt → "Bán lẻ: thuế GTGT theo loại khách".
+  // Máy chủ tính lại khi lưu; mất mạng thì dùng mức đã biết của khách (khách lẻ = Cá nhân 5%).
+  const vatBpCache = useRef(new Map<number, { bp: number; taxType: TaxType }>());
+  const vatMode = useAsync(async () => {
+    try {
+      const r = (await get("/pos-vat-mode", customer ? { customerId: customer.id } : undefined, { silent: true })) as { byCustomer: boolean; b2bByCustomer: boolean; bp: number; taxType: TaxType };
+      vatBpCache.current.set(customer?.id ?? 0, { bp: r.bp, taxType: r.taxType });
+      return r;
+    } catch {
+      const k = vatBpCache.current.get(customer?.id ?? 0);
+      return { byCustomer: true, b2bByCustomer: true, bp: k?.bp ?? 500, taxType: k?.taxType ?? ("personal" as TaxType) };
+    }
+  }, [customer?.id]);
+  const vatLock: VatLock | null = vatMode.data && (siOn ? vatMode.data.b2bByCustomer : vatMode.data.byCustomer) ? { bp: vatMode.data.bp, taxType: vatMode.data.taxType, hasCustomer: !!customer } : null;
   const subtotal = useMemo(() => shown.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [shown, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
   // Thuế GTGT cộng thêm (Thu tiền ngay, mặc định 0%) — tính y hệt máy chủ
-  const vat = useMemo(() => posVat(shown.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount), shown.map((l) => l.vatRateBp ?? 0), discount), [shown, discount, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vat = useMemo(() => posVat(shown.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount), shown.map((l) => vatLock?.bp ?? l.vatRateBp ?? 0), discount), [shown, discount, tare.data, vatLock?.bp]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = Math.max(0, subtotal - discount) + vat.total + chargesTotal;
   totalRef.current = siOn ? order.totals.total : total;
   const count = lines.length;
@@ -675,7 +690,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
     const sellerList = sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null;
     const cartTotal = (t: Cart) => {
       const nets = t.lines.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * lineUnitPrice(l)) - l.discount);
-      return Math.max(0, nets.reduce((sum, n) => sum + n, 0) - t.discount) + posVat(nets, t.lines.map((l) => l.vatRateBp ?? 0), t.discount).total + t.charges.reduce((sum, c) => sum + c.amount, 0);
+      return Math.max(0, nets.reduce((sum, n) => sum + n, 0) - t.discount) + posVat(nets, t.lines.map((l) => (vatMode.data?.byCustomer ? vatBpCache.current.get(t.customer?.id ?? 0)?.bp ?? 500 : l.vatRateBp ?? 0)), t.discount).total + t.charges.reduce((sum, c) => sum + c.amount, 0);
     };
     const api: DeskApi = {
       userName: auth.user?.fullName ?? "", shiftId: shift.id, shiftOpenedAt: shift.openedAt,
@@ -694,7 +709,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       customer, onPickCustomer: () => setPickCustomer(true), onNewCustomer: () => setQuickCust(true), onClearCustomer: () => setCustomer(null),
       sellers: sellerList, sellerValue: String(sellerId ?? auth.user?.id ?? ""), onSeller: (id) => setSellerId(id === auth.user?.id ? null : id),
       pls, priceListValue: priceListId, onPriceList: setPriceListId,
-      subtotal, discount, onDiscount: setDiscount, vat, charges, onOpenCharges: () => setChargeSheet(true), onRemoveCharge: (k) => setCharges((cs) => cs.filter((x) => x.key !== k)),
+      subtotal, discount, onDiscount: setDiscount, vat, vatLock, charges, onOpenCharges: () => setChargeSheet(true), onRemoveCharge: (k) => setCharges((cs) => cs.filter((x) => x.key !== k)),
       promo: { applied: promoRows, eligible: cartPromo?.eligible, hints: cartPromo?.hints, pickedId: promoPick, onPick: setPromoPick },
       checkoutProps, onPayDialog: () => setCheckout(true),
       onDelivery: () => { if (vat.total > 0) toast("Đơn giao hàng chưa tính thuế GTGT theo dòng — thuế đã chọn ở giỏ sẽ không cộng vào đơn giao", "info"); setDelivery(true); },
@@ -762,7 +777,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
 
       <div className="pos-cart">
         {mobile ? (
-          <MobileCart lines={shown} activeKey={quickKey ?? focusReq?.key ?? null} priceListName={pls?.current?.name ?? null} unitPrice={(l) => unitPrice(l.product, l.unit)}
+          <MobileCart vat={{ total: vat.total, label: vatLock ? `Thuế GTGT ${vatRateText(vatLock.bp)}` : "Thuế GTGT" }} lines={shown} activeKey={quickKey ?? focusReq?.key ?? null} priceListName={pls?.current?.name ?? null} unitPrice={(l) => unitPrice(l.product, l.unit)}
             gross={(l) => Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)}
             overStock={(l) => l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli}
             tare={tare.data} customer={customer} onPickCustomer={() => setPickCustomer(true)} onClearCustomer={() => setCustomer(null)}

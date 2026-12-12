@@ -17,7 +17,7 @@ import { previewRecurring } from "../services/recurring-preview";
 import { IN_J, jarr } from "../lib/sql-in";
 import { listAppliesAt } from "../lib/price-schedule";
 import { b2bPricesFor } from "../services/pricing";
-import { getSettingInt } from "../services/settings";
+import { b2bVatContext } from "../services/customer-vat";
 import { NUM_LOCALE } from "../lib/num";
 
 /** Phụ trợ cho màn tạo đơn / soạn hàng đơn sỉ: xem trước công nợ, đơn trùng, hàng khách hay đặt, soạn gộp, khung giờ giao. */
@@ -194,7 +194,9 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
   }
   const { prices, sugs } = await b2bPricesFor(db, { productIds: pids, customerGroupId: cu.customer_group_id, customerId: cid, at: now });
   const last = await lastLinesOf(db, cid, pids);
-  const defaultVatBp = await getSettingInt(db, "product.default_vat_bp", 500);
+  // thuế khoá theo loại khách (12/12/2026); tắt tham số → theo mặt hàng. Một lệnh D1 cho cả hai.
+  const { lockBp, defaultVatBp: defBp } = await b2bVatContext(db, cid);
+  const defaultVatBp = lockBp ?? defBp;
   const items = rows.map((p) => {
     const pr = prices.get(p.id);
     const sg = pr ? undefined : sugs.get(p.id);
@@ -204,7 +206,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
     return {
       productId: p.id, sku: p.sku, name: p.name, baseUnit: p.base_unit, kind: service ? "service" : "goods",
       units: (units.get(p.id) ?? []).filter((u) => u.unit !== p.base_unit),
-      productVatRateBp: p.vat_rate_bp ?? null, vatRateBp: p.vat_rate_bp ?? defaultVatBp,
+      productVatRateBp: p.vat_rate_bp ?? null, vatRateBp: lockBp ?? p.vat_rate_bp ?? defaultVatBp,
       // giá theo đơn vị chính; không có bảng giá của khách / nhóm → giá gợi ý (lần trước / giá nhập × % lãi; không kèm giá nhập / % lãi: lộ giá vốn)
       unitPrice: pr?.unitPrice ?? sg?.suggested ?? null,
       priceSource: pr ? "price_list" : sg ? "suggested" : "none",
@@ -215,7 +217,7 @@ b2bExtraRoutes.get("/b2b/customers/:id/order-sheet", requirePerm("b2b.write"), a
       groupId: p.group_id ?? null, groupName: p.group_name ?? null,
     };
   });
-  return c.json({ customerId: cid, days: q.days, defaultVatBp, truncated, items });
+  return c.json({ customerId: cid, days: q.days, defaultVatBp, vatLocked: lockBp != null, truncated, items });
 });
 
 /** Khung giờ giao cho phép (Cài đặt b2b.delivery_windows). */

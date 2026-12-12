@@ -1,4 +1,5 @@
 // Bộ nhập dòng hàng (Astryx) dùng cho báo giá và mẫu đơn lặp: tìm hàng, số lượng, đơn vị, thuế, thành tiền.
+import { vatRateText } from "../../../worker/lib/customer-vat";
 import { useState } from "react";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
@@ -72,9 +73,10 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
   const unitInput = (l: GridLine) => (l.product.units?.length ?? 0) > 0
     ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => dat(l.key, { unit: v })} options={units(l).map((u) => ({ value: u, label: unitLabel(u) }))} width={84} />
     : <Text type="supporting">{unitLabel(l.unit)}</Text>;
-  const vatInput = (l: GridLine) => (
-    <Selector label={`Thuế ${l.product.name}`} isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => dat(l.key, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={84} />
-  );
+  // thuế khoá theo loại khách (góp ý khách 12/12/2026): chỉ hiển thị, đổi ở hồ sơ khách (Loại khách thuế)
+  const vatInput = (l: GridLine) => l.vatLocked
+    ? <Text hasTabularNumbers data-testid="si-vat-locked">{vatRateText(l.vatRateBp)}</Text>
+    : <Selector label={`Thuế ${l.product.name}`} isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => dat(l.key, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={84} />;
   const cols: TableColumn<GridLine & Record<string, unknown>>[] = [
     { key: "n", header: "Hàng", width: proportional(3, { minWidth: 160 }), renderCell: (l) => <VStack gap={0}><Text>{l.product.name}</Text><Text type="supporting" size="xsm">{[l.product.sku, gi.name(gid(l))].filter(Boolean).join(" · ")}</Text></VStack> },
     { key: "q", header: "Số lượng", align: "end", width: pixel(190), renderCell: (l) => <HStack gap={1} align="center" justify="end">{qtyInput(l)}{unitInput(l)}</HStack> },

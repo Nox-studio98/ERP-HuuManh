@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { vatSummary } from "../lib/customer-vat";
 import fontkit from "@pdf-lib/fontkit";
 import type { Env } from "../env";
 import { AppError, notFound } from "../lib/errors";
@@ -42,11 +43,17 @@ const fmtQty = (milli: number) => {
   return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
 /**
- * Ghi chú dưới ô tổng: số tổng đã gồm thuế GTGT của cả đơn (không ghi thuế suất, mỗi khách một mức).
- * Không có tiền thuế (> 0) thì không ghi.
+ * Ghi chú dưới ô tổng: số tổng đã gồm thuế GTGT của cả đơn. Không có tiền thuế (> 0) thì không ghi.
+ * Mẫu in theo dòng của đơn dùng `vatRows` (có thuế suất theo loại khách, 12/12/2026).
  */
 export function totalVatNote(vatAmount: number, label = "Tổng cộng"): string | null {
   return vatAmount > 0 ? `(${label} đã bao gồm thuế GTGT)` : null;
+}
+
+/** Dòng thuế GTGT ở ô tổng + ghi chú, theo các dòng của chứng từ: "Thuế GTGT 5%" / "Thuế GTGT KKKNT" (cả đơn một mức theo loại khách). */
+export function vatRows(lines: { vat_rate_bp: number | null; vat_amount: number | null }[], totalLabel = "Tổng cộng"): { rows: [string, number][]; note: string | null } {
+  const v = vatSummary(lines.map((l) => ({ vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount })), totalLabel);
+  return v ? { rows: [[v.label, v.amount]], note: v.note } : { rows: [], note: null };
 }
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 
@@ -172,12 +179,11 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
     lines.push({
       name: l.product_name + (l.note ? ` (${l.note})` : ""), group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
-      ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKK" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+      ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }
-  // một dòng thuế GTGT cho cả báo giá (gộp mọi mức, không ghi thuế suất)
-  const qVatSum = q.vat_by_line ? results.reduce((a, l) => a + (l.vat_rate_bp > 0 ? l.vat_amount : 0), 0) : 0;
-  const qVat: [string, number][] = qVatSum > 0 ? [["Thuế GTGT", qVatSum]] : [];
+  // một dòng thuế GTGT cho cả báo giá, ghi thuế suất theo loại khách ("Thuế GTGT 5%" / "Thuế GTGT KKKNT")
+  const qv = q.vat_by_line ? vatRows(results, "Tổng thanh toán") : { rows: [] as [string, number][], note: null };
   return render(env, {
     title: "Báo giá",
     code: q.code,
@@ -190,8 +196,8 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
       ...(q.billing_address ? [{ label: "Địa chỉ", value: q.billing_address, wide: true }] : []),
     ],
     lines,
-    totals: q.vat_by_line ? [["Cộng tiền hàng", q.subtotal], ...qVat, ["Tổng thanh toán", q.subtotal + q.vat_amount]] : [["Cộng tiền hàng", q.subtotal]],
-    vatNote: totalVatNote(qVatSum, "Tổng thanh toán"),
+    totals: q.vat_by_line ? [["Cộng tiền hàng", q.subtotal], ...qv.rows, ["Tổng thanh toán", q.subtotal + q.vat_amount]] : [["Cộng tiền hàng", q.subtotal]],
+    vatNote: qv.note,
     // báo giá theo bảng giá (không có số lượng) → không đọc số tiền
     words: results.some((l) => l.qty_milli == null) ? null : undefined,
     note: q.note,
@@ -270,13 +276,11 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       const f = factor(l.product_id, l.unit);
       return {
         name: l.description, unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.amount,
-        ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKK" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+        ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
       };
     });
-    // tính thuế theo dòng: gom tiền thuế theo từng mức; đơn cũ giữ một dòng thuế cấp hoá đơn
-    // một dòng thuế GTGT cho cả hoá đơn (gộp mọi mức, không ghi thuế suất)
-    const vatSum = i.vat_by_line ? results.reduce((a, l) => a + (l.vat_rate_bp > 0 ? l.vat_amount : 0), 0) : i.vat_amount ?? 0;
-    const vatTotals: [string, number][] = vatSum ? [["Thuế GTGT", vatSum]] : [];
+    // một dòng thuế GTGT cho cả hoá đơn, ghi thuế suất theo loại khách; hoá đơn cũ (thuế cấp hoá đơn) theo mức của hoá đơn
+    const iv = vatRows(i.vat_by_line ? results : [{ vat_rate_bp: i.vat_rate_bp ?? 0, vat_amount: i.vat_amount ?? 0 }], "Tổng thanh toán");
     const buyer = i.buyer_name ?? i.customer_name;
     const qr = await invoiceQrBox(env, prof, i, qrOn);
     const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
@@ -296,8 +300,8 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       ],
       printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
       lines,
-      totals: [["Cộng tiền hàng", i.subtotal], ...vatTotals, ["Tổng thanh toán", i.total]],
-      vatNote: totalVatNote(vatSum, "Tổng thanh toán"),
+      totals: [["Cộng tiền hàng", i.subtotal], ...iv.rows, ["Tổng thanh toán", i.total]],
+      vatNote: iv.note,
       note: i.note,
       qr,
       signatures: ["Người mua hàng", "Người giao hàng", "Người bán hàng"],
@@ -368,9 +372,9 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       });
     const totals: [string, number][] = [["Cộng tiền hàng", o.subtotal]];
     if (o.discount) totals.push(["Giảm giá", -o.discount]);
-    // một dòng thuế GTGT cho cả đơn (đơn sỉ lưu thuế cộng thêm theo dòng; tổng đơn = tiền hàng + thuế)
-    const vatSum = lines.filter((l) => l.order_id === o.id && l.vat_rate_bp > 0).reduce((a, l) => a + l.vat_amount, 0);
-    if (vatSum > 0) totals.push(["Thuế GTGT", vatSum]);
+    // một dòng thuế GTGT cho cả đơn, ghi thuế suất theo loại khách (đơn sỉ lưu thuế cộng thêm theo dòng; tổng đơn = tiền hàng + thuế)
+    const ov = vatRows(lines.filter((l) => l.order_id === o.id));
+    totals.push(...ov.rows);
     if (o.shipping_fee) totals.push(["Phí giao hàng", o.shipping_fee]);
     totals.push(["Tổng cộng", o.total]);
     const branch = [o.print_title || o.branch_code, o.branch_label].filter(Boolean).join(" — ");
@@ -389,7 +393,7 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
       lines: dl,
       totals: opt.withPrice ? totals : [],
-      vatNote: totalVatNote(vatSum),
+      vatNote: ov.note,
       note: o.note,
       noPrice: !opt.withPrice,
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],

@@ -72,3 +72,9 @@ export async function api<T = any>(role: Role | string, method: string, path: st
 export function resetTokens() {
   tokens.clear();
 }
+
+/** Bật "thuế GTGT theo loại khách" (đơn sỉ + bán lẻ) — test/apply-migrations.ts tắt mặc định cho bộ test cũ. */
+export async function vatByCustomer(on = true) {
+  for (const k of ["b2b.vat_by_customer", "pos.vat_by_customer"])
+    await testEnv.DB.prepare(`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(k, on ? "1" : "0").run();
+}

@@ -44,7 +44,7 @@ const SORT_COL: Record<string, string> = { name: "name", code: "code", spend_des
 const TRAIT_OPTS: [keyof Pick<Filters, "hasTax" | "hasBranch">, string][] = [["hasTax", "Có mã số thuế"], ["hasBranch", "Có chi nhánh"]];
 const DEBT_OPTS: [string, string][] = [["any", "Đang có nợ"], ["overdue", "Có hoá đơn quá hạn"], ["none", "Không nợ"]];
 /** "MST · 2 chi nhánh" dưới tên khách (thay nhãn Lẻ/Sỉ). */
-const traits = (k: Cust) => [k.taxCode ? "MST" : "", k.branchCount ? `${k.branchCount} chi nhánh` : ""].filter(Boolean).join(" · ");
+const traits = (k: Cust) => [k.taxType === "company" ? "Công ty · KKKNT" : k.taxType === "household" ? "Hộ KD" : "", k.taxCode ? "MST" : "", k.branchCount ? `${k.branchCount} chi nhánh` : ""].filter(Boolean).join(" · ");
 export const DEBT_LABEL: Record<string, string> = Object.fromEntries(DEBT_OPTS);
 
 function Filters_({ f, setF, canDebt, groups, areas, owners, onHide, boxed }: { f: Filters; setF: (x: Filters) => void; canDebt: boolean; groups: { value: string; label: string }[]; areas: string[]; owners: { value: string; label: string }[]; onHide?: () => void; boxed?: boolean }) {

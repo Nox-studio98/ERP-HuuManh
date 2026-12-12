@@ -5,7 +5,7 @@ import type { Dir } from "./kit";
 
 export type DebtInfo = { balance: number; outstanding: number; overdueAmount: number; overdueCount: number; oldestOverdueDays: number };
 export type Cust = {
-  id: number; code: string; type: Dir; name: string; phone: string | null; email: string | null; taxCode?: string | null; note?: string | null;
+  id: number; code: string; type: Dir; name: string; phone: string | null; email: string | null; taxCode?: string | null; taxType?: "company" | "household" | "personal"; note?: string | null;
   customerGroupId: number | null; groupName: string | null; ownerUserId: number | null; ownerName: string | null; active: boolean; version: number;
   paymentTermsDays?: number; debt?: DebtInfo; area: string | null; points: number; anonymized: boolean; merged: boolean; groupLocked: boolean;
   spend: number; ordersCount: number; lastPurchaseAt: string | null; branchCount: number; birthday: string | null; linkedRetailId: number | null;
