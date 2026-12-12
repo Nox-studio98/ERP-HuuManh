@@ -1,4 +1,4 @@
-# Bàn giao công việc — ERP Rau Huy Hùng (29/11/2026)
+# Bàn giao công việc — ERP Rau Huy Hùng (cập nhật 12/12/2026)
 
 Dành cho **người hoặc tài khoản tiếp nhận** (kể cả một phiên Claude Code mới). Đọc theo thứ tự:
 1. File này — trạng thái, cách vận hành production, thiết lập lại khi đổi tài khoản.
@@ -13,12 +13,12 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 
 | Hạng mục | Trạng thái |
 |---|---|
-| `main` | Gồm mọi thứ tới PR [#113](https://github.com/Nox-studio98/ERP-HuuManh/pull/113) (11/12/2026, commit `ea3cf2a`). Không còn PR nào đang mở. |
+| `main` | Gồm mọi thứ tới PR [#115](https://github.com/Nox-studio98/ERP-HuuManh/pull/115) (12/12/2026, commit `fb12df4`). Không còn PR nào đang mở. **`main` đi trước production 2 PR (#114, #115), chưa phát hành** — xem mục "Đã gộp, chưa phát hành" bên dưới. |
 | **Production** | ✅ **Đang chạy**, dữ liệu trống (chưa nạp dữ liệu thật, chưa mở bán). ERP `https://app.rauhuyhung.com`, website `https://rauhuyhung.com` (+ `www`). Tài khoản chủ đã tạo. |
 | Bản đang chạy trên production | Release **`v1.4.3`** (11/12/2026). Lịch sử release: trang Releases trên GitHub và `docs/GOP-Y-KHACH-8-12.md`. Với v1.4.0 → v1.4.3, các bước migration, deploy ERP và website đều xong; chỉ bước smoke test báo đỏ (xem dòng dưới). |
 | Job `deploy-production` | ⚠️ Bước **Smoke test** báo lỗi ở v1.4.0, v1.4.1, v1.4.2, v1.4.3. Nguyên nhân: `https://rauhuyhung.com/api/health` trả trang challenge "Just a moment..." của Cloudflare (Bot Fight Mode hoặc quy tắc chặn) cho GitHub Actions. Deploy vẫn xong. Chưa sửa. |
 | Bản demo `*.noxelis.co` | **Đã gỡ** (29/11): xoá 2 Worker demo + D1 demo, bỏ `env.demo` và job `deploy-demo`. R2 `huu-manh-erp-files` (demo) có thể còn, xoá tay nếu muốn. |
-| Kiểm thử trên `main` | CI job `test` xanh ở v1.4.0 → v1.4.3. Ghi nhận 11/12/2026: vitest toàn bộ đạt (1.856 test); E2E 15 bộ liên quan đạt (chi tiết ở `docs/GOP-Y-KHACH-8-12.md`). E2E đủ 32 bộ lần cuối: 10/12/2026 (trước PR #113). |
+| Kiểm thử trên `main` | CI job `test` xanh ở v1.4.0 → v1.4.3, và ở PR #114, #115 (12/12/2026). Ghi nhận 11/12/2026: vitest toàn bộ đạt (1.856 test); E2E 15 bộ liên quan đạt (chi tiết ở `docs/GOP-Y-KHACH-8-12.md`). E2E đủ 32 bộ lần cuối: 10/12/2026 (trước PR #113). |
 | Đang dở / tạm dừng | Sửa smoke test; AI đọc ảnh bảng (code xong ở PR nháp `claude/bulk-ocr`, chờ gộp + đo ảnh thật), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
 
 ### Release sau 29/11 (đến v1.4.3)
@@ -34,6 +34,17 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 | `v1.4.3` | 11/12 | Bỏ hạn mức công nợ; làm lại toàn bộ mẫu in (PR #113). |
 
 Các release này đều chạy job `deploy-production`; bước smoke test báo đỏ ở v1.4.0 → v1.4.3 (xem mục 1).
+
+### Đã gộp vào `main`, chưa phát hành (12/12/2026)
+| PR | Nội dung | Migration |
+|---|---|---|
+| [#114](https://github.com/Nox-studio98/ERP-HuuManh/pull/114) | Mẫu in: một dòng "Thuế GTGT" cho cả đơn + ghi chú "(Tổng cộng đã bao gồm thuế GTGT)" dưới ô tổng (phiếu giao, hoá đơn, báo giá, giấy nhiệt, phiếu giao A4, bảng kê). Cập nhật tài liệu theo v1.4.3. | — |
+| [#115](https://github.com/Nox-studio98/ERP-HuuManh/pull/115) | **Thuế GTGT theo loại khách** (góp ý khách 12/12). Hồ sơ khách có ô "Loại khách (thuế)": Công ty/HTX → **KKKNT**, Hộ kinh doanh / Cá nhân → **5%**. Cả đơn một mức, nhân viên không đổi được trên đơn. Áp cho đơn sỉ, báo giá, website B2B (tham số `b2b.vat_by_customer`) và bán lẻ tại quầy (`pos.vat_by_customer`), cả hai mặc định bật. Phiếu in ghi "Thuế GTGT 5%" / "Thuế GTGT KKKNT". Chi tiết: `docs/GOP-Y-KHACH-8-12.md`. | `0098_customer_tax_type.sql` |
+
+**Trước khi phát hành bản tiếp theo** (gợi ý `v1.5.0`, vì đổi cách tính thuế):
+1. Chủ rà lại "Loại khách (thuế)" của khách cũ trên production. Migration 0098 chỉ đoán theo tên (Công ty / TNHH / Cổ phần / HTX → Công ty) và MST (có MST → Hộ kinh doanh, còn lại → Cá nhân). Hiện production chưa có dữ liệu thật nên rủi ro thấp.
+2. Chốt với chủ: bán lẻ tại quầy giờ **mặc định cộng 5%** cho khách lẻ, khác quyết định 0% ngày 10/12. Muốn giữ 0% thì tắt "Bán lẻ: thuế GTGT theo loại khách" ở Cài đặt → Bán hàng & giá.
+3. Sau deploy: thử một đơn sỉ cho khách công ty (in phiếu thấy "Thuế GTGT KKKNT") và một đơn cho hộ kinh doanh (in thấy "Thuế GTGT 5%").
 
 ### Những gì đã có (tóm tắt theo PR gần đây)
 - **PR #23** (26–28/11): POS kiểu KiotViet đợt A+B (tab nhiều hoá đơn, bán nợ khách lẻ, thu khác, giao hàng tại quầy), báo cáo cuối ngày/ca, khách lẻ, báo cáo bán hàng + hoa hồng, nhập Excel, xuất dùng nội bộ, chuyển quỹ, SePay ↔ sổ quỹ, audit đợt 8–9.
