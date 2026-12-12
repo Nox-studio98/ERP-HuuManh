@@ -31,6 +31,7 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
 - E2E: **đã chạy đủ 32 bộ ngày 10/12/2026, tất cả đạt** (PR #111, xem mục "Bổ sung 10/12/2026" → Kiểm thử). Đợt 9/12 tối (điền giá đơn sỉ, nhập theo thành tiền) có test máy chủ + ảnh tự rà; chưa có bộ E2E riêng cho các luồng này.
 - **Trạng thái 11/12/2026:** PR #110, #111, #112, #113 đã gộp vào `main`; đã phát hành `v1.4.1`, `v1.4.2`, `v1.4.3`, deploy production thành công (riêng bước smoke test báo đỏ, xem `docs/BAN-GIAO.md`). Còn lại: thử một đơn Bán hàng có thuế 5% + in phiếu trên production.
+- **Trạng thái 12/12/2026:** PR #114 (một dòng thuế + ghi chú ở mẫu in) và #115 (thuế GTGT theo loại khách, migration 0098) đã gộp vào `main`, CI xanh; **chưa phát hành** (production vẫn `v1.4.3`). Việc trước khi phát hành: xem `docs/BAN-GIAO.md` mục "Đã gộp, chưa phát hành".
 
 ## Bổ sung 9/12/2026: định dạng số giống KiotViet
 
@@ -174,7 +175,7 @@ Tên hộ KD / MST / địa chỉ / hotline lấy từ `shop.legal_name`, `shop.
 - `test/mau-in.test.ts` (mới): số tiền bằng chữ; `/print/profile` (thu ngân đọc được, ẩn tài khoản khi tắt); logo chỉ chủ tải, chỉ PNG/JPG, có audit. vitest toàn bộ đạt.
 - Đã xuất PDF và tự rà: hoá đơn sỉ (QR + tài khoản), báo giá, phiếu giao có / không giá, đơn đặt hàng NCC, phiếu nhập, bảng kê tháng, tuổi nợ, phiếu lương; hoá đơn bán lẻ 80/58mm (màn 1440 + 390 và bản in), phiếu thu A4, báo cáo cuối ngày A4 + 58mm, bàn giao ca A4 + 58mm, phiếu soạn gộp, tem 50×30; Cài đặt → In ấn ở 1440 + 390.
 
-## Bổ sung 12/12/2026: một dòng thuế GTGT + ghi chú dưới ô tổng ở các mẫu in
+## Bổ sung 12/12/2026: một dòng thuế GTGT + ghi chú dưới ô tổng ở các mẫu in (PR #114 đã gộp)
 
 Góp ý: phiếu giao in "Cộng tiền hàng 126,000 → Tổng cộng 132,300" mà không có dòng thuế, khách không biết 6,300 là gì. Chủ chốt: **dòng tổng phải ghi rõ đã gồm thuế; chỉ in một dòng "Thuế GTGT: số tiền" cho cả đơn, không ghi %** (lúc đầu định ghi %, đổi lại vì thuế suất tuỳ khách).
 
@@ -185,7 +186,7 @@ Góp ý: phiếu giao in "Cộng tiền hàng 126,000 → Tổng cộng 132,300"
 - Test: `test/ghi-chu-thue-in.test.ts`; đã xuất PDF phiếu giao và hoá đơn (hàng thuế 5% + 8%) và tự xem: 31,000 + 2,030 = 33,030, ghi chú đúng. Chưa chạy lại E2E; chưa xem ảnh bản giấy nhiệt sau thay đổi.
 - **Còn để nguyên:** cột `Thuế` (5% / 8% theo từng dòng hàng) trong bảng hàng của hoá đơn và báo giá; màn chi tiết đơn và tin nhắn Zalo vẫn gom thuế theo mức. Khách đang được hỏi lại về việc gắn thuế theo khách (một mức cho cả đơn) — chưa làm.
 
-## Bổ sung 12/12/2026 (chiều): thuế GTGT theo loại khách (migration 0098)
+## Bổ sung 12/12/2026 (chiều): thuế GTGT theo loại khách (migration 0098, PR #115 đã gộp)
 
 Khách góp ý: *"cái thuế này là cái tổng lúc nhập đấy — e phải nối theo MST — cty là KKKNT = 0%, HKD là 5%, cá nhân 5%"*.
 Chủ chốt bốn điểm sau:

@@ -9,7 +9,7 @@ Ký hiệu: 👤 chủ cửa hàng / chủ dự án · 🤖 kỹ thuật (Claude
 ## 1. Ngay sau khi đổi tài khoản (🤖 + 👤)
 1. 👤 Xoá secret `BOOTSTRAP_TOKEN` trên Worker `huu-manh-erp` (Cloudflare → Workers & Pages → huu-manh-erp → Settings → Variables and Secrets). Tài khoản chủ đã tạo xong ngày 29/11.
 2. 👤 Kiểm tra **Cloudflare Access**: lúc kiểm tra cuối, `app.rauhuyhung.com` mở thẳng được (không bị Access hỏi đăng nhập). Zero Trust → Access → Applications: ứng dụng phải có domain đúng `app.rauhuyhung.com` (không phải `rauhuyhung.com` hay `*.rauhuyhung.com` — từng làm website không vào được) và đang bật.
-3. ✅ Đã xong: release `v1.1.0` (30/11) và các bản sau, mới nhất `v1.4.3` (11/12). Việc còn lại: sửa bước smoke test của job `deploy-production` (xem `docs/BAN-GIAO.md` mục 1) rồi phát hành bản tiếp theo khi cần.
+3. ✅ Đã xong: release `v1.1.0` (30/11) và các bản sau, mới nhất `v1.4.3` (11/12). `main` đã có thêm PR #114, #115 (12/12: mẫu in một dòng thuế, thuế GTGT theo loại khách), **chưa phát hành** — xem `docs/BAN-GIAO.md` mục "Đã gộp, chưa phát hành". Việc còn lại: sửa bước smoke test của job `deploy-production` (xem `docs/BAN-GIAO.md` mục 1) rồi phát hành bản tiếp theo khi cần.
 4. 🤖 Mở 3 host `rauhuyhung.com`, `www.rauhuyhung.com`, `app.rauhuyhung.com` trong môi trường cloud mới để tự kiểm tra (BAN-GIAO mục 4).
 
 ## 2. Nạp dữ liệu thật — chưa làm (👤, 🤖 hỗ trợ)
