@@ -177,7 +177,7 @@ function OrderDetail({ id, panel }: { id: number; panel?: { onClose: () => void;
         {o.diffStatus === "pending" && can("finance.approve") && <Act variant="soft" onClick={() => { const reason = window.prompt("Lý do miễn khoản chênh lệch (bắt buộc):"); if (reason && reason.trim().length >= 3) run("waive-diff", { reason: reason.trim() }, "Đã miễn chênh lệch"); }}>Miễn chênh lệch</Act>}
         {needsRefund && can("finance.write") && <Act variant="danger" onClick={async () => { const r = await run("refund", {}, "Đã hoàn tiền"); if (r?.result?.refund) toast(`Đã hoàn ${money(r.result.refund)}`, "ok"); }}>Hoàn tiền {money(o.refundDue)}</Act>}
         {canCancel && <Act variant="danger" onClick={() => setMode("cancel")}>Huỷ đơn</Act>}
-        <Button variant="ghost" onClick={() => printPaper("a4")}>In phiếu soạn</Button>
+        <Button variant="ghost" onClick={() => printPaper()}>In phiếu soạn</Button>
       </div>
 
       <Card title="Giao nhận">

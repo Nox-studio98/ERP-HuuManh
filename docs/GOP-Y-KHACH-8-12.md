@@ -158,7 +158,7 @@ Chủ chốt: **khổ A4 kiểu A — đen trắng, bảng kẻ ô đủ đườ
 ### Cài đặt → In ấn (migration 0097)
 | Khoá | Mặc định | Ý nghĩa |
 |---|---|---|
-| `print.receipt_paper` | `80` | Khổ giấy nhiệt: `80` (vùng in 72mm) hoặc `58` (48mm) — hoá đơn bán lẻ, phiếu giao từ quầy, báo cáo cuối ngày, bàn giao ca, phiếu thu chi |
+| ~~`print.receipt_paper`~~ | `80` | **Thôi dùng từ 12/12/2026** (mọi mẫu in khổ A4). Khoá còn trong DB, ẩn khỏi Cài đặt (`RETIRED_KEYS` trong `settings-registry.ts`). |
 | `print.footer_note` | "Cảm ơn quý khách, hẹn gặp lại!" | Dòng chân phiếu — chỉ in trên chứng từ gửi khách (hoá đơn, báo giá, phiếu giao, bảng kê) |
 | `print.show_bank` | `1` | In số tài khoản (`payment.bank_*`) + QR khi chứng từ còn nợ |
 | `print.show_signatures` | `1` | In ô ký tên |
@@ -214,3 +214,13 @@ Chủ chốt bốn điểm sau:
 ### Kiểm thử
 - `test/thue-theo-khach.test.ts` kiểm tra quy tắc, hồ sơ khách, đơn sỉ (công ty, hộ kinh doanh, cá nhân), báo giá, tra giá, tắt tham số, và `/pos-vat-mode`.
 - Bộ test cũ (viết cho thuế theo dòng) chạy với hai tham số tắt. Xem `test/apply-migrations.ts`.
+
+## Bổ sung 12/12/2026 (tối): mẫu in chỉ còn khổ A4, bỏ hẳn giấy nhiệt 80/58mm
+- Chủ chốt: mọi mẫu in đều A4, không giữ giấy nhiệt làm lựa chọn phụ.
+- **Hoá đơn bán lẻ / phiếu trả hàng** (`Receipt.tsx`): mẫu A4 kiểu A như hoá đơn sỉ — đầu phiếu (Số, Ngày), khách / thu ngân / người bán, bảng hàng kẻ ô STT | Tên hàng | ĐVT | SL | Đơn giá | Thuế | Thành tiền (ghi chú dòng in nghiêng dưới tên), ô Thanh toán + bảng tổng (Tiền hàng, Giảm giá + "trong đó", Thuế GTGT 5% / KKKNT, thu khác, TỔNG CỘNG), số tiền bằng chữ, còn nợ + hạn trả + QR trả nợ + số tài khoản, ký tên, chân phiếu. Trên màn hình hiện như tờ A4 thu nhỏ (đọc được ở 390px, bảng cuộn ngang khi cần); nút "In hoá đơn". Ảnh chia sẻ Zalo giữ nguyên.
+- **Phiếu giao tại quầy** (`PosDeliverySheet.tsx`): A4 — người nhận, SĐT, địa chỉ, người giao, bảng hàng, tổng đơn / đã trả trước / THU HỘ + bằng chữ, mã vạch + link tra cứu, ký Người giao / Người nhận. Nút "In phiếu giao".
+- **Báo cáo cuối ngày, phiếu bàn giao ca, phiếu thu/chi**: còn một nút "In" (A4).
+- Cài đặt → In ấn: bỏ ô "Khổ giấy in nhiệt"; ô xem trước đầu phiếu là đầu phiếu A4 thu nhỏ. Không cần migration.
+- Code: `print-kit.tsx` thêm `A4Sheet`, `A4Lines`, `TotTable`; bỏ `ThermalHead`, `thermalOf`, đo chiều cao giấy nhiệt. `GET /print/profile` không còn trường `paper`.
+- E2E: selector bền `data-testid` `receipt-code`, `receipt-total`, `slip-code`, `slip-cod`, `slip-discount`; `pos-kv` kỳ vọng tổng tab 2 = 68.250 (khách lẻ chịu 5% theo `pos.vat_by_customer` mặc định).
+

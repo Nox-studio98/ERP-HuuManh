@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, del, get, post, put } from "../api";
-import { ThermalHead, invalidatePrintProfile, logoSrc, loadPrintProfile, type PrintProfile } from "../components/print-kit";
+import { A4Foot, A4Head, invalidatePrintProfile, logoSrc, loadPrintProfile, type PrintProfile } from "../components/print-kit";
 import { Badge, Banner, Button, DecInput, Input, MoneyInput, Segmented, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DetailPanel, PageHeader, SearchInput, SplitLayout, TabBarSlot, useMedia } from "../components/list";
 import { toast } from "../components/toast";
@@ -107,7 +107,7 @@ const GROUP_DESC: Record<string, string> = {
   "Chấm công": "Vùng chấm, ca làm, đi muộn, tự chấm công",
   "Thuế TNCN": "Biểu thuế luỹ tiến và mức giảm trừ",
   "Giá đối thủ": "Theo dõi và so sánh giá đối thủ",
-  "In ấn": "Logo, dòng chân phiếu, khổ giấy in nhiệt, số tài khoản trên hoá đơn",
+  "In ấn": "Logo, dòng chân phiếu, số tài khoản trên hoá đơn, ô ký tên (mẫu in khổ A4)",
   "Hệ thống": "Thông báo duyệt và thông báo đẩy",
 };
 
@@ -515,7 +515,7 @@ export default function Settings() {
   );
 }
 
-/** Cài đặt → In ấn: logo in ở đầu mọi mẫu in (PNG/JPG ≤ 300KB) + xem trước đầu phiếu giấy nhiệt. */
+/** Cài đặt → In ấn: logo in ở đầu mọi mẫu in (PNG/JPG ≤ 300KB) + xem trước đầu phiếu A4. */
 function PrintLogo({ canWrite }: { canWrite: boolean }) {
   const [tick, setTick] = useState(0);
   const prof = useAsync<PrintProfile | null>(() => loadPrintProfile(), [tick]);
@@ -548,12 +548,12 @@ function PrintLogo({ canWrite }: { canWrite: boolean }) {
         </div>
       </div>
       <div className="set-print-r" aria-label="Xem trước đầu phiếu">
-        <div className={`receipt th-${p?.paper ?? "80"}`}>
-          {logo ? null : <div className="rc-c small muted">(chưa có logo)</div>}
-          <ThermalHead p={p} title="HOÁ ĐƠN BÁN HÀNG" />
-          <hr />
-          <div className="rc-c">{p?.footer ?? ""}</div>
+        <div className="pk-doc pk-headpv" data-testid="print-head-preview">
+          <A4Head p={p} title="HOÁ ĐƠN BÁN HÀNG" meta={["Số: HD000123", "Ngày: 12/12/2026"]} />
+          {logo ? null : <div className="pk-sub">(chưa có logo)</div>}
+          <A4Foot p={p} />
         </div>
+        <div className="small muted">Mọi mẫu in đều khổ A4 (hoá đơn, phiếu giao, phiếu thu chi, báo cáo ca).</div>
       </div>
     </div>
   );

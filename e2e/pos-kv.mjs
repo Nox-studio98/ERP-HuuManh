@@ -107,7 +107,7 @@ async function payCash(page) {
   await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const code = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
   return code;
 }
@@ -169,7 +169,8 @@ try {
     assert((await tabBadge(page, 1)) === 2, "sang tab 2: tab 1 vẫn giữ hàng");
     await addProduct(page, "Bưởi da xanh");
     await showCart(page);
-    assert(digits(await page.locator(".grand, [data-testid=m-cart-total]").first().innerText()) === 65000, "tab 2 tổng 65.000 (chỉ có Bưởi, không lẫn hàng tab 1)");
+    // pos.vat_by_customer bật mặc định (migration 0098): khách lẻ = Cá nhân → thuế GTGT 5% cộng thêm: 65.000 + 3.250
+    assert(digits(await page.locator(".grand, [data-testid=m-cart-total]").first().innerText()) === 68250, "tab 2 tổng 68.250 (Bưởi 65.000 + thuế 5%, không lẫn hàng tab 1)");
     await shot(page, `pos-kv-e2e-${tag}-tabs.png`);
     const code = await payCash(page);
     const ord = await findOrder(o.ctx, code);

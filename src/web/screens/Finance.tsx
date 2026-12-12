@@ -17,7 +17,7 @@ import { ArrowLeftRight, Download, Minus, Plus, Printer } from "lucide-react";
 import { get, items, post } from "../api";
 import { Banner, Button, Input, MoneyInput, Select, Sheet, TextArea, useAsync } from "../components/ui";
 import { DateRangeFilter, rangeOf, usePagedList, type DateRange, type Preset } from "../components/list";
-import { PrintDoc, usePrintDoc, type Paper } from "../components/report-print";
+import { PrintDoc, usePrintDoc } from "../components/report-print";
 import { downloadCsv } from "../csv";
 import { toast } from "../components/toast";
 import { EnterToSave } from "../components/quick-form";
@@ -198,10 +198,10 @@ function VoucherDetail({ x, onAct, onPrint }: { x: any; onAct: (x: any) => void;
 }
 
 /** Bản in phiếu thu / chi (A4 mặc định) — khung in chung `PrintDoc`: người nộp/nhận, lý do, số tiền, bằng chữ, ô ký tên. */
-function VoucherPrint({ x, paper }: { x: any; paper: Paper }) {
+function VoucherPrint({ x }: { x: any }) {
   const isIn = x.direction === "in";
   return (
-    <PrintDoc paper={paper} title={isIn ? "PHIẾU THU" : "PHIẾU CHI"} docMeta={[`Số: ${x.code}`, `Ngày: ${fmtDateTime(x.createdAt)}`]}
+    <PrintDoc title={isIn ? "PHIẾU THU" : "PHIẾU CHI"} docMeta={[`Số: ${x.code}`, `Ngày: ${fmtDateTime(x.createdAt)}`]}
       meta={x.status !== "posted" ? `(${vLabel(x.status)})` : undefined}
       party={[
         { label: isIn ? "Người nộp tiền" : "Người nhận tiền", value: x.counterparty || "—", bold: true, wide: true },
@@ -224,7 +224,7 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
   const [catId, setCatId] = useState(""), [status, setStatus] = useState(""), [q, setQ] = useState("");
   const [rev, setRev] = useState<any>(null);
   const [tick, setTick] = useState(0);
-  const { paper, print } = usePrintDoc();
+  const { print } = usePrintDoc();
   const [printing, setPrinting] = useState<any>(null);
   // Loại chứng từ + Loại thu chi → danh sách hạng mục gửi lên máy chủ (tham số categoryIds); chọn hết = không lọc
   const isXfer = (c: any) => c.pnlLine === "transfer";
@@ -247,7 +247,7 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
   const reset = () => { setFundId(""); setCatId(""); setStatus(""); setKind({ in: true, out: true, xfer: true }); };
   const exportCsv = () => downloadCsv(`phieu-thu-chi-${range.from}_${range.to}`, ["Mã", "Loại", "Thời gian", "Quỹ", "Hạng mục", "Đối tượng", "Ghi chú", "Người lập", "Trạng thái", "Số tiền"],
     list.rows.map((x) => [x.code, x.direction === "in" ? "Thu" : "Chi", fmtDateTime(x.createdAt), x.fundName, x.categoryName, x.counterparty, x.note, x.createdByName, vLabel(x.status), sgn(x)]));
-  const doPrint = (x: any) => { setPrinting(x); print("a4"); };
+  const doPrint = (x: any) => { setPrinting(x); print(); };
   const cols: Col<any>[] = [
     { key: "c", header: "Mã phiếu", width: 160, render: (x) => <Text weight="semibold">{x.code}</Text> },
     { key: "t", header: "Thời gian", width: 100, render: (x) => <Text hasTabularNumbers>{fmtShort(x.createdAt)}</Text> },
@@ -337,7 +337,7 @@ function Vouchers({ funds, cats, fundId, setFundId, reloadKey, onAdd, onXfer, ta
           <StackItem size="fill"><Btn label="Phiếu thu" icon={<Icon icon={Plus} />} variant="secondary" width="100%" onClick={() => onAdd("in")} /></StackItem>
           <StackItem size="fill"><Btn label="Phiếu chi" icon={<Icon icon={Minus} />} variant="primary" width="100%" onClick={() => onAdd("out")} /></StackItem>
         </HStack> : undefined} />
-      {printing ? <VoucherPrint x={printing} paper={paper} /> : null}
+      {printing ? <VoucherPrint x={printing} /> : null}
       {rev && <ReverseSheet v={rev} onClose={() => setRev(null)} onDone={() => { setRev(null); setTick((x) => x + 1); }} />}
     </>
   );

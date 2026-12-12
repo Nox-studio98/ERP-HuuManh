@@ -124,11 +124,11 @@ Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Ca
 - `SiTools` — thanh "Nhập nhanh" trên bảng hàng: Theo mẫu, Ảnh · Zalo · Excel, Báo giá / đơn cũ.
 - `MobileSiSheet` — bottom sheet "Đơn sỉ" (390px), chân nút dính đáy.
 - Thuế GTGT ở giỏ (10/12/2026): đầu cột "Thuế GTGT" là ô chọn `.pk-vatall` (`VatAll` trong `PosDesk.tsx`) — chọn một mức là áp cho mọi dòng. Thu tiền ngay mặc định 0%, thuế **cộng thêm**; số tiền tính bằng hàm thuần `posVat` (`pos-vat.ts`, test `test/pos-vat.test.ts`) — phải khớp máy chủ `POST /pos/orders`.
-- Hoá đơn in bán lẻ: `components/Receipt.tsx` (khổ 80mm, lớp `.rc-*` trong `app.css`). Giữ các dòng `.l` "Số", "TỔNG CỘNG" và `data-testid` `receipt-credit` / `receipt-charge` / `receipt-vat` vì E2E đọc.
+- Hoá đơn in bán lẻ: `components/Receipt.tsx` (khổ A4, tờ `A4Sheet`). Giữ `data-testid` `receipt`, `receipt-code`, `receipt-line`, `receipt-total`, `receipt-credit` / `receipt-credit-qr` / `receipt-charge` / `receipt-vat` / `receipt-total-note` vì E2E đọc.
 - Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.
 
-## Mẫu in (`src/web/components/print-kit.tsx`, 11/12/2026)
+## Mẫu in (`src/web/components/print-kit.tsx`, 11/12/2026; 12/12/2026: chỉ còn khổ A4, bỏ giấy nhiệt 80/58mm)
 - Thông tin đầu phiếu: `usePrintProfile()` / `loadPrintProfile()` (GET `/print/profile`, có cache; gọi `invalidatePrintProfile()` sau khi lưu Cài đặt).
-- A4 kiểu A: `A4Head`, `Party`, bảng class `pk-table`, `Words` (số tiền bằng chữ), `PayBlock` + `BankLines` (QR + số tài khoản), `Signatures`, `A4Foot`. Cửa sổ in riêng: `printA4Window({...})` (HTML đã escape).
-- Giấy nhiệt: `ThermalHead`, class `receipt th-80|th-58`. In bằng `printElement(el, paper)` (chép khối vào `#pk-print-root`, đặt `@page` theo chiều cao đo được) hoặc `printPaper(paper)`; không tự viết `@page`.
-- Báo cáo in A4/nhiệt: `PrintDoc` + `PrintButtons` + `usePrintDoc` trong `report-print.tsx`. PDF máy chủ: `PdfWriter` trong `src/worker/services/pdf-kit.ts`.
+- A4 kiểu A: `A4Sheet` (tờ A4 xem trước trên màn hình + khối in), `A4Head`, `Party`, `A4Lines` (bảng hàng kẻ ô STT | Tên hàng | ĐVT | SL | Đơn giá | Thuế | Thành tiền), `TotTable` (bảng tổng), bảng class `pk-table`, `Words` (số tiền bằng chữ), `PayBlock` + `BankLines` (QR + số tài khoản), `Signatures`, `A4Foot`. Cửa sổ in riêng: `printA4Window({...})` (HTML đã escape).
+- In bằng `printPaper(el?)` / `printElement(el)` (chép khối vào `#pk-print-root`, đặt `@page { size: A4 }`); không tự viết `@page`.
+- Báo cáo in A4: `PrintDoc` (nút `PrintButtons` = một nút "In") + `PrintButtons` + `usePrintDoc` trong `report-print.tsx`. PDF máy chủ: `PdfWriter` trong `src/worker/services/pdf-kit.ts`.

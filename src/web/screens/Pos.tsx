@@ -659,7 +659,7 @@ function Sell({ shift, pview, chooseView, canSi, siLocked }: { shift: any; pview
       {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
       <QuickAddDialog isOpen={quickCust} setOpen={setQuickCust} initialTab="khach" onCustomer={(c) => { setCustomer(c); setQuickCust(false); }} onProduct={() => {}} />
       {pickCustomer && <CustomerSheet onClose={() => setPickCustomer(false)} onPick={(c) => { setCustomer(c); setPickCustomer(false); }} />}
-      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
+      <Sheet open={!!receipt} onClose={() => setReceipt(null)} title="Hoá đơn" wide="a4" footer={<Button block onClick={() => setReceipt(null)}>Đơn mới</Button>}>
         {receipt && <Receipt order={receipt.order} names={receipt.names} />}
       </Sheet>
     </>

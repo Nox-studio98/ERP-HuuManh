@@ -151,7 +151,6 @@ export const SETTING_DEFS: SettingDef[] = [
 
   // ===== Thanh toán SePay =====
   { key: "print.footer_note", group: "In ấn", label: "Dòng chân phiếu", help: "In ở cuối hoá đơn, phiếu giao, phiếu thu... Ví dụ: Cảm ơn quý khách, hẹn gặp lại! Để trống nếu không cần.", type: "text", maxLen: 200, allowEmpty: true },
-  { key: "print.receipt_paper", group: "In ấn", label: "Khổ giấy in nhiệt tại quầy", help: "Khổ giấy của máy in hoá đơn tại quầy: 80mm (phổ biến) hoặc 58mm (máy in nhỏ). Áp dụng cho hoá đơn bán lẻ, phiếu giao, phiếu thu chi, báo cáo ca.", type: "enum", options: o(["80", "80mm"], ["58", "58mm"]) },
   { key: "print.show_bank", group: "In ấn", label: "In số tài khoản trên chứng từ còn nợ", help: "Bật: hoá đơn và bảng kê công nợ còn nợ in thêm ngân hàng, số tài khoản, chủ tài khoản (lấy ở nhóm Online/website) cạnh mã QR.", type: "bool" },
   { key: "print.show_signatures", group: "In ấn", label: "In ô ký tên trên chứng từ A4", help: "Bật: hoá đơn, phiếu giao, phiếu nhập, phiếu thu chi in ô ký tên (Người mua / Người giao / Người bán...).", type: "bool" },
   { key: "sepay.enabled", group: "Thanh toán SePay", label: "Bật xác nhận chuyển khoản qua SePay", help: "Chỉ bật sau khi đã tạo webhook ở my.sepay.vn và đặt secret SEPAY_WEBHOOK_SECRET (xem docs/SEPAY.md). Tắt: mọi giao dịch SePay gửi tới đều bị ghi là chưa khớp. [Cần xác nhận]", type: "bool" },
@@ -237,7 +236,9 @@ export const SETTING_DEFS: SettingDef[] = [
 export const DEF_BY_KEY = new Map(SETTING_DEFS.map((d) => [d.key, d]));
 
 /** Khoá nội bộ do hệ thống tự ghi (cache...), không phải cài đặt người dùng: ẩn khỏi màn hình. */
-export const isInternalKey = (k: string) => /^competitor\.robots_at\./.test(k);
+/** Khoá đã thôi dùng nhưng vẫn còn trong DB (không migration xoá): ẩn khỏi màn Cài đặt. 12/12/2026: bỏ giấy nhiệt → print.receipt_paper. */
+export const RETIRED_KEYS: ReadonlySet<string> = new Set(["print.receipt_paper"]);
+export const isInternalKey = (k: string) => /^competitor\.robots_at\./.test(k) || RETIRED_KEYS.has(k);
 /** Khoá lạ có tên giống bí mật: giá trị luôn bị che. */
 export const looksSecret = (k: string) => /(secret|token|password|passwd|api_?key|private)/i.test(k);
 export const isSensitive = (k: string) => DEF_BY_KEY.get(k)?.sensitive === true || looksSecret(k);

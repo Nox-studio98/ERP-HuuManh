@@ -1,5 +1,5 @@
 // Ảnh chụp Báo cáo cuối ngày + Lịch sử ca + bản in. Chạy SAU smoke: BASE=http://localhost:8831 node e2e/daily-shots.mjs
-// Bản in: emulateMedia print, khổ A4 (794px) và 80mm (~302px); lưu docs/screenshots/daily-print-a4.png, daily-print-80.png, shift-handover-*.png
+// Bản in: emulateMedia print, khổ A4 (794px; 12/12/2026 bỏ giấy nhiệt); lưu docs/screenshots/daily-print-a4.png, shift-handover-a4.png
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,30 +45,25 @@ for (const [tag, opt] of Object.entries(SIZES)) {
   if (await row.count()) { await row.click(); await page.waitForTimeout(900); await shot("shift-history-detail", tag === "m"); }
   if (tag === "d") {
     // bản in (chỉ chụp một lần, ở desktop)
-    for (const [paper, width, btn] of [["a4", 794, "In A4"], ["80", 302, "In 80mm"]]) {
-      await go("/reports/daily");
-      await page.getByRole("button", { name: btn }).click();
+    const printShot = async (name) => {
       await page.waitForTimeout(200);
       await page.emulateMedia({ media: "print" });
-      await page.setViewportSize({ width, height: 1100 });
+      await page.setViewportSize({ width: 794, height: 1100 });
       await page.waitForTimeout(300);
-      await page.screenshot({ path: join(DIR, `daily-print-${paper}.png`), fullPage: true });
-      await page.pdf({ path: join(DIR, `../../.wrangler/daily-print-${paper}.pdf`), preferCSSPageSize: true });
+      await page.screenshot({ path: join(DIR, `${name}.png`), fullPage: true });
       await page.emulateMedia({ media: "screen" });
       await page.setViewportSize(opt.viewport);
-    }
+    };
+    await go("/reports/daily");
+    await page.getByRole("button", { name: "In", exact: true }).click();
+    await printShot("daily-print-a4");
+    await page.pdf({ path: join(DIR, "../../.wrangler/daily-print-a4.pdf"), preferCSSPageSize: true });
     await go("/shift-history");
     const r2 = page.locator("tr.click:visible").first();
     if (await r2.count()) {
       await r2.click(); await page.waitForTimeout(900);
-      await page.getByRole("button", { name: "In 80mm" }).click(); await page.waitForTimeout(200);
-      await page.emulateMedia({ media: "print" }); await page.setViewportSize({ width: 302, height: 1000 }); await page.waitForTimeout(300);
-      await page.screenshot({ path: join(DIR, "shift-handover-80.png"), fullPage: true });
-      await page.emulateMedia({ media: "screen" }); await page.setViewportSize(opt.viewport);
-      await page.getByRole("button", { name: "In A4" }).click(); await page.waitForTimeout(200);
-      await page.emulateMedia({ media: "print" }); await page.setViewportSize({ width: 794, height: 1100 }); await page.waitForTimeout(300);
-      await page.screenshot({ path: join(DIR, "shift-handover-a4.png"), fullPage: true });
-      await page.emulateMedia({ media: "screen" }); await page.setViewportSize(opt.viewport);
+      await page.getByRole("button", { name: "In", exact: true }).click();
+      await printShot("shift-handover-a4");
     }
   }
   await ctx.close();

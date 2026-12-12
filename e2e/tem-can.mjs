@@ -105,7 +105,7 @@ async function payCash(page) {
   await donePay(page);
   const rcpt = page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const code = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const code = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
   return code;
 }

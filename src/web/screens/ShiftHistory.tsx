@@ -2,7 +2,7 @@ import { useState } from "react";
 import { get } from "../api";
 import { Badge, Banner, Button, EmptyState, DataTable, useAsync } from "../components/ui";
 import { DateRangeFilter, DetailPanel, ExportButton, FilterBar, FilterSelect, KpiRow, PageHeader, SplitLayout, rangeOf, usePagedList, type DateRange } from "../components/list";
-import { PrintButtons, usePrintDoc, type Paper } from "../components/report-print";
+import { PrintButtons, usePrintDoc } from "../components/report-print";
 import { ShiftDetailBody, ShiftHandoverDoc } from "../components/shift-detail";
 import { fmtDateTime, fmtTime, money } from "../format";
 import { navigate, setQuery, useSearchChange } from "../router";
@@ -24,7 +24,7 @@ export default function ShiftHistory() {
   const total = rows.reduce((s, r) => s + r.revenue, 0), diff = rows.reduce((s, r) => s + (r.status === "closed" ? r.diffCash ?? 0 : 0), 0);
   // Dữ liệu + khổ in nằm ở màn cha: khung chi tiết bị dựng lại khi bề rộng đổi (kể cả lúc mở hộp thoại in) nên không giữ state trong đó
   const detail = useAsync(async () => (sel != null ? get(`/shifts/${sel}/summary`) : null), [sel]);
-  const { paper, print } = usePrintDoc();
+  const { print } = usePrintDoc();
   const mobile = useMobile();
   const [onlyDiff, setOnlyDiff] = useState(false);
   const openShift = rows.find((r) => r.status === "open");
@@ -73,7 +73,7 @@ export default function ShiftHistory() {
           {openShift && can("pos.shift") && <div className="sh-sticky"><Button block size="lg" onClick={() => navigate("/shift-close")}>Chốt ca #{openShift.id} đang mở</Button></div>}
         </div>
       )) : null}
-      {!mobile && <SplitLayout open={sel != null} panel={sel != null ? <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} /> : null}>
+      {!mobile && <SplitLayout open={sel != null} panel={sel != null ? <ShiftPanel id={sel} onClose={() => open(null)} r={detail} print={print} /> : null}>
         {(
           <DataTable loading={list.loading} rows={rows} rowKey={(r: any) => r.id} selectedKey={sel} onRowClick={(r: any) => open(r.id)} hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
             emptyState={<EmptyState title="Chưa có ca nào trong khoảng này" hint="Đổi khoảng ngày hoặc bộ lọc." action={<Button variant="soft" onClick={() => setRange(rangeOf("month"))}>Xem tháng này</Button>} />}
@@ -91,8 +91,8 @@ export default function ShiftHistory() {
             ]} />
         )}
       </SplitLayout>}
-      {mobile && sel != null && <ShiftPanel id={sel} onClose={() => open(null)} r={detail} paper={paper} print={print} />}
-      {sel != null && detail.data && <ShiftHandoverDoc s={detail.data} paper={paper} />}
+      {mobile && sel != null && <ShiftPanel id={sel} onClose={() => open(null)} r={detail} print={print} />}
+      {sel != null && detail.data && <ShiftHandoverDoc s={detail.data} />}
     </div>
   );
 }
@@ -110,7 +110,7 @@ function ChipSelect({ label, value, onChange, options }: { label: string; value:
   );
 }
 
-function ShiftPanel({ id, onClose, r, paper, print }: { id: number; onClose: () => void; r: { loading: boolean; data?: any }; paper: Paper; print: (p: Paper) => void }) {
+function ShiftPanel({ id, onClose, r, print }: { id: number; onClose: () => void; r: { loading: boolean; data?: any }; print: () => void }) {
   return (
     <DetailPanel title={`Ca #${id}`} onClose={onClose} footer={<div className="row wrap"><PrintButtons print={print} disabled={!r.data} /><span className="muted small">Phiếu bàn giao in được và in lại bất cứ lúc nào.</span></div>}>
       {r.loading ? <SkeletonDetail pairs={10} /> : !r.data ? <Banner tone="danger">Không xem được ca này.</Banner> : <ShiftDetailBody s={r.data} />}

@@ -1,18 +1,17 @@
 /**
  * Khung in dùng chung trên trình duyệt (mẫu in 11/12/2026, "Kiểu A: đen trắng kẻ ô").
  *  - Thông tin đầu/chân phiếu lấy từ GET /print/profile (Cài đặt → In ấn + nhóm Online/website), tải một lần mỗi phiên.
- *  - Khổ giấy: "a4" hoặc giấy nhiệt "80" / "58" (khổ nhiệt mặc định theo cài đặt print.receipt_paper).
- *  - `printPaper(paper)` đặt @page đúng khổ rồi mở hộp thoại in.
+ *  - Mọi mẫu in đều khổ A4 (12/12/2026: bỏ hẳn giấy nhiệt 80/58mm).
+ *  - `printPaper(el?)` đặt @page A4 rồi mở hộp thoại in đúng một khối.
  * Bản in PDF phía máy chủ dùng cùng bố cục: src/worker/services/pdf-kit.ts.
  */
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { get } from "../api";
 import { useAsync } from "./ui";
 import { QrImage } from "./QrImage";
 import { amountInWords } from "../../worker/lib/doc-so";
 
-export type Paper = "a4" | "80" | "58";
-export type ThermalPaper = "80" | "58";
+export type Paper = "a4";
 export interface PrintProfile {
   name: string;
   legalName: string | null;
@@ -20,7 +19,6 @@ export interface PrintProfile {
   address: string | null;
   phone: string | null;
   footer: string | null;
-  paper: ThermalPaper;
   showSignatures: boolean;
   bank: { bankName: string | null; bin: string; account: string; accountName: string | null } | null;
   hasLogo: boolean;
@@ -39,34 +37,21 @@ export function usePrintProfile(): PrintProfile | null {
   return useAsync(loadPrintProfile, []).data ?? null;
 }
 export const logoSrc = (p: PrintProfile | null) => (p?.hasLogo ? `/api/v1/print/logo?v=${logoVer}` : null);
-export const thermalOf = (p: PrintProfile | null): ThermalPaper => p?.paper ?? "80";
 
 const PAGE_STYLE_ID = "pk-page-style";
-/**
- * Chiều cao (mm) bản in giấy nhiệt: Chrome không nhận `@page { size: 80mm auto }` (cú pháp không hợp lệ → in khổ mặc định),
- * nên đo khối in ở đúng bề rộng khổ giấy (lớp .pk-measure, ngoài màn hình) rồi đặt khổ "80mm × chiều cao thật".
- */
-function thermalHeightMm(paper: ThermalPaper, el?: Element | null): number {
-  const target = (el ?? [...document.querySelectorAll(`.print-area.receipt.th-${paper}, .print-area.rpt-doc.paper-${paper}`)].pop()) as HTMLElement | undefined;
-  if (!target) return 297;
-  target.classList.add("pk-measure", `pk-measure-${paper}`);
-  const px = target.scrollHeight;
-  target.classList.remove("pk-measure", `pk-measure-${paper}`);
-  return Math.max(40, Math.ceil((px * 25.4) / 96) + 10);
-}
-/** Đặt khổ giấy cho lần in tới (@page). Giấy nhiệt: đo chiều cao khối in (`el`, mặc định khối in cuối cùng đúng khổ). */
-export function setPrintPage(paper: Paper, el?: Element | null) {
+/** Đặt khổ giấy A4 cho lần in tới (@page). */
+export function setPrintPage() {
   let st = document.getElementById(PAGE_STYLE_ID) as HTMLStyleElement | null;
   if (!st) { st = document.createElement("style"); st.id = PAGE_STYLE_ID; document.head.appendChild(st); }
-  st.textContent = paper === "a4" ? "@page { size: A4; margin: 12mm 12mm 14mm; }" : `@page { size: ${paper}mm ${thermalHeightMm(paper, el)}mm; margin: 2mm ${paper === "58" ? 5 : 4}mm; }`;
+  st.textContent = "@page { size: A4; margin: 12mm 12mm 14mm; }";
 }
 /**
  * In đúng một khối: sao khối in ra thẳng <body> (#pk-print-root) và tắt mọi phần khác của ứng dụng khi in
  * (khối nằm trong khung chi tiết có định vị thì bị lệch khỏi trang; phần ứng dụng bị ẩn vẫn chiếm chỗ → thêm trang trắng).
  */
-export function printElement(el: HTMLElement, paper: Paper) {
+export function printElement(el: HTMLElement) {
   document.getElementById("pk-print-root")?.remove();
-  setPrintPage(paper, el);
+  setPrintPage();
   const root = document.createElement("div");
   root.id = "pk-print-root";
   root.appendChild(el.cloneNode(true));
@@ -76,19 +61,30 @@ export function printElement(el: HTMLElement, paper: Paper) {
   window.addEventListener("afterprint", done, { once: true });
   window.print();
 }
-/** Khối in đang hiển thị ứng với khổ giấy (khối cuối cùng trong trang). */
-const findPrintArea = (paper: Paper) =>
-  [...document.querySelectorAll<HTMLElement>(paper === "a4" ? ".print-area.rpt-doc.paper-a4, .print-area.slip" : `.print-area.receipt.th-${paper}, .print-area.rpt-doc.paper-${paper}`)].pop();
-/** Đặt khổ giấy rồi mở hộp thoại in (chờ React vẽ lại bản in). */
-export function printPaper(paper: Paper, el?: HTMLElement | null) {
+/** Khối in A4 đang hiển thị (khối cuối cùng trong trang). */
+const findPrintArea = () => [...document.querySelectorAll<HTMLElement>(".print-area.rpt-doc, .print-area.slip, .print-area.pk-sheet")].pop();
+/** Đặt khổ A4 rồi mở hộp thoại in khối `el` (mặc định khối in cuối cùng); chờ React vẽ lại bản in. */
+export function printPaper(el?: HTMLElement | null) {
   setTimeout(() => {
-    const t = el ?? findPrintArea(paper);
-    if (t) printElement(t, paper);
-    else { setPrintPage(paper); window.print(); }
+    const t = el ?? findPrintArea();
+    if (t) printElement(t);
+    else { setPrintPage(); window.print(); }
   }, 60);
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+
+/**
+ * Tờ A4 hiển thị trên màn hình như bản xem trước (nền trắng, bóng nhẹ, rộng tối đa 794px, co theo màn) và là khối in.
+ * Bấm in: `printPaper(ref.current)`.
+ */
+export function A4Sheet({ elRef, label, testid, children }: { elRef?: Ref<HTMLDivElement>; label: string; testid?: string; children: ReactNode }) {
+  return (
+    <div className="pk-sheetwrap">
+      <div ref={elRef} className="print-area pk-doc pk-sheet" aria-label={label} data-testid={testid}>{children}</div>
+    </div>
+  );
+}
 
 /** Đầu phiếu A4: logo + tên cửa hàng, tên hộ KD · MST, địa chỉ, điện thoại; bên phải số / ngày chứng từ; kẻ đậm dưới. */
 export function A4Head({ p, meta, title, sub }: { p: PrintProfile | null; meta?: ReactNode[]; title: string; sub?: ReactNode[] }) {
@@ -112,21 +108,6 @@ export function A4Head({ p, meta, title, sub }: { p: PrintProfile | null; meta?:
   );
 }
 
-/** Đầu phiếu giấy nhiệt: logo nhỏ, tên cửa hàng, tên hộ KD · MST, địa chỉ, điện thoại (căn giữa). */
-export function ThermalHead({ p, title }: { p: PrintProfile | null; title: string }) {
-  const logo = logoSrc(p);
-  return (
-    <>
-      {logo && <img className="rc-logo" src={logo} alt="" />}
-      <div className="rc-shop">{(p?.name ?? "Rau Huy Hùng").toUpperCase()}</div>
-      {(p?.legalName || p?.taxCode) && <div className="rc-c rc-sub">{[p?.legalName, p?.taxCode ? `MST: ${p.taxCode}` : null].filter(Boolean).join(" · ")}</div>}
-      {p?.address && <div className="rc-c rc-sub">{p.address}</div>}
-      {p?.phone && <div className="rc-c rc-sub">ĐT: {p.phone}</div>}
-      <div className="rc-title">{title}</div>
-    </>
-  );
-}
-
 /** Thông tin đối tác A4: "Nhãn: giá trị" xếp 2 cột; `wide` chiếm cả dòng. */
 export function Party({ items }: { items: { label: string; value: ReactNode; wide?: boolean; bold?: boolean }[] }) {
   return (
@@ -136,8 +117,56 @@ export function Party({ items }: { items: { label: string; value: ReactNode; wid
   );
 }
 
-export function Words({ amount, thermal }: { amount: number; thermal?: boolean }) {
-  return <div className={thermal ? "rc-words" : "pk-words"}><b>Bằng chữ:</b> {amountInWords(amount)}.</div>;
+export function Words({ amount, label = "Bằng chữ" }: { amount: number; label?: string }) {
+  return <div className="pk-words"><b>{label}:</b> {amountInWords(amount)}.</div>;
+}
+
+/** Một dòng hàng của bảng hàng A4. `qty` là số theo đơn vị `unit` (đã chia 1000). */
+export interface A4Line { name: ReactNode; note?: ReactNode; unit?: string; qty: ReactNode; price?: number | null; amount?: number | null; vat?: string | null }
+/**
+ * Bảng hàng A4 kẻ ô: STT | Tên hàng | ĐVT | SL | Đơn giá | (Thuế) | Thành tiền.
+ * `prices = false` (phiếu giao): chỉ STT | Tên hàng | ĐVT | SL. `vat`: thêm cột Thuế (thuế suất của dòng).
+ * Bọc trong khung cuộn ngang để màn hẹp không vỡ bố cục (khi in: rộng hết trang).
+ */
+export function A4Lines({ lines, prices = true, vat = false, rowTestId }: { lines: A4Line[]; prices?: boolean; vat?: boolean; rowTestId?: string }) {
+  return (
+    <div className="pk-tblwrap">
+      <table className="pk-table pk-lines">
+        <thead><tr>
+          <th style={{ width: "6%" }}>STT</th><th>Tên hàng</th><th style={{ width: "9%" }}>ĐVT</th><th style={{ width: "10%" }}>SL</th>
+          {prices && <th style={{ width: "14%" }}>Đơn giá</th>}
+          {prices && vat && <th style={{ width: "8%" }}>Thuế</th>}
+          {prices && <th style={{ width: "16%" }}>Thành tiền</th>}
+        </tr></thead>
+        <tbody>{lines.map((l, i) => (
+          <tr key={i} data-testid={rowTestId}>
+            <td className="c">{i + 1}</td>
+            <td>{l.name}{l.note ? <div className="pk-lnote">{l.note}</div> : null}</td>
+            <td className="c">{l.unit ?? ""}</td>
+            <td className="r">{l.qty}</td>
+            {prices && <td className="r">{l.price != null ? fmt(l.price) : ""}</td>}
+            {prices && vat && <td className="c">{l.vat ?? ""}</td>}
+            {prices && <td className="r">{l.amount != null ? fmt(l.amount) : ""}</td>}
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Một dòng ở bảng tổng: `sign` in "+"/"-" trước số; `strong` tô đậm nền xám; `sub` chữ nhỏ (dòng "trong đó"). */
+export interface TotRow { label: ReactNode; amount: number; sign?: "+" | "-"; strong?: boolean; sub?: boolean; text?: string; testid?: string }
+/** Bảng tổng tiền kẻ ô (cột phải của khối thanh toán). `text` thay số (vd ngày hạn trả). */
+export function TotTable({ rows }: { rows: TotRow[] }) {
+  return (
+    <table className="pk-tot"><tbody>
+      {rows.map((r, i) => (
+        <tr key={i} className={r.strong ? "g" : r.sub ? "s" : ""} data-testid={r.testid}>
+          <td>{r.label}</td><td className="r">{r.text ?? `${r.sign && r.amount ? r.sign : ""}${fmt(r.amount)}`}</td>
+        </tr>
+      ))}
+    </tbody></table>
+  );
 }
 
 /** Ô ký tên (ẩn khi tắt "In ô ký tên" ở Cài đặt → In ấn). */

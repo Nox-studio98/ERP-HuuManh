@@ -9,13 +9,13 @@ import { navigate, useSearchChange } from "../router";
 import { useCan } from "../store";
 import { LoadingBar, SkeletonPage } from "../components/skeleton";
 
-/** Báo cáo cuối ngày (GET /reports/daily): doanh thu theo kênh + hình thức thanh toán, trả hàng, huỷ, thu/chi quỹ, danh sách ca. In A4 / 80mm, xuất CSV. */
+/** Báo cáo cuối ngày (GET /reports/daily): doanh thu theo kênh + hình thức thanh toán, trả hàng, huỷ, thu/chi quỹ, danh sách ca. In A4, xuất CSV. */
 export default function DailyReport() {
   const can = useCan();
   const [day, setDay] = useState(() => new URLSearchParams(location.search).get("day") || todayVN());
   useSearchChange((p, changed) => { if (changed("day")) setDay(p.get("day") || todayVN()); });
   const r = useAsync(() => get("/reports/daily", { day }), [day]);
-  const { paper, print } = usePrintDoc();
+  const { print } = usePrintDoc();
   const d = r.data;
   const pay: PayRow[] = d?.byPayment ?? [];
   const showCost = d && d.grossProfit != null && can("prices.view_cost");
@@ -120,7 +120,7 @@ export default function DailyReport() {
         </>
       )}
       </ReportShell>
-      {d && <PrintDoc paper={paper} title="BÁO CÁO CUỐI NGÀY" docMeta={[`Ngày ${dayLabel}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={sections} signatures={["Người lập", "Chủ cửa hàng"]} />}
+      {d && <PrintDoc title="BÁO CÁO CUỐI NGÀY" docMeta={[`Ngày ${dayLabel}`, `In lúc ${fmtDateTime(new Date().toISOString())}`]} sections={sections} signatures={["Người lập", "Chủ cửa hàng"]} />}
     </div>
   );
 }

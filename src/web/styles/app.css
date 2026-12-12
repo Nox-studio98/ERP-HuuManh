@@ -114,7 +114,7 @@ textarea.input { padding: var(--s-3); min-height: 80px; }
 .sheet header h2 { flex: 1; }
 .sheet .body { padding: var(--s-4); overflow-y: auto; flex: 1; }
 .sheet footer { padding: var(--s-3) var(--s-4); padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); display: flex; gap: var(--s-2); }
-@media (min-width: 768px) { .sheet-back { align-items: center; } .sheet { max-width: 560px; border-radius: var(--r-lg); max-height: 88dvh; } .sheet.wide { max-width: 760px; } .sheet.wide.xl { max-width: min(1320px, 96vw); max-height: 94dvh; } }
+@media (min-width: 768px) { .sheet-back { align-items: center; } .sheet { max-width: 560px; border-radius: var(--r-lg); max-height: 88dvh; } .sheet.wide { max-width: 760px; } .sheet.wide.xl { max-width: min(1320px, 96vw); max-height: 94dvh; } .sheet.wide.a4 { max-width: min(880px, 96vw); max-height: 94dvh; } }
 
 /* toast */
 .toasts { position: fixed; z-index: 80; left: var(--s-3); right: var(--s-3); top: calc(var(--s-3) + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: var(--s-2); align-items: center; pointer-events: none; }
@@ -182,35 +182,7 @@ tr.bad td { background: var(--warn-soft); }
 .auth .card { width: 100%; max-width: 400px; padding: var(--s-5); }
 .logo { width: 112px; height: 112px; object-fit: contain; }
 
-/* receipt / label + print */
-/* Mẫu in giấy nhiệt (hoá đơn bán lẻ, phiếu giao tại quầy) — mẫu in 11/12/2026: khổ 80mm hoặc 58mm theo Cài đặt → In ấn.
-   Màn hình: xem trước đúng tỉ lệ khổ giấy; khi in: rộng 72mm / 48mm (vùng in thực của máy in nhiệt). */
-.receipt { font-family: inherit; font-variant-numeric: tabular-nums; /* Be Vietnam Pro: font monospace hệ thống thiếu dấu tiếng Việt */ font-size: .85rem; line-height: 1.35; background: #fff; color: #000; padding: var(--s-4); border-radius: var(--r-md); border: 1px dashed #bbb; width: 100%; max-width: 380px; margin-inline: auto; box-sizing: border-box; }
-.receipt.th-58 { max-width: 280px; font-size: .78rem; }
-/* Đo chiều cao bản in giấy nhiệt (print-kit.tsx thermalHeightMm): dựng khối in ngoài màn hình đúng bề rộng/cỡ chữ khi in */
-.pk-measure { display: block !important; position: absolute !important; left: -10000px !important; top: 0 !important; visibility: hidden !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; }
-.pk-measure.receipt.pk-measure-80 { width: 72mm !important; font-size: 9pt !important; }
-.pk-measure.receipt.pk-measure-58 { width: 48mm !important; font-size: 7.6pt !important; }
-.pk-measure.rpt-doc.pk-measure-80 { width: 72mm !important; font-size: 8.6pt !important; }
-.pk-measure.rpt-doc.pk-measure-58 { width: 48mm !important; font-size: 7.4pt !important; }
-.receipt .l { display: flex; justify-content: space-between; gap: 8px; }
-.receipt .l > span:last-child { text-align: right; }
-.receipt hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
-.receipt .rc-logo { display: block; max-width: 40%; max-height: 52px; margin: 0 auto 4px; object-fit: contain; filter: grayscale(1); }
-.receipt .rc-shop { text-align: center; font-weight: 800; font-size: 1.08em; letter-spacing: .02em; }
-.receipt .rc-c { text-align: center; }
-.receipt .rc-title { text-align: center; font-weight: 800; font-size: 1.12em; margin-top: 6px; }
-.receipt .rc-head { font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 2px 0; margin: 6px 0 2px; }
-.receipt .rc-item { padding: 2px 0 3px; border-bottom: 1px dotted #999; }
-.receipt .rc-item:last-of-type { border-bottom: 0; }
-.receipt .rc-name { font-weight: 600; }
-.receipt .rc-qty > span:first-child { padding-left: 1em; }
-.receipt .rc-qty > span:last-child { font-weight: 600; white-space: nowrap; }
-.receipt .rc-tag, .receipt .rc-note, .receipt .rc-sub { color: #333; font-size: .9em; font-weight: 400; }
-.receipt .rc-total { font-weight: 800; font-size: 1.14em; margin: 4px 0; border-top: 1px solid #000; padding-top: 3px; }
-.receipt .rc-words { font-size: .88em; font-style: italic; margin-top: 4px; }
-.receipt .rc-qr { display: grid; justify-items: center; gap: 1px; text-align: center; margin-top: 6px; }
-.receipt .rc-qr .qr { margin-bottom: 2px; }
+/* tem hàng + in (mọi chứng từ khổ A4: xem khung in A4 kiểu A ở mục .pk-* bên dưới) */
 .label-card { background: #fff; color: #111; border: 1px solid #ccc; border-radius: var(--r-md); padding: var(--s-4); text-align: center; }
 .label-card .code { font-size: 1.6rem; font-weight: 800; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
 .label-card .price { font-size: 1.8rem; font-weight: 800; }
@@ -218,10 +190,7 @@ tr.bad td { background: var(--warn-soft); }
 @media print {
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; left: 0; top: 0; width: 80mm; border: 0; }
-  .print-area.receipt { width: 72mm; max-width: none; padding: 0; margin: 0; border: 0; border-radius: 0; font-size: 9pt; }
-  .print-area.receipt.th-80 { width: 72mm; }
-  .print-area.receipt.th-58 { width: 48mm; font-size: 7.6pt; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
   .sheet-back { background: none; }
 }
 
@@ -302,8 +271,16 @@ tr.bad td { background: var(--warn-soft); }
 
 /* ===== Cài đặt ===== */
 .set-print { display: grid; grid-template-columns: 1fr; gap: var(--s-4); padding: var(--s-4); border-bottom: 1px solid var(--border); }
-@media (min-width: 900px) { .set-print { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; } }
-.set-print-r .receipt { max-width: 300px; font-size: .78rem; }
+@media (min-width: 900px) { .set-print { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; } }
+.set-print-r { display: grid; gap: var(--s-2); }
+/* Xem trước đầu phiếu A4 thu nhỏ (Cài đặt → In ấn) */
+.pk-headpv { border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow); padding: 14px 16px 10px; font-size: 7.5pt; line-height: 1.35; overflow: hidden; }
+.pk-headpv .pk-head { font-size: 6.5pt; gap: 8px; }
+.pk-headpv .pk-name { font-size: 9.5pt; }
+.pk-headpv .pk-logo { max-height: 11mm; max-width: 22mm; }
+.pk-headpv .pk-meta { font-size: 6.5pt; } .pk-headpv .pk-meta .b { font-size: 7pt; }
+.pk-headpv .pk-title { font-size: 11pt; margin: 8px 0 0; }
+.pk-headpv .pk-foot { margin-top: 10px; font-size: 6pt; }
 .set-group { padding: 0; overflow: hidden; }
 .set-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 56px; padding: var(--s-3) var(--s-4); background: none; border: 0; cursor: pointer; text-align: left; color: var(--text); }
 .set-head h2 { margin: 0; font-size: 1.05rem; }
@@ -923,9 +900,42 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 .pk-sign > div { display: flex; flex-direction: column; gap: 2px; }
 .pk-sign span { font-size: 8pt; color: #444; }
 .pk-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 4px; border-top: 1px solid #999; font-size: 7.5pt; color: #444; }
+.pk-tot tr.s td { font-size: 8.5pt; color: #333; font-style: italic; }
+.pk-vatnote { text-align: right; font-size: 8pt; color: #444; margin: -2px 0 6px; }
+.pk-lnote { font-size: 8pt; color: #333; font-style: italic; margin-top: 1px; }
+.pk-tblwrap { width: 100%; }
+.pk-paybox { display: grid; gap: 2px; align-content: start; }
+.pk-boxh { font-weight: 700; font-size: 9pt; }
+.pk-debt { margin: 8px 0 4px; }
+.pk-bar { flex-direction: column; align-items: flex-start; gap: 4px; }
+.pk-bar svg { width: 62mm !important; max-width: 100% !important; height: 15mm; }
+.pk-track { font-size: 8pt; word-break: break-all; }
+/* Tờ A4 trên màn hình (hoá đơn bán lẻ, phiếu trả hàng, phiếu giao tại quầy): xem trước như tờ giấy, rộng tối đa 794px (A4 ở 96dpi), co theo màn */
+.pk-sheetwrap { width: 100%; overflow-x: auto; padding: 2px 2px 8px; box-sizing: border-box; }
+.pk-sheet { box-sizing: border-box; width: 100%; max-width: 794px; margin-inline: auto; padding: 36px 40px 28px; font-size: 10pt; line-height: 1.4; border: 1px solid #d9d9d9; box-shadow: 0 2px 10px rgba(0, 0, 0, .12); border-radius: 2px; }
+@media screen and (max-width: 640px) {
+  /* điện thoại: lề hẹp, chữ nhỏ hơn; bảng hàng cuộn ngang, khối tổng xếp dọc */
+  .pk-sheet { padding: 16px 14px 14px; font-size: 9pt; }
+  .pk-sheet .pk-head { flex-wrap: wrap; }
+  .pk-sheet .pk-meta { flex-basis: 100%; text-align: left; white-space: normal; display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .pk-sheet .pk-title { font-size: 14pt; }
+  .pk-sheet .pk-party { grid-template-columns: 1fr; font-size: 9pt; }
+  .pk-sheet .pk-tblwrap { overflow-x: auto; }
+  .pk-sheet .pk-lines { min-width: 300px; font-size: 7.5pt; }
+  .pk-sheet .pk-lines th, .pk-sheet .pk-lines td { padding: 3px 3px; }
+  .pk-sheet .pk-pay { grid-template-columns: 1fr; }
+  .pk-sheet .pk-qr { flex-wrap: wrap; }
+  .pk-sheet .pk-words { font-size: 9pt; }
+}
+@media print {
+  .pk-sheetwrap { overflow: visible; padding: 0; }
+  .print-area.pk-sheet { max-width: none; width: 100%; padding: 0; margin: 0; border: 0; box-shadow: none; border-radius: 0; font-size: 10pt; }
+  .pk-sheet .pk-qr { break-inside: avoid; }
+  .pk-sheet .pk-lines thead { display: table-header-group; }
+  .pk-sheet .pk-lines tr { break-inside: avoid; }
+}
 
 .rpt-doc { display: none; }
-/* quy tắc nội dung đặt ngoài @media print để đo được chiều cao khi in giấy nhiệt */
 .rpt-doc .rpt-sec { display: block; gap: 0; }
 .rpt-doc .rpt-sec + .rpt-sec { border-top: 0; padding-top: 0; }
 .rpt-doc .rpt-h { font-weight: 700; margin: 10px 0 4px; text-transform: uppercase; }
@@ -938,17 +948,6 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 .rpt-doc .rpt-table tfoot td { font-weight: 700; }
 .rpt-doc .rpt-note { margin-top: 3px; font-style: italic; }
 .rpt-doc .rpt-foot { margin-top: 12px; }
-.rpt-doc .receipt { border: 0; padding: 0; max-width: none; font-size: inherit; }
-.rpt-doc.paper-80 .rpt-table, .rpt-doc.paper-58 .rpt-table { table-layout: fixed; }
-.rpt-doc.paper-80 .rpt-table th, .rpt-doc.paper-80 .rpt-table td, .rpt-doc.paper-58 .rpt-table th, .rpt-doc.paper-58 .rpt-table td { padding: 1px 2px; border-bottom: 1px dashed #666; font-size: .92em; overflow-wrap: anywhere; }
-.rpt-doc.paper-80 .rpt-table td.r, .rpt-doc.paper-80 .rpt-table th.r, .rpt-doc.paper-58 .rpt-table td.r, .rpt-doc.paper-58 .rpt-table th.r { overflow-wrap: normal; }
-.rpt-doc.paper-80 .rpt-table th:first-child, .rpt-doc.paper-80 .rpt-table td:first-child, .rpt-doc.paper-58 .rpt-table th:first-child, .rpt-doc.paper-58 .rpt-table td:first-child { width: 34%; }
-.rpt-doc.paper-80 .rpt-h, .rpt-doc.paper-58 .rpt-h { border-top: 1px dashed #000; padding-top: 4px; }
-.rpt-doc.paper-80 .pk-sign, .rpt-doc.paper-58 .pk-sign { min-height: 22mm; font-size: .95em; }
-.rpt-doc.paper-80 .rc-words, .rpt-doc.paper-58 .rc-words { font-style: italic; margin-top: 4px; }
-.rpt-doc.paper-80 .rpt-kv, .rpt-doc.paper-58 .rpt-kv { padding: 0; line-height: 1.35; }
-.rpt-doc.paper-80, .rpt-doc.paper-58 { line-height: 1.35; }
-.rpt-doc .rpt-thfoot { text-align: center; margin-top: 6px; border-top: 1px dashed #000; padding-top: 4px; }
 @media print {
   .rpt-doc { display: block; }
   body:has(.rpt-doc) * { visibility: hidden; }
@@ -962,9 +961,6 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
   .paper-a4 .rpt-table td { border: 1px solid #000; padding: 3px 6px; }
   .paper-a4 .rpt-kv { border-bottom: 1px dotted #888; }
   .paper-a4 .rpt-kv.b { border-bottom: 1px solid #000; font-size: 11pt; }
-  /* giấy nhiệt 80mm / 58mm: vùng in 72mm / 48mm */
-  .print-area.rpt-doc.paper-80 { width: 72mm; font-size: 8.6pt; } /* giữ Be Vietnam Pro: font monospace hệ thống thường thiếu dấu tiếng Việt */
-  .print-area.rpt-doc.paper-58 { width: 48mm; font-size: 7.4pt; }
 }
 /* Nhập Excel hàng loạt (screens/Import.tsx) */
 .imp-grid { display: grid; gap: var(--s-4); grid-template-columns: 1fr; align-items: start; }

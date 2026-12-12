@@ -19,14 +19,13 @@ export interface PrintProfile {
   address: string | null;
   phone: string | null;
   footer: string | null;
-  paper: "80" | "58";
   showSignatures: boolean;
   /** null khi chưa nhập số tài khoản hoặc tắt print.show_bank. */
   bank: PrintBank | null;
   hasLogo: boolean;
 }
 
-const KEYS = ["shop.name", "shop.address", "shop.hotline", "shop.legal_name", "shop.tax_code", "print.footer_note", "print.receipt_paper", "print.show_bank", "print.show_signatures", "payment.bank_bin", "payment.bank_account", "payment.bank_account_name"];
+const KEYS = ["shop.name", "shop.address", "shop.hotline", "shop.legal_name", "shop.tax_code", "print.footer_note", "print.show_bank", "print.show_signatures", "payment.bank_bin", "payment.bank_account", "payment.bank_account_name"];
 
 export async function printProfile(env: Env): Promise<PrintProfile> {
   const [store, rows, logo] = await Promise.all([
@@ -46,7 +45,6 @@ export async function printProfile(env: Env): Promise<PrintProfile> {
     phone: g("shop.hotline"),
     // khoá chưa có (DB cũ) → dòng mặc định; chủ để trống → không in
     footer: m.has("print.footer_note") ? g("print.footer_note") : "Cảm ơn quý khách, hẹn gặp lại!",
-    paper: g("print.receipt_paper") === "58" ? "58" : "80",
     showSignatures: g("print.show_signatures") !== "0",
     bank: account && g("print.show_bank") !== "0" ? { bankName: bankByBin(bin)?.shortName ?? null, bin, account, accountName: g("payment.bank_account_name") } : null,
     hasLogo: !!logo,

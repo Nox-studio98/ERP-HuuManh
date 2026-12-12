@@ -246,11 +246,11 @@ try {
   await sheet.getByRole("button", { name: /^Hoàn tất/ }).click();
   const rcpt = c.page.getByRole("dialog", { name: "Hoá đơn" });
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  const rtxt = await rcpt.locator(".receipt").innerText();
-  assert(/1[.,]25 kg/.test(rtxt), "hoá đơn ghi 1,25 kg");
+  const rtxt = await rcpt.getByTestId("receipt").innerText();
+  assert(/kg\s+1[.,]25\b/.test(rtxt), "hoá đơn ghi 1,25 kg (cột ĐVT | SL)");
   assert(/Tiền thừa[\s\S]*50,000/.test(rtxt), "hoá đơn ghi tiền thừa 50.000");
   assert(/QR/.test(rtxt) && /Tiền mặt/.test(rtxt), "hoá đơn ghi cả Tiền mặt và QR");
-  const orderCode = (await rcpt.locator(".receipt .l", { hasText: "Số" }).first().innerText()).replace(/Số\s*/, "").trim();
+  const orderCode = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await shot(c.page, "hoa-don-m.png");
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();
 
@@ -406,7 +406,7 @@ try {
   await sheet2.getByRole("button", { name: /^Thử lại/ }).click();
   const r2 = d.page.getByRole("dialog", { name: "Hoá đơn" });
   await r2.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
-  assert(parseVnd(await r2.locator(".receipt .l", { hasText: "TỔNG CỘNG" }).innerText()) === total2, `đơn giảm giá được duyệt: tổng ${vnd(total2)}`);
+  assert(parseVnd(await r2.getByTestId("receipt-total").innerText()) === total2, `đơn giảm giá được duyệt: tổng ${vnd(total2)}`);
   await r2.getByRole("button", { name: "Đơn mới" }).click();
   // thử lại lần 2 với cùng approvalId sẽ không xảy ra (đã dùng) — kiểm DB qua API
   const ap = (await apiGet(o.ctx, "/approvals?status=approved&limit=5")).items.find((x) => x.id === apprId);

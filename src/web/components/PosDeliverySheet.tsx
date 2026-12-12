@@ -1,10 +1,10 @@
 /**
  * POS-KV đợt B3: sheet "Giao hàng" của quầy. Người nhận + địa chỉ + khu vực/phí giao + người giao (nhân viên | xe ngoài)
- * + trả trước / thu hộ COD → POST /pos/delivery-orders (đơn sang thẳng "Đang giao"), rồi in phiếu giao 80mm.
+ * + trả trước / thu hộ COD → POST /pos/delivery-orders (đơn sang thẳng "Đang giao"), rồi in phiếu giao khổ A4.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { ApiError, get, post } from "../api";
-import { fmtDateTime, METHODS, money, qtyText, uuid } from "../format";
+import { fmtDateTime, METHODS, money, qtyText, unitLabel, uuid } from "../format";
 import { Printer, Truck } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -18,7 +18,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Dlg, MoneyField } from "../screens/ban-le/kit";
-import { ThermalHead, Words, printPaper, thermalOf, usePrintProfile } from "./print-kit";
+import { A4Foot, A4Head, A4Lines, A4Sheet, Party, Signatures, TotTable, Words, printPaper, usePrintProfile, type TotRow } from "./print-kit";
 import { useAsync } from "./ui";
 import { Barcode } from "./Barcode";
 import { toast } from "./toast";
@@ -36,7 +36,7 @@ export function PosDeliverySheet({ lines, customer, orderDiscount = 0, onClose, 
   onClose: () => void;
   onDone: () => void;
 }) {
-  const paper = thermalOf(usePrintProfile());
+  const slipRef = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(customer?.name ?? "");
   const [phone, setPhone] = useState(customer?.phone && !customer.phone.includes("*") ? customer.phone : "");
   const [address, setAddress] = useState("");
@@ -122,10 +122,10 @@ export function PosDeliverySheet({ lines, customer, orderDiscount = 0, onClose, 
 
   if (res && snap) {
     return (
-      <Dlg isOpen setOpen={(v) => { if (!v) onDone(); }} title="Đã tạo đơn giao hàng" width={560} footer={<Button label="Đơn mới" variant="primary" size="lg" onClick={onDone} />}>
+      <Dlg isOpen setOpen={(v) => { if (!v) onDone(); }} title="Đã tạo đơn giao hàng" width={880} footer={<Button label="Đơn mới" variant="primary" size="lg" onClick={onDone} />}>
         <Banner status="success" title={`Đơn ${res.code} đã sang “Đang giao”`} description="Hàng đã trừ kho; doanh thu ghi khi giao xong ở màn Đơn online." />
-        <DeliverySlip code={res.code} total={res.total} cod={res.cod} prepay={res.prepay} trackingUrl={res.trackingUrl} {...snap} />
-        <span data-testid="print-slip"><Button label={`In phiếu giao ${paper}mm`} width="100%" icon={<Icon icon={Printer} />} onClick={() => printPaper(paper)} /></span>
+        <span data-testid="print-slip"><Button label="In phiếu giao" width="100%" variant="primary" icon={<Icon icon={Printer} />} onClick={() => printPaper(slipRef.current)} /></span>
+        <DeliverySlip elRef={slipRef} code={res.code} total={res.total} cod={res.cod} prepay={res.prepay} trackingUrl={res.trackingUrl} {...snap} />
       </Dlg>
     );
   }
@@ -202,33 +202,38 @@ export function PosDeliverySheet({ lines, customer, orderDiscount = 0, onClose, 
   );
 }
 
-/** Phiếu giao giấy nhiệt (80mm hoặc 58mm theo Cài đặt → In ấn): người nhận, địa chỉ, số thu hộ, mã đơn + mã vạch. */
-function DeliverySlip({ code, total, cod, prepay, trackingUrl, name, phone, address, deliverer, lines, discount = 0 }: { code: string; total: number; cod: number; prepay: number; trackingUrl: string; name: string; phone: string; address: string; deliverer: string; lines: DeliveryLine[]; discount?: number }) {
+/** Phiếu giao hàng tại quầy khổ A4 kiểu A (12/12/2026: bỏ giấy nhiệt): người nhận, địa chỉ, người giao, bảng hàng, số thu hộ, mã vạch + tra cứu, ký tên. */
+function DeliverySlip({ elRef, code, total, cod, prepay, trackingUrl, name, phone, address, deliverer, lines, discount = 0 }: { elRef?: Ref<HTMLDivElement>; code: string; total: number; cod: number; prepay: number; trackingUrl: string; name: string; phone: string; address: string; deliverer: string; lines: DeliveryLine[]; discount?: number }) {
   const p = usePrintProfile();
-  const paper = thermalOf(p);
+  const rows: TotRow[] = [
+    ...(discount > 0 ? [{ label: "Giảm giá", amount: discount, sign: "-" as const, testid: "slip-discount" }] : []),
+    { label: "Tổng đơn", amount: total },
+    ...(prepay > 0 ? [{ label: "Đã trả trước", amount: prepay, sign: "-" as const }] : []),
+    { label: "THU HỘ", amount: cod, strong: true, testid: "slip-cod" },
+  ];
   return (
-    <div className={`receipt print-area th-${paper}`} aria-label="Phiếu giao hàng" data-testid="delivery-slip">
-      <ThermalHead p={p} title="PHIẾU GIAO HÀNG" />
-      <hr />
-      <div className="l"><span>Mã đơn</span><b>{code}</b></div>
-      <div className="l"><span>Ngày</span><span>{fmtDateTime(new Date().toISOString())}</span></div>
-      <div className="rc-head"><span>NGƯỜI NHẬN</span></div>
-      <div className="rc-name">{name}</div>
-      <div className="rc-total" style={{ border: 0, padding: 0, margin: 0 }}>{phone}</div>
-      <div style={{ whiteSpace: "pre-wrap" }}>{address}</div>
-      <div className="rc-head l"><span>Mặt hàng</span><span>SL</span></div>
-      {lines.map((l, i) => <div key={i} className="l rc-item"><span>{i + 1}. {l.name}</span><span>{qtyText(Math.round(l.qty * 1000), l.unit)}</span></div>)}
-      <hr />
-      {discount > 0 && <div className="l"><span>Giảm giá</span><span>-{money(discount)}</span></div>}
-      <div className="l"><span>Tổng đơn</span><span>{money(total)}</span></div>
-      {prepay > 0 && <div className="l"><span>Đã trả trước</span><span>-{money(prepay)}</span></div>}
-      <div className="l rc-total"><span>THU HỘ</span><span>{money(cod)}</span></div>
-      {cod > 0 && <Words amount={cod} thermal />}
-      {deliverer && <div className="l"><span>Người giao</span><span>{deliverer}</span></div>}
-      <hr />
-      <div className="rc-qr"><Barcode value={code} /><div>{code}</div></div>
-      <div className="rc-c rc-sub" style={{ wordBreak: "break-all" }} data-testid="slip-track">Tra cứu: {trackingUrl}</div>
-      {p?.footer ? <><hr /><div className="rc-c">{p.footer}</div></> : null}
-    </div>
+    <A4Sheet elRef={elRef} label="Phiếu giao hàng" testid="delivery-slip">
+      <A4Head p={p} title="PHIẾU GIAO HÀNG" meta={[<>Mã đơn: <span data-testid="slip-code">{code}</span></>, `Ngày: ${fmtDateTime(new Date().toISOString())}`]} />
+      <Party items={[
+        { label: "Người nhận", value: name, bold: true },
+        { label: "Điện thoại", value: phone, bold: true },
+        { label: "Địa chỉ giao", value: <span style={{ whiteSpace: "pre-wrap" }}>{address}</span>, wide: true },
+        ...(deliverer ? [{ label: "Người giao", value: deliverer, wide: true }] : []),
+      ]} />
+      <A4Lines prices={false} lines={lines.map((l) => ({ name: l.name, unit: unitLabel(l.unit), qty: qtyText(Math.round(l.qty * 1000)) }))} />
+      <div className="pk-pay">
+        <div className="pk-qr pk-bar">
+          <Barcode value={code} />
+          <div>
+            <b>{code}</b>
+            <div className="pk-track" data-testid="slip-track">Tra cứu: {trackingUrl}</div>
+          </div>
+        </div>
+        <TotTable rows={rows} />
+      </div>
+      {cod > 0 && <Words amount={cod} label="Thu hộ bằng chữ" />}
+      <Signatures p={p} labels={["Người giao hàng", "Người nhận hàng"]} />
+      <A4Foot p={p} />
+    </A4Sheet>
   );
 }
