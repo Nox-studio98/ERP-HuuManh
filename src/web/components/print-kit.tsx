@@ -206,7 +206,7 @@ const A4_CSS = `@page{size:A4;margin:12mm 12mm 14mm}*{box-sizing:border-box}body
 table{width:100%;border-collapse:collapse;font-size:9.5pt;margin:4px 0 8px}th{border:1px solid #000;background:#e6e6e6;padding:4px 5px;text-align:center}td{border:1px solid #000;padding:4px 5px;vertical-align:top}
 .r{text-align:right;white-space:nowrap}.c{text-align:center}tr.g td{background:#f3f3f3;font-weight:700}tfoot td{font-weight:700}thead{display:table-header-group}tr{break-inside:avoid}
 .pk-tot{width:44%;margin-left:auto}.pk-tot td{padding:3px 6px}.pk-tot tr:last-child td{background:#e6e6e6;font-weight:700}
-.pk-words{margin:6px 0}.pk-sign{display:grid;gap:8px;text-align:center;margin-top:14px;min-height:30mm;break-inside:avoid}.pk-sign div{display:flex;flex-direction:column;gap:2px}.pk-sign span{font-size:8pt;color:#444}
+.pk-vatnote{text-align:right;font-size:8pt;color:#444;margin:-6px 0 6px}.pk-words{margin:6px 0}.pk-sign{display:grid;gap:8px;text-align:center;margin-top:14px;min-height:30mm;break-inside:avoid}.pk-sign div{display:flex;flex-direction:column;gap:2px}.pk-sign span{font-size:8pt;color:#444}
 .pk-foot{display:flex;justify-content:space-between;gap:12px;margin-top:16px;padding-top:4px;border-top:1px solid #999;font-size:7.5pt;color:#444}`;
 
 /**
@@ -221,6 +221,8 @@ export function printA4Window(o: {
   rows: (Cell[] | { group: string })[];
   foot?: Cell[];
   totals?: [string, number][];
+  /** Ghi chú nhỏ dưới ô tổng, vd "(Tổng cộng đã bao gồm thuế GTGT)". */
+  vatNote?: string;
   words?: number;
   after?: string[];
   signatures?: string[];
@@ -246,6 +248,7 @@ export function printA4Window(o: {
       o.rows.map((r) => (Array.isArray(r) ? `<tr>${r.map((c, i) => `<td${o.cols[i]?.align ? ` class="${o.cols[i].align}"` : ""}>${cellHtml(c)}</td>`).join("")}</tr>` : `<tr class="g"><td colspan="${o.cols.length}">${esc(r.group)}</td></tr>`)).join(""),
       `</tbody>${o.foot ? `<tfoot><tr>${o.foot.map((c, i) => `<td${o.cols[i]?.align ? ` class="${o.cols[i].align}"` : ""}>${cellHtml(c)}</td>`).join("")}</tr></tfoot>` : ""}</table>`,
       o.totals?.length ? `<table class="pk-tot"><tbody>${o.totals.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="r">${fmt(v)}</td></tr>`).join("")}</tbody></table>` : "",
+      o.totals?.length && o.vatNote ? `<div class="pk-vatnote">${esc(o.vatNote)}</div>` : "",
       o.words != null ? `<div class="pk-words"><b>Số tiền bằng chữ:</b> ${esc(amountInWords(o.words))}.</div>` : "",
       (o.after ?? []).map((n) => `<div>${esc(n)}</div>`).join(""),
       showSign ? `<div class="pk-sign" style="grid-template-columns:repeat(${o.signatures!.length},1fr)">${o.signatures!.map((l) => `<div><b>${esc(l)}</b><span>(Ký, ghi rõ họ tên)</span></div>`).join("")}</div>` : "",
