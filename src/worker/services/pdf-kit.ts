@@ -307,14 +307,15 @@ export class PdfWriter {
    * Khối thanh toán: bên trái ô nét đứt (mã QR + ngân hàng, số tài khoản, nội dung chuyển khoản), bên phải bảng tổng tiền.
    * Dòng tổng cuối cùng in đậm, nền xám.
    */
-  payBlock(totals: [string, string][], qr?: QrBox | null) {
+  payBlock(totals: [string, string][], qr?: QrBox | null, totalNote?: string) {
     const size = 9.5, rowH = 17;
     const totW = Math.min(250, this.CW * 0.46);
     const totH = totals.length * rowH;
     const qrSide = 86;
     const qrLines = qr ? qr.lines.flatMap((t, k) => wrapText(t, k === 0 ? this.f.bold : this.f.regular, 8.5, this.CW - totW - 24 - (qr.payload ? qrSide + 12 : 0))) : [];
     const qrH = qr ? Math.max(qr.payload ? qrSide + 12 : 0, qrLines.length * 11.5 + 14) : 0;
-    const h = Math.max(totH, qrH);
+    const noteH = totalNote && totals.length > 1 ? 13 : 0; // dòng ghi chú nhỏ ngay dưới ô tổng
+    const h = Math.max(totH + noteH, qrH);
     this.ensure(h + 6);
     const top = this.y;
     if (totals.length) {
@@ -328,6 +329,7 @@ export class PdfWriter {
         this.text(label, x + 6, yTop - rowH + 5.5, f, s);
         this.rtext(value, x + totW - 6, yTop - rowH + 5.5, f, s);
       });
+      if (noteH) this.rtext(totalNote!, x + totW, top - totH - 10, this.f.regular, 8, GRAY);
     }
     if (qr) {
       const w = this.CW - totW - 14;

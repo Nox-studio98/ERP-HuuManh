@@ -41,6 +41,11 @@ const fmtQty = (milli: number) => {
   const frac = String(m % 1000).padStart(3, "0").replace(/0+$/, "");
   return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
+/** Ghi chú dưới ô tổng: nêu rõ thuế suất đã nằm trong số tổng. Không có thuế (> 0) thì không ghi. */
+export function totalVatNote(rates: Iterable<number>, label = "Tổng cộng"): string | null {
+  const r = [...new Set([...rates].filter((bp) => bp > 0))].sort((a, b) => a - b).map((bp) => `${bp / 100}%`);
+  return r.length ? `(${label} đã bao gồm thuế GTGT ${r.join(", ")})` : null;
+}
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 
 interface DocLine {
@@ -76,6 +81,8 @@ interface DocData {
   noPrice?: boolean;
   /** Ô ký tên cuối chứng từ. */
   signatures?: string[];
+  /** Ghi chú dưới ô tổng (đã gồm thuế GTGT x%); null = không có thuế. */
+  vatNote?: string | null;
 }
 
 export async function shopHeader(env: Env) {
@@ -134,7 +141,7 @@ function drawDoc(kit: PdfKit, d: DocData): void {
     ? fmtQty(d.lines.reduce((a, l) => a + (l.qtyMilli ?? 0), 0)) : "";
   w.table(cols, rows, { empty: "Không có dòng hàng (xem ghi chú).", ...(d.noPrice ? { total: [["", `Cộng: ${d.lines.length} mặt hàng`, "", qtyTotal, ""]] } : {}) });
   if (!d.noPrice && d.totals.length) {
-    w.payBlock(d.totals.map(([l, v]) => [l, fmtVnd(v)]), d.qr);
+    w.payBlock(d.totals.map(([l, v]) => [l, fmtVnd(v)]), d.qr, d.vatNote ?? undefined);
     const grand = d.words !== undefined ? d.words : d.totals[d.totals.length - 1][1];
     if (grand != null) w.words(grand);
   } else if (d.qr) w.payBlock([], d.qr);
@@ -185,6 +192,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     ],
     lines,
     totals: q.vat_by_line ? [["Cộng tiền hàng", q.subtotal], ...qVat, ["Tổng thanh toán", q.subtotal + q.vat_amount]] : [["Cộng tiền hàng", q.subtotal]],
+    vatNote: q.vat_by_line ? totalVatNote(results.map((l) => l.vat_rate_bp), "Tổng thanh toán") : null,
     // báo giá theo bảng giá (không có số lượng) → không đọc số tiền
     words: results.some((l) => l.qty_milli == null) ? null : undefined,
     note: q.note,
@@ -293,6 +301,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
       lines,
       totals: [["Cộng tiền hàng", i.subtotal], ...vatTotals, ["Tổng thanh toán", i.total]],
+      vatNote: totalVatNote(i.vat_by_line ? results.map((l) => l.vat_rate_bp) : i.vat_amount ? [i.vat_rate_bp] : [], "Tổng thanh toán"),
       note: i.note,
       qr,
       signatures: ["Người mua hàng", "Người giao hàng", "Người bán hàng"],
@@ -349,7 +358,7 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
   if (!orders.length) throw notFound("order_not_found", "Không có đơn sỉ hợp lệ để in (không tồn tại hoặc đã huỷ)");
   const lines = (
     await env.DB
-      .prepare(`SELECT ol.order_id, ol.product_id, ol.unit, ol.qty_milli, ol.unit_price, ol.line_total, ol.note, p.name AS product_name FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id ${IN_J} ORDER BY ol.order_id, ol.id`)
+      .prepare(`SELECT ol.order_id, ol.product_id, ol.unit, ol.qty_milli, ol.unit_price, ol.line_total, ol.vat_rate_bp, ol.vat_amount, ol.note, p.name AS product_name FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id ${IN_J} ORDER BY ol.order_id, ol.id`)
       .bind(jarr(orders.map((o) => o.id as number)))
       .all<any>()
   ).results;
@@ -363,6 +372,11 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       });
     const totals: [string, number][] = [["Cộng tiền hàng", o.subtotal]];
     if (o.discount) totals.push(["Giảm giá", -o.discount]);
+    // thuế GTGT theo từng mức (đơn sỉ lưu thuế cộng thêm theo dòng; tổng đơn = tiền hàng + thuế)
+    const oLines = lines.filter((l) => l.order_id === o.id);
+    const byRate = new Map<number, number>();
+    for (const l of oLines) if (l.vat_rate_bp > 0) byRate.set(l.vat_rate_bp, (byRate.get(l.vat_rate_bp) ?? 0) + l.vat_amount);
+    for (const [bp, v] of [...byRate].sort((a, b) => a[0] - b[0])) totals.push([`Thuế GTGT ${bp / 100}%`, v]);
     if (o.shipping_fee) totals.push(["Phí giao hàng", o.shipping_fee]);
     totals.push(["Tổng cộng", o.total]);
     const branch = [o.print_title || o.branch_code, o.branch_label].filter(Boolean).join(" — ");
@@ -381,6 +395,7 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
       lines: dl,
       totals: opt.withPrice ? totals : [],
+      vatNote: totalVatNote(byRate.keys()),
       note: o.note,
       noPrice: !opt.withPrice,
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],

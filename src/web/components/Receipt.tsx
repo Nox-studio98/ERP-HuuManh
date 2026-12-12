@@ -68,6 +68,7 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
         {vat.map(([bp, v]) => <div key={`v${bp}`} className="l" data-testid="receipt-vat"><span>Thuế GTGT {bp / 100}%</span><span>+{money(v)}</span></div>)}
         {(o.charges ?? []).map((c: any, i: number) => <div key={`ch${i}`} className="l" data-testid="receipt-charge"><span>{c.name}</span><span>+{money(c.amount)}</span></div>)}
         <div className="l rc-total"><span>TỔNG CỘNG</span><span>{money(o.total)}</span></div>
+        {vat.length ? <div className="rc-sub" data-testid="receipt-total-note">(Tổng cộng đã bao gồm thuế GTGT {vat.map(([bp]) => `${bp / 100}%`).join(", ")})</div> : null}
         {(o.payments ?? []).map((p: any, i: number) => <div className="l" key={i}><span>{METHODS[p.method] ?? p.method}</span><span>{money(p.tendered ?? p.amount)}</span></div>)}
         {ch ? <div className="l"><span>Tiền thừa</span><span>{money(ch)}</span></div> : null}
         {o.total ? <Words amount={Math.abs(o.total)} thermal /> : null}

@@ -173,3 +173,13 @@ Tên hộ KD / MST / địa chỉ / hotline lấy từ `shop.legal_name`, `shop.
 ### Kiểm thử
 - `test/mau-in.test.ts` (mới): số tiền bằng chữ; `/print/profile` (thu ngân đọc được, ẩn tài khoản khi tắt); logo chỉ chủ tải, chỉ PNG/JPG, có audit. vitest toàn bộ đạt.
 - Đã xuất PDF và tự rà: hoá đơn sỉ (QR + tài khoản), báo giá, phiếu giao có / không giá, đơn đặt hàng NCC, phiếu nhập, bảng kê tháng, tuổi nợ, phiếu lương; hoá đơn bán lẻ 80/58mm (màn 1440 + 390 và bản in), phiếu thu A4, báo cáo cuối ngày A4 + 58mm, bàn giao ca A4 + 58mm, phiếu soạn gộp, tem 50×30; Cài đặt → In ấn ở 1440 + 390.
+
+## Bổ sung 12/12/2026: ghi chú thuế dưới ô tổng ở các mẫu in
+
+Góp ý: phiếu giao in "Cộng tiền hàng 126,000 → Tổng cộng 132,300" mà không có dòng thuế, khách không biết 6,300 là gì. Chủ chốt: **dòng tổng phải ghi rõ đã gồm thuế, và thuế bao nhiêu %**.
+
+- **Ghi chú dưới ô tổng** (chữ nhỏ, căn phải): `(Tổng cộng đã bao gồm thuế GTGT 5%)`; nhiều mức thì liệt kê `5%, 8%`; hoá đơn / báo giá dùng đúng tên dòng tổng `Tổng thanh toán`. Không có dòng nào chịu thuế (> 0%) thì không ghi. Hàm `totalVatNote` (`src/worker/services/pdf.ts`), vẽ ở `PdfWriter.payBlock` (`pdf-kit.ts`, tham số thứ 3).
+- **Áp dụng:** phiếu giao hàng sỉ (có giá), hoá đơn bán hàng, báo giá có thuế theo dòng, hoá đơn bán lẻ giấy nhiệt (`Receipt.tsx`, dưới "TỔNG CỘNG" khi có thuế).
+- **Phiếu giao** trước đây không in thuế: nay thêm dòng `Thuế GTGT x%` theo từng mức (cộng `order_lines.vat_amount`; tổng đơn = tiền hàng + thuế). Bản không in giá vẫn không có phần tổng.
+- **Không đổi:** đơn đặt hàng NCC (không có dữ liệu thuế), bảng kê công nợ (chỉ "Còn phải thu"), phiếu thu chi, báo cáo cuối ngày.
+- Test: `test/ghi-chu-thue-in.test.ts`; đã xuất PDF phiếu giao và hoá đơn (thuế 5% + 8%) và tự xem: 31,000 + 750 + 1,280 = 33,030, ghi chú đúng. Chưa chạy lại E2E; chưa xem ảnh bản giấy nhiệt sau thay đổi.
