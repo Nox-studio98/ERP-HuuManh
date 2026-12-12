@@ -21,6 +21,20 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 | Kiểm thử trên `main` | CI job `test` xanh ở v1.4.0 → v1.4.3. Ghi nhận 11/12/2026: vitest toàn bộ đạt (1.856 test); E2E 15 bộ liên quan đạt (chi tiết ở `docs/GOP-Y-KHACH-8-12.md`). E2E đủ 32 bộ lần cuối: 10/12/2026 (trước PR #113). |
 | Đang dở / tạm dừng | Sửa smoke test; AI đọc ảnh bảng (code xong ở PR nháp `claude/bulk-ocr`, chờ gộp + đo ảnh thật), bộ slide hướng dẫn, SePay thật, push VAPID — xem **`docs/WIP.md`**. |
 
+### Release sau 29/11 (đến v1.4.3)
+| Release | Ngày (UTC) | Nội dung chính |
+|---|---|---|
+| `v1.1.0` | 30/11 | Website mới "Siêu thị gọn", CMS, đơn sỉ có thuế theo dòng, logo mới. |
+| `v1.2.0` | 2/12 | Giao diện Astryx và đối chiếu KiotViet (#39–#56); migration 0057–0086. |
+| `v1.2.1` → `v1.2.5` | 2–3/12 | Sửa lỗi hàng hoá khi nhiều mặt hàng (D1 quá 100 tham số), bán hàng chọn hàng cân, phím tắt, sidebar điện thoại, sửa lệch concept (#62–#66, #87, #88 và các PR concept #77–#86). |
+| `v1.3.0` / `v1.3.1` | 8/12 | Xử lý ghi chú khách (#93–#108): nhập đơn sỉ theo bảng, sửa giá tay kèm gợi ý, công nợ theo MST, nguồn đơn, skeleton loading, ghi theo lô. |
+| `v1.4.0` | 9/12 | Góp ý khách 8/12 (PR #109): bán âm, tìm không dấu, đơn mẫu nhiều chi nhánh, in hàng loạt, đơn vị, KKK, báo giá, gom đơn sỉ vào giỏ Bán hàng. |
+| `v1.4.1` | 10/12 | Góp ý 9/12 tối (PR #110): giá gợi ý theo khách / nhóm, phiếu 0 đồng + điền giá, nhập theo thành tiền. Ghi chú release để trống. |
+| `v1.4.2` | 11/12 | Thuế Bán hàng cộng thêm (mặc định 0%), áp thuế cả giỏ, mẫu hoá đơn bán lẻ, nhãn bán âm (PR #111, #112). |
+| `v1.4.3` | 11/12 | Bỏ hạn mức công nợ; làm lại toàn bộ mẫu in (PR #113). |
+
+Các release này đều chạy job `deploy-production`; bước smoke test báo đỏ ở v1.4.0 → v1.4.3 (xem mục 1).
+
 ### Những gì đã có (tóm tắt theo PR gần đây)
 - **PR #23** (26–28/11): POS kiểu KiotViet đợt A+B (tab nhiều hoá đơn, bán nợ khách lẻ, thu khác, giao hàng tại quầy), báo cáo cuối ngày/ca, khách lẻ, báo cáo bán hàng + hoa hồng, nhập Excel, xuất dùng nội bộ, chuyển quỹ, SePay ↔ sổ quỹ, audit đợt 8–9.
 - **PR #24** (28/11): audit đợt 10 (PO/phần thiếu, kho, nhân sự chống tự duyệt, website COD/NĐ13, chốt ca lệch két tự lập phiếu), test bất biến liên module, **Thiết kế giỏ quà** (định giá theo giá vốn), **Nhập đơn hàng loạt** (tin nhắn Zalo, dán Excel nhiều chi nhánh, Quy chuẩn tên gọi, Mẫu bảng khách, Lô đã nhập). Chi tiết: `docs/audit/README.md` (Đợt 10), `docs/ZALO-ORDER.md`, `docs/API-BULK-IMPORT.md`.
@@ -28,7 +42,7 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 - **PR #26** (29/11): gộp 4 cron thành **1** (`COMBINED_CRON` trong `src/worker/scheduled.ts`) vì gói Workers Free giới hạn 5 cron / account; gỡ bản demo.
 - **PR #27** (29/11): script E2E local gọi D1 theo binding `DB`; production `workers_dev: false`; smoke test chấp nhận Cloudflare Access.
 
-Migration mới nhất: **`0056_cms_pages_home.sql`** (CMS website: trang tĩnh, khối trang chủ, menu, khoá `shop.*`; PR `claude/cms-website`, chỉ tính khi PR được gộp). Trước đó: `0054_b2b_vat_branch.sql` (thuế GTGT theo dòng đơn sỉ, mã khách / mã chi nhánh, gợi ý giá từ giá nhập; PR `claude/don-si-thue-ma`, chỉ tính khi PR được gộp; `0053_bulk_image.sql` thuộc PR `claude/bulk-ocr`). Số tiếp theo: **0057** (nếu `0055` của PR báo giá chưa gộp thì kiểm tra lại số trên `main`).
+Migration mới nhất: **`0097_cai_dat_in.sql`** (v1.4.3, 11/12/2026: cài đặt in ấn, logo, footer). Số tiếp theo: **0098**. Các migration 0096 (bỏ hạn mức công nợ) và 0095 (% lãi theo nhóm khách) cũng ở v1.4.x. Lịch sử phát hành xem mục "Release sau 29/11" bên dưới.
 
 ---
 
