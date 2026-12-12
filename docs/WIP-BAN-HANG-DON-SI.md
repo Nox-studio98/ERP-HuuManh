@@ -166,6 +166,6 @@ Cập nhật 2/12/2026 (phiên tiếp theo). Ước tính **~85%**. **E2E chưa 
 
 ## 7. Trạng thái khác lúc dừng
 
-- `main` = `4b7f029` (đã gồm #69 sidebar dải icon + responsive, #68 sửa sao lưu). Production đang ở `v1.2.2`; **chưa** phát hành `v1.2.3` cho #68/#69.
+- `main` = `4b7f029` (đã gồm #69 sidebar dải icon + responsive, #68 sửa sao lưu). Production đang ở `v1.2.2`; **chưa** phát hành `v1.2.3` cho #68/#69. *(Cập nhật 11/12/2026: production đã ở `v1.4.3`; các bản 1.2.3 → 1.4.3 đã phát hành.)*
 - ~~Tạm dừng, chưa làm: audit UX/UI các nhóm Hàng hoá, Khách hàng, Giao dịch & NCC, Website (PR nháp #60 và các nhánh `claude/audit-*`)~~ — **bỏ** theo quyết định của chủ 3/12, #60 đã đóng. Vẫn còn: các vòng lặp truy vấn theo từng hàng còn lại ở `routes/products.ts` (danh sách), `products-ext.ts` (xuất Excel), `promotions.ts`, `competitors.ts`, `competitor-crawler.ts` — có thể chạm giới hạn truy vấn D1 của Workers Free khi nhiều hàng (xem #62, #67).
 - Kinh nghiệm phiên: agent con hay chạm giới hạn 5 giờ — giao việc nhỏ, commit + đẩy sau mỗi phần; CI GitHub có lúc chậm vài chục phút trước khi chạy.

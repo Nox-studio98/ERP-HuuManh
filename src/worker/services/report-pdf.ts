@@ -18,7 +18,7 @@ export type PdfBlock =
   | { t: "heading"; text: string }
   | { t: "kv"; rows: { label: string; value: string; bold?: boolean; indent?: number; muted?: boolean }[] }
   | { t: "table"; cols: PdfCol[]; rows: string[][]; total?: string[]; size?: number }
-  | { t: "text"; text: string; muted?: boolean; label?: string }
+  | { t: "text"; text: string; muted?: boolean; label?: string; /** khoảng trống phía trên (pt), vd ghi chú ngay dưới bảng */ before?: number }
   /** Thông tin đối tác 2 cột (nhà cung cấp, khách hàng...). */
   | { t: "party"; items: { label: string; value: string; wide?: boolean; bold?: boolean }[] }
   /** Bảng tổng tiền bên phải + ô QR / số tài khoản bên trái. */
@@ -50,7 +50,7 @@ export async function renderReportPdf(env: Env, r: PdfReport): Promise<Uint8Arra
   const w = new PdfWriter(kit, { title: r.title, subtitle: r.subtitle, meta: meta.length ? meta : [`Ngày in: ${fmtDate(vnDate())}`], short: r.title + (r.code ? ` ${r.code}` : ""), footerNote: !!r.footerNote }, r.landscape);
   for (const b of r.blocks) {
     if (b.t === "heading") w.heading(b.text);
-    else if (b.t === "text") { w.para(b.text, { muted: b.muted, label: b.label }); w.gap(3); }
+    else if (b.t === "text") { if (b.before) w.gap(b.before); w.para(b.text, { muted: b.muted, label: b.label }); w.gap(3); }
     else if (b.t === "kv") w.kv(b.rows);
     else if (b.t === "party") w.party(b.items);
     else if (b.t === "pay") w.payBlock(b.totals, b.qr);
@@ -256,6 +256,8 @@ export async function renderMonthlyStatementPdf(env: Env, s: import("./monthly-s
       ? { t: "table", cols: [{ header: "Ngày", w: 1.2 }, { header: "Số hoá đơn", w: 2 }, ...(s.byBranch ? [{ header: "Chi nhánh", w: 2.6 }] : []), { header: "Hạn thanh toán", w: 1.4 }, { header: "Giá trị", w: 1.6, align: "right" as const }],
           rows: s.invoices.map((i) => [fmtDate(i.date), i.code, ...(s.byBranch ? [i.branch ?? ""] : []), i.dueDate ? fmtDate(i.dueDate) : "", money(i.amount)]), total: ["", "Cộng", ...(s.byBranch ? [""] : []), "", money(s.totals.invoiced)] }
       : { t: "text", text: "Không có hoá đơn trong tháng.", muted: true },
+    // giá trị mỗi hoá đơn là tổng phải thu của hoá đơn (đã gồm thuế GTGT nếu có)
+    ...(s.invoices.length ? [{ t: "text", text: "(Giá trị hoá đơn đã bao gồm thuế GTGT, nếu có)", muted: true, before: 6 } as PdfBlock] : []),
     { t: "heading", text: "Trả hàng / điều chỉnh" },
     s.adjustments.length
       ? { t: "table", cols: [{ header: "Ngày", w: 1.2 }, { header: "Chứng từ", w: 2 }, { header: "Loại", w: 2.4 }, ...(s.byBranch ? [{ header: "Chi nhánh", w: 2.2 }] : []), { header: "Giá trị giảm nợ", w: 1.6, align: "right" as const }],

@@ -30,7 +30,7 @@ Chủ đã chốt phương án trong phiên (8/12/2026). Mỗi phần làm ở m
 - Lô lưu từ đơn mẫu ghi `source: "sheet"` trong `import_batches` (CHECK chưa có 'template').
 - In hàng loạt chưa thử với 100 chứng từ trên gói Workers Free.
 - E2E: **đã chạy đủ 32 bộ ngày 10/12/2026, tất cả đạt** (PR #111, xem mục "Bổ sung 10/12/2026" → Kiểm thử). Đợt 9/12 tối (điền giá đơn sỉ, nhập theo thành tiền) có test máy chủ + ảnh tự rà; chưa có bộ E2E riêng cho các luồng này.
-- **Trạng thái 10/12/2026:** PR #110 và #111 đã gộp vào `main`. Còn lại: chủ tạo release tag `vX.Y.Z` và duyệt `deploy-production`, rồi thử một đơn Bán hàng có thuế 5% + in phiếu trên production.
+- **Trạng thái 11/12/2026:** PR #110, #111, #112, #113 đã gộp vào `main`; đã phát hành `v1.4.1`, `v1.4.2`, `v1.4.3`, deploy production thành công (riêng bước smoke test báo đỏ, xem `docs/BAN-GIAO.md`). Còn lại: thử một đơn Bán hàng có thuế 5% + in phiếu trên production.
 
 ## Bổ sung 9/12/2026: định dạng số giống KiotViet
 
@@ -111,7 +111,7 @@ Góp ý của anh Mạnh qua Messenger 10/12/2026 (ảnh giỏ "Thu tiền ngay"
 | "Thiếu thuế xuất" | Thuế **cộng thêm** vào tổng: tiền thuế dòng = round((thành tiền dòng − giảm giá dòng − phần giảm giá cả đơn) × bp / 10000); giảm giá cả đơn chia theo tỉ lệ như cũ (làm tròn xuống, dòng cuối nhận dư). Khuyến mãi / voucher / điểm trừ **sau** thuế (không đổi tiền thuế), thu khác không chịu thuế. `order_lines.line_total` **gồm** tiền thuế, `vat_amount` = tiền thuế cộng thêm → trả hàng / đổi điểm / chốt chặn số tiền trả tự hoàn cả thuế theo tỉ lệ. `orders.subtotal` vẫn là tiền hàng chưa thuế, `orders.total` = tiền hàng − giảm giá + thuế + thu khác. Giỏ tính y hệt (`posVat`) → thu đủ tiền mặt / QR / ghi nợ không lệch; panel phải có dòng **Thuế GTGT** (nhiều mức thì tách từng mức), hộp thanh toán (máy tính + điện thoại) có "Tiền hàng" + "Thuế GTGT x%" | `src/worker/routes/pos.ts`, `src/web/screens/ban-le/pos-vat.ts`, `src/web/screens/Pos.tsx`, `Checkout.tsx`, `MobileCheckout.tsx` |
 | "Thêm cái để toàn hàng hoá" (bấm từng dòng mất thời gian) | Đầu cột **Thuế GTGT** trong bảng giỏ là ô chọn: chọn 0% / 5% / 8% / 10% / KCT / KKK → áp cho **tất cả dòng** (cả Thu tiền ngay lẫn Đơn sỉ — Đơn sỉ áp cho chi nhánh đang mở). Từng dòng vẫn đổi riêng được | `PosDesk.tsx` (`VatAll`), `Pos.tsx` (`setVatAll`), `SiPanel.tsx`, `styles/pos-desk.css` (`.pk-vatall`) |
 | "Biểu mẫu in" | Hoá đơn bán lẻ (khổ 80mm) làm lại: đầu phiếu tên / địa chỉ / hotline cửa hàng (`GET /shop-info`, nay thu ngân cũng đọc được — **không** kèm tài khoản ngân hàng), số + ngày, khách, thu ngân / người bán; bảng **Mặt hàng · SL · Đ.giá · T.tiền** (ghi chú dòng, nhãn "VAT 5%"), tổng: Tiền hàng, Giảm giá (kèm khuyến mãi), **Thuế GTGT theo mức**, Thu khác, TỔNG CỘNG, tiền khách đưa + tiền thừa (in lại cũng tính được tiền thừa), công nợ + QR như cũ | `src/web/components/Receipt.tsx`, `src/web/styles/app.css` (`.rc-*`), `src/worker/routes/shop-info.ts` |
-| "Có cho xuất âm ko / thêm phần xuất âm" | Bán âm **đã có** từ v1.4.1 (`stock.allow_negative`, mặc định bật — `docs/BAN-AM.md`). Làm rõ: gợi ý tìm hàng và ô hàng hiện "tồn 0 kg · **bán âm được**" (màu cảnh báo) khi hết tồn; Cài đặt tắt thì "· hết hàng". Dòng giỏ vẫn "vượt tồn — sẽ ghi tồn âm" | `PosDesk.tsx` (`StockMeta`) |
+| "Có cho xuất âm ko / thêm phần xuất âm" | Bán âm **đã có** từ v1.4.0 (`stock.allow_negative`, mặc định bật — `docs/BAN-AM.md`). Làm rõ: gợi ý tìm hàng và ô hàng hiện "tồn 0 kg · **bán âm được**" (màu cảnh báo) khi hết tồn; Cài đặt tắt thì "· hết hàng". Dòng giỏ vẫn "vượt tồn — sẽ ghi tồn âm" | `PosDesk.tsx` (`StockMeta`) |
 
 ### Giới hạn / chưa làm
 - Giỏ điện thoại (`MobileCart`) chưa có cột thuế → bán từ điện thoại luôn 0%.
@@ -173,3 +173,14 @@ Tên hộ KD / MST / địa chỉ / hotline lấy từ `shop.legal_name`, `shop.
 ### Kiểm thử
 - `test/mau-in.test.ts` (mới): số tiền bằng chữ; `/print/profile` (thu ngân đọc được, ẩn tài khoản khi tắt); logo chỉ chủ tải, chỉ PNG/JPG, có audit. vitest toàn bộ đạt.
 - Đã xuất PDF và tự rà: hoá đơn sỉ (QR + tài khoản), báo giá, phiếu giao có / không giá, đơn đặt hàng NCC, phiếu nhập, bảng kê tháng, tuổi nợ, phiếu lương; hoá đơn bán lẻ 80/58mm (màn 1440 + 390 và bản in), phiếu thu A4, báo cáo cuối ngày A4 + 58mm, bàn giao ca A4 + 58mm, phiếu soạn gộp, tem 50×30; Cài đặt → In ấn ở 1440 + 390.
+
+## Bổ sung 12/12/2026: một dòng thuế GTGT + ghi chú dưới ô tổng ở các mẫu in
+
+Góp ý: phiếu giao in "Cộng tiền hàng 126,000 → Tổng cộng 132,300" mà không có dòng thuế, khách không biết 6,300 là gì. Chủ chốt: **dòng tổng phải ghi rõ đã gồm thuế; chỉ in một dòng "Thuế GTGT: số tiền" cho cả đơn, không ghi %** (lúc đầu định ghi %, đổi lại vì thuế suất tuỳ khách).
+
+- **Một dòng `Thuế GTGT` cho cả đơn** (gộp mọi mức, **không ghi thuế suất** — mỗi khách có thể một mức) ngay trên dòng tổng, và **ghi chú dưới ô tổng** (chữ nhỏ, căn phải): `(Tổng cộng đã bao gồm thuế GTGT)`; hoá đơn / báo giá dùng đúng tên dòng tổng `Tổng thanh toán`. Không có tiền thuế (> 0) thì không in dòng thuế lẫn ghi chú. Hàm `totalVatNote` (`src/worker/services/pdf.ts`), vẽ ở `PdfWriter.payBlock` (`pdf-kit.ts`, tham số thứ 3).
+- **Áp dụng:** phiếu giao hàng sỉ (có giá), hoá đơn bán hàng, báo giá có thuế theo dòng, hoá đơn bán lẻ giấy nhiệt (`Receipt.tsx`, dưới "TỔNG CỘNG" khi có thuế), và **"In phiếu giao" ở màn chi tiết phiếu giao** (`src/web/screens/donsi/Delivery.tsx`, bản có giá: trước đây chỉ in "Cộng tiền hàng"; nay thêm `Thuế GTGT`, `Tổng cộng`, ghi chú, số tiền bằng chữ theo tổng đã gồm thuế; thuế tính theo số lượng giao thực tế × thuế suất dòng đơn, gộp một dòng). `printA4Window` (`print-kit.tsx`) có thêm tham số `vatNote`. Đã chụp bản in thật bằng cách gọi `printA4Window` trong Chromium: đơn có thuế ra 3 dòng + ghi chú, đơn không thuế giữ nguyên.
+- **Phiếu giao** trước đây không in thuế: nay thêm dòng `Thuế GTGT` (cộng `order_lines.vat_amount`; tổng đơn = tiền hàng + thuế). Bản không in giá vẫn không có phần tổng.
+- **Không đổi:** đơn đặt hàng NCC (không có dữ liệu thuế), bảng kê công nợ (chỉ "Còn phải thu"), phiếu thu chi, báo cáo cuối ngày.
+- Test: `test/ghi-chu-thue-in.test.ts`; đã xuất PDF phiếu giao và hoá đơn (hàng thuế 5% + 8%) và tự xem: 31,000 + 2,030 = 33,030, ghi chú đúng. Chưa chạy lại E2E; chưa xem ảnh bản giấy nhiệt sau thay đổi.
+- **Còn để nguyên:** cột `Thuế` (5% / 8% theo từng dòng hàng) trong bảng hàng của hoá đơn và báo giá; màn chi tiết đơn và tin nhắn Zalo vẫn gom thuế theo mức. Khách đang được hỏi lại về việc gắn thuế theo khách (một mức cho cả đơn) — chưa làm.

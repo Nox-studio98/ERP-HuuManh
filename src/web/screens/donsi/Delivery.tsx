@@ -292,9 +292,11 @@ function DeliveryDetail({ id }: { id: number }) {
     const rows = del.lines.map((l: any, k: number) => {
       const ol = od.lines?.find((x: any) => x.id === l.orderLineId);
       const price = ol?.unitPrice ?? null;
-      return { cells: [k + 1, l.productName, unitLabel(l.unit), q3(l.qty), ...(gia ? [price == null ? "" : vnd(price), price == null ? "" : vnd(Math.round(price * l.qty))] : []), l.note ?? ""], amt: price == null ? 0 : Math.round(price * l.qty) };
+      return { cells: [k + 1, l.productName, unitLabel(l.unit), q3(l.qty), ...(gia ? [price == null ? "" : vnd(price), price == null ? "" : vnd(Math.round(price * l.qty))] : []), l.note ?? ""], amt: price == null ? 0 : Math.round(price * l.qty), vat: price == null || !(ol?.vatRateBp > 0) ? 0 : Math.round((Math.round(price * l.qty) * ol.vatRateBp) / 10000) };
     });
     const sum = rows.reduce((a: number, r: any) => a + r.amt, 0);
+    // thuế GTGT cộng thêm theo từng dòng giao, gộp thành MỘT dòng cho cả phiếu (không ghi thuế suất)
+    const vatSum = rows.reduce((a: number, r: any) => a + r.vat, 0);
     const ok = printA4Window({
       title: "Phiếu giao hàng",
       meta: [`Số: ${del.code}`, `Ngày giao: ${fmtDay(od.deliveryDate)}`, ...(del.deliveryWindow ? [`Khung giờ: ${del.deliveryWindow}`] : [])],
@@ -308,7 +310,7 @@ function DeliveryDetail({ id }: { id: number }) {
       notes: od.addressPrintNote ? [`Lưu ý giao hàng: ${od.addressPrintNote}`] : [],
       cols: [{ h: "STT", align: "c", w: "7%" }, { h: "Tên hàng" }, { h: "ĐVT", align: "c", w: "9%" }, { h: "SL giao", align: "r", w: "11%" }, ...(gia ? [{ h: "Đơn giá", align: "r" as const, w: "13%" }, { h: "Thành tiền", align: "r" as const, w: "15%" }] : []), { h: "Ghi chú", w: "16%" }],
       rows: rows.map((r: any) => r.cells),
-      ...(gia ? { totals: [["Cộng tiền hàng", sum]] as [string, number][], words: sum } : {}),
+      ...(gia ? { totals: (vatSum > 0 ? [["Cộng tiền hàng", sum], ["Thuế GTGT", vatSum], ["Tổng cộng", sum + vatSum]] : [["Cộng tiền hàng", sum]]) as [string, number][], ...(vatSum > 0 ? { vatNote: "(Tổng cộng đã bao gồm thuế GTGT)" } : {}), words: sum + vatSum } : {}),
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],
       customer: true,
     });
