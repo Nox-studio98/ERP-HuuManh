@@ -405,6 +405,9 @@ body.pos-m-on .main { padding: 0; }
 .pk-vatall:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
 .pk-vatall:focus-visible { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 0.1875rem var(--pos-soft); }
 .pk-vatall:disabled { border-color: transparent; cursor: default; }
+/* thuế khoá theo loại khách (12/12/2026): chỉ hiển thị, không phải ô chọn */
+.pk-vat.pk-vatlock { display: flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; color: var(--color-text-secondary); font-weight: 600; font-variant-numeric: tabular-nums; cursor: help; }
+.pk-vatlock-h { display: block; text-align: center; font-weight: 600; cursor: help; white-space: nowrap; }
 .pk-select { max-width: 11rem; height: 1.875rem; padding: 0 var(--spacing-2); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }
 .pk-si .pk-line > select { max-width: 11rem; }
 .pk-si [data-testid="pos-branch"] select { height: 1.875rem; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-inner); background: var(--color-background-surface); color: var(--color-text-primary); font: inherit; font-size: .88rem; }

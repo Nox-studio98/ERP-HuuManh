@@ -2,6 +2,7 @@
 // bảng giỏ giữa + panel thanh toán luôn hiện bên phải (Bán nhanh) hoặc giỏ + lưới ô hàng (Bán thường), thanh chế độ dưới.
 // Nghiệp vụ (tiền, kho, KM, điểm, ghi nợ, QR, PIN) KHÔNG nằm ở đây: dùng lại useCheckout + dữ liệu của Sell (Pos.tsx).
 // Co giãn theo bề rộng khung chứa (container query): sidebar mở/thu → màn tự gọn lại.
+import { TAX_TYPE_LABEL, vatRateText, type TaxType } from "../../../worker/lib/customer-vat";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -38,6 +39,11 @@ type Seller = { id: number; name: string };
 export type PosMode = "list" | "grid" | "si";
 type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
 
+/** Thuế GTGT cả đơn theo loại khách (góp ý khách 12/12/2026). */
+export type VatLock = { bp: number; taxType: TaxType; hasCustomer: boolean };
+const vatLockWhy = (v: VatLock) => (v.hasCustomer ? `Theo loại khách: ${TAX_TYPE_LABEL[v.taxType]}` : "Khách lẻ: tính như Cá nhân");
+const vatLockTitle = (v: VatLock) => `${vatLockWhy(v)} — đổi ở hồ sơ khách (Loại khách thuế)`;
+
 export type DeskApi = {
   // đầu trang
   userName: string; shiftId: number; shiftOpenedAt?: string | null;
@@ -60,7 +66,7 @@ export type DeskApi = {
   customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
   sellers: Seller[] | null; sellerValue: string; onSeller: (id: number) => void; pls: PriceLists; priceListValue: number | null; onPriceList: (id: number | null) => void;
   // tiền
-  subtotal: number; discount: number; onDiscount: (n: number) => void; /** thuế GTGT cộng thêm (Thu tiền ngay) */ vat: { total: number; byRate: [number, number][] }; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
+  subtotal: number; discount: number; onDiscount: (n: number) => void; /** thuế GTGT cộng thêm (Thu tiền ngay) */ vat: { total: number; byRate: [number, number][] }; /** thuế khoá theo loại khách (12/12/2026) — null = chọn theo dòng */ vatLock: VatLock | null; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
   promo: { applied: { description: string; amount: number }[]; eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   checkoutProps: CheckoutProps; onPayDialog: () => void; onDelivery: () => void;
 };
@@ -257,6 +263,7 @@ function StockMeta({ p, className }: { p: Product; className: string }) {
 
 /** Đầu cột Thuế GTGT: chọn một mức để áp cho TẤT CẢ dòng trong giỏ (góp ý khách: nhiều mặt hàng bấm từng dòng mất thời gian). */
 function VatAll({ a }: { a: DeskApi }) {
+  if (a.vatLock) return <span className="pk-vatlock-h" data-testid="pos-vat-all-locked" title={vatLockTitle(a.vatLock)}>Thuế {vatRateText(a.vatLock.bp)}</span>;
   const apply = (bp: number) => {
     if (a.si) a.si.setVatAll(bp);
     else a.setLines((ls) => ls.map((l) => { const { vatRateBp: _old, ...rest } = l; return bp === 0 ? rest : { ...rest, vatRateBp: bp }; }));
@@ -318,7 +325,10 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   : money(up).replace(/\s?₫$/, "")}
                 {edited ? <small className="pk-edited">sửa tay</small> : null}
               </span>
-              {a.si ? (
+              {a.vatLock ? (
+                // thuế khoá theo loại khách: không đổi trên đơn, muốn khác thì sửa "Loại khách (thuế)" trong hồ sơ khách
+                <span className="pk-vat c-vat pk-vatlock" data-testid="pos-vat-locked" title={vatLockTitle(a.vatLock)}>{vatRateText(a.vatLock.bp)}</span>
+              ) : a.si ? (
                 <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-si-vat-select" value={a.si.order.lines.find((x) => x.key === l.key)?.vatRateBp ?? 0} onChange={(e) => a.si!.setVat(l.key, Number(e.target.value))}>
                   {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                 </select>
@@ -458,7 +468,8 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
         {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
         {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
-        <div className="pk-line" data-testid="pos-vat"><span>Thuế GTGT</span><b className="num">{a.vat.total ? vnd(a.vat.total) : "0"}</b></div>
+        <div className="pk-line" data-testid="pos-vat"><span>Thuế GTGT{a.vatLock ? ` ${vatRateText(a.vatLock.bp)}` : ""}</span><b className="num">{a.vat.total ? vnd(a.vat.total) : "0"}</b></div>
+        {a.vatLock ? <div className="pk-line sub" data-testid="pos-vat-why"><span className="pk-dim">{vatLockWhy(a.vatLock)}</span></div> : null}
         {a.vat.byRate.length > 1 && a.vat.byRate.map(([bp, v]) => <div key={bp} className="pk-line sub" data-testid="pos-vat-row"><span>Thuế {bp / 100}%</span><span className="num">+{vnd(v)}</span></div>)}
         <div className="pk-line" data-testid="pos-charges"><span>Thu khác</span>
           <button type="button" className="pk-uline btn" data-testid="pos-add-charge" onClick={a.onOpenCharges}>{chargesTotal ? vnd(chargesTotal) : "0"}</button></div>

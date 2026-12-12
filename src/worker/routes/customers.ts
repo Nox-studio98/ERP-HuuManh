@@ -20,6 +20,7 @@ import { customerHistory, deleteCustomerStmts, HAS_HISTORY_SQL } from "../servic
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 
 import { IN_J, jarr } from "../lib/sql-in";
+import { guessTaxType } from "../lib/customer-vat";
 export const customerRoutes = new Hono<AppBindings>();
 
 type Ctx = Context<AppBindings>;
@@ -57,7 +58,7 @@ function shape(r: any, pii: boolean, dv = true) {
   return {
     id: r.id, code: r.code, type: r.type, name: r.name,
     phone: pii ? r.phone : maskPhone(r.phone, "warehouse"), email: maskEmail(r.email, pii),
-    taxCode: r.tax_code, billingAddress: r.billing_address, honorific: r.honorific ?? null, note: r.note,
+    taxCode: r.tax_code, taxType: r.tax_type ?? "personal", billingAddress: r.billing_address, honorific: r.honorific ?? null, note: r.note,
     customerGroupId: r.customer_group_id, groupName: r.group_name,
     ...(dv ? { paymentTermsDays: r.payment_terms_days } : {}),
     ownerUserId: r.owner_user_id, ownerName: r.owner_name, active: !!r.active, version: r.version,
@@ -222,6 +223,8 @@ const unifiedCreateSchema = z.object({
   phone: z.string().trim().max(30).nullish(),
   email: z.string().trim().max(120).nullish(),
   taxCode: z.string().trim().max(20).nullish(),
+  /** Loại khách theo thuế GTGT (12/12/2026): Công ty/HTX → KKKNT, Hộ kinh doanh / Cá nhân → 5%. Bỏ trống khi tạo = tự đoán theo tên + MST. */
+  taxType: z.enum(["company", "household", "personal"]).optional(),
   billingAddress: z.string().trim().max(300).nullish(),
   honorific: z.string().trim().max(30).nullish(),
   note: z.string().trim().max(500).nullish(),
@@ -308,11 +311,11 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, credit_limit, payment_terms_days, owner_user_id, billing_address, note, honorific,
+        `INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, tax_type, credit_limit, payment_terms_days, owner_user_id, billing_address, note, honorific,
                                birthday, gender, address, area, marketing_consent_at, marketing_consent_source, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
       )
-      .bind(code, type, b.name, phone, b.email || null, groupId, b.taxCode || null, 0, startDays, b.ownerUserId ?? null, b.billingAddress || null, b.note || null, b.honorific || null,
+      .bind(code, type, b.name, phone, b.email || null, groupId, b.taxCode || null, b.taxType ?? guessTaxType(b.name, b.taxCode), 0, startDays, b.ownerUserId ?? null, b.billingAddress || null, b.note || null, b.honorific || null,
         b.birthday || null, b.gender ?? null, b.address || null, b.area || null, consentAt, b.marketingConsent?.source ?? null),
     ...b.contacts.map((x) =>
       db
@@ -330,7 +333,7 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
     }),
     auditStmt(c, {
       action: "customer.create", entity: "customer", entityId: code,
-      after: { name: b.name, type, phone, taxCode: b.taxCode || null, paymentTermsDays: startDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null },
+      after: { name: b.name, type, phone, taxCode: b.taxCode || null, taxType: b.taxType ?? guessTaxType(b.name, b.taxCode), paymentTermsDays: startDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null },
     }),
   ];
   await guarded(() => db.batch(stmts));
@@ -361,6 +364,8 @@ const updateSchema = z.object({
   renameBranches: z.boolean().optional(),
   name: z.string().trim().min(1).max(150).optional(),
   taxCode: z.string().trim().max(20).nullish(),
+  /** Loại khách theo thuế GTGT (12/12/2026): Công ty/HTX → KKKNT, Hộ kinh doanh / Cá nhân → 5%. Bỏ trống khi tạo = tự đoán theo tên + MST. */
+  taxType: z.enum(["company", "household", "personal"]).optional(),
   phone: z.string().trim().max(30).nullish(),
   email: z.string().trim().max(120).nullish(),
   billingAddress: z.string().trim().max(300).nullish(),
@@ -427,6 +432,7 @@ async function updateCustomer(c: Ctx) {
     code: codeChanged ? b.code! : cur.code,
     name: b.name ?? cur.name,
     tax_code: b.taxCode !== undefined ? b.taxCode : cur.tax_code,
+    tax_type: b.taxType ?? cur.tax_type ?? "personal",
     phone: phone !== undefined ? phone : cur.phone,
     email: b.email !== undefined ? b.email : cur.email,
     billing_address: b.billingAddress !== undefined ? b.billingAddress : cur.billing_address,
@@ -443,18 +449,18 @@ async function updateCustomer(c: Ctx) {
     marketing_consent_source: b.marketingConsent !== undefined ? b.marketingConsent?.source ?? null : cur.marketing_consent_source,
   };
   const pick = (o: any) => ({
-    code: o.code, name: o.name, phone: o.phone ?? null, tax_code: o.tax_code, billing_address: o.billing_address, honorific: o.honorific ?? null, customer_group_id: o.customer_group_id,
+    code: o.code, name: o.name, phone: o.phone ?? null, tax_code: o.tax_code, tax_type: o.tax_type ?? "personal", billing_address: o.billing_address, honorific: o.honorific ?? null, customer_group_id: o.customer_group_id,
     payment_terms_days: o.payment_terms_days, owner_user_id: o.owner_user_id, active: o.active, birthday: o.birthday ?? null, gender: o.gender ?? null, address: o.address ?? null, marketing_consent_source: o.marketing_consent_source ?? null,
   });
   const res = await db.batch([
     assertStmt(db, "customer.update", `SELECT version = ? FROM customers WHERE id = ?`, [b.version, id]),
     db
       .prepare(
-        `UPDATE customers SET code=?, name=?, tax_code=?, phone=?, email=?, billing_address=?, note=?, honorific=?, customer_group_id=?, payment_terms_days=?, owner_user_id=?, active=?, area=?,
+        `UPDATE customers SET code=?, name=?, tax_code=?, tax_type=?, phone=?, email=?, billing_address=?, note=?, honorific=?, customer_group_id=?, payment_terms_days=?, owner_user_id=?, active=?, area=?,
                 birthday=?, gender=?, address=?, marketing_consent_at=?, marketing_consent_source=?, group_locked = CASE WHEN ? THEN 1 ELSE group_locked END, version = version + 1
           WHERE id = ? AND version = ?`,
       )
-      .bind(next.code, next.name, next.tax_code, next.phone, next.email, next.billing_address, next.note, next.honorific, next.customer_group_id, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area,
+      .bind(next.code, next.name, next.tax_code, next.tax_type, next.phone, next.email, next.billing_address, next.note, next.honorific, next.customer_group_id, next.payment_terms_days, next.owner_user_id, next.active, b.area !== undefined ? b.area : cur.area,
         next.birthday, next.gender, next.address, next.marketing_consent_at, next.marketing_consent_source, groupChanged ? 1 : 0, id, b.version),
     // "đổi theo mã khách mới": chỉ chi nhánh có dạng <mã cũ>-CN… được đổi tiền tố; chi nhánh nhập tay mã riêng giữ nguyên
     ...(codeChanged && b.renameBranches

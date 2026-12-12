@@ -1,3 +1,4 @@
+import { vatRateText } from "../../../worker/lib/customer-vat";
 // Thuế GTGT ở giỏ "Thu tiền ngay" (góp ý khách 10/12/2026): mặc định 0%, chọn thuế thì CỘNG THÊM vào tổng khách trả.
 // Tính y hệt máy chủ (POST /pos/orders): giảm giá cả đơn chia theo tỉ lệ thành tiền dòng (làm tròn xuống, dòng cuối nhận phần dư),
 // rồi tiền thuế dòng = round((thành tiền dòng − phần giảm giá đơn) × bp / 10000). Khuyến mãi tự động trừ SAU thuế (không đổi tiền thuế).
@@ -20,3 +21,9 @@ export function posVat(nets: number[], bps: number[], discount: number) {
 }
 
 export const vatPctLabel = (bp: number) => `${bp / 100}%`;
+
+/** Nhãn dòng thuế của đơn sỉ ở giỏ: cả đơn một mức (theo loại khách) → "Thuế GTGT 5%" / "Thuế GTGT KKKNT"; nhiều mức → "Thuế GTGT". */
+export function siVatLabel(lines: { vatRateBp: number }[]): string {
+  const rates = new Set(lines.map((l) => l.vatRateBp));
+  return rates.size === 1 ? `Thuế GTGT ${vatRateText([...rates][0])}` : "Thuế GTGT";
+}

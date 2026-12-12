@@ -1,6 +1,7 @@
 // Hồ sơ khách hàng — MỘT màn cho mọi khách (PR 4a "Bỏ phân biệt lẻ/sỉ"): trang /khach-hang/:id và bản trong ngăn kéo điện thoại.
 // Mục luôn có: Thông tin, Chi nhánh, Bảng giá, Đơn mẫu (quyền b2b.view), Công nợ, Điểm, Lịch sử đơn, Phân tích (+ Web khi có tài khoản).
 // Thao tác mà máy chủ còn chặn theo loại đã lưu (tạo đơn sỉ / báo giá, gộp, ẩn danh) chỉ hiện khi máy chủ cho phép, kèm ghi chú (gỡ ở PR 4b).
+import { taxTypeText } from "../../../worker/lib/customer-vat";
 import { useEffect, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -269,6 +270,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
               <MetadataListItem label="Số điện thoại">{anon ? "Đã ẩn" : c.phone ?? "—"}</MetadataListItem>
               <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>
               <MetadataListItem label="Mã số thuế">{c.taxCode ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Loại khách (thuế)">{taxTypeText(c.taxType)}</MetadataListItem>
               <MetadataListItem label="Địa chỉ xuất hoá đơn">{c.billingAddress ?? "—"}</MetadataListItem>
               <MetadataListItem label="Địa chỉ">{anon ? "Đã ẩn" : c.address ?? "—"}</MetadataListItem>
               <MetadataListItem label="Ngày sinh">{anon ? "Đã ẩn" : c.birthday ? `${c.birthday}${c.gender ? ` · ${GENDER[c.gender]}` : ""}` : c.gender ? GENDER[c.gender] : "—"}</MetadataListItem>

@@ -14,6 +14,7 @@ import { allocateForSale, allocationCost, isService, moveStatements, type LotAll
 import { resolvePrice, resolvePricesFor } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { vatAmountOf } from "../services/b2b-orders";
+import { posVatLockBp } from "../services/customer-vat";
 import { salesSummary } from "../services/salesreport";
 import { groupIdsOf, planPromotions, promoStatements } from "../services/promo-checkout";
 import { assertStmt } from "../services/guard";
@@ -450,7 +451,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
   if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
   const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number }[] = [];
-  const vatRates: number[] = body.lines.map((l) => l.vatRateBp ?? 0);
+  // Thuế GTGT theo loại khách (góp ý khách 12/12/2026): bật pos.vat_by_customer → cả đơn khoá một mức (Công ty → KKKNT,
+  // Hộ kinh doanh / Cá nhân / khách lẻ → 5%), bỏ qua thuế máy khách gửi; tắt → theo dòng như trước (mặc định 0%)
+  const vatLock = await posVatLockBp(db, customer?.id);
+  const vatRates: number[] = body.lines.map((l) => vatLock ?? l.vatRateBp ?? 0);
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);

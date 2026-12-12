@@ -42,7 +42,7 @@ Các release này đều chạy job `deploy-production`; bước smoke test báo
 - **PR #26** (29/11): gộp 4 cron thành **1** (`COMBINED_CRON` trong `src/worker/scheduled.ts`) vì gói Workers Free giới hạn 5 cron / account; gỡ bản demo.
 - **PR #27** (29/11): script E2E local gọi D1 theo binding `DB`; production `workers_dev: false`; smoke test chấp nhận Cloudflare Access.
 
-Migration mới nhất: **`0097_cai_dat_in.sql`** (v1.4.3, 11/12/2026: cài đặt in ấn, logo, footer). Số tiếp theo: **0098**. Các migration 0096 (bỏ hạn mức công nợ) và 0095 (% lãi theo nhóm khách) cũng ở v1.4.x. Lịch sử phát hành xem mục "Release sau 29/11" bên dưới.
+Migration mới nhất trên `main`: **`0098_customer_tax_type.sql`** (12/12/2026, chưa phát hành: thuế GTGT theo loại khách — xem `docs/GOP-Y-KHACH-8-12.md`). Bản production v1.4.3 dừng ở `0097_cai_dat_in.sql` (cài đặt in ấn, logo, footer). Số tiếp theo: **0099**. Các migration 0096 (bỏ hạn mức công nợ) và 0095 (% lãi theo nhóm khách) cũng ở v1.4.x. Lịch sử phát hành xem mục "Release sau 29/11" bên dưới.
 
 ---
 

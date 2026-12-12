@@ -184,3 +184,32 @@ Góp ý: phiếu giao in "Cộng tiền hàng 126,000 → Tổng cộng 132,300"
 - **Không đổi:** đơn đặt hàng NCC (không có dữ liệu thuế), bảng kê công nợ (chỉ "Còn phải thu"), phiếu thu chi, báo cáo cuối ngày.
 - Test: `test/ghi-chu-thue-in.test.ts`; đã xuất PDF phiếu giao và hoá đơn (hàng thuế 5% + 8%) và tự xem: 31,000 + 2,030 = 33,030, ghi chú đúng. Chưa chạy lại E2E; chưa xem ảnh bản giấy nhiệt sau thay đổi.
 - **Còn để nguyên:** cột `Thuế` (5% / 8% theo từng dòng hàng) trong bảng hàng của hoá đơn và báo giá; màn chi tiết đơn và tin nhắn Zalo vẫn gom thuế theo mức. Khách đang được hỏi lại về việc gắn thuế theo khách (một mức cho cả đơn) — chưa làm.
+
+## Bổ sung 12/12/2026 (chiều): thuế GTGT theo loại khách (migration 0098)
+
+Khách góp ý: *"cái thuế này là cái tổng lúc nhập đấy — e phải nối theo MST — cty là KKKNT = 0%, HKD là 5%, cá nhân 5%"*.
+Chủ chốt bốn điểm sau:
+- Thêm ô "Loại khách (thuế)".
+- Áp dụng cho cả đơn sỉ và bán lẻ; riêng bán lẻ bật/tắt được trong Cài đặt.
+- Khoá theo khách.
+- Phiếu in ghi "Thuế GTGT x%" theo đúng phân loại.
+
+### Hành vi
+- **Hồ sơ khách** có ô "Loại khách (thuế)": Công ty / HTX, Hộ kinh doanh, Cá nhân (`customers.tax_type`).
+  - Khách mới: loại khách được tự đoán. Tên có "Công ty / Cty / TNHH / Cổ phần / HTX / Hợp tác xã" → Công ty. Có MST → Hộ kinh doanh. Còn lại → Cá nhân.
+  - Khách cũ: migration 0098 điền theo cùng quy tắc. **Chủ nên rà lại danh sách khách trước khi phát hành.**
+- **Mức thuế:** Công ty → **KKKNT** (mã -2, tiền thuế 0; hoá đơn MISA ghi "KKKNT"). Hộ kinh doanh và Cá nhân → **5%**.
+- **Khoá theo khách:** cả đơn một mức. Máy chủ bỏ qua thuế máy khách gửi lên và thuế suất riêng của mặt hàng. Giỏ hàng bỏ ô thuế từng dòng, bỏ nút "áp thuế cả giỏ", chỉ hiện mức theo khách. Muốn đổi thì sửa loại khách trong hồ sơ.
+- **Phạm vi:**
+  - Đơn sỉ (giỏ Bán hàng chế độ Đơn sỉ, màn Đơn sỉ, nhập hàng loạt, đơn lặp), báo giá, website B2B. Theo tham số `b2b.vat_by_customer`, mặc định bật.
+  - Bán lẻ "Thu tiền ngay" theo tham số `pos.vat_by_customer`, mặc định bật. Khách lẻ không chọn tên tính là Cá nhân (5%). Tắt thì về như 10/12: thuế theo dòng, mặc định 0%.
+  - Cả hai tham số nằm ở Cài đặt → Bán hàng & giá.
+- **Mẫu in** (phiếu giao, hoá đơn, báo giá, phiếu giao A4, giấy nhiệt): một dòng thuế ghi thuế suất.
+  - "Thuế GTGT 5%", ghi chú "(Tổng cộng đã bao gồm thuế GTGT)".
+  - Công ty: dòng "Thuế GTGT KKKNT", số tiền 0, ghi chú "(Không kê khai, tính nộp thuế GTGT)".
+  - Đơn cũ nhiều mức thuế vẫn in "Thuế GTGT" không kèm %, như bản sáng 12/12.
+- Đơn và hoá đơn đã lập không đổi. Sửa đơn hoặc lập đơn mới thì tính theo loại khách hiện tại.
+
+### Kiểm thử
+- `test/thue-theo-khach.test.ts` kiểm tra quy tắc, hồ sơ khách, đơn sỉ (công ty, hộ kinh doanh, cá nhân), báo giá, tra giá, tắt tham số, và `/pos-vat-mode`.
+- Bộ test cũ (viết cho thuế theo dòng) chạy với hai tham số tắt. Xem `test/apply-migrations.ts`.

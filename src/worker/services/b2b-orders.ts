@@ -5,6 +5,7 @@ import { auditStmt } from "../lib/audit";
 import { nextCode } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { getSettingInt } from "./settings";
+import { b2bVatContext } from "./customer-vat";
 import { vnDate } from "../lib/time";
 import { can } from "../lib/rbac";
 import { INVOICE_OUTSTANDING_SQL, customerDebtStatus } from "./debt";
@@ -103,7 +104,9 @@ export async function priceLines(
   // Đổi tay bảng giá cho đơn: chỉ chủ (prices.setup)
   if (forceListId && !can(role, "prices.setup")) throw forbidden("price_list_override_forbidden", "Đổi bảng giá của đơn cần quyền chủ cửa hàng");
   const out: PricedLine[] = [];
-  const defaultVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  // Thuế GTGT khoá theo loại khách cho cả đơn (góp ý khách 12/12/2026): Công ty → KKKNT, Hộ kinh doanh / Cá nhân → 5%.
+  // Bỏ qua thuế suất máy khách gửi và thuế suất riêng của mặt hàng.
+  const { lockBp: orderVat, defaultVatBp: defaultVat } = await b2bVatContext(db, customer.id);
   // Một lượt cho cả đơn (không truy vấn theo từng dòng): mặt hàng, đơn vị quy đổi, giá bảng (resolvePricesFor) — cùng kết quả với cách cũ.
   const ids = [...new Set(lines.map((l) => l.productId))];
   const { results: prods } = await db
@@ -181,7 +184,7 @@ export async function priceLines(
         override = { oldPrice: r?.unitPrice ?? sugs.get(l.productId)?.suggested ?? null, belowMargin: below };
       }
     }
-    const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
+    const vatRateBp = orderVat ?? (l.vatRateBp === undefined ? (p.vat_rate_bp ?? defaultVat) : l.vatRateBp === null ? -1 : l.vatRateBp);
     if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ (0%, 5%, 8%, 10%, KCT hoặc Không kê khai)", { productId: l.productId });
     const gross = lineAmount(unitPrice, qtyMilli);
     if (l.discountBp != null && (!Number.isInteger(l.discountBp) || l.discountBp < 0 || l.discountBp > 10000)) throw new AppError(422, "invalid_discount", "Chiết khấu không hợp lệ (0–100%)");

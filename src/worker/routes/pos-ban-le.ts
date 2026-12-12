@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { vatBpForTaxType, type TaxType } from "../lib/customer-vat";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { requirePerm, can } from "../lib/rbac";
@@ -84,6 +85,21 @@ posBanLeRoutes.post("/approvals/:id/pin-decide", requirePerm("pos.sell"), async 
     auditStmt(c, { action: "approval.approved", entity: "approval", entityId: id, before: { status: "pending", type: a.type }, after: { status: "approved", viaPin: true, approverId: approver.id, cashierId: user.id } }, approver.id),
   ]);
   return c.json(await db.prepare(`SELECT * FROM approvals WHERE id = ?`).bind(id).first());
+});
+
+// ===================== Thuế GTGT theo loại khách (12/12/2026) =====================
+
+/** Giỏ Thu tiền ngay: bật pos.vat_by_customer → thuế cả đơn khoá theo loại khách (máy chủ cũng tính lại khi lưu). */
+posBanLeRoutes.get("/pos-vat-mode", async (c) => {
+  // quầy bán lẻ (pos.sell) hoặc tài khoản chỉ lập đơn sỉ ở Bán hàng (b2b.write)
+  const role = c.get("user").role;
+  if (!can(role, "pos.sell") && !can(role, "b2b.write")) throw forbidden();
+  const db = c.env.DB;
+  const cid = Number(c.req.query("customerId") ?? 0);
+  const r = Number.isInteger(cid) && cid > 0 ? await db.prepare(`SELECT tax_type FROM customers WHERE id = ?`).bind(cid).first<{ tax_type: string | null }>() : null;
+  const taxType = (r?.tax_type ?? "personal") as TaxType;
+  // byCustomer: bán lẻ khoá theo khách (tham số); đơn sỉ luôn khoá. bp: thuế suất cả đơn theo loại khách (không chọn khách = Cá nhân).
+  return c.json({ byCustomer: (await getSettingInt(db, "pos.vat_by_customer", 1)) === 1, b2bByCustomer: (await getSettingInt(db, "b2b.vat_by_customer", 1)) === 1, taxType, bp: vatBpForTaxType(taxType) });
 });
 
 // ===================== N4: bì cân =====================

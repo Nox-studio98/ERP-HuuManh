@@ -1,6 +1,7 @@
 // Chi tiết khách mở rộng ngay trong dòng của bảng /khach-hang (PC), theo concept KhachHang.dc.html:
 // tab Thông tin / Chi nhánh / Lịch sử đơn / Công nợ / Bảng giá — như nhau cho mọi khách (PR 4a). Chỉ xem; thao tác đầy đủ ở trang /khach-hang/:id.
 // Quyền giữ như hồ sơ đầy đủ: Công nợ chỉ khi API trả dữ liệu nợ (debt.view); Bảng giá chỉ hiện giá bán riêng như tab "Giá riêng".
+import { taxTypeText } from "../../../worker/lib/customer-vat";
 import { useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
@@ -63,6 +64,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
         <MetadataList columns={4} label={{ position: "top" }}>
           <MetadataListItem label="Số điện thoại">{anon ? "Đã ẩn" : c.phone ?? "—"}</MetadataListItem>
           <MetadataListItem label="Mã số thuế">{c.taxCode ?? "—"}</MetadataListItem>
+          <MetadataListItem label="Loại khách (thuế)">{taxTypeText(c.taxType)}</MetadataListItem>
           <MetadataListItem label="Nhóm khách">{c.groupName ?? "—"}</MetadataListItem>
           <MetadataListItem label="Phụ trách">{c.ownerName ?? "—"}</MetadataListItem>
           <MetadataListItem label="Email">{anon ? "Đã ẩn" : c.email ?? "—"}</MetadataListItem>

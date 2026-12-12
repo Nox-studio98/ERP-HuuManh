@@ -1,4 +1,5 @@
 import { CHANNELS, METHODS, fmtDate, fmtDateTime, money, qtyText } from "../format";
+import { vatSummary } from "../../worker/lib/customer-vat";
 import { QrImage } from "./QrImage";
 import { Button } from "./ui";
 import { BankLines, ThermalHead, Words, printPaper, thermalOf, usePrintProfile } from "./print-kit";
@@ -33,6 +34,8 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
   const p = usePrintProfile();
   const paper = thermalOf(p);
   const vat = vatByRate(o);
+  // một dòng thuế cho cả đơn, ghi thuế suất theo loại khách ("Thuế GTGT 5%" / "Thuế GTGT KKKNT"), 12/12/2026
+  const vs = vatSummary(o.lines ?? []);
   const promos: { description: string; amount: number }[] = Array.isArray(o.discounts) ? o.discounts : [];
   const share = async () => {
     const text = receiptText(o, names);
@@ -65,10 +68,10 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
         {o.subtotal != null ? <div className="l"><span>Tiền hàng</span><span>{money(o.subtotal)}</span></div> : null}
         {o.discount ? <div className="l"><span>Giảm giá</span><span>-{money(o.discount)}</span></div> : null}
         {promos.map((d, i) => <div key={i} className="l rc-sub"><span>trong đó: {d.description}</span><span>-{money(d.amount)}</span></div>)}
-        {vat.length ? <div className="l" data-testid="receipt-vat"><span>Thuế GTGT</span><span>+{money(vat.reduce((a, [, v]) => a + v, 0))}</span></div> : null}
+        {vs ? <div className="l" data-testid="receipt-vat"><span>{vs.label}</span><span>{vs.amount ? `+${money(vs.amount)}` : money(0)}</span></div> : null}
         {(o.charges ?? []).map((c: any, i: number) => <div key={`ch${i}`} className="l" data-testid="receipt-charge"><span>{c.name}</span><span>+{money(c.amount)}</span></div>)}
         <div className="l rc-total"><span>TỔNG CỘNG</span><span>{money(o.total)}</span></div>
-        {vat.length ? <div className="rc-sub" data-testid="receipt-total-note">(Tổng cộng đã bao gồm thuế GTGT)</div> : null}
+        {vs?.note ? <div className="rc-sub" data-testid="receipt-total-note">{vs.note}</div> : null}
         {(o.payments ?? []).map((p: any, i: number) => <div className="l" key={i}><span>{METHODS[p.method] ?? p.method}</span><span>{money(p.tendered ?? p.amount)}</span></div>)}
         {ch ? <div className="l"><span>Tiền thừa</span><span>{money(ch)}</span></div> : null}
         {o.total ? <Words amount={Math.abs(o.total)} thermal /> : null}

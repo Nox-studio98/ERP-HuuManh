@@ -12,6 +12,7 @@ import { vnDate } from "../lib/time";
 import { addDays } from "../services/debt";
 import { b2bUnitPrice, currentAvgCost } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
+import { b2bVatContext } from "../services/customer-vat";
 import { addVnRange, likeOf, pageParams, unitFactor } from "../services/http";
 import { registerApprovalHandler } from "../services/approval-registry";
 import { confirmOrderFlow, createB2bOrder, loadOrderDetail, DATE_RE, vatAmountOf, VAT_RATES_BP, type Ctx as C2 } from "../services/b2b-orders";
@@ -54,14 +55,15 @@ interface BuiltLine {
 
 async function buildLines(db: D1Database, cu: { id: number; customer_group_id: number | null }, lines: z.infer<typeof lineSchema>[]) {
   const out: BuiltLine[] = [];
-  const defVat = await getSettingInt(db, "product.default_vat_bp", 500);
+  // Thuế GTGT khoá theo loại khách cho cả báo giá (góp ý khách 12/12/2026)
+  const { lockBp: orderVat, defaultVatBp: defVat } = await b2bVatContext(db, cu.id);
   for (const l of lines) {
     const p = await db.prepare(`SELECT id, active, vat_rate_bp FROM products WHERE id = ?`).bind(l.productId).first<any>();
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
     const factor = await unitFactor(db, l.productId, l.unit);
     // giá sỉ: bảng giá của khách / nhóm → giá gợi ý (lần trước → giá nhập × % lãi, không ghi bảng giá) → Giá chung; không có giá nào → 422 no_price
     const listPrice = await b2bUnitPrice(db, l.productId, cu);
-    const vatRateBp = l.vatRateBp === undefined ? (p.vat_rate_bp ?? defVat) : l.vatRateBp === null ? -1 : l.vatRateBp;
+    const vatRateBp = orderVat ?? (l.vatRateBp === undefined ? (p.vat_rate_bp ?? defVat) : l.vatRateBp === null ? -1 : l.vatRateBp);
     if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ", { productId: l.productId });
     const unitPrice = l.unitPrice ?? listPrice;
     const qtyMilli = l.qty != null ? Math.round(l.qty * factor) : null;

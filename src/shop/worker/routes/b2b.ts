@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Context } from "hono";
 import { conflict } from "../../../worker/lib/errors";
 import { customerDebtStatus } from "../../../worker/services/debt";
+import { b2bVatLockBp } from "../../../worker/services/customer-vat";
 import { getSettingInt } from "../../../worker/services/settings";
 import { confirmOrderFlow, createB2bOrder, DATE_RE, type Ctx } from "../../../worker/services/b2b-orders";
 import { sysAuditStmt } from "../../../worker/services/sysaudit";
@@ -48,11 +49,13 @@ b2bRoutes.get("/b2b/catalog", async (c) => {
   const st = await customerDebtStatus(db, a.customerId);
   // Thuế suất GTGT theo mặt hàng (bp; -1 = không chịu thuế; hàng chưa đặt thì theo mặc định cửa hàng) để khách thấy tổng có thuế trước khi đặt
   const page = rows.slice(0, 100);
+  // Thuế GTGT cả đơn theo loại khách (góp ý khách 12/12/2026): Công ty → KKKNT, Hộ kinh doanh / Cá nhân → 5% — đơn lưu ở ERP cũng tính đúng mức này
+  const orderVat = await b2bVatLockBp(db, a.customerId);
   const defVat = await getSettingInt(db, "product.default_vat_bp", 500);
-  const vats = page.length ? (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(page.map((x) => x.id))).all<{ id: number; vat_rate_bp: number | null }>()).results : [];
+  const vats = orderVat == null && page.length ? (await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(page.map((x) => x.id))).all<{ id: number; vat_rate_bp: number | null }>()).results : [];
   const vatOf = new Map(vats.map((v) => [v.id, v.vat_rate_bp ?? defVat]));
   return c.json({
-    items: page.map((x) => ({ ...x, vatRateBp: vatOf.get(x.id) ?? defVat })),
+    items: page.map((x) => ({ ...x, vatRateBp: orderVat ?? vatOf.get(x.id) ?? defVat })),
     nextCursor: rows.length > 100 ? String(offset + 100) : null,
     creditStatus: { balance: st.balance, overdueAmount: st.overdueAmount, overdue: st.overdueCount > 0 },
   });
