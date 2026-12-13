@@ -158,7 +158,7 @@ try {
   await o.page.getByTestId("pos-branch-strip").waitFor();
   await addProduct(o.page, pa.name);
   await o.page.getByTestId("pos-branch-copy").click();
-  const cpDlg = o.page.locator('[role="dialog"]').filter({ hasText: "Chép đơn sang chi nhánh khác" }).last();
+  const cpDlg = o.page.getByRole("dialog").filter({ hasText: "Chép đơn sang chi nhánh khác" }).last();
   await cpDlg.getByRole("button", { name: "Chọn tất cả" }).click();
   await cpDlg.getByTestId("pos-branch-copy-go").click();
   await o.page.getByTestId("pos-batch-box").waitFor();

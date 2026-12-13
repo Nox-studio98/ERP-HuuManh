@@ -214,6 +214,7 @@ try {
   await noDenom(c.page); // điện thoại mặc định "Đếm theo mệnh giá" (N8): tắt để nhập tổng tiền
   await openShiftM.getByLabel("Tiền đầu ca (₫)").fill("500000");
   await openShiftM.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await openShiftM.waitFor({ state: "detached" });
   await toastOk(c.page, /Đã mở ca/);
   await c.page.getByLabel("Tìm sản phẩm").waitFor();
   await shot(c.page, "pos-m.png");
@@ -376,6 +377,7 @@ try {
   await openShiftD.waitFor();
   await openShiftD.getByLabel("Tiền đầu ca (₫)").fill("0");
   await openShiftD.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await openShiftD.waitFor({ state: "detached" });
   await d.page.getByLabel("Tìm sản phẩm").waitFor();
   // màn Bán nhanh (máy tính): gõ vào ô tìm rồi chọn gợi ý thả xuống
   await d.page.getByLabel("Tìm sản phẩm").fill("Táo Envy");

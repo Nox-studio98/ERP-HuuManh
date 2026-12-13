@@ -206,13 +206,13 @@ export async function resolvePricesFor(
                 ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY pl.priority DESC, p.effective_from DESC, p.id DESC) AS rn
            FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
           WHERE p.product_id IN (SELECT value FROM json_each(?)) AND p.status = 'active' AND pl.active = 1
-            AND ${chanSql}
+            AND (${chanSql} OR (pl.kind = 'customer' AND pl.customer_id = ?))
             AND (pl.customer_group_id IS NULL OR pl.customer_group_id = ?)
             AND (pl.customer_id IS NULL OR pl.customer_id = ?)
             AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to > ?)
        ) WHERE rn <= 40 ORDER BY product_id, rn`,
     )
-    .bind(JSON.stringify(rest), ...chanList, opts.customerGroupId ?? null, opts.customerId ?? null, at, at)
+    .bind(JSON.stringify(rest), ...chanList, opts.customerId ?? null, opts.customerGroupId ?? null, opts.customerId ?? null, at, at)
     .all<Row>();
   for (const r of results)
     if (!out.has(r.product_id) && listAppliesAt(r, at))
@@ -280,7 +280,7 @@ export async function unifiedPricesFor(
     if (groupId == null) groupId = cu?.customer_group_id ?? null;
   }
   const isB2b = custType === "b2b" || groupId != null;
-  const channels: Channel[] = opts.customerId ? ["pos", "b2b"] : ["pos"];
+  const channels: Channel[] = isB2b ? ["pos", "b2b"] : ["pos"];
   const prices = await resolvePricesFor(db, { ...opts, customerGroupId: groupId, channel: "pos", channels });
   const general = new Map<number, number>();
   const ids = [...new Set(opts.productIds)];
