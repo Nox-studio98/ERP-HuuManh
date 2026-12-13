@@ -12,14 +12,26 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.set.outputs.suites }}
+    steps:
+      - id: set
+        env:
+          RAW: ${{ inputs.suites }}
+        run: |
+          JSON=$(node -e 'const raw=(process.env.RAW||"").trim()||"sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"; console.log(JSON.stringify(raw.split(/\s+/).filter(Boolean)));')
+          echo "suites=$JSON" >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        suite: [sidebar, pos-don-si, don-mau, pos-kv, pos-kv-b, smoke-in]
-    if: ${{ inputs.suites == '' || contains(format(' {0} ', inputs.suites), format(' {0} ', matrix.suite)) }}
+        suite: ${{ fromJson(needs.plan.outputs.suites) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,5 +69,9 @@ jobs:
               node e2e/smoke.mjs
               node e2e/b2b.mjs
               node e2e/in-hang-loat.mjs
+              ;;
+            *)
+              echo "Unknown suite: ${{ matrix.suite }}" >&2
+              exit 1
               ;;
           esac
