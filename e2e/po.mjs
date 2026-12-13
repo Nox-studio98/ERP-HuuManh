@@ -69,12 +69,20 @@ try {
   const m = await newPage(mobile, "owner-mobile");
   await login(m.page, OWNER.u, OWNER.p);
   const noOverflow = async (what) => assert(!(await m.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `không tràn ngang ở 390px: ${what}`);
+  // Bật chế độ cho xác nhận đơn sỉ thiếu hàng → sinh PO tự động (tắt mặc định từ 0099_ban_hang_mot_luong.sql)
+  await apiSend(d.ctx, "put", "/settings", { settings: { "po.allow_short_confirm": "1" } });
   const sup = await apiSend(d.ctx, "post", "/suppliers", { name: `NCC PO E2E ${RUN}`, paymentTermsDays: 7, phone: "0909000111", allowDuplicate: true });
   const prods = (await apiGet(d.ctx, "/products?q=&limit=50")).items.filter((p) => p.baseUnit === "kg");
   const prod = prods[0];
   assert(!!prod, `có sản phẩm tính theo kg: ${prod?.name}`);
+  // Nhập một lô nhỏ có giá vốn để chạy độc lập (không cần smoke.mjs trước) và PO có giá nhập khi bật "Kèm giá nhập"
+  const initDoc = await apiSend(d.ctx, "post", "/stock-docs", { type: "receipt", locationId: 1, supplierId: sup.id });
+  const expInit = new Date(Date.now() + 20 * 86400e3).toISOString().slice(0, 10);
+  await apiSend(d.ctx, "post", `/stock-docs/${initDoc.id}/lines`, { productId: prod.id, unit: "kg", qty: 5, unitCost: 100000, expiresAt: expInit });
+  await apiSend(d.ctx, "post", `/stock-docs/${initDoc.id}/post`, {});
   await apiSend(d.ctx, "put", `/product-suppliers?productId=${prod.id}`, { items: [{ supplierId: sup.id, leadTimeDays: 1, orderUnit: null, minOrderMilli: 0, preferred: true }] });
-  const avail = prod.availableMilli ?? 0;
+  const prodFresh = (await apiGet(d.ctx, `/products?ids=${prod.id}`)).items[0] ?? prod;
+  const avail = prodFresh.availableMilli ?? 0;
   const orderKg = Math.ceil(avail / 1000) + 30;
   const shortExpect = orderKg * 1000 - avail;
   const cust = await apiSend(d.ctx, "post", "/customers", { name: `KH PO E2E ${RUN}`, type: "b2b", customerGroupId: 1, creditLimit: 500000000, paymentTermsDays: 15, contacts: [{ name: "Chị Mai", phone: "0909123987", isReceiver: true }], addresses: [{ label: "Kho", address: "9 Lê Lợi, Quận 1", isDefault: true }] });

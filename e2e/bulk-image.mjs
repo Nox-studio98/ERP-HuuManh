@@ -101,7 +101,7 @@ async function renderTable(browser) {
 const d_poll = async (fn) => { for (let i = 0; i < 20; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 500)); } };
 const stateOf = async (page) => ({
   review: await page.getByTestId("bs-desk").getByRole("button", { name: /^Cần xem:/ }).count(),
-  barDisabled: await page.getByRole("region", { name: "Tóm tắt đơn" }).getByRole("button", { name: /^Mở \d+ tab chi nhánh/ }).isDisabled(),
+  barDisabled: await page.getByRole("region", { name: "Tóm tắt đơn" }).getByRole("button", { name: /^Mở \d+ chi nhánh ở Bán hàng/ }).isDisabled(),
 });
 
 try {
@@ -201,66 +201,63 @@ try {
   assert((await dlg2.getByTestId("rv-machine").innerText()).includes("không đọc được"), "máy không đọc được ô này");
   await dlg2.getByTestId("rv-pick-suggest").click();
   await d.page.getByText("Không còn ô cần xem").waitFor();
-  const createBtn = bar(d.page).getByRole("button", { name: /^Mở \d+ tab chi nhánh/ });
+  const createBtn = bar(d.page).getByRole("button", { name: /^Mở \d+ chi nhánh ở Bán hàng/ });
   await d.page.waitForFunction(() => !/≥/.test([...document.querySelectorAll('[data-testid="bs-foot"]')].map((e) => e.textContent).join(" ") ?? ""));
-  assert(await createBtn.isEnabled(), "đã duyệt hết → nút Mở tab chi nhánh bật");
+  assert(await createBtn.isEnabled(), "đã duyệt hết → nút Mở chi nhánh ở Bán hàng bật");
   await shot(d.page, "e-desktop-san-sang.png");
 
-  step("Mở 3 tab chi nhánh (Xã Đàn · Láng Hạ · Nguyễn Khang) trong màn Tạo đơn sỉ");
+  step("Mở 3 chi nhánh (Xã Đàn · Láng Hạ · Nguyễn Khang) ở màn Bán hàng 1 luồng");
   await createBtn.click();
-  await d.page.waitForURL(/\/b2b-orders\/moi\?from=bulk/);
-  const tab = (b) => d.page.getByRole("tab", { name: new RegExp("^" + b) });
+  await d.page.waitForURL(/\/pos(\?|$)/);
+  const strip = d.page.getByTestId("pos-branch-strip");
+  await strip.waitFor();
+  const tab = (b) => strip.getByRole("tab", { name: new RegExp(b) });
   await tab(BR[2]).waitFor();
-  await d.page.getByLabel("Số lượng", { exact: true }).first().waitFor();
-  assert((await d.page.getByRole("tab").count()) === 3, "3 tab, mỗi chi nhánh một tab");
-  assert(/5 hàng/.test(await tab(BR[0]).innerText()) && /4 hàng/.test(await tab(BR[1]).innerText()) && /5 hàng/.test(await tab(BR[2]).innerText()), "tab ghi số hàng: Xã Đàn 5, Láng Hạ 4 (Dưa leo trống), Nguyễn Khang 5");
-  assert(await d.page.getByText(/đã tách thành 3 đơn theo chi nhánh/).isVisible(), "dải \"Từ ảnh bảng … đã tách thành 3 đơn theo chi nhánh\"");
-  assert(await d.page.getByRole("button", { name: "Xem ảnh gốc" }).isVisible(), "có nút Xem ảnh gốc");
-  const saveAll = d.page.getByRole("button", { name: /^Lưu tất cả \(3 chi nhánh\)/ });
-  assert(await saveAll.isVisible(), "nút LƯU TẤT CẢ (3 CHI NHÁNH)");
-  await shot(d.page, "g-desktop-3-tab.png");
+  assert((await strip.getByRole("tab").count()) === 3, "3 chi nhánh trên dải chi nhánh");
+  assert(/5 dòng/.test(await tab(BR[0]).innerText()) && /4 dòng/.test(await tab(BR[1]).innerText()) && /5 dòng/.test(await tab(BR[2]).innerText()), "chi nhánh ghi số dòng: Xã Đàn 5, Láng Hạ 4 (Dưa leo trống), Nguyễn Khang 5");
+  await d.page.getByTestId("pos-batch-box").waitFor();
+  await d.page.waitForFunction(() => Number((document.querySelector('[data-testid="pos-batch-total"]')?.textContent ?? "").replace(/\D/g, "")) > 0);
+  await shot(d.page, "g-desktop-3-chi-nhanh.png");
 
-  step("Một tab bị chặn (Láng Hạ: chiết khấu cả đơn vượt tiền hàng) → không lưu đơn nào, nhảy đúng tab, báo rõ chi nhánh");
-  await tab(BR[1]).click();
-  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).fill("5000000");
-  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).blur();
-  await d.page.getByLabel("Lý do chiết khấu").fill("Khách quen lâu năm");
-  await tab(BR[0]).click();
-  allowN(422, /\/b2b\/orders\/batch$/);
-  const blockedResp = d.page.waitForResponse((r) => r.url().endsWith("/b2b/orders/batch"));
-  await saveAll.click();
-  const br = await blockedResp;
-  assert(br.status() === 422 && (await br.json()).error.details.addressId === cu.addresses.find((a) => a.label === BR[1]).id, "máy chủ chặn cả lô, lỗi kèm đúng chi nhánh Láng Hạ");
-  await d.page.getByRole("alert").filter({ hasText: /Chiết khấu/ }).first().waitFor();
-  assert((await tab(BR[1]).getAttribute("aria-selected")) === "true", "màn nhảy sang đúng tab Láng Hạ");
-  assert(/lỗi/.test(await tab(BR[1]).innerText()), "tab Láng Hạ gắn nhãn lỗi");
-  assert(await d.page.getByText(new RegExp(`Chưa lưu đơn nào — ${BR[1]}`)).first().isVisible(), "thông báo nói rõ: chưa lưu đơn nào — Láng Hạ: …");
-  assert((await d.page.getByRole("tab").count()) === 3, "cả 3 tab vẫn còn để sửa");
-  assert((await apiGet(d.ctx, `/bulk-import/batches?customerId=${cu.id}`)).items.length === 0, "chưa có lô / đơn nào được tạo");
-  await shot(d.page, "h-desktop-tab-bi-chan.png");
+  step("Một chi nhánh bị chặn (Láng Hạ: giảm giá vượt tiền hàng) → máy chủ chặn cả lô nguyên tử, không tạo hoá đơn nào");
+  const langHaId = cu.addresses.find((a) => a.label === BR[1]).id;
+  {
+    const blocked = await d.ctx.request.post(BASE + "/api/v1/pos/orders/batch", {
+      headers: hdr,
+      data: {
+        clientUuid: "ocr-block-" + RUN, customerId: cu.id, paymentMode: "credit",
+        orders: [
+          { addressId: cu.addresses.find((a) => a.label === BR[0]).id, lines: [{ productId: prods["Cà chua"].id, unit: "kg", qty: 2 }] },
+          { addressId: langHaId, discount: 5_000_000, lines: [{ productId: prods["Cà chua"].id, unit: "kg", qty: 1.5 }] },
+        ],
+      },
+    });
+    const bj = await blocked.json();
+    assert(blocked.status() === 422 && bj.error.code === "discount_too_large" && bj.error.details.addressId === langHaId, "máy chủ chặn cả lô (422 discount_too_large), báo đúng chi nhánh Láng Hạ");
+    const created0 = (await apiGet(d.ctx, `/orders?limit=20`)).items.filter((o) => o.customer_id === cu.id);
+    assert(created0.length === 0, "chưa có hoá đơn nào được tạo khi một chi nhánh lỗi");
+  }
 
-  step("Sửa tab Láng Hạ (bỏ chiết khấu) → Lưu tất cả → một lô 3 đơn, đúng chi nhánh, tổng đúng theo số đã duyệt");
-  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).fill("");
-  await d.page.getByRole("textbox", { name: "Chiết khấu cả đơn (₫)" }).blur();
-  await saveAll.click();
-  await d.page.waitForURL(/\/b2b-orders\/bulk\?tab=batches&open=LO-/);
-  const batches = (await apiGet(d.ctx, `/bulk-import/batches?customerId=${cu.id}`)).items;
-  assert(batches.length === 1 && batches[0].orderCount === 3 && batches[0].source === "image", "có 1 lô 3 đơn, nguồn 'image'");
-  const det = await apiGet(d.ctx, `/bulk-import/batches/${batches[0].id}`);
+  step("Hoàn tất & ghi nợ tất cả (3 chi nhánh) → 3 hoá đơn hoàn tất ngay 1 bước, tổng đúng theo số đã duyệt");
+  const batchWait = d.page.waitForResponse((r) => r.url().endsWith("/pos/orders/batch") && r.request().method() === "POST");
+  await d.page.getByTestId("pos-batch-pay").click();
+  const batchResp = await batchWait;
+  assert(batchResp.status() === 201, "POST /pos/orders/batch → 201");
+  const batchJson = await batchResp.json();
+  await d.page.getByTestId("pos-batch-result").waitFor();
+  assert(batchJson.orders.length === 3, "tạo đủ 3 hoá đơn cho 3 chi nhánh");
   const expect = 30000 * 6 + 25000 * 5 + 20000 * 8 + 35000 * 9 + 60000 * 3;
-  // Tổng đơn gồm thuế GTGT theo dòng (migration 0054): so tiền hàng chưa thuế với bảng giá, tổng lô = tổng các đơn
-  const dets = await Promise.all(det.orders.map((o) => apiGet(d.ctx, `/b2b/orders/${o.id}`)));
+  const dets = await Promise.all(batchJson.orders.map((o) => apiGet(d.ctx, `/orders/${o.id}`)));
   const goods = dets.reduce((s, o) => s + o.subtotal, 0);
   assert(goods === expect, `tiền hàng của lô = ${goods} (mong ${expect}: Bí xanh 8, Khoai tây 9 sau khi duyệt)`);
-  assert(det.liveTotal === dets.reduce((s, o) => s + o.total, 0) && det.liveTotal >= goods, `tổng lô = tổng các đơn (đã gồm thuế): ${det.liveTotal}`);
-  const byBranch = Object.fromEntries(dets.map((o) => [cu.addresses.find((a) => a.id === o.addressId)?.label, o]));
-  assert(BR.every((b) => byBranch[b]), `3 đơn đúng 3 chi nhánh: ${dets.map((o) => o.addressLabel ?? o.addressId).join(", ")}`);
+  assert(batchJson.total === dets.reduce((s, o) => s + o.total, 0) && batchJson.total >= goods, `tổng lô = tổng các hoá đơn (đã gồm thuế): ${batchJson.total}`);
+  const byBranch = Object.fromEntries(dets.map((o) => [cu.addresses.find((a) => a.id === o.address_id)?.label, o]));
+  assert(BR.every((b) => byBranch[b]), `3 hoá đơn đúng 3 chi nhánh: ${dets.map((o) => o.address_id).join(", ")}`);
   assert(byBranch[BR[0]].subtotal === 390000 && byBranch[BR[1]].subtotal === 235000 && byBranch[BR[2]].subtotal === 335000, `tiền hàng từng chi nhánh: ${BR.map((b) => byBranch[b].subtotal).join(" / ")} (mong 390.000 / 235.000 / 335.000)`);
-  assert(byBranch[BR[1]].lines.length === 4 && !byBranch[BR[1]].lines.some((l) => l.productId === prods["Dưa leo"].id), "đơn Láng Hạ 4 dòng, không có Dưa leo (ô trống)");
-  assert(dets.every((o) => (o.discount ?? 0) === 0 && o.status === "confirmed"), "không còn chiết khấu sai, cả 3 đơn đã giữ hàng");
-  await d.page.getByRole("button", { name: "Lô đã nhập" }).waitFor();
-  await d.page.getByText(`Lô ${batches[0].id}`).first().waitFor();
-  await shot(d.page, "f-desktop-lo-da-nhap.png");
+  assert(byBranch[BR[1]].lines.length === 4 && !byBranch[BR[1]].lines.some((l) => l.product_id === prods["Dưa leo"].id), "hoá đơn Láng Hạ 4 dòng, không có Dưa leo (ô trống)");
+  assert(dets.every((o) => (o.discount ?? 0) === 0 && o.status === "completed"), "không còn chiết khấu sai, cả 3 hoá đơn hoàn tất ngay");
+  await shot(d.page, "f-desktop-ket-qua-lo.png");
+  await d.page.getByRole("button", { name: "Đơn mới" }).click();
   assert((await apiGet(d.ctx, "/bulk-import/image-status")).usedToday >= 1, "đã tính 1 lần đọc ảnh vào hạn mức ngày");
 
   step("Điện thoại 390: tải ảnh → chỉnh vạch → duyệt (cần xem) → xong, không tràn ngang, thanh dưới trong khung nhìn");
@@ -302,10 +299,10 @@ try {
   await m.page.getByRole("button", { name: /Cần xem: Khoai tây/ }).first().click();
   await m.page.getByRole("dialog").getByTestId("rv-pick-suggest").click();
   await m.page.getByText("Không còn ô cần xem").waitFor();
-  const mb = bar(m.page).getByRole("button", { name: /^Mở \d+ tab chi nhánh/ });
+  const mb = bar(m.page).getByRole("button", { name: /^Mở \d+ chi nhánh ở Bán hàng/ });
   await mb.waitFor();
   await d_poll(async () => await mb.isEnabled());
-  assert(await mb.isEnabled(), "điện thoại: duyệt xong → nút Mở tab chi nhánh bật");
+  assert(await mb.isEnabled(), "điện thoại: duyệt xong → nút Mở chi nhánh ở Bán hàng bật");
   await shot(m.page, "e-mobile-san-sang.png");
   assert(cu2.id > 0, "khách thứ hai (không tạo lô để khỏi trùng)");
 } catch (e) {

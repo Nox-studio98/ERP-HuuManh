@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, seedBase, testEnv } from "./helpers";
+import { api, seedBase, testEnv, vatByCustomer } from "./helpers";
 import { seedSales, lotQty } from "./seed-sales";
 import { cashFormula } from "../src/worker/services/shift-report";
 import { salesSummary } from "../src/worker/services/salesreport";
@@ -192,5 +192,38 @@ describe("Sửa hoá đơn đã lập", () => {
     }
     expect(await lotQty(1)).toBe(q0);
     expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE corrected_from_order_id = ?`).bind(o.id).first<any>()).n).toBe(0);
+  });
+
+  it("bật thuế GTGT theo loại khách (5% bán lẻ): sửa hoá đơn giữ đúng thuế 5% cho đơn thay thế và chênh lệch", async () => {
+    await vatByCustomer(true);
+    try {
+      // 2 kg × 100.000 = 200.000 + 5% VAT (10.000) = 210.000
+      const o = await api("manager", "POST", `${V}/pos/orders`, {
+        clientUuid: uuid(), lines: [{ productId: 1, unit: "kg", qty: 2 }], payments: [{ method: "cash", amount: 210_000 }],
+      });
+      expect(o.status, JSON.stringify(o.body)).toBe(201);
+      expect(o.body.total).toBe(210_000);
+      const e0 = await expected(ms.id);
+      // Sửa 2 kg → 3 kg: 300.000 + 5% VAT (15.000) = 315.000 → chênh +105.000
+      const r1 = await fix("manager", o.body, {
+        lines: [{ productId: 1, unit: "kg", qty: 3, originalLineId: o.body.lines[0].id }],
+        payments: [{ method: "cash", amount: 105_000 }],
+      });
+      expect(r1.status, JSON.stringify(r1.body)).toBe(201);
+      expect(r1.body).toMatchObject({ oldTotal: 210_000, newTotal: 315_000, extraDue: 105_000, refundAmount: 0 });
+      expect(r1.body.sale.total).toBe(315_000);
+      expect(r1.body.sale.lines[0]).toMatchObject({ vat_rate_bp: 500, vat_amount: 15_000, line_total: 315_000 });
+      expect(await expected(ms.id)).toBe(e0 + 105_000);
+      // Sửa giảm 3 kg → 1 kg: 100.000 + 5% VAT (5.000) = 105.000 → hoàn 210.000
+      const r2 = await fix("manager", r1.body.sale, {
+        lines: [{ productId: 1, unit: "kg", qty: 1, originalLineId: r1.body.sale.lines[0].id }],
+        refundMethod: "cash",
+      });
+      expect(r2.status, JSON.stringify(r2.body)).toBe(201);
+      expect(r2.body).toMatchObject({ oldTotal: 315_000, newTotal: 105_000, refundAmount: 210_000, extraDue: 0 });
+      expect(r2.body.sale.lines[0]).toMatchObject({ vat_rate_bp: 500, vat_amount: 5_000, line_total: 105_000 });
+    } finally {
+      await vatByCustomer(false);
+    }
   });
 });

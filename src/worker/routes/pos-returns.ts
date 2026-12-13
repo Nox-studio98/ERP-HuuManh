@@ -17,6 +17,8 @@ import { lineAmount } from "../lib/money";
 import { vnPeriod } from "../lib/time";
 import { allocateForSale, allocationCost, LOT_NOT_LOCKED_SQL, moveStatements, type LotAllocation } from "../services/stock";
 import { resolvePrice } from "../services/pricing";
+import { vatAmountOf } from "../services/b2b-orders";
+import { posVatLockBp } from "../services/customer-vat";
 import { assertStmt, onceStmt } from "../services/guard";
 import { assertPeriodOpen } from "../services/period";
 import { retireStaleDraft } from "../services/online-ops";
@@ -316,8 +318,10 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   const chargesTotal = carriedCharges.reduce((s, x) => s + x.amount, 0);
 
   // 2) Đơn bán mới: dòng giữ nguyên → giữ giá cũ (+ giảm giá theo tỷ lệ); dòng mới → giá hiện hành; chỉ được sửa GIẢM
+  // Thuế GTGT: khi bật pos.vat_by_customer áp mức khoá theo loại khách như bán mới; tắt thì giữ mức thuế dòng cũ (dòng thêm mới 0%).
   const customer = orig.customer_id ? await db.prepare(`SELECT id, customer_group_id FROM customers WHERE id = ?`).bind(orig.customer_id).first<any>() : null;
-  type Item = { productId: number; unit: string; qtyMilli: number; unitPrice: number; priceListId: number | null; discount: number; lineTotal: number };
+  const vatLock = await posVatLockBp(db, orig.customer_id ?? null);
+  type Item = { productId: number; unit: string; qtyMilli: number; unitPrice: number; priceListId: number | null; discount: number; lineTotal: number; vatRateBp: number; vatAmount: number };
   const items: Item[] = [];
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
@@ -326,12 +330,14 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     let basePrice: number;
     let priceListId: number | null;
     let keptDiscount = 0;
+    let origVatBp = 0;
     if (l.originalLineId) {
       const ol = origLines.find((x) => x.id === l.originalLineId);
       if (!ol || ol.product_id !== l.productId) throw new AppError(422, "line_mismatch", "Dòng giữ giá không thuộc đơn cũ hoặc khác mặt hàng", { originalLineId: l.originalLineId });
       basePrice = ol.unit_price;
       priceListId = ol.price_list_id;
       keptDiscount = Math.round((ol.discount * qtyMilli) / ol.qty_milli);
+      origVatBp = Number(ol.vat_rate_bp ?? 0);
     } else {
       const cur = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id });
       basePrice = cur.unitPrice;
@@ -342,11 +348,15 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     const price = l.unitPrice ?? basePrice;
     const gross = lineAmount(price, qtyMilli);
     const discount = Math.min(keptDiscount, gross);
-    items.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice: price, priceListId, discount, lineTotal: gross - discount });
+    const lineTotal = gross - discount;
+    const vatRateBp = vatLock ?? origVatBp;
+    const vatAmount = vatAmountOf(lineTotal, vatRateBp);
+    items.push({ productId: l.productId, unit: l.unit, qtyMilli, unitPrice: price, priceListId, discount, lineTotal, vatRateBp, vatAmount });
   }
   const goodsTotal = items.reduce((s, i) => s + i.lineTotal, 0);
   const subtotal = items.reduce((s, i) => s + i.lineTotal + i.discount, 0);
-  const newTotal = goodsTotal + chargesTotal;
+  const vatTotal = items.reduce((s, i) => s + i.vatAmount, 0);
+  const newTotal = goodsTotal + vatTotal + chargesTotal;
 
   // 3) Dòng tiền: các khoản đã thanh toán chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua ca đang mở
   const oldPays = (await db.prepare(`SELECT method, amount, fund_id FROM payments WHERE order_id = ? AND status = 'confirmed' AND amount > 0 ORDER BY id`).bind(origId).all<any>()).results;
@@ -461,8 +471,8 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const row = await db
-        .prepare(`INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id`)
-        .bind(saleId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal, p.costs[i])
+        .prepare(`INSERT INTO order_lines(order_id, product_id, unit, qty_milli, unit_price, price_list_id, discount, line_total, cost_amount, vat_rate_bp, vat_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`)
+        .bind(saleId, it.productId, it.unit, it.qtyMilli, it.unitPrice, it.priceListId, it.discount, it.lineTotal + it.vatAmount, p.costs[i], it.vatRateBp, it.vatAmount)
         .first<{ id: number }>();
       saleLineIds.push(row!.id);
     }

@@ -95,7 +95,9 @@ try {
   const shift = await api("POST", "/shifts/open", { openingCash: 500000 });
   if (shift.status < 300) {
     for (const p of made.slice(0, 5)) {
-      const r = await api("POST", "/pos/orders", { clientUuid: crypto.randomUUID(), lines: [{ productId: p.id, unit: "kg", qty: p.perDay }], payments: [{ method: "cash", amount: p.price * p.perDay + 1000 }] });
+      const sub = p.price * p.perDay;
+      const totalWithVat = sub + Math.round((sub * 500) / 10000);
+      const r = await api("POST", "/pos/orders", { clientUuid: crypto.randomUUID(), lines: [{ productId: p.id, unit: "kg", qty: p.perDay }], payments: [{ method: "cash", amount: totalWithVat + 1000 }] });
       if (r.status >= 300) console.log("  (bán mẫu lỗi " + r.status + ")");
     }
   }

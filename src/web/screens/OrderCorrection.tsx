@@ -14,22 +14,27 @@ import { SkeletonRows } from "../components/skeleton";
  */
 const REASON_VI: Record<string, string> = { other_shift: "đơn không thuộc ca đang mở", high_value: "giá trị lớn" };
 // Dòng của đơn mới: dòng giữ từ đơn cũ (giữ giá cũ) hoặc dòng thêm (giá hiện hành). price = giá / ĐƠN VỊ CHÍNH.
-type Line = { key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string; qty: number; basePrice: number; price: number; factor: number };
+type Line = { key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string; qty: number; basePrice: number; price: number; factor: number; origVatBp: number };
 
 export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: (r: any) => void }) {
   const [lines, setLines] = useState<Line[]>(() => (order.lines ?? []).map((l: any) => ({
-    key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.unit, qty: l.qtyShown / 1000, basePrice: l.unitPrice, price: l.unitPrice, factor: l.factor ?? 1000,
+    key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.unit, qty: l.qtyShown / 1000, basePrice: l.unitPrice, price: l.unitPrice, factor: l.factor ?? 1000, origVatBp: Number(l.vatRateBp ?? 0),
   })));
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState("");
   const dq = useDebounced(search, 250);
   const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
+  const vatMode = useAsync(() => get("/pos-vat-mode", order.customer?.id ? { customerId: order.customer.id } : undefined, { silent: true }).catch(() => null), [order.customer?.id]);
   const [method, setMethod] = useState("cash"), [given, setGiven] = useState(0);
   const [approval, setApproval] = useState<{ id: number; reasons: string[] } | null>(null);
   const uid = useRef(uuid());
 
   const charges = (order.charges ?? []).reduce((s: number, c: any) => s + c.amount, 0);
   const lineTotal = (l: Line) => Math.round((l.price * l.qty * l.factor) / 1000);
-  const newTotal = lines.reduce((s, l) => s + lineTotal(l), 0) + charges;
+  const lineVatBp = (l: Line) => (vatMode.data?.byCustomer ? Number(vatMode.data.bp ?? 0) : l.origVatBp);
+  const lineVat = (l: Line) => { const bp = lineVatBp(l); const net = lineTotal(l); return bp > 0 && net > 0 ? Math.round((net * bp) / 10000) : 0; };
+  const goodsTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
+  const vatTotal = lines.reduce((s, l) => s + lineVat(l), 0);
+  const newTotal = goodsTotal + vatTotal + charges;
   const oldTotal = order.total as number;
   const diff = newTotal - oldTotal;
   const paid = method === "cash" ? Math.max(given, 0) : diff;
@@ -37,7 +42,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const valid = lines.length > 0 && lines.every((l) => l.qty > 0 && l.price > 0 && l.price <= l.basePrice) && reason.trim().length >= 3 && (diff <= 0 || paid >= diff);
   const patch = (key: string, p: Partial<Line>) => setLines((a) => a.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const add = (p: Product) => {
-    setLines((a) => [...a, { key: `n${p.id}-${a.length}`, productId: p.id, name: p.name, unit: p.baseUnit, baseUnit: p.baseUnit, qty: 1, basePrice: priceOf(p), price: priceOf(p), factor: 1000 }]);
+    setLines((a) => [...a, { key: `n${p.id}-${a.length}`, productId: p.id, name: p.name, unit: p.baseUnit, baseUnit: p.baseUnit, qty: 1, basePrice: priceOf(p), price: priceOf(p), factor: 1000, origVatBp: 0 }]);
     setSearch("");
   };
 
@@ -91,6 +96,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       <div className="ex-step"><span className="ex-n">2</span><b>Chênh lệch</b></div>
       <div className="totals ex-sum">
         <div><span className="muted">Đơn cũ đã thu</span><span className="money">{money(oldTotal)}</span></div>
+        {vatTotal > 0 && <div><span className="muted">Thuế GTGT (đơn mới)</span><span className="money">{money(vatTotal)}</span></div>}
         {charges > 0 && <div><span className="muted">Thu khác (mang sang)</span><span className="money">{money(charges)}</span></div>}
         <div><span className="muted">Đơn mới</span><span className="money">{money(newTotal)}</span></div>
         <div className="grand"><span>{diff > 0 ? "Khách trả thêm" : diff < 0 ? "Hoàn lại khách" : "Không chênh lệch"}</span><span className="money">{money(Math.abs(diff))}</span></div>
