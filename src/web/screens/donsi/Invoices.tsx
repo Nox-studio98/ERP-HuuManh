@@ -63,7 +63,7 @@ function Chi({ id, onChanged }: { id: number; onChanged: () => void }) {
   return (
     <VStack gap={3} padding={3}>
       <MetadataList columns="single" label={{ position: "start", width: 128 }}>
-        <MetadataListItem label="Loại">{INVOICE_KIND[i.kind] ?? i.kind}{i.status !== "open" ? " · đã huỷ" : ""}</MetadataListItem>
+        <MetadataListItem label="Loại">{i.isOpening ? "Số dư nợ đầu kỳ" : INVOICE_KIND[i.kind] ?? i.kind}{i.status !== "open" ? " · đã huỷ" : ""}</MetadataListItem>
         <MetadataListItem label="Người mua">{i.buyer?.name ?? i.customerName}{i.buyer?.taxCode ? ` · MST ${i.buyer.taxCode}` : ""}</MetadataListItem>
         {i.branch ? <MetadataListItem label="Giao tại">{i.branch.code ? i.branch.code + " · " : ""}{i.branch.label}{i.branch.address ? ` — ${i.branch.address}` : ""}</MetadataListItem> : null}
         <MetadataListItem label="Ngày, hạn">{fmtDay(i.issueDate)} · hạn {fmtDay(i.dueDate)}</MetadataListItem>
@@ -87,8 +87,8 @@ function Chi({ id, onChanged }: { id: number; onChanged: () => void }) {
       {i.originalInvoiceId ? <Button label="Xem hoá đơn gốc" size="sm" variant="ghost" onClick={() => navigate(`/invoices?id=${i.originalInvoiceId}`)} /> : null}
       <HStack gap={2} wrap="wrap">
         <Button label="Mở PDF hoá đơn" icon={<FileText size={16} />} size="sm" href={downloadHref(`/invoices/${i.id}/pdf`)} />
-        {i.kind !== "adjustment" && <Button label="Gửi hoá đơn qua Zalo" icon={<Send size={16} />} size="sm" onClick={() => setZalo(true)} />}
-        {can("invoices.issue") && i.einvoiceStatus !== "issued" && i.einvoiceStatus !== "not_required" && i.status === "open" && <Button label={i.einvoiceStatus === "failed" ? "Phát hành lại HĐĐT" : "Phát hành HĐĐT"} size="sm" icon={<ShieldCheck size={16} />} variant="primary" isDisabled={busy} onClick={retry} />}
+        {i.kind !== "adjustment" && !i.isOpening && <Button label="Gửi hoá đơn qua Zalo" icon={<Send size={16} />} size="sm" onClick={() => setZalo(true)} />}
+        {can("invoices.issue") && !i.isOpening && i.einvoiceStatus !== "issued" && i.einvoiceStatus !== "not_required" && i.status === "open" && <Button label={i.einvoiceStatus === "failed" ? "Phát hành lại HĐĐT" : "Phát hành HĐĐT"} size="sm" icon={<ShieldCheck size={16} />} variant="primary" isDisabled={busy} onClick={retry} />}
         {i.orderId && <Button label="Xem đơn" size="sm" variant="ghost" onClick={() => navigate(`/b2b-orders/${i.orderId}`)} />}
         {i.customerId && <Button label="Sao kê khách" size="sm" variant="ghost" onClick={() => navigate(`/debts?customer=${i.customerId}`)} />}
       </HStack>
@@ -129,7 +129,7 @@ export default function Invoices() {
     renderExpanded: (r: Row) => <Chi id={r.id} onChanged={list.reload} />,
   } as any);
   const cols: TableColumn<Row>[] = [
-    { key: "code", header: "Số HĐ", sortable: true, width: pixel(176), renderCell: (r) => <Text weight="semibold">{String(r.code)}</Text> },
+    { key: "code", header: "Số HĐ", sortable: true, width: pixel(196), renderCell: (r) => <HStack gap={1} align="center"><Text weight="semibold">{String(r.code)}</Text>{r.isOpening ? <Badge variant="info" label="Đầu kỳ" /> : null}</HStack> },
     { key: "customerName", header: "Khách / chi nhánh giao", sortable: true, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <VStack gap={0}><Text maxLines={1}>{String(r.customerName ?? "—")}</Text><Text type="supporting" size="xsm" maxLines={1}>{String(r.addressLabel ?? "")}</Text></VStack> },
     { key: "dueDate", header: "Hạn", sortable: true, width: pixel(112), renderCell: (r) => <HStack gap={1} align="center"><Text>{fmtDay(String(r.dueDate))}</Text>{Number(r.overdueDays) > 0 && Number(r.outstanding) > 0 ? <Badge variant="warning" label={`trễ ${r.overdueDays}n`} /> : null}</HStack> },
     { key: "einvoiceStatus", header: "HĐĐT", width: pixel(104), renderCell: (r) => <Badge variant={einvVariant(String(r.einvoiceStatus))} label={EINVOICE[String(r.einvoiceStatus)] ?? String(r.einvoiceStatus)} /> },
@@ -171,7 +171,7 @@ export default function Invoices() {
             <Kpi nhan="Số hoá đơn" gia={String(sum?.count ?? rows.length)} /><Kpi nhan="Tổng giá trị" gia={vnd(sum?.total ?? 0)} /><Kpi nhan="Còn nợ" gia={vnd(sum?.outstanding ?? 0)} /><Kpi nhan="Quá hạn" gia={vnd(sum?.overdue ?? 0)} />
           </KpiRow>
           {nho ? <VStack gap={2}>{rows.map((r: any) => (
-            <Card key={r.id} padding={3} onClick={() => navigate(`/invoices?id=${r.id}`)}><VStack gap={1}><HStack justify="between"><Text weight="semibold">{r.code}</Text><Badge variant={einvVariant(r.einvoiceStatus)} label={EINVOICE[r.einvoiceStatus] ?? r.einvoiceStatus} /></HStack><Text maxLines={1}>{r.customerName}</Text><HStack justify="between"><Text type="supporting" size="xsm">{r.addressLabel ?? ""} · hạn {fmtDay(r.dueDate)}</Text><Text hasTabularNumbers weight="semibold">{vnd(r.outstanding ?? r.total)}</Text></HStack></VStack></Card>))}</VStack> : (
+            <Card key={r.id} padding={3} onClick={() => navigate(`/invoices?id=${r.id}`)}><VStack gap={1}><HStack justify="between"><HStack gap={1} align="center"><Text weight="semibold">{r.code}</Text>{r.isOpening ? <Badge variant="info" label="Đầu kỳ" /> : null}</HStack><Badge variant={einvVariant(r.einvoiceStatus)} label={EINVOICE[r.einvoiceStatus] ?? r.einvoiceStatus} /></HStack><Text maxLines={1}>{r.customerName}</Text><HStack justify="between"><Text type="supporting" size="xsm">{r.addressLabel ?? ""} · hạn {fmtDay(r.dueDate)}</Text><Text hasTabularNumbers weight="semibold">{vnd(r.outstanding ?? r.total)}</Text></HStack></VStack></Card>))}</VStack> : (
             <VStack gap={2}>
               {(can("invoices.issue") || can("debt.view")) && <TableSelectionToolbar selection={selectionState} label="Thao tác hàng loạt" renderSelectionLabel={(n: number) => `Đã chọn ${n} hoá đơn`} clearLabel="Bỏ chọn" startContent={<HStack gap={1} wrap="wrap">
                 {can("debt.view") && <Button label={`In hoá đơn (${chon.length})`} size="sm" icon={<Printer size={16} />} isDisabled={dangIn || !chon.length} onClick={inHoaDon} />}

@@ -9,6 +9,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Badge } from "@astryxdesign/core/Badge";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -30,7 +31,7 @@ import { QrImage } from "../../components/QrImage";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
 import { useAuth, useCan } from "../../store";
-import { uuid, NUM_LOCALE } from "../../format";
+import { uuid, NUM_LOCALE, todayVN } from "../../format";
 import { Modal, errCode, errText, useCompact, vnd, ymd, useLoad } from "./kit";
 import { getGroups, getUsers, filterQuery, type Filters } from "./data";
 import { SkeletonRows } from "../../components/skeleton";
@@ -38,6 +39,90 @@ import { MoneyBox } from "../../components/money-box";
 
 type OpenDlg = { isOpen: boolean; onOpenChange: (o: boolean) => void };
 const digits = (s: string) => s.replace(/\D/g, "");
+const shiftYmd = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
+
+export type OpeningDebtEntry = {
+  kind: "invoice" | "adjustment";
+  id: number;
+  code: string;
+  amount: number;
+  absAmount: number;
+  issueDate: string;
+  dueDate: string | null;
+  note: string;
+  editable: boolean;
+  lockReason: string | null;
+  usedAmount: number;
+};
+
+/** Trạng thái khoá sổ số dư đầu kỳ (chỉ tải khi người dùng có quyền debt.write và hộp thoại đang mở). */
+function useOpeningLock(enabled: boolean) {
+  return useLoad(async () => (enabled ? await get<{ locked: boolean }>("/debts/opening-balances/status", undefined, { silent: true }).catch(() => ({ locked: false })) : { locked: true }), [enabled]);
+}
+
+/** Khối nhập số dư nợ đầu kỳ 2 chiều (1 ô MoneyBox nhận trực tiếp số âm/dương, đúng quy ước: âm = khách nợ, dương = mình nợ khách). */
+function OpeningDebtFields({
+  amount, onAmount, issueDate, onIssueDate, dueDate, onDueDate, note, onNote,
+  isOptional = true, showCancelReason = false, cancelReason = "", onCancelReason,
+}: {
+  amount: number | null;
+  onAmount: (v: number | null) => void;
+  issueDate: string;
+  onIssueDate: (v: string) => void;
+  dueDate: string;
+  onDueDate: (v: string) => void;
+  note: string;
+  onNote: (v: string) => void;
+  isOptional?: boolean;
+  showCancelReason?: boolean;
+  cancelReason?: string;
+  onCancelReason?: (v: string) => void;
+}) {
+  const n = amount ?? 0;
+  const status = n < 0
+    ? { type: "error" as const, message: `Khách đang nợ cửa hàng ${vnd(-n)}` }
+    : n > 0
+      ? { type: "success" as const, message: `Cửa hàng đang nợ khách (dư có) ${vnd(n)}` }
+      : undefined;
+  return (
+    <VStack gap={3}>
+      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+        <MoneyBox
+          label="Số dư nợ đầu kỳ"
+          isOptional={isOptional}
+          allowEmpty
+          allowNegative
+          value={amount}
+          onChange={onAmount}
+          placeholder="0"
+          status={status}
+          description={status ? undefined : "Âm (-) = khách đang nợ; dương (+) = cửa hàng nợ khách."}
+        />
+        {n !== 0 ? (
+          <DateInput label="Ngày chốt nợ" value={issueDate as any} onChange={(v: any) => v && onIssueDate(String(v).slice(0, 10))} />
+        ) : null}
+      </Grid>
+      {n !== 0 ? (
+        <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+          {n < 0 ? (
+            <DateInput label="Hạn thanh toán" value={dueDate as any} onChange={(v: any) => v && onDueDate(String(v).slice(0, 10))} />
+          ) : null}
+          <TextInput label="Ghi chú đầu kỳ" isOptional value={note} onChange={onNote} placeholder={n < 0 ? "Số dư nợ đầu kỳ" : "Số dư có đầu kỳ"} />
+        </Grid>
+      ) : null}
+      {showCancelReason ? (
+        <TextInput
+          label="Lý do huỷ số dư đầu kỳ"
+          isRequired
+          value={cancelReason}
+          onChange={(v) => onCancelReason?.(v)}
+          placeholder="Ví dụ: nhập nhầm khách, đã đối soát lại"
+          status={cancelReason.trim().length >= 3 ? undefined : { type: "error", message: "Nhập tối thiểu 3 ký tự để huỷ khoản đầu kỳ" }}
+        />
+      ) : null}
+    </VStack>
+  );
+}
 
 /** Kiểm trùng SĐT / MST khi gõ trên MỌI khách (GET /customers/check-duplicate) — chỉ cảnh báo; ưu tiên trùng MST rồi trùng SĐT. */
 function useDuplicate(phone: string, taxCode: string, excludeId?: number) {
@@ -85,11 +170,24 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const compact = useCompact();
   const groups = useLoad(async () => (await getGroups()).items, []);
   const owners = useOwners();
+  const openLock = useOpeningLock(can("debt.write") && isOpen);
+  const showOpening = can("debt.write") && !openLock.loading && !openLock.data?.locked;
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
   const [f, setF] = useState(EMPTY_FORM);
   const [branches, setBranches] = useState<BranchRow[]>([]);
-  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const [openAmt, setOpenAmt] = useState<number | null>(null);
+  const [openIssue, setOpenIssue] = useState(() => todayVN());
+  const [openDue, setOpenDue] = useState(() => todayVN(15));
+  const [openDueTouched, setOpenDueTouched] = useState(false);
+  const [openNote, setOpenNote] = useState("");
+  const set = (p: Partial<typeof f>) => {
+    setF((x) => {
+      const next = { ...x, ...p };
+      if (p.terms !== undefined && !openDueTouched) setOpenDue(shiftYmd(openIssue, Math.max(0, next.terms)));
+      return next;
+    });
+  };
   const setBr = (i: number, p: Partial<BranchRow>) => setBranches(branches.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const dup = useDuplicate(f.phone, f.taxCode);
   // PR 4b: hai khách cùng KHÔNG có MST không dùng chung SĐT (máy chủ từ chối, gợi ý gộp) → khoá Lưu sớm; có MST thì chỉ cảnh báo
@@ -97,7 +195,10 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   // PR 4b: mọi nhóm dùng được cho mọi khách; bỏ trống → máy chủ chọn nhóm mặc định (có MST / chi nhánh → Sỉ cấp 1, còn lại Khách lẻ)
   const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = !!f.name.trim() && branches.every((b) => b.address.trim().length >= 3) && !blocked;
-  const reset = () => { setF(EMPTY_FORM); setBranches([]); setMore(false); };
+  const reset = () => {
+    setF(EMPTY_FORM); setBranches([]); setMore(false);
+    const t = todayVN(); setOpenAmt(null); setOpenIssue(t); setOpenDue(shiftYmd(t, EMPTY_FORM.terms)); setOpenDueTouched(false); setOpenNote("");
+  };
   const save = async (again: boolean) => {
     setBusy(true);
     try {
@@ -114,6 +215,9 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
         customerGroupId: f.groupId ? Number(f.groupId) : undefined, ownerUserId: f.owner ? Number(f.owner) : undefined, marketingConsent: f.consent ? { source: "store" } : undefined,
         paymentTermsDays: f.terms,
         contacts, addresses,
+        ...(showOpening && openAmt && openAmt !== 0
+          ? { openingDebt: { amount: openAmt, issueDate: openIssue || undefined, ...(openAmt < 0 && openDue ? { dueDate: openDue } : {}), ...(opt(openNote) ? { note: opt(openNote) } : {}) } }
+          : {}),
       };
       const r = await post<any>("/customers", body);
       toast(`Đã tạo khách ${r.code}`, "ok");
@@ -131,6 +235,18 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
         <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
           status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
       </Grid>
+      {showOpening ? (
+        <OpeningDebtFields
+          amount={openAmt}
+          onAmount={setOpenAmt}
+          issueDate={openIssue}
+          onIssueDate={(d) => { setOpenIssue(d); if (!openDueTouched) setOpenDue(shiftYmd(d, Math.max(0, f.terms))); }}
+          dueDate={openDue}
+          onDueDate={(d) => { setOpenDue(d); setOpenDueTouched(true); }}
+          note={openNote}
+          onNote={setOpenNote}
+        />
+      ) : null}
       <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
       <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin thêm: MST, chi nhánh, kỳ hạn nợ, nhóm, ngày sinh</Text>}>
         <VStack gap={5} paddingBlockStart={3}>
@@ -216,6 +332,31 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
   const dup = useDuplicate(f.phone, f.taxCode, c.id);
   const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const masked = (s: string) => s.includes("*");
+
+  // Số dư nợ đầu kỳ của khách có sẵn (chỉ hiện khi có quyền debt.write và chưa khoá đầu kỳ)
+  const odInfo = c.openingDebts as { locked: boolean; entries: OpeningDebtEntry[] } | undefined;
+  const odEntries = odInfo?.entries ?? [];
+  const single = odEntries.length === 1 ? odEntries[0] : null;
+  const canEditOpening = can("debt.write") && !!odInfo && !odInfo.locked;
+  const editableInline = canEditOpening && (odEntries.length === 0 || !!single?.editable);
+  const defTerms = Math.max(0, Number(c.paymentTermsDays ?? 15));
+  const initOpenAmt = single ? single.amount : null;
+  const initOpenIssue = single?.issueDate ?? todayVN();
+  const initOpenDue = single?.dueDate ?? shiftYmd(initOpenIssue, defTerms);
+  const initOpenNote = single?.note ?? "";
+  const [openAmt, setOpenAmt] = useState<number | null>(initOpenAmt);
+  const [openIssue, setOpenIssue] = useState(initOpenIssue);
+  const [openDue, setOpenDue] = useState(initOpenDue);
+  const [openNote, setOpenNote] = useState(initOpenNote);
+  const [cancelReason, setCancelReason] = useState("");
+  const curAmt = openAmt ?? 0;
+  const cancellingOpening = editableInline && !!single && curAmt === 0;
+  const openingChanged = editableInline && (
+    curAmt !== (initOpenAmt ?? 0) ||
+    (curAmt !== 0 && (openIssue !== initOpenIssue || (curAmt < 0 && openDue !== initOpenDue) || openNote.trim() !== initOpenNote.trim()))
+  );
+  const canSave = !!f.name.trim() && (!cancellingOpening || cancelReason.trim().length >= 3);
+
   const save = async () => {
     setBusy(true);
     try {
@@ -230,14 +371,39 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
       if (f.owner !== init.owner) body.ownerUserId = f.owner ? Number(f.owner) : null;
       if (f.consent !== init.consent) body.marketingConsent = f.consent ? { source: "store" } : null;
       if (f.code.trim().toUpperCase() !== c.code) Object.assign(body, { code: f.code.trim().toUpperCase(), renameBranches: f.renameBranches });
-      await put(`/customers/${c.id}`, body);
+      if (Object.keys(body).length > 1 || !openingChanged) {
+        await put(`/customers/${c.id}`, body);
+      }
+      if (openingChanged) {
+        if (!single && curAmt !== 0) {
+          await post(`/customers/${c.id}/opening-debt`, {
+            amount: curAmt, issueDate: openIssue || undefined,
+            ...(curAmt < 0 && openDue ? { dueDate: openDue } : {}),
+            ...(openNote.trim() ? { note: openNote.trim() } : {}),
+          });
+        } else if (single && curAmt !== 0) {
+          await api(`/customers/${c.id}/opening-debt/${single.kind}/${single.id}`, {
+            method: "PATCH",
+            body: {
+              amount: curAmt, issueDate: openIssue || undefined,
+              ...(curAmt < 0 && openDue ? { dueDate: openDue } : {}),
+              note: openNote.trim(),
+            },
+          });
+        } else if (single && curAmt === 0) {
+          await api(`/customers/${c.id}/opening-debt/${single.kind}/${single.id}`, {
+            method: "DELETE",
+            body: { reason: cancelReason.trim() },
+          });
+        }
+      }
       toast("Đã lưu thông tin khách", "ok");
       onDone(); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }
   };
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={720} title="Sửa thông tin khách" subtitle={`${c.name} · ${c.code}`}
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!f.name.trim()} onClick={save} /></>}>
+      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!canSave} onClick={save} /></>}>
       <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
         <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
         <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
@@ -252,6 +418,36 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
       </Grid>
       <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
+      {canEditOpening ? (
+        <VStack gap={3}>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Heading level={4}>Số dư nợ đầu kỳ</Heading>
+            {single ? <Badge label={`${single.code} · Đầu kỳ`} variant="info" /> : null}
+          </HStack>
+          {editableInline ? (
+            <OpeningDebtFields
+              amount={openAmt}
+              onAmount={setOpenAmt}
+              issueDate={openIssue}
+              onIssueDate={(d) => { setOpenIssue(d); if (!single?.dueDate) setOpenDue(shiftYmd(d, defTerms)); }}
+              dueDate={openDue}
+              onDueDate={setOpenDue}
+              note={openNote}
+              onNote={setOpenNote}
+              showCancelReason={cancellingOpening}
+              cancelReason={cancelReason}
+              onCancelReason={setCancelReason}
+            />
+          ) : (
+            <Banner
+              status="info"
+              collapsible={false}
+              title={single ? `Chứng từ đầu kỳ ${single.code} (${vnd(single.absAmount)}) đã phát sinh giao dịch` : `Khách có ${odEntries.length} chứng từ số dư đầu kỳ`}
+              description={single?.lockReason ? `${single.lockReason}. Xem hoặc xử lý tiếp tại tab Công nợ.` : "Xem chi tiết hoặc sửa từng khoản tại tab Công nợ."}
+            />
+          )}
+        </VStack>
+      ) : null}
       <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
       <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
       {can("b2b.approve") ? (
@@ -436,17 +632,110 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
   );
 }
 
+// ---------------------------------------------------------------- Nhập / Sửa số dư nợ đầu kỳ (Hồ sơ khách → Công nợ)
+export function SoDuDauKyDialog({ isOpen, onOpenChange, c, entry, onDone }: OpenDlg & { c: { id: number; name: string; code: string; paymentTermsDays?: number }; entry?: OpeningDebtEntry | null; onDone: () => void }) {
+  const defTerms = Math.max(0, Number(c.paymentTermsDays ?? 15));
+  const [amount, setAmount] = useState<number | null>(entry ? entry.amount : null);
+  const [issueDate, setIssueDate] = useState(() => entry?.issueDate ?? todayVN());
+  const [dueDate, setDueDate] = useState(() => entry?.dueDate ?? shiftYmd(entry?.issueDate ?? todayVN(), defTerms));
+  const [dueTouched, setDueTouched] = useState(!!entry?.dueDate);
+  const [note, setNote] = useState(entry?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const t = entry?.issueDate ?? todayVN();
+    setAmount(entry ? entry.amount : null);
+    setIssueDate(t);
+    setDueDate(entry?.dueDate ?? shiftYmd(t, defTerms));
+    setDueTouched(!!entry?.dueDate);
+    setNote(entry?.note ?? "");
+  }, [isOpen, entry?.id, entry?.kind]); // eslint-disable-line
+  const valid = !!(amount && amount !== 0);
+  const save = async () => {
+    if (!amount) return;
+    setBusy(true);
+    try {
+      const payload = {
+        amount,
+        issueDate: issueDate || undefined,
+        ...(amount < 0 && dueDate ? { dueDate } : {}),
+        ...(note.trim() || entry ? { note: note.trim() } : {}),
+      };
+      if (entry) {
+        await api(`/customers/${c.id}/opening-debt/${entry.kind}/${entry.id}`, { method: "PATCH", body: payload });
+        toast("Đã cập nhật số dư nợ đầu kỳ", "ok");
+      } else {
+        await post(`/customers/${c.id}/opening-debt`, payload);
+        toast("Đã ghi nhận số dư nợ đầu kỳ", "ok");
+      }
+      onDone(); onOpenChange(false);
+    } catch { /* toast */ } finally { setBusy(false); }
+  };
+  return (
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={560} title={entry ? `Sửa số dư đầu kỳ · ${entry.code}` : "Nhập số dư nợ đầu kỳ"} subtitle={`${c.name} · ${c.code}`}
+      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!valid} onClick={save} /></>}>
+      <OpeningDebtFields
+        amount={amount}
+        onAmount={setAmount}
+        issueDate={issueDate}
+        onIssueDate={(d) => { setIssueDate(d); if (!dueTouched) setDueDate(shiftYmd(d, defTerms)); }}
+        dueDate={dueDate}
+        onDueDate={(d) => { setDueDate(d); setDueTouched(true); }}
+        note={note}
+        onNote={setNote}
+        isOptional={false}
+      />
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- Hoàn tiền dư có cho khách (direction = 'out')
+export function HoanTienDialog({ isOpen, onOpenChange, c, maxCredit, onDone }: OpenDlg & { c: { id: number; name: string; code: string }; maxCredit: number; onDone: () => void }) {
+  const funds = useLoad(async () => items<any>(await get("/funds", undefined, { silent: true }).catch(() => [])).filter((f) => f.active && ["cash", "bank"].includes(f.type)), []);
+  const [amount, setAmount] = useState<number | null>(maxCredit);
+  const [method, setMethod] = useState("cash");
+  const [fund, setFund] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(() => uuid());
+  useEffect(() => { if (isOpen) { setAmount(maxCredit); setNote(""); setKey(uuid()); } }, [isOpen, maxCredit]);
+  const fid = fund || String((funds.data ?? []).find((f: any) => (method === "transfer" ? f.type === "bank" : f.type === "cash"))?.id ?? funds.data?.[0]?.id ?? "");
+  const valid = !!(amount && amount > 0 && amount <= maxCredit && fid);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await post<any>("/debts/payments", {
+        direction: "out", partnerType: "customer", partnerId: c.id, fundId: Number(fid),
+        amount: amount ?? 0, method, note: note.trim() || `Hoàn tiền dư có ${c.name}`, idempotencyKey: key,
+      });
+      toast(r.payment?.status === "pending_approval" ? "Phiếu hoàn tiền chờ chủ duyệt" : `Đã hoàn ${vnd(amount)} cho khách`, "ok");
+      onDone(); onOpenChange(false);
+    } catch { /* toast */ } finally { setBusy(false); }
+  };
+  return (
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={540} title="Hoàn tiền dư có cho khách" subtitle={`${c.name} · ${c.code} · dư có khả dụng ${vnd(maxCredit)}`}
+      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu phiếu hoàn tiền" variant="primary" isLoading={busy} isDisabled={!valid} onClick={submit} /></>}>
+      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+        <MoneyBox label="Số tiền hoàn" value={amount} onChange={setAmount} min={0} max={maxCredit} isRequired description={`Tối đa ${vnd(maxCredit)}`} />
+        <Selector label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />
+        <Selector label="Từ quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
+      </Grid>
+      <TextArea label="Ghi chú" isOptional rows={2} value={note} onChange={setNote} placeholder="Ví dụ: hoàn lại tiền ứng trước đầu kỳ" />
+    </Modal>
+  );
+}
+
 // ---------------------------------------------------------------- Điều chỉnh công nợ
-const ADJ = [{ value: "discount", label: "Chiết khấu thanh toán" }, { value: "write_off", label: "Xoá nợ" }, { value: "offset", label: "Cấn trừ nhà cung cấp" }, { value: "return_credit", label: "Hàng trả trừ nợ" }];
-export function DieuChinhDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { c: { id: number; name: string; code: string }; onDone: () => void }) {
+const ADJ = [{ value: "discount", label: "Chiết khấu thanh toán" }, { value: "write_off", label: "Xoá nợ" }, { value: "offset", label: "Cấn trừ nhà cung cấp" }, { value: "return_credit", label: "Cấn trừ dư có vào hoá đơn" }];
+export function DieuChinhDialog({ isOpen, onOpenChange, c, defaultType, defaultAmount, onDone }: OpenDlg & { c: { id: number; name: string; code: string }; defaultType?: string; defaultAmount?: number; onDone: () => void }) {
   const invs = useOpenInvoices(c.id, isOpen);
-  const [type, setType] = useState("discount");
-  const [amount, setAmount] = useState<number | null>(0);
+  const [type, setType] = useState(defaultType ?? "discount");
+  const [amount, setAmount] = useState<number | null>(defaultAmount ?? 0);
   const [inv, setInv] = useState("");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<any>(null);
-  useEffect(() => { if (isOpen) setRes(null); }, [isOpen]);
+  useEffect(() => { if (isOpen) { setRes(null); setType(defaultType ?? "discount"); setAmount(defaultAmount ?? 0); setWhy(defaultType === "return_credit" ? "Cấn trừ dư có vào hoá đơn" : ""); } }, [isOpen, defaultType, defaultAmount]);
   const submit = async () => {
     setBusy(true);
     try {

@@ -154,7 +154,7 @@ function Aging({ side, onOpen, selected }: { side: "receivable" | "payable"; onO
   );
 }
 
-const DOC_LABEL: Record<string, string> = { invoice: "Hoá đơn", invoice_adjustment: "HĐ điều chỉnh", bill: "Hoá đơn mua", payment: "Thu/chi tiền", discount: "Chiết khấu", write_off: "Xoá nợ", offset: "Cấn trừ" };
+const DOC_LABEL: Record<string, string> = { invoice: "Hoá đơn", invoice_adjustment: "HĐ điều chỉnh", opening_balance_receivable: "Nợ đầu kỳ (Khách nợ)", opening_balance: "Dư có đầu kỳ (Mình nợ khách)", bill: "Hoá đơn mua", payment: "Thu/chi tiền", customer_refund: "Hoàn tiền dư có", return_credit: "Cấn trừ dư có", discount: "Chiết khấu", write_off: "Xoá nợ", offset: "Cấn trừ" };
 
 function PartnerSheet({ pt, id, name, onClose }: { pt: PT; id: number; name?: string; onClose: () => void }) {
   const can = useCan();

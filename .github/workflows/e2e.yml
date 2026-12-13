@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Danh sách suite (cách nhau bằng dấu cách): sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"
+        description: "Danh sách suite (cách nhau bằng dấu cách): sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in khach-hang no-dau-ky"
         required: false
-        default: "sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"
+        default: "sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in khach-hang no-dau-ky"
 
 permissions:
   contents: read
@@ -65,6 +65,8 @@ jobs:
             don-mau)    node e2e/don-mau.mjs ;;
             pos-kv)     node e2e/pos-kv.mjs ;;
             pos-kv-b)   node e2e/pos-kv-b.mjs ;;
+            khach-hang) node e2e/khach-hang.mjs ;;
+            no-dau-ky)  node e2e/no-dau-ky.mjs ;;
             smoke-in)
               node e2e/smoke.mjs
               node e2e/b2b.mjs

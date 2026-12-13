@@ -201,7 +201,7 @@ function Statement({ id, onClose }: { id: number; onClose: () => void }) {
         <Gate loading={s.loading} error={!!s.err}>
           {d && <BangDT idKey="k" data={d.lines.map((l: any, i: number) => ({ ...l, k: i }))} columns={[
             { key: "date", header: "Ngày", renderCell: (l: any) => <Text size="sm">{fmtDay(l.date)}</Text> },
-            { key: "docCode", header: "Chứng từ", renderCell: (l: any) => <Text size="sm">{l.docCode}</Text> },
+            { key: "docCode", header: "Chứng từ", renderCell: (l: any) => <VStack gap={0}><Text size="sm">{l.docCode}</Text>{l.docType === "opening_balance_receivable" ? <Text type="supporting" size="xsm">Nợ đầu kỳ (Khách nợ)</Text> : l.docType === "opening_balance" ? <Text type="supporting" size="xsm">Dư có đầu kỳ (Mình nợ khách)</Text> : l.docType === "customer_refund" ? <Text type="supporting" size="xsm">Hoàn tiền dư có</Text> : l.docType === "return_credit" ? <Text type="supporting" size="xsm">Cấn trừ dư có</Text> : null}</VStack> },
             { key: "branch", header: "Chi nhánh", renderCell: (l: any) => <Text size="sm">{l.branch?.code ?? l.branches?.map((b: any) => b.code ?? "—").join(", ") ?? ""}</Text> },
             { key: "debit", header: "Tăng", align: "end", renderCell: (l: any) => <Tien v={l.debit ? vnd(l.debit) : "—"} /> },
             { key: "credit", header: "Giảm", align: "end", renderCell: (l: any) => <Tien v={l.credit ? vnd(l.credit) : "—"} /> },
