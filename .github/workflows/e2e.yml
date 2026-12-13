@@ -1,0 +1,61 @@
+name: E2E Playwright
+
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Danh sách suite (cách nhau bằng dấu cách): sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"
+        required: false
+        default: "sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [sidebar, pos-don-si, don-mau, pos-kv, pos-kv-b, smoke-in]
+    if: ${{ inputs.suites == '' || contains(format(' {0} ', inputs.suites), format(' {0} ', matrix.suite)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Cài dependencies + Playwright Chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+          npm ci --legacy-peer-deps
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Build ứng dụng
+        run: npm run build
+      - name: Chạy suite ${{ matrix.suite }}
+        env:
+          AI_MOCK: "1"
+          SHOTS: "0"
+        run: |
+          set -euo pipefail
+          printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
+          STATE=".wrangler/e-${{ matrix.suite }}"
+          PORT=8873
+          bash scripts/e2e-db.sh "$STATE" "$PORT"
+          trap 'echo "=== wrangler dev log (tail 80) ==="; tail -n 80 "${STATE}.log" || true; pkill -f "wrangler dev" || true' EXIT
+          export BASE="http://localhost:${PORT}"
+          export PERSIST="$STATE"
+          case "${{ matrix.suite }}" in
+            sidebar)    node e2e/sidebar.mjs ;;
+            pos-don-si) node e2e/pos-don-si.mjs ;;
+            don-mau)    node e2e/don-mau.mjs ;;
+            pos-kv)     node e2e/pos-kv.mjs ;;
+            pos-kv-b)   node e2e/pos-kv-b.mjs ;;
+            smoke-in)
+              node e2e/smoke.mjs
+              node e2e/b2b.mjs
+              node e2e/in-hang-loat.mjs
+              ;;
+          esac
