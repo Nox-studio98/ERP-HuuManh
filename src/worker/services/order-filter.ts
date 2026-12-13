@@ -1,6 +1,6 @@
 import { AppError } from "../lib/errors";
 import { foldLike } from "../lib/fold";
-import { vnDayRangeUtc } from "../lib/time";
+import { vnDate, vnDayRangeUtc } from "../lib/time";
 import { INVOICE_OUTSTANDING_SQL } from "./debt";
 
 /**
@@ -56,6 +56,17 @@ export function buildOrderFilter(q: Record<string, string>, pii: boolean) {
   if (q.debt === "open" || q.debt === "closed") {
     const open = `EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0)`;
     conds.push(q.debt === "open" ? open : `(EXISTS (SELECT 1 FROM invoices i2 WHERE i2.order_id = o.id AND i2.kind = 'sale') AND NOT ${open})`);
+  }
+  if (q.customerId) { conds.push(`o.customer_id = ?`); params.push(Number(q.customerId)); }
+  if (q.addressId) { conds.push(`o.address_id = ?`); params.push(Number(q.addressId)); }
+  if (q.payment === "unpaid" || q.payment === "overdue") {
+    conds.push(`EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0${q.payment === "overdue" ? " AND i.due_date < ?" : ""})`);
+    if (q.payment === "overdue") params.push(vnDate());
+  } else if (q.payment === "paid") {
+    conds.push(`o.status = 'completed' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0)`);
+  }
+  if (q.noPrice === "1") {
+    conds.push(`o.status <> 'cancelled' AND EXISTS (SELECT 1 FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0)`);
   }
   if (q.delivery) {
     if (q.delivery === "any") conds.push(`o.source = 'pos'`);

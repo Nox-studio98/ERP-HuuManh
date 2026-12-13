@@ -172,12 +172,14 @@ export const noPriceError = (productId: number) => new AppError(422, "no_price",
  */
 export async function resolvePricesFor(
   db: D1Database,
-  opts: { productIds: number[]; channel: Channel; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
+  opts: { productIds: number[]; channel: Channel; channels?: Channel[]; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
 ): Promise<Map<number, ResolvedPrice>> {
   const out = new Map<number, ResolvedPrice>();
   const ids = [...new Set(opts.productIds.filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) return out;
   const at = opts.at ?? new Date().toISOString();
+  const chanList = [...new Set([...(opts.channels ?? [opts.channel]), "all"])];
+  const chanSql = `pl.channel IN (${chanList.map(() => "?").join(",")})`;
   type Row = { product_id: number; id: number; unit_price: number; price_list_id: number; kind: string; channel: string; name: string; valid_from: string | null; valid_to: string | null; schedule_json: string | null };
   if (opts.priceListId) {
     const { results } = await db
@@ -186,11 +188,11 @@ export async function resolvePricesFor(
            SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
                   ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY p.effective_from DESC, p.id DESC) AS rn
              FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
-            WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.price_list_id = ?2 AND p.status = 'active' AND pl.active = 1 AND pl.channel IN (?3, 'all')
-              AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
+            WHERE p.product_id IN (SELECT value FROM json_each(?)) AND p.price_list_id = ? AND p.status = 'active' AND pl.active = 1 AND ${chanSql}
+              AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to > ?)
          ) WHERE rn = 1`,
       )
-      .bind(JSON.stringify(ids), opts.priceListId, opts.channel, at)
+      .bind(JSON.stringify(ids), opts.priceListId, ...chanList, at, at)
       .all<Row>();
     for (const m of results)
       if (listAppliesAt(m, at)) out.set(m.product_id, { unitPrice: m.unit_price, priceListId: m.price_list_id, priceListName: m.name, priceId: m.id, kind: m.kind, channel: m.channel, manual: true });
@@ -203,14 +205,14 @@ export async function resolvePricesFor(
          SELECT p.product_id, p.id, p.unit_price, p.price_list_id, pl.kind, pl.channel, pl.name, pl.valid_from, pl.valid_to, pl.schedule_json,
                 ROW_NUMBER() OVER (PARTITION BY p.product_id ORDER BY pl.priority DESC, p.effective_from DESC, p.id DESC) AS rn
            FROM prices p JOIN price_lists pl ON pl.id = p.price_list_id
-          WHERE p.product_id IN (SELECT value FROM json_each(?1)) AND p.status = 'active' AND pl.active = 1
-            AND pl.channel IN (?2, 'all')
-            AND (pl.customer_group_id IS NULL OR pl.customer_group_id = ?3)
-            AND (pl.customer_id IS NULL OR pl.customer_id = ?5)
-            AND p.effective_from <= ?4 AND (p.effective_to IS NULL OR p.effective_to > ?4)
+          WHERE p.product_id IN (SELECT value FROM json_each(?)) AND p.status = 'active' AND pl.active = 1
+            AND ${chanSql}
+            AND (pl.customer_group_id IS NULL OR pl.customer_group_id = ?)
+            AND (pl.customer_id IS NULL OR pl.customer_id = ?)
+            AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to > ?)
        ) WHERE rn <= 40 ORDER BY product_id, rn`,
     )
-    .bind(JSON.stringify(rest), opts.channel, opts.customerGroupId ?? null, at, opts.customerId ?? null)
+    .bind(JSON.stringify(rest), ...chanList, opts.customerGroupId ?? null, opts.customerId ?? null, at, at)
     .all<Row>();
   for (const r of results)
     if (!out.has(r.product_id) && listAppliesAt(r, at))
@@ -259,4 +261,24 @@ export async function b2bUnitPrice(db: D1Database, productId: number, customer: 
   const v = prices.get(productId)?.unitPrice ?? sugs.get(productId)?.suggested;
   if (v == null) throw noPriceError(productId);
   return v;
+}
+
+/**
+ * Giá bán gộp 1 luồng (13/12/2026):
+ * - Có khách hàng: áp cả bảng giá pos/b2b/all (bảng riêng khách, bảng nhóm sỉ vẫn có hiệu lực) → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung.
+ * - Khách lẻ (không chọn khách): bảng giá pos/all; chỉ dùng giá gợi ý khi mặt hàng chưa có bảng giá nào.
+ */
+export async function unifiedPricesFor(
+  db: D1Database,
+  opts: { productIds: number[]; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
+): Promise<{ prices: Map<number, ResolvedPrice>; sugs: Map<number, CostSuggestion>; general: Map<number, number> }> {
+  const channels: Channel[] = opts.customerId ? ["pos", "b2b"] : ["pos"];
+  const prices = await resolvePricesFor(db, { ...opts, channel: "pos", channels });
+  const general = new Map<number, number>();
+  const ids = [...new Set(opts.productIds)];
+  const before = !!opts.customerId && (await getSettingInt(db, "b2b.suggest_before_general", 1)) === 1;
+  const cand = ids.filter((id) => { const r = prices.get(id); return !r || (before && isGeneralPrice(r)); });
+  const sugs = cand.length ? await suggestFromCostMany(db, cand, { customerId: opts.customerId, customerGroupId: opts.customerGroupId }) : new Map<number, CostSuggestion>();
+  for (const id of sugs.keys()) { const r = prices.get(id); if (r) general.set(id, r.unitPrice); prices.delete(id); }
+  return { prices, sugs, general };
 }

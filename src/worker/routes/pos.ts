@@ -11,7 +11,7 @@ import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
 import { vnDate, vnPeriod } from "../lib/time";
 import { allocateForSale, allocationCost, isService, moveStatements, type LotAllocation } from "../services/stock";
-import { resolvePrice, resolvePricesFor } from "../services/pricing";
+import { noPriceError, resolvePrice, unifiedPricesFor } from "../services/pricing";
 import { getSettingInt } from "../services/settings";
 import { vatAmountOf } from "../services/b2b-orders";
 import { posVatLockBp } from "../services/customer-vat";
@@ -54,7 +54,7 @@ export function checkDenoms(denoms: Record<string, number> | undefined, amount: 
 }
 export const isCheckFail = (e: unknown) => /CHECK constraint failed/i.test(String((e as Error)?.message ?? ""));
 
-async function storeIdOf(c: Ctx) {
+export async function storeIdOf(c: Ctx) {
   const u = c.get("user");
   if (u.storeId) return u.storeId;
   const s = await c.env.DB.prepare(`SELECT id FROM stores WHERE active=1 ORDER BY id LIMIT 1`).first<{ id: number }>();
@@ -99,7 +99,7 @@ export function splitAlloc(alloc: LotAllocation[], qtys: number[]): LotAllocatio
     let need = q;
     while (need > 0 && i < pool.length) {
       const take = Math.min(pool[i].qtyMilli, need);
-      out.push({ lotId: pool[i].lotId, unitCost: pool[i].unitCost, qtyMilli: take });
+      out.push({ lotId: pool[i].lotId, unitCost: pool[i].unitCost, qtyMilli: take, ...(pool[i].deficit ? { deficit: true } : {}) });
       pool[i].qtyMilli -= take;
       need -= take;
       if (pool[i].qtyMilli === 0) i++;
@@ -275,6 +275,8 @@ const checkoutSchema = z.object({
         // Thuế suất GTGT của dòng (bp) — góp ý khách 9–10/12/2026. Thuế CỘNG THÊM vào giá: tiền thuế = (thành tiền dòng sau giảm giá dòng
         // và phần giảm giá cả đơn, trước khuyến mãi) × bp / 10000, làm tròn theo dòng. Bỏ trống = 0% (mặc định khách chốt). -1 = KCT, -2 = không kê khai.
         vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).optional(),
+        // Dòng chờ giá (0đ) — điền giá sau bằng POST /orders/:id/set-prices (gộp luồng 13/12/2026)
+        pendingPrice: z.boolean().optional(),
       }),
     )
     .min(1)
@@ -314,7 +316,7 @@ async function listSellers(db: D1Database) {
       .all<{ id: number; name: string }>()
   ).results;
 }
-async function assertSeller(db: D1Database, sellerId: number) {
+export async function assertSeller(db: D1Database, sellerId: number) {
   if (!(await listSellers(db)).some((s) => s.id === sellerId)) throw new AppError(422, "invalid_seller", "Người bán không hợp lệ");
 }
 
@@ -326,8 +328,11 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   const role = c.get("user").role;
   const o = await db
     .prepare(
-      `SELECT o.*, cu.name AS customer_name, cu.phone AS customer_phone, u.full_name AS cashier_name, sl.full_name AS seller_name, os.name AS source_name
-         FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id
+      `SELECT o.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.tax_code AS customer_tax_code,
+              ad.code AS address_code, ad.label AS address_label, ad.address AS address_text,
+              u.full_name AS cashier_name, sl.full_name AS seller_name, os.name AS source_name
+         FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses ad ON ad.id = o.address_id
+         LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id
          LEFT JOIN order_sources os ON os.code = o.source_code WHERE o.id = ?`,
     )
     .bind(orderId)
@@ -358,8 +363,14 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   ).results;
   const charges = (await db.prepare(`SELECT id, charge_type_id, name, amount, refunded_amount FROM order_charges WHERE order_id = ? ORDER BY id`).bind(orderId).all()).results;
   const credit = o.kind === "sale" && o.channel === "pos" ? await creditReceiptInfo(db, orderId) : null;
+  const invRow = o.kind === "sale"
+    ? await db
+        .prepare(`SELECT i.id, i.code, i.total, i.einvoice_status, i.einvoice_no, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.order_id = ? AND i.kind = 'sale' AND i.status = 'open' ORDER BY i.id LIMIT 1`)
+        .bind(orderId)
+        .first<{ id: number; code: string; total: number; einvoice_status: string; einvoice_no: string | null; os: number }>()
+    : null;
   const canCost = can(role, "prices.view_cost");
-  const { customer_phone, cost_total, receiver_phone, ship_address, ...rest } = o;
+  const { customer_phone, customer_tax_code, address_code, address_label, address_text, cost_total, receiver_phone, ship_address, ...rest } = o;
   const pii = can(role, "customers.view_pii");
   // A-13: liên kết đơn đổi hàng (đơn bán mới ↔ đơn gốc ↔ phiếu trả cùng lần đổi)
   const exchange = o.exchange_of_order_id
@@ -382,7 +393,10 @@ export async function getOrderFull(c: Ctx, orderId: number) {
     metaVersion,
     exchange: exchange ? { role: o.exchange_of_order_id ? "new_sale" : "return", linkedId: exchange.id, linkedCode: exchange.code } : null,
     ...(canCost ? { cost_total } : {}),
-    customer: o.customer_id ? { id: o.customer_id, name: o.customer_name, phone: maskPhone(customer_phone, role) } : null,
+    customer: o.customer_id ? { id: o.customer_id, name: o.customer_name, phone: maskPhone(customer_phone, role), hasTaxCode: !!customer_tax_code?.trim() } : null,
+    address: o.address_id ? { id: o.address_id, code: address_code ?? null, label: address_label ?? null, address: address_text ?? null } : null,
+    invoice: invRow ? { id: invRow.id, code: invRow.code, total: invRow.total, outstanding: Math.max(0, invRow.os), einvoiceStatus: invRow.einvoice_status, einvoiceNo: invRow.einvoice_no } : null,
+    no_price_lines: lines.filter((l) => l.unit_price === 0).length,
     lines: lines.map((l) => {
       const { cost_amount, ...r } = l;
       return { ...(canCost ? { cost_amount } : {}), ...r, lots: lots.filter((x) => x.order_line_id === l.id).map((x) => (canCost ? x : { ...x, unit_cost: undefined })) };
@@ -411,9 +425,11 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   if (existing && existing.status !== "cancelled" && existing.status !== "draft") return orderDone(existing.id, 200);
   if (existing) throw conflict("order_in_progress", "Đơn đang xử lý hoặc đã huỷ, vui lòng tạo đơn mới với clientUuid khác");
 
+  // Gộp 1 luồng (13/12/2026): chỉ yêu cầu mở ca khi có thu TIỀN MẶT vào két; ghi nợ / chuyển khoản / QR / 0đ không cần mở ca.
+  const cashReq = body.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
   const shift = await openShiftOf(db, user.id);
-  if (!shift) throw conflict("no_open_shift", "Chưa mở ca bán hàng");
-  const storeId = shift.store_id as number;
+  if (cashReq > 0 && !shift) throw conflict("no_open_shift", "Chưa mở ca bán hàng");
+  const storeId = shift ? (shift.store_id as number) : await storeIdOf(c);
   if (body.sellerId && body.sellerId !== user.id) await assertSeller(db, body.sellerId);
   const sellerId = body.sellerId && body.sellerId !== user.id ? body.sellerId : null;
 
@@ -431,48 +447,96 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
   const tolBp = soldAt ? await getSettingInt(db, "pos.offline_price_tolerance_bp", 1000) : 0;
   const snapUsed: number[] = [];
 
-  // khách hàng → nhóm giá
-  let customer: { id: number; customer_group_id: number | null; type: string; name: string; phone: string | null; payment_terms_days: number } | null = null;
+  // khách hàng → nhóm giá + thông tin xuất hoá đơn
+  let customer: { id: number; customer_group_id: number | null; type: string; name: string; phone: string | null; tax_code: string | null; email: string | null; billing_address: string | null; payment_terms_days: number } | null = null;
   if (body.customerId) {
-    customer = await db.prepare(`SELECT id, customer_group_id, type, name, phone, payment_terms_days FROM customers WHERE id = ? AND active = 1`).bind(body.customerId).first<any>();
+    customer = await db.prepare(`SELECT id, customer_group_id, type, name, phone, tax_code, email, billing_address, payment_terms_days FROM customers WHERE id = ? AND active = 1`).bind(body.customerId).first<any>();
     if (!customer) throw new AppError(422, "customer_not_found", "Không tìm thấy khách hàng");
   }
+  let addressText: string | null = null;
   if (body.addressId) {
-    const okAddr = customer ? await db.prepare(`SELECT 1 AS x FROM customer_addresses WHERE id = ? AND customer_id = ? AND active = 1`).bind(body.addressId, customer.id).first() : null;
+    const okAddr = customer ? await db.prepare(`SELECT address FROM customer_addresses WHERE id = ? AND customer_id = ? AND active = 1`).bind(body.addressId, customer.id).first<{ address: string | null }>() : null;
     if (!okAddr) throw new AppError(422, "address_invalid", "Chi nhánh không thuộc khách đã chọn");
+    addressText = okAddr.address ?? null;
   }
 
   // Bước A: quy đổi đơn vị, giá, số tiền (không phụ thuộc phân bổ lô)
   const items = [] as {
-    productId: number; unit: string; qtyMilli: number; unitPrice: number; listPrice: number; priceListId: number;
+    productId: number; unit: string; qtyMilli: number; unitPrice: number; listPrice: number; priceListId: number | null;
     gross: number; lineDiscount: number; discount: number; lineTotal: number; listGross: number; promoDiscount: number;
-    note: string | null; discountReason: string | null; tareMilli: number;
+    note: string | null; discountReason: string | null; tareMilli: number; isPending: boolean;
   }[];
   const tareOn = (await getSettingInt(db, "pos.tare_enabled", 0)) === 1;
   if (!tareOn && body.lines.some((l) => (l.tareMilli ?? 0) > 0)) throw new AppError(422, "tare_disabled", "Chưa bật trừ bì khi cân (Cài đặt → Bán hàng & giá)");
-  const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number }[] = [];
+  const priceOverrides: { productId: number; unit: string; oldPrice: number; newPrice: number; priceListId: number | null }[] = [];
   // Thuế GTGT theo loại khách (góp ý khách 12/12/2026): bật pos.vat_by_customer → cả đơn khoá một mức (Công ty → KKKNT,
   // Hộ kinh doanh / Cá nhân / khách lẻ → 5%), bỏ qua thuế máy khách gửi; tắt → theo dòng như trước (mặc định 0%)
   const vatLock = await posVatLockBp(db, customer?.id);
   const vatRates: number[] = body.lines.map((l) => vatLock ?? l.vatRateBp ?? 0);
+  // Giá gộp 1 luồng: bảng giá khách/nhóm (pos+b2b+all) → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung; hỗ trợ dòng chờ giá (0đ)
+  const pricedBatch = await unifiedPricesFor(db, {
+    productIds: body.lines.map((l) => l.productId),
+    customerGroupId: customer?.customer_group_id,
+    customerId: customer?.id,
+    at: soldAt ?? undefined,
+    priceListId: soldAt ? undefined : body.priceListId,
+  });
   for (const l of body.lines) {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ");
-    // A-22: truyền customerId để áp bảng giá riêng của khách; A-09: giá tại thời điểm bán gốc
-    const resolved = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id, at: soldAt ?? undefined, priceListId: soldAt ? undefined : body.priceListId });
-    // Sửa giá bán tay: chỉ người có sales.price_edit (chủ, quản lý). Giá thấp hơn bảng giá vẫn tính là giảm giá → luồng duyệt bên dưới.
-    if (l.unitPriceOverride != null && l.unitPriceOverride !== resolved.unitPrice) {
-      if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
-      priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: resolved.unitPrice, newPrice: l.unitPriceOverride, priceListId: resolved.priceListId });
+    const r = pricedBatch.prices.get(l.productId) ?? null;
+    const sg = pricedBatch.sugs.get(l.productId)?.suggested ?? null;
+    const gen = pricedBatch.general.get(l.productId) ?? null;
+    const auto = r?.unitPrice ?? sg;
+    let unitPrice: number;
+    let listUnit: number;
+    let priceListId: number | null = r?.priceListId ?? null;
+    let isPending = false;
+    if (auto == null) {
+      if (l.unitPriceOverride === 0) {
+        isPending = true;
+        unitPrice = 0;
+        listUnit = 0;
+        priceListId = null;
+      } else if (l.unitPriceOverride != null) {
+        if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
+        unitPrice = l.unitPriceOverride;
+        listUnit = l.unitPriceOverride;
+        priceListId = null;
+        priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: 0, newPrice: l.unitPriceOverride, priceListId: null });
+      } else {
+        throw noPriceError(l.productId);
+      }
+    } else {
+      if (l.pendingPrice && l.unitPriceOverride === 0) {
+        if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
+        isPending = true;
+        unitPrice = 0;
+        listUnit = 0;
+        priceListId = null;
+      } else if (l.unitPriceOverride != null && l.unitPriceOverride !== auto) {
+        // Chọn lại "Giá chung" (khi giá gợi ý đã thay thế Giá chung) không tính là sửa giá tay
+        if (gen != null && l.unitPriceOverride === gen) {
+          unitPrice = gen;
+          listUnit = gen;
+          priceListId = null;
+        } else {
+          if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
+          priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: auto, newPrice: l.unitPriceOverride, priceListId });
+          unitPrice = l.unitPriceOverride;
+          listUnit = auto;
+        }
+      } else {
+        unitPrice = auto;
+        listUnit = auto;
+      }
     }
-    let unitPrice = l.unitPriceOverride ?? resolved.unitPrice;
-    let listUnit = resolved.unitPrice;
     const snap = priceSnap.get(l.productId);
-    if (snap != null && l.unitPriceOverride == null && snap !== resolved.unitPrice) {
+    if (snap != null && l.unitPriceOverride == null && auto != null && snap !== auto) {
       // A-09: khách đã trả theo giá hiển thị lúc offline; chấp nhận nếu lệch bảng giá lúc bán trong ngưỡng
-      if (Math.abs(snap - resolved.unitPrice) * 10000 > resolved.unitPrice * tolBp)
-        throw conflict("offline_price_changed", "Giá đã hiển thị khi offline lệch bảng giá quá ngưỡng cho phép — báo quản lý xử lý", { productId: l.productId, snapshot: snap, current: resolved.unitPrice });
+      if (Math.abs(snap - auto) * 10000 > auto * tolBp)
+        throw conflict("offline_price_changed", "Giá đã hiển thị khi offline lệch bảng giá quá ngưỡng cho phép — báo quản lý xử lý", { productId: l.productId, snapshot: snap, current: auto });
       unitPrice = snap;
       listUnit = snap;
       snapUsed.push(l.productId);
@@ -482,9 +546,9 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     // Dịch vụ không cân → không có bì (bỏ qua nếu client gửi nhầm)
     const tareMilli = l.tareMilli && (await isService(db, l.productId)) ? 0 : l.tareMilli ?? 0;
     items.push({
-      productId: l.productId, unit: l.unit, qtyMilli, unitPrice, listPrice: listUnit, priceListId: resolved.priceListId,
+      productId: l.productId, unit: l.unit, qtyMilli, unitPrice, listPrice: listUnit, priceListId,
       gross, lineDiscount, discount: lineDiscount, lineTotal: gross - lineDiscount, listGross: lineAmount(listUnit, qtyMilli), promoDiscount: 0,
-      note: l.note || null, discountReason: lineDiscount > 0 ? l.discountReason || null : null, tareMilli,
+      note: l.note || null, discountReason: lineDiscount > 0 ? l.discountReason || null : null, tareMilli, isPending,
     });
   }
   const baseSum = items.reduce((s, i) => s + i.gross - i.lineDiscount, 0);
@@ -592,10 +656,10 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     }
     const costs = lineAllocs.map((a) => allocationCost(a));
     const reasons: string[] = [];
-    const listSum = items.reduce((s, i) => s + i.listGross, 0);
-    const discValue = items.reduce((s, i) => s + Math.max(0, i.listGross - i.lineTotal - i.promoDiscount), 0);
+    const listSum = items.reduce((s, i) => s + (i.isPending ? 0 : i.listGross), 0);
+    const discValue = items.reduce((s, i) => s + (i.isPending ? 0 : Math.max(0, i.listGross - i.lineTotal - i.promoDiscount)), 0);
     if (listSum > 0 && (discValue * 10000) / listSum > discountBp) reasons.push("discount");
-    if (items.some((it, i) => it.lineTotal + it.promoDiscount < costs[i])) reasons.push("below_cost");
+    if (items.some((it, i) => !it.isPending && it.lineTotal + it.promoDiscount < costs[i])) reasons.push("below_cost");
     approvalUsed = null;
     overrideReasons = [];
     if (reasons.length && !can(user.role, "approvals.decide")) {
@@ -619,7 +683,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
         `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, address_id, status, note, created_by, seller_id, source_code)
          VALUES (?,?,?,?,?,?,?,?,'draft',?,?,?,'quay')`,
       )
-      .bind(code, body.clientUuid, "pos", "sale", storeId, shift.id, body.customerId ?? null, body.addressId ?? null, body.note ?? null, user.id, sellerId)
+      .bind(code, body.clientUuid, "pos", "sale", storeId, shift?.id ?? null, body.customerId ?? null, body.addressId ?? null, body.note ?? null, user.id, sellerId)
       .run();
     orderId = r.meta.last_row_id as number;
   } catch (e) {
@@ -649,8 +713,8 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     }
     const costTotal = p.costs.reduce((s, x) => s + x, 0);
     const stmts: D1PreparedStatement[] = [
-      // Ca phải CÒN MỞ lúc ghi (chốt ca chạy song song → đơn không rơi ra ngoài mọi ca / ngoài tiền mặt dự kiến)
-      assertStmt(db, "pos.shift_open", `SELECT status = 'open' FROM shifts WHERE id = ?`, [shift.id]),
+      // Ca phải CÒN MỞ lúc ghi khi đơn gắn ca (chốt ca chạy song song → đơn không rơi ra ngoài mọi ca / ngoài tiền mặt dự kiến)
+      ...(shift ? [assertStmt(db, "pos.shift_open", `SELECT status = 'open' FROM shifts WHERE id = ?`, [shift.id])] : []),
     ];
     items.forEach((_, i) => {
       for (const a of p.lineAllocs[i]) {
@@ -682,6 +746,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
         db.prepare(`INSERT INTO payments(order_id, method, amount, fund_id, status) VALUES (?, 'credit', ?, NULL, 'confirmed')`).bind(orderId, creditAmount),
         creditInvoiceStmt(db, {
           code: creditInvCode, orderId, customerId: customer.id, customerName: customer.name, amount: creditAmount, addressId: body.addressId ?? null,
+          buyerTaxCode: customer.tax_code ?? null, buyerAddress: customer.billing_address ?? addressText ?? null, buyerEmail: customer.email ?? null,
           termsDays: creditTermsDays(customer.payment_terms_days, creditCfg.defaultTermsDays), userId: user.id,
         }),
       );
@@ -708,7 +773,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
         after: { code, total, discount: totalDiscount, change, lines: items.length, approvalId: approvalUsed, voucher: promoPlan.voucher?.code ?? null, pointsRedeemed: promoPlan.points,
           ...(chargesTotal ? { charges: charges.map((x) => ({ name: x.name, amount: x.amount })) } : {}),
           ...(body.credit ? { credit: { amount: creditAmount, customerId: customer!.id, invoice: creditInvCode } } : {}),
-          ...(soldAt ? { offline: { soldAt, requestedShiftId: body.shiftId ?? null, shiftId: shift.id, snapshotProducts: snapUsed } } : {}) },
+          ...(soldAt ? { offline: { soldAt, requestedShiftId: body.shiftId ?? null, shiftId: shift?.id ?? null, snapshotProducts: snapUsed } } : {}) },
       }),
     );
     await db.batch(stmts);
@@ -724,7 +789,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     }
   } catch (e) {
     await cancelDraft();
-    if (/state_changed/.test(String((e as Error)?.message)) && !(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first()))
+    if (shift && /state_changed/.test(String((e as Error)?.message)) && !(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first()))
       throw conflict("shift_closed", "Ca bán hàng vừa được chốt — mở ca mới để bán");
     if (isVoucherExhausted(e)) throw conflict("voucher_exhausted", "Voucher đã hết lượt sử dụng");
     if (isPointsInsufficient(e)) throw conflict("points_insufficient", "Khách không đủ điểm để đổi");
@@ -755,29 +820,37 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
   const pii = can(role, "customers.view_pii");
   // Bộ lọc dùng chung với xuất file chi tiết dòng hàng (services/order-filter.ts)
   const { where, params } = buildOrderFilter(q, pii);
-  const join = `FROM orders o LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN order_sources os ON os.code = o.source_code`;
+  const join = `FROM orders o LEFT JOIN users u ON u.id = o.created_by LEFT JOIN users sl ON sl.id = o.seller_id LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses ad ON ad.id = o.address_id LEFT JOIN order_sources os ON os.code = o.source_code`;
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
   const asc = q.sort === "asc"; // P4: sắp xếp Cũ nhất / Mới nhất
   const cursorCond = q.cursor ? `${where ? where + " AND" : "WHERE"} o.id ${asc ? ">" : "<"} ?` : where;
   const rows = (
     await c.env.DB
       .prepare(
-        `SELECT o.id, o.code, o.channel, o.source_code, os.name AS source_name, o.kind, o.status, o.total, o.discount, o.paid_total, o.shift_id, o.customer_id, o.original_order_id, o.exchange_of_order_id, o.exchange_return_order_id, o.corrected_from_order_id,
+        `SELECT o.id, o.code, o.channel, o.source_code, os.name AS source_name, o.kind, o.status, o.total, o.discount, o.paid_total, o.shift_id, o.customer_id, o.address_id,
+                ad.label AS address_label, ad.code AS address_code,
+                o.original_order_id, o.exchange_of_order_id, o.exchange_return_order_id, o.corrected_from_order_id,
                 o.created_at, o.completed_at, o.created_by AS cashier_id, u.full_name AS cashier_name,
                 COALESCE(o.seller_id, o.created_by) AS seller_id, COALESCE(sl.full_name, u.full_name) AS seller_name, o.note,
                 COALESCE(cu.name, o.receiver_name) AS customer_name, COALESCE(cu.phone, o.receiver_phone) AS customer_phone,
                 (SELECT GROUP_CONCAT(DISTINCT pm.method) FROM payments pm WHERE pm.order_id = o.id AND pm.status = 'confirmed') AS methods,
                 -- Còn nợ thật của hoá đơn ghi nợ (sau thu nợ/QR/trả hàng); paid_total chỉ là phần thu lúc bán nên KHÔNG dùng để suy ra nợ
-                (SELECT COALESCE(SUM(MAX(0, ${INVOICE_OUTSTANDING_SQL})), 0) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS debt_outstanding
+                (SELECT COALESCE(SUM(MAX(0, ${INVOICE_OUTSTANDING_SQL})), 0) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS debt_outstanding,
+                (SELECT MAX(i.id) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS invoice_id,
+                (SELECT MAX(i.einvoice_status) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS einvoice_status,
+                (SELECT MIN(i.due_date) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0) AS due_date,
+                (SELECT COUNT(*) FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0) AS no_price_lines
            ${join} ${cursorCond} ORDER BY o.id ${asc ? "ASC" : "DESC"} LIMIT ?`,
       )
       .bind(...params, ...(q.cursor ? [Number(q.cursor)] : []), limit + 1)
       .all<any>()
   ).results;
+  const today = vnDate();
   const items = rows.slice(0, limit).map((r) => ({
     ...r,
     customer_phone: maskPhone(r.customer_phone, role),
     methods: r.methods ? String(r.methods).split(",") : [],
+    overdue: (r.debt_outstanding ?? 0) > 0 && !!r.due_date && r.due_date < today,
   }));
   // Tổng hợp toàn bộ kết quả khớp bộ lọc (không phụ thuộc phân trang)
   const s = await c.env.DB
@@ -1435,9 +1508,11 @@ async function loadVoidContext(c: Ctx, id: number) {
   }
   const hasReturn = await db.prepare(`SELECT 1 AS x FROM orders WHERE original_order_id = ? AND kind='return' AND status='completed' LIMIT 1`).bind(id).first();
   if (hasReturn) throw conflict("has_returns", "Đơn đã có phiếu trả hàng, không thể huỷ");
-  // B1: đơn có ghi nợ chỉ huỷ được khi hoá đơn nợ chưa được thu đồng nào; đã thu một phần → dùng Trả hàng
+  // B1: đơn có ghi nợ chỉ huỷ được khi hoá đơn nợ chưa được thu đồng nào; đã thu một phần → dùng Trả hàng.
+  // Đơn đã phát hành HĐĐT không huỷ trực tiếp (dùng Trả hàng / điều chỉnh HĐĐT).
   const credInv = await creditInvoiceOf(db, id);
   if (credInv) {
+    if (credInv.einvoice_status === "issued") throw conflict("einvoice_already_issued", "Hoá đơn của đơn này đã phát hành điện tử — không huỷ trực tiếp, hãy dùng Trả hàng", { invoiceId: credInv.id });
     const paidOn = await db.prepare(`SELECT 1 AS x FROM debt_allocations x LEFT JOIN debt_payments p ON p.id = x.payment_id LEFT JOIN debt_adjustments d ON d.id = x.adjustment_id WHERE x.invoice_id = ? AND (p.status = 'posted' OR d.status = 'posted') LIMIT 1`).bind(credInv.id).first();
     if (paidOn) throw conflict("credit_already_paid", "Hoá đơn nợ của đơn này đã được thu một phần — dùng Trả hàng thay vì huỷ đơn", { invoiceId: credInv.id });
   }
@@ -1476,11 +1551,17 @@ async function voidOrderCore(c: Ctx, id: number, reason: string) {
   ];
   if (refundShiftId) stmts.push(assertStmt(db, "order.void.refund_shift", `SELECT status = 'open' FROM shifts WHERE id = ?`, [refundShiftId]));
   for (const [pid, alloc] of byProduct) stmts.push(...moveStatements(db, pid, alloc, 1, "return", "order_void", id, user.id));
-  if (credInv && voidAdjCode)
-    stmts.push(
-      assertStmt(db, "order.void.debt", `SELECT NOT EXISTS (SELECT 1 FROM debt_allocations x LEFT JOIN debt_payments p ON p.id = x.payment_id LEFT JOIN debt_adjustments d ON d.id = x.adjustment_id WHERE x.invoice_id = ? AND (p.status = 'posted' OR d.status = 'posted'))`, [credInv.id]),
-      creditAdjustmentStmt(db, { code: voidAdjCode, original: { id: credInv.id, due_date: credInv.due_date }, orderId: id, customerId: credInv.customer_id, customerName: null, amount: credInv.total, userId: user.id, note: `Huỷ đơn ${o.code}` }),
-    );
+  if (credInv && voidAdjCode) {
+    const creditPart = Math.max(0, credInv.total - (credInv.paid_at_sale ?? 0));
+    if (creditPart > 0) {
+      stmts.push(
+        assertStmt(db, "order.void.debt", `SELECT NOT EXISTS (SELECT 1 FROM debt_allocations x LEFT JOIN debt_payments p ON p.id = x.payment_id LEFT JOIN debt_adjustments d ON d.id = x.adjustment_id WHERE x.invoice_id = ? AND (p.status = 'posted' OR d.status = 'posted'))`, [credInv.id]),
+        creditAdjustmentStmt(db, { code: voidAdjCode, original: { id: credInv.id, due_date: credInv.due_date }, orderId: id, customerId: credInv.customer_id, customerName: null, amount: creditPart, userId: user.id, note: `Huỷ đơn ${o.code}` }),
+      );
+    } else {
+      stmts.push(db.prepare(`UPDATE invoices SET status = 'cancelled' WHERE id = ? AND einvoice_status <> 'issued'`).bind(credInv.id));
+    }
+  }
   stmts.push(...(await reversalStatements(db, { ...o, total: o.total - (o.charges_total ?? 0) }, o.total - (o.charges_total ?? 0), user.id, "huỷ đơn")));
   stmts.push(
     db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=?, refund_shift_id=? WHERE id=? AND status='completed'`).bind(user.id, reason, refundShiftId, id),
@@ -1531,7 +1612,7 @@ posRoutes.get("/orders/:id/void-preview", requirePerm("pos.void"), async (c) => 
       cash: { amount: cashAmount, shiftId: cashShiftId, shiftKind: refundShiftId ? "current" : "original", currentShiftId: cur?.id ?? null },
       manualRefund: pays.filter((p) => p.method !== "cash" && p.method !== "credit").map((p) => ({ method: p.method, amount: p.amount })),
     },
-    debt: credInv ? { invoiceId: credInv.id, amount: credInv.total, adjustment: true } : null,
+    debt: credInv && credInv.total - (credInv.paid_at_sale ?? 0) > 0 ? { invoiceId: credInv.id, amount: credInv.total - (credInv.paid_at_sale ?? 0), adjustment: true } : null,
   });
 });
 

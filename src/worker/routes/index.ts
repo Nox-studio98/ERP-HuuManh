@@ -8,6 +8,7 @@ import { inventoryExtRoutes } from "./inventory-ext";
 import { priceRoutes } from "./prices";
 import { priceSetupRoutes } from "./price-setup";
 import { posRoutes } from "./pos";
+import { posUnifiedRoutes } from "./pos-unified";
 import { posCreditRoutes } from "./pos-credit";
 import { posBanLeRoutes } from "./pos-ban-le";
 import { posReturnRoutes } from "./pos-returns";
@@ -76,6 +77,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", inventoryRoutes);
   v1.route("/", priceRoutes);
   v1.route("/", priceSetupRoutes);
+  v1.route("/", posUnifiedRoutes); // trước posRoutes: /pos/orders/batch, /orders/print đứng trước /orders/:id
   v1.route("/", posRoutes);
   v1.route("/", posCreditRoutes);
   v1.route("/", posBanLeRoutes);

@@ -92,6 +92,8 @@ interface DocData {
   signatures?: string[];
   /** Ghi chú dưới ô tổng (đã gồm thuế GTGT x%); null = không có thuế. */
   vatNote?: string | null;
+  /** Mẫu in gọn (PR #118, 13/12/2026): không in cột phải "Số: ..." ở đầu phiếu — mã phiếu + ngày nằm ngay dưới tiêu đề. */
+  compactHead?: boolean;
 }
 
 export async function shopHeader(env: Env) {
@@ -125,7 +127,7 @@ async function renderMany(env: Env, title: string, docs: DocData[]): Promise<Uin
 
 /** Vẽ một chứng từ (hoá đơn, báo giá, phiếu giao) theo khung kiểu A, bắt đầu từ một trang mới. */
 function drawDoc(kit: PdfKit, d: DocData): void {
-  const w = new PdfWriter(kit, { title: d.title, subtitle: d.subtitle, meta: [`Số: ${d.code}`, ...d.meta], short: `${d.title} ${d.code}` });
+  const w = new PdfWriter(kit, { title: d.title, subtitle: d.subtitle, meta: d.compactHead ? d.meta : [`Số: ${d.code}`, ...d.meta], short: `${d.title} ${d.code}` });
   if (d.party.length) w.party(d.party);
   if (d.printNote) { w.para(d.printNote, { bold: true }); w.gap(2); }
   w.gap(2);
@@ -400,4 +402,96 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
     };
   });
   return { bytes: await renderMany(env, `Phiếu giao hàng (${docs.length})`, docs), count: docs.length, skipped: want.length - docs.length };
+}
+
+const fmtDateTimeVn = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return fmtDate(iso);
+  const d = new Date(ms + 7 * 3600_000).toISOString();
+  return `${d.slice(11, 16)} ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+};
+
+/**
+ * In hàng loạt hoá đơn bán hàng / phiếu trả hàng từ danh sách đơn (luồng 1 bước, mẫu in gọn PR #118):
+ * một PDF, mỗi đơn bắt đầu ở trang mới, sắp theo khách rồi chi nhánh. Không bao giờ in giá vốn.
+ */
+export async function renderOrdersPdf(env: Env, orderIds: number[]): Promise<{ bytes: Uint8Array; count: number; skipped: number }> {
+  const want = [...new Set(orderIds)];
+  const orders = (
+    await env.DB
+      .prepare(
+        `SELECT o.id, o.code, o.channel, o.kind, o.status, o.subtotal, o.discount, o.total, o.note, o.created_at, o.completed_at,
+                COALESCE(cu.name, o.receiver_name) AS customer_name,
+                ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address, ad.print_note
+           FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses ad ON ad.id = o.address_id
+          WHERE o.id ${IN_J} AND o.status NOT IN ('draft','cancelled')
+          ORDER BY COALESCE(cu.name, o.receiver_name, ''), COALESCE(ad.code, ''), COALESCE(ad.label, ''), o.id`,
+      )
+      .bind(jarr(want))
+      .all<any>()
+  ).results;
+  if (!orders.length) throw notFound("order_not_found", "Không có đơn hợp lệ để in (không tồn tại hoặc đã huỷ)");
+  const oids = orders.map((o) => o.id as number);
+  const lines = (
+    await env.DB
+      .prepare(
+        `SELECT ol.order_id, ol.product_id, ol.unit, ol.qty_milli, ol.unit_price, ol.discount, ol.line_total, ol.vat_rate_bp, ol.vat_amount, ol.note, p.name AS product_name
+           FROM order_lines ol JOIN products p ON p.id = ol.product_id
+          WHERE ol.order_id ${IN_J} ORDER BY ol.order_id, ol.id`,
+      )
+      .bind(jarr(oids))
+      .all<any>()
+  ).results;
+  const charges = (
+    await env.DB
+      .prepare(`SELECT order_id, name, amount FROM order_charges WHERE order_id ${IN_J} ORDER BY order_id, id`)
+      .bind(jarr(oids))
+      .all<{ order_id: number; name: string; amount: number }>()
+  ).results;
+  const factor = await loadFactors(env, lines.map((l) => l.product_id));
+  const docs: DocData[] = orders.map((o) => {
+    const isReturn = o.kind === "return";
+    const oLines = lines.filter((l) => l.order_id === o.id);
+    const oCharges = charges.filter((ch) => ch.order_id === o.id);
+    const hasVat = oLines.some((l) => (l.vat_amount ?? 0) > 0 && (l.vat_rate_bp ?? 0) > 0);
+    const dl: DocLine[] = oLines.map((l) => {
+      const f = factor(l.product_id, l.unit);
+      // POS lưu line_total đã gồm thuế cộng thêm và sau giảm giá; B2B lưu line_total trước thuế
+      const gross = o.channel === "b2b" ? (l.line_total ?? 0) + (l.discount ?? 0) : (l.line_total ?? 0) - (l.vat_amount ?? 0) + (l.discount ?? 0);
+      return {
+        name: l.product_name + (l.note ? ` (${l.note})` : ""),
+        unit: l.unit,
+        qtyMilli: Math.round((l.qty_milli * 1000) / f),
+        unitPrice: Math.round((l.unit_price * f) / 1000),
+        amount: gross,
+        ...(hasVat ? { vat: (l.vat_amount ?? 0) > 0 && (l.vat_rate_bp ?? 0) > 0 ? `${l.vat_rate_bp / 100}%` : "-" } : {}),
+      };
+    });
+    const ov = vatRows(oLines, isReturn ? "Tổng tiền trả" : "Tổng cộng");
+    const totals: [string, number][] = [["Tiền hàng", o.subtotal ?? 0]];
+    if (o.discount) totals.push(["Giảm giá", -o.discount]);
+    totals.push(...ov.rows);
+    for (const ch of oCharges) totals.push([ch.name, ch.amount]);
+    totals.push([isReturn ? "TỔNG TIỀN TRẢ" : "TỔNG CỘNG", o.total ?? 0]);
+    const branch = [o.branch_label, o.branch_address].filter(Boolean).join(" - ");
+    const customer = o.customer_name || "Khách lẻ";
+    return {
+      title: isReturn ? "Phiếu trả hàng" : "Hoá đơn bán hàng",
+      code: o.code,
+      compactHead: true,
+      meta: [],
+      subtitle: [`Mã phiếu: ${o.code} · Ngày: ${fmtDateTimeVn(o.completed_at ?? o.created_at)}`],
+      party: [{ label: "Khách hàng", value: branch ? `${customer} — ${branch}` : customer, bold: true, wide: true }],
+      printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
+      lines: dl,
+      totals,
+      vatNote: ov.note,
+      words: o.total ? Math.abs(o.total) : null,
+      note: o.note,
+      qr: null,
+      signatures: isReturn ? ["Khách hàng", "Người lập phiếu"] : ["Người mua hàng", "Người bán hàng"],
+    };
+  });
+  return { bytes: await renderMany(env, `Hoá đơn bán hàng (${docs.length})`, docs), count: docs.length, skipped: want.length - docs.length };
 }
