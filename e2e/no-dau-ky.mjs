@@ -67,7 +67,7 @@ try {
     await x.getByLabel("Số điện thoại").fill("0961" + rnd6());
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "-2500000");
     await x.getByText(/Khách đang nợ cửa hàng 2[.,]500[.,]000/).first().waitFor();
-    await x.getByText("Hạn thanh toán").first().waitFor();
+    await x.getByText("Hạn thanh toán", { exact: true }).first().waitFor();
     assert(true, "nhập -2,500,000 hiện đúng chú thích khách nợ & ô hạn thanh toán");
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
@@ -93,7 +93,7 @@ try {
     await x.getByLabel("Số điện thoại").fill("0962" + rnd6());
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "800000");
     await x.getByText(/Cửa hàng đang nợ khách \(dư có\) 800[.,]000/).first().waitFor();
-    assert((await x.getByText("Hạn thanh toán").count()) === 0, "nhập dương (+800,000) hiện đúng chú thích dư có & không hiện Hạn thanh toán");
+    assert((await x.getByText("Hạn thanh toán", { exact: true }).count()) === 0, "nhập dương (+800,000) hiện đúng chú thích dư có & không hiện Hạn thanh toán");
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã tạo khách KH-\d{4}/);
@@ -136,28 +136,33 @@ try {
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã lưu thông tin khách/);
+  await page.getByText(/1[.,]000[.,]000/).first().waitFor();
   assert((await call("get", `/customers/${exist.id}`)).debt.balance === 1_000_000, "Sửa khách có sẵn: thêm nợ đầu kỳ -1,000,000 thành công");
 
   // 3b. Đổi dấu sang +600,000 qua Sửa khách
   await page.getByRole("button", { name: "Sửa", exact: true }).first().click();
   {
     const x = dlg(page);
+    await x.getByText(/Đầu kỳ/).first().waitFor();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "600000");
     await x.getByText(/Cửa hàng đang nợ khách \(dư có\) 600[.,]000/).first().waitFor();
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã lưu thông tin khách/);
+  await page.getByText(/600[.,]000/).first().waitFor();
   assert((await call("get", `/customers/${exist.id}`)).debt.balance === -600_000, "Sửa khách có sẵn: đổi chiều âm → dương (+600,000) thành công");
 
   // 3c. Xoá về trống + nhập lý do để huỷ khoản đầu kỳ
   await page.getByRole("button", { name: "Sửa", exact: true }).first().click();
   {
     const x = dlg(page);
+    await x.getByText(/Đầu kỳ/).first().waitFor();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "");
     await x.getByLabel(/^Lý do huỷ số dư đầu kỳ/).fill("Nhập nhầm số liệu đối soát");
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã lưu thông tin khách/);
+  await page.getByText("0 ₫").first().waitFor();
   assert((await call("get", `/customers/${exist.id}`)).debt.balance === 0, "Sửa khách có sẵn: xoá về 0 kèm lý do huỷ thành công");
 
   step("4. Nhập & Huỷ trực tiếp từ tab Công nợ (khi khách chưa có nợ)");
@@ -169,9 +174,10 @@ try {
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã ghi nhận số dư nợ đầu kỳ/);
+  await page.locator("#main table").getByText(/450[.,]000/).first().waitFor();
   assert((await call("get", `/customers/${exist.id}`)).debt.balance === 450_000, "tab Công nợ: thêm nợ đầu kỳ -450,000 thành công");
 
-  await page.getByRole("button", { name: "Huỷ", exact: true }).last().click();
+  await page.locator("#main table").getByRole("button", { name: "Huỷ", exact: true }).first().click();
   {
     const x = dlg(page);
     await x.getByLabel(/^Lý do/).fill("Huỷ thử trên tab công nợ");
