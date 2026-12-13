@@ -77,7 +77,7 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
           const p = pm.get(l.productId);
           const f = !p || l.unit === p.baseUnit ? 1000 : p.units?.find((u: any) => u.unit === l.unit)?.factorMilli ?? 1000;
           const raw = (l.qtyMilli ?? 0) / f;
-          const qty = p?.sellByWeight ? Math.round(raw * 1000) / 1000 : Math.max(1, Math.round(raw));
+          const qty = (p as any)?.sellByWeight ? Math.round(raw * 1000) / 1000 : Math.max(1, Math.round(raw));
           return { qty, unit: l.unit };
         }),
       );

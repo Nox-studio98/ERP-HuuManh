@@ -189,11 +189,11 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
   const sepay = useAsync(() => get("/pos/sepay-config", undefined, { silent: true }).catch(() => null), []);
   const sepayPos = !!(sepay.data?.enabled && sepay.data?.flow?.pos) && navigator.onLine;
   // Bảng phương thức cố định: mỗi phương thức một ô số tiền. Chưa chạm tay thì tiền mặt (khi đã mở ca) hoặc chuyển khoản (khi chưa mở ca) tự lấy đủ tổng.
-  const [amt, setAmt] = useState<Record<string, number>>(() => (shiftId === 0 ? { transfer: total } : { cash: total }));
+  const [amt, setAmt] = useState<Record<string, number>>(() => ({ [shiftId === 0 ? "transfer" : "cash"]: total }));
   const [touched, setTouched] = useState(false);
   const [qr, setQr] = useState<QrState | undefined>();
   const creditAmt = creditCard ? Math.min(credit, total) : 0;
-  useEffect(() => { if (!touched) setAmt(shiftId === 0 ? { transfer: Math.max(0, total - creditAmt) } : { cash: Math.max(0, total - creditAmt) }); }, [total, creditAmt, touched, shiftId]);
+  useEffect(() => { if (!touched) setAmt({ [shiftId === 0 ? "transfer" : "cash"]: Math.max(0, total - creditAmt) }); }, [total, creditAmt, touched, shiftId]);
   const set = (m: string, n: number) => { setTouched(true); setAmt((a) => ({ ...a, [m]: Math.max(0, n) })); };
   const paid = ROWS.reduce((s, r) => s + (amt[r.m] ?? 0), 0);
   const cash = amt.cash ?? 0;
