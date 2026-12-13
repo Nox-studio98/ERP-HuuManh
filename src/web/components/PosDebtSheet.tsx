@@ -9,11 +9,11 @@ import { SkeletonDetail, SkeletonRows } from "./skeleton";
 
 type Cust = { id: number; name: string; phone?: string | null; code?: string };
 
-/** POS-KV B1: "Thu nợ" tại quầy — chọn khách lẻ → hoá đơn đang nợ → thu tiền mặt (vào két của ca) hoặc quét mã QR HDS (tự xác nhận). Ghi chuyển khoản thủ công chỉ có khi có quyền debt.write. */
-export function PosDebtSheet({ onClose }: { onClose: () => void }) {
-  const [cust, setCust] = useState<Cust | null>(null);
+/** POS-KV B1: "Thu nợ" tại quầy / từ màn Hoá đơn — chọn khách → hoá đơn đang nợ → thu tiền mặt (vào két của ca) hoặc quét mã QR HDS (tự xác nhận). Ghi chuyển khoản thủ công chỉ có khi có quyền debt.write. */
+export function PosDebtSheet({ onClose, initialCustomer }: { onClose: () => void; initialCustomer?: Cust | null }) {
+  const [cust, setCust] = useState<Cust | null>(initialCustomer ?? null);
   return (
-    <Sheet open onClose={onClose} title="Thu nợ khách lẻ" wide>
+    <Sheet open onClose={onClose} title="Thu nợ khách hàng" wide>
       {cust ? <DebtBody cust={cust} onBack={() => setCust(null)} /> : <Pick onPick={setCust} />}
     </Sheet>
   );

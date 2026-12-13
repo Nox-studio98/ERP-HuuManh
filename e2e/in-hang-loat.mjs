@@ -69,6 +69,17 @@ const c = await bam("In phiếu giao", "/b2b/print/delivery-notes");
 check(c.resp.status() === 200 && pageCount(c.body) === 1, "chi tiết đơn: in 1 phiếu giao = 1 trang");
 writeFileSync(join(OUT, "phieu-giao-1.pdf"), c.body); toPng(join(OUT, "phieu-giao-1.pdf"), "phieu-giao-1");
 
+// (d) Màn Hoá đơn gộp (/orders): Chọn nhiều → In hoá đơn A4 (N) → POST /orders/print
+await page.goto(BASE + "/orders"); await page.locator("#main").waitFor(); await page.waitForTimeout(1200);
+await page.getByTestId("orders-picking-btn").click();
+await page.getByRole("button", { name: "Chọn tất cả đang hiển thị" }).click();
+await page.waitForTimeout(300);
+const d = await bam(/^In hoá đơn A4 \(\d+\)/, "/orders/print");
+check(d.resp.status() === 200 && (d.resp.headers()["content-type"] ?? "").includes("pdf"), "Hoá đơn /orders in A4 hàng loạt trả PDF");
+const nD = Number(d.resp.headers()["x-print-count"] ?? 0);
+check(nD >= 1 && pageCount(d.body) >= nD, `PDF hoá đơn A4: ${nD} phiếu, ${pageCount(d.body)} trang`);
+writeFileSync(join(OUT, "hoa-don-a4-hang-loat.pdf"), d.body); toPng(join(OUT, "hoa-don-a4-hang-loat.pdf"), "hoa-don-a4-hang-loat");
+
 await browser.close();
 console.log(fail ? `\nE2E FAIL (${fail})` : "\nE2E PASS");
 process.exit(fail ? 1 : 0);

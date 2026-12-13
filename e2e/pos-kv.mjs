@@ -145,7 +145,8 @@ try {
   // ============================================================ PC 1440
   step("[PC 1440] Mở ca bán hàng");
   await go(o.page, "/pos");
-  await o.page.getByRole("heading", { name: "Mở ca bán hàng" }).waitFor();
+  await o.page.getByTestId("pos-shift-chip").click();
+  await o.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
   await o.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
   await o.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await toastOk(o.page, /Đã mở ca/);

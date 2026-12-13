@@ -109,17 +109,13 @@ try {
   assert(tpls.items.length === 1 && tpls.items[0].lineCount === 3, "mẫu đã lưu với 3 hàng");
   await shot(d.page, "02-1440-quan-ly-mau.png");
 
-  step("Bán hàng (Đơn sỉ) → Theo mẫu: tìm \"CN01\" + Enter, rồi Chọn tất cả");
+  step("Bán hàng 1 luồng → Theo mẫu: tìm \"CN01\" + Enter, rồi Chọn tất cả (không cần mở ca)");
   const stripBtn = (code) => d.page.getByTestId("pos-branch-strip").getByRole("tab", { name: new RegExp(code) });
-  await go(d.page, "/pos");
-  await d.page.getByRole("heading", { name: "Mở ca bán hàng" }).or(d.page.getByLabel("Tìm sản phẩm")).first().waitFor();
-  if (await d.page.getByRole("heading", { name: "Mở ca bán hàng" }).isVisible()) {
-    await d.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
-    await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
-    await d.page.getByLabel("Tìm sản phẩm").waitFor();
-  }
-  await go(d.page, `/pos?mode=si&customerId=${cu.id}`);
-  await d.page.getByTestId("pos-si-panel").waitFor();
+  await apiPost(d.ctx, "/settings", { settings: { "pos.retail_credit_enabled": 1 } }).catch(async () => {
+    await d.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "pos.retail_credit_enabled": 1 } } });
+  });
+  await go(d.page, `/pos?customerId=${cu.id}`);
+  await d.page.getByLabel("Tìm sản phẩm").waitFor();
   await d.page.getByTestId("pos-si-mau").click();
   const dm = dlg(d.page);
   await dm.getByText("Đơn hằng ngày", { exact: true }).waitFor();
@@ -177,28 +173,30 @@ try {
   await d.page.keyboard.press("Enter"); // xuống Cà chua cùng cột
   assert(await cell(d.page, B.name, Q1).evaluate((el) => el === document.activeElement), "Enter đưa con trỏ xuống dòng dưới cùng cột");
   await shot(d.page, "06-1440-luoi-hang-chi-nhanh.png");
-  assert(/Tất cả 3 chi nhánh/.test(await d.page.getByTestId("pos-si-panel").innerText()), "panel hiện tổng cả 3 chi nhánh");
+  assert(/Chốt 3 chi nhánh/.test(await d.page.getByTestId("pos-batch-box").innerText()), "panel hiện tổng cả 3 chi nhánh");
 
-  step("Lưu tất cả (3 chi nhánh) → một lô; kiểm từng đơn; in phiếu giao");
-  await d.page.getByTestId("pos-si-save-all").click();
-  const toastEl = d.page.locator(".toast", { hasText: "Đã lưu 3 đơn" });
-  await toastEl.waitFor();
-  await shot(d.page, "07-1440-sau-luu-tat-ca-toast.png");
-  const list = (await apiGet(d.ctx, `/b2b/orders?customerId=${cu.id}&limit=10`)).items;
-  assert(list.length === 3, "tạo đúng 3 đơn");
+  step("Hoàn tất & ghi nợ tất cả (3 chi nhánh) → 1 bước qua POST /pos/orders/batch; kiểm 3 hoá đơn + in A4 hàng loạt");
+  await d.page.getByTestId("pos-batch-pay").click();
+  const resDlg = d.page.getByTestId("pos-batch-result");
+  await resDlg.waitFor();
+  await shot(d.page, "07-1440-sau-chot-tat-ca.png");
+  const list = (await apiGet(d.ctx, `/orders?customerId=${cu.id}&kind=sale&limit=10`)).items;
+  assert(list.length === 3 && list.every((x) => x.status === "completed"), "tạo đúng 3 hoá đơn hoàn tất ngay 1 bước");
   const want = { [brs[0].id]: { [A.id]: 2, [B.id]: 1, [C.id]: 2 }, [brs[1].id]: { [A.id]: 3.5, [C.id]: 2 }, [brs[2].id]: { [B.id]: 4 } };
   for (const o of list) {
-    const full = await apiGet(d.ctx, `/b2b/orders/${o.id}`);
-    const got = Object.fromEntries(full.lines.map((l) => [l.productId, l.qty]));
-    const exp = want[full.addressId];
+    const full = await apiGet(d.ctx, `/orders/${o.id}`);
+    const got = Object.fromEntries(full.lines.map((l) => [l.product_id ?? l.productId, (l.qty_milli ?? l.qtyMilli) / 1000]));
+    const aid = full.address?.id ?? full.address_id;
+    const exp = want[aid];
     assert(JSON.stringify(Object.keys(got).sort()) === JSON.stringify(Object.keys(exp).sort()) && Object.entries(exp).every(([k, v]) => Math.abs(got[k] - v) < 1e-9),
-      `${full.code} (${full.addressLabel}): ${JSON.stringify(got)}`);
+      `${full.code} (${full.address?.label ?? aid}): ${JSON.stringify(got)}`);
   }
-  const pdf = d.page.waitForResponse((r) => r.url().includes("/b2b/print/delivery-notes"));
-  await toastEl.getByRole("button", { name: "In phiếu giao cho 3 chi nhánh" }).click();
+  const pdf = d.page.waitForResponse((r) => r.url().includes("/orders/print"));
+  await d.page.getByTestId("pos-batch-print").click();
   const pr = await pdf;
-  assert(pr.status() === 200 && (pr.headers()["content-type"] ?? "").includes("pdf"), "In phiếu giao cho 3 chi nhánh trả PDF");
-  assert((await d.page.getByTestId("pos-branch-strip").count()) === 0, "lưu xong: giỏ đã đóng, không còn dải chi nhánh");
+  assert(pr.status() === 200 && (pr.headers()["content-type"] ?? "").includes("pdf"), "In tất cả 3 hoá đơn A4 trả PDF");
+  await d.page.getByRole("button", { name: "Đơn mới" }).click();
+  assert((await d.page.getByTestId("pos-branch-strip").count()) === 0, "chốt xong: giỏ đã đóng, không còn dải chi nhánh");
   const left = await d.page.evaluate(() => localStorage.getItem("hm_pos_tabs"));
   assert(!/byBranch/.test(left ?? ""), "localStorage không còn đơn chi nhánh nào chờ lưu");
 

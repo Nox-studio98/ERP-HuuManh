@@ -233,3 +233,27 @@ Chủ chốt bốn điểm sau:
   - Tạm xoá khối **CÒN NỢ / Hạn trả** và **mã QR trả nợ** phía dưới `Số tiền bằng chữ`.
 - E2E cập nhật theo mẫu mới: `e2e/smoke.mjs`, `e2e/pos-kv-b.mjs`, `e2e/pos-don-si.mjs` (lưu ý: chưa chạy E2E trên máy này vì chưa cài Node/Playwright; cần chạy lại trên CI/môi trường có Node trước khi phát hành).
 
+## Bổ sung 13/12/2026 (chiều): gộp Bán lẻ + Đơn sỉ thành 1 luồng bán hàng 1 bước (migration 0099, PR #119, #120, #121)
+
+Phản hồi anh Hữu Mạnh 13/12/2026: *"không phân biệt sỉ hay lẻ nữa — 1 thôi. Soạn là vật lý, còn giấy tờ chỉ là tổng hợp lại"*. Chủ chốt: **bỏ hẳn phân tách Sỉ/Lẻ và bỏ các bước xác nhận soạn / giao trên phần mềm**, mọi đơn bán hoàn tất ngay 1 bước, in hoá đơn A4 gọn.
+
+### Hành vi
+- **Bán hàng (`/pos`):**
+  - Vào `/pos` **không còn bị chặn bởi màn Mở ca**; thanh trên hiện chip `Chưa mở ca · Mở ca ▾`. Thu **Tiền mặt** mới yêu cầu mở ca; **Chuyển khoản / QR / Ghi nợ / 0đ chờ giá** chốt ngay (`shift_id = NULL`).
+  - Xoá công tắc `Thu tiền ngay | Đơn sỉ (giao sau)` (`SiSwitch`), phím tắt `Alt+S`, tự chuyển đơn sỉ khi chọn khách (`useWholesale`), nút "Chuyển thành đơn sỉ".
+  - Báo giá gộp `POST /prices/quote-batch` (`unified: true`): ưu tiên bảng giá riêng của khách (`pos`/`b2b`/`all`) → giá gợi ý (lần trước của khách → giá nhập × % lãi nhóm) → Giá chung. Hàng chưa có giá hiển thị `chờ giá 0đ` và vẫn hoàn tất đơn được.
+  - Giữ đầy đủ công cụ mạnh ngay trong giỏ 1 luồng: thanh **Nhập nhanh** (`Theo mẫu`, `Ảnh · Zalo · Excel`, `Báo giá / đơn cũ`), dải chi nhánh (`BranchStrip`), `Chép đơn này sang…`, `Dạng lưới` (`BranchMatrix`).
+  - Nhiều chi nhánh trong 1 tab (≥ 2 chi nhánh có hàng): chốt 1 lượt qua `POST /pos/orders/batch` (Ghi nợ / Chuyển khoản / Tiền mặt), hiện bảng kết quả kèm nút **`In tất cả N hoá đơn A4`** (`POST /orders/print`).
+  - `SheetMode` (Ảnh bảng / Excel) bàn giao kết quả về `/pos?from=bulk`; `ChatMode` (tin nhắn Zalo) chốt 1 bước qua `POST /pos/orders/batch`; `Nguon` (Sao chép đơn) nạp trực tiếp từ `GET /orders`.
+- **Hoá đơn (`/orders`) & Điều hướng:**
+  - Sidebar ẩn **Đơn sỉ** (`/b2b-orders`) và **Soạn & giao** (`/deliveries`), bỏ bộ tab `Hoá đơn | Đơn sỉ` (route cũ vẫn mở được theo URL trực tiếp để tra cứu dữ liệu đơn sỉ cũ).
+  - Màn `Hoá đơn` (`/orders`) là nơi quản lý chung: lọc `Còn nợ / Quá hạn / Đã thu đủ` (`payment`), lọc `Chờ giá (0đ)` (`noPrice=1`), hiện chi nhánh dưới tên khách, chọn nhiều để **`In hoá đơn A4 (N)`** (`POST /orders/print`).
+  - Chi tiết đơn hỗ trợ **`Điền giá`** (`POST /orders/:id/set-prices`), **`Thu nợ`** (`PosDebtSheet` chọn sẵn khách), và **`Xuất HĐĐT`** theo yêu cầu (`POST /orders/:id/issue-invoice` — dùng cột mới `invoices.paid_at_sale` để đơn đã thu không tạo nợ ảo).
+  - Tổng quan: mục nhắc `Đơn chưa có giá` trỏ về `/orders?noPrice=1`; ẩn nhắc `Đơn sỉ cần giao` khi số lượng bằng 0.
+- **Migration `0099_ban_hang_mot_luong.sql`:** thêm cột `invoices.paid_at_sale INTEGER NOT NULL DEFAULT 0`; đặt `po.allow_short_confirm = '0'` trên production. Không xoá bảng / route B2B cũ.
+
+### Kiểm thử
+- `test/ban-hang-mot-luong.test.ts`: kiểm bán không cần mở ca (ghi nợ/chuyển khoản qua, tiền mặt chặn `no_open_shift`), `quote-batch unified`, tạo & điền giá đơn 0đ, `POST /pos/orders/batch` (3 chi nhánh + idempotent), `POST /orders/print` (PDF nhiều trang), lọc `/orders`, và `POST /orders/:id/issue-invoice` (đơn trả ngay không tạo nợ ảo + đơn ghi nợ 1 phần nâng cấp giữ đúng số nợ).
+- E2E cập nhật: `e2e/sidebar.mjs`, `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`, `e2e/in-hang-loat.mjs`, `e2e/smoke.mjs`, `e2e/pos-kv.mjs`, `e2e/pos-kv-b.mjs` (cần chạy lại trên máy có Node/Playwright trước khi phát hành).
+
+
