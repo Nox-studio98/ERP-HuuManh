@@ -1121,7 +1121,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const baseBinds = [...binds];
   if (cursor) (where.push("x.id < ?"), binds.push(cursor));
   const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, cu.name_fold AS customer_name_fold, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
-                  COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
+                  COALESCE(i.paid_at_sale, 0) + COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
                              LEFT JOIN debt_payments ap ON ap.id = a.payment_id LEFT JOIN debt_adjustments ad ON ad.id = a.adjustment_id
                             WHERE a.invoice_id = i.id AND (ap.status = 'posted' OR ad.status = 'posted')), 0) AS paid,
                   CASE WHEN i.kind = 'adjustment' THEN 0 ELSE ${OS} END AS outstanding

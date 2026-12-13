@@ -5,11 +5,11 @@ import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
 import { auditStmt } from "../lib/audit";
 import { AppError, conflict, notFound } from "../lib/errors";
-import { b2bPricesFor, noPriceError, resolvePrice, resolvePricesFor, suggestFromCostMany, type CostSuggestion } from "../services/pricing";
+import { b2bPricesFor, noPriceError, resolvePrice, resolvePricesFor, suggestFromCostMany, unifiedPricesFor, type CostSuggestion } from "../services/pricing";
 import { costMaps, currentPosPrices } from "../services/price-data";
 import { guarded, parseBody } from "../services/http";
 import { getSettingInt } from "../services/settings";
-import { b2bVatContext, b2bVatLockBp } from "../services/customer-vat";
+import { b2bVatContext, b2bVatLockBp, posVatLockBp } from "../services/customer-vat";
 import { assertStmt } from "../services/guard";
 import { forbidden } from "../lib/errors";
 import { groupIdsWithChildren } from "../services/product-meta";
@@ -251,6 +251,8 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
     priceListId: z.number().int().positive().optional(),
     // dòng gợi ý dưới ô giá (sửa giá tay): giá bán lần trước cho khách; giá gợi ý từ giá nhập chỉ trả cho người có prices.view_cost
     hints: z.boolean().optional(),
+    // bán hàng 1 luồng (13/12/2026): áp bảng giá pos+b2b + giá gợi ý theo khách ngay trên channel='pos'
+    unified: z.boolean().optional(),
   }));
   const db = c.env.DB;
   const canCost = can(c.get("user").role, "prices.view_cost");
@@ -259,21 +261,31 @@ priceRoutes.post("/prices/quote-batch", requirePerm("prices.view_sell"), async (
   let group = b.customerGroupId ?? null;
   if (group == null && b.customerId) group = (await db.prepare(`SELECT customer_group_id g FROM customers WHERE id = ?`).bind(b.customerId).first<{ g: number | null }>())?.g ?? null;
   const hints = b.hints ? await priceHints(db, ids, b.customerId ?? null, group, canCost) : undefined;
+  const isUnified = b.channel === "pos" && !!b.unified;
   const { prices, sugs, general } = b.channel === "b2b"
     ? await b2bPricesFor(db, { productIds: ids, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId })
-    : { prices: await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId }), sugs: new Map<number, CostSuggestion>(), general: new Map<number, number>() };
+    : isUnified
+      ? await unifiedPricesFor(db, { productIds: ids, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId })
+      : { prices: await resolvePricesFor(db, { productIds: ids, channel: b.channel, customerGroupId: group, customerId: b.customerId, priceListId: b.priceListId }), sugs: new Map<number, CostSuggestion>(), general: new Map<number, number>() };
   const { results: vats } = await db.prepare(`SELECT id, vat_rate_bp FROM products WHERE id ${IN_J}`).bind(jarr(ids)).all<{ id: number; vat_rate_bp: number | null }>();
-  // đơn sỉ có khách: thuế cả đơn khoá theo loại khách (12/12/2026)
-  const vc = await b2bVatContext(db, b.channel === "b2b" ? b.customerId : null);
-  const lockVat = vc.lockBp;
-  const defaultVat = lockVat ?? vc.defaultVatBp;
-  const vat = new Map(vats.map((v) => [v.id, lockVat ?? v.vat_rate_bp ?? defaultVat]));
+  // đơn sỉ có khách: thuế cả đơn khoá theo loại khách (12/12/2026); bán hàng gộp 1 luồng: dùng posVatLockBp
+  let lockVat: number | null;
+  let defaultVat: number;
+  if (isUnified) {
+    lockVat = await posVatLockBp(db, b.customerId);
+    defaultVat = lockVat ?? 0;
+  } else {
+    const vc = await b2bVatContext(db, b.channel === "b2b" ? b.customerId : null);
+    lockVat = vc.lockBp;
+    defaultVat = lockVat ?? vc.defaultVatBp;
+  }
+  const vat = new Map(vats.map((v) => [v.id, lockVat ?? (isUnified ? 0 : v.vat_rate_bp ?? defaultVat)]));
   const items: Record<string, unknown> = {};
   for (const id of ids) {
     const r = prices.get(id);
     const s = sugs.get(id);
     items[id] = r
-      ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat, ...(b.channel === "b2b" ? { vatLocked: lockVat != null } : {}) }
+      ? { ...r, source: "price_list" as const, vatRateBp: vat.get(id) ?? defaultVat, ...(b.channel === "b2b" || isUnified ? { vatLocked: lockVat != null } : {}) }
       : s
         ? { unitPrice: s.suggested, priceListId: null, priceId: null, kind: "suggested", source: "suggested" as const, vatRateBp: vat.get(id) ?? defaultVat, vatLocked: lockVat != null, ...sugView(s, canCost, general.get(id)) }
         : null;

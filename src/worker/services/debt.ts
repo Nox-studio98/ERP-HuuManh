@@ -13,7 +13,7 @@ import { vnDate } from "../lib/time";
  */
 
 /** Biểu thức SQL: số còn nợ của hoá đơn alias `i`. */
-export const INVOICE_OUTSTANDING_SQL = `(i.total
+export const INVOICE_OUTSTANDING_SQL = `(i.total - COALESCE(i.paid_at_sale, 0)
   + COALESCE((SELECT SUM(a.total) FROM invoices a WHERE a.original_invoice_id = i.id AND a.kind = 'adjustment' AND a.status = 'open'), 0)
   - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x
                LEFT JOIN debt_payments xp ON xp.id = x.payment_id
