@@ -42,14 +42,14 @@ async function openInvoices(db: D1Database, customerId: number) {
   const rows = (
     await db
       .prepare(
-        `SELECT i.id, i.code, i.issue_date, i.due_date, i.total, ${INVOICE_OUTSTANDING_SQL} AS os, (SELECT o.code FROM orders o WHERE o.id = i.order_id) AS order_code
+        `SELECT i.id, i.code, i.issue_date, i.due_date, i.total, COALESCE(i.is_opening, 0) AS is_opening, i.note, ${INVOICE_OUTSTANDING_SQL} AS os, (SELECT o.code FROM orders o WHERE o.id = i.order_id) AS order_code
            FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement') ORDER BY i.due_date, i.id`,
       )
       .bind(customerId)
-      .all<{ id: number; code: string; issue_date: string; due_date: string; total: number; os: number; order_code: string | null }>()
+      .all<{ id: number; code: string; issue_date: string; due_date: string; total: number; is_opening: number; note: string | null; os: number; order_code: string | null }>()
   ).results.filter((r) => r.os > 0);
   return rows.map((r) => ({
-    id: r.id, code: r.code, orderCode: r.order_code, issueDate: r.issue_date, dueDate: r.due_date, total: r.total, outstanding: r.os,
+    id: r.id, code: r.code, orderCode: r.order_code, issueDate: r.issue_date, dueDate: r.due_date, total: r.total, outstanding: r.os, isOpening: !!r.is_opening, note: r.note ?? null,
     overdueDays: Math.max(0, Math.round((Date.parse(today) - Date.parse(r.due_date)) / 86400_000)),
   }));
 }

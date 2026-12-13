@@ -31,10 +31,13 @@ WITH inv AS (
   SELECT p.partner_id AS cid, SUM(x.amount) AS amt FROM debt_allocations x JOIN debt_payments p ON p.id = x.payment_id
    WHERE p.partner_type = 'customer' AND p.direction = 'in' AND p.status = 'posted' GROUP BY p.partner_id
 ), adjall AS (
-  SELECT partner_id AS cid, SUM(amount) AS amt FROM debt_adjustments WHERE partner_type = 'customer' AND status = 'posted' GROUP BY partner_id
+  SELECT partner_id AS cid, SUM(amount) AS amt FROM debt_adjustments WHERE partner_type = 'customer' AND status = 'posted' AND type <> 'opening_balance' GROUP BY partner_id
 ), adjalloc AS (
   SELECT d.partner_id AS cid, SUM(x.amount) AS amt FROM debt_allocations x JOIN debt_adjustments d ON d.id = x.adjustment_id
-   WHERE d.partner_type = 'customer' AND d.status = 'posted' GROUP BY d.partner_id
+   WHERE d.partner_type = 'customer' AND d.status = 'posted' AND d.type <> 'opening_balance' GROUP BY d.partner_id
+), opencr AS (
+  SELECT d.partner_id AS cid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) AS amt
+    FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.type = 'opening_balance' AND d.status = 'posted' GROUP BY d.partner_id
 ), usedcr AS (
   SELECT partner_id AS cid, SUM(amount) AS amt FROM debt_adjustments WHERE partner_type = 'customer' AND type = 'return_credit' AND status = 'posted' GROUP BY partner_id
 ), refunded AS (
@@ -45,14 +48,14 @@ WITH inv AS (
          COALESCE(g.outstanding, 0)
            - (COALESCE(pi.amt, 0) - COALESCE(pa.amt, 0))
            - (COALESCE(aa.amt, 0) - COALESCE(al.amt, 0))
-           - MAX(0, COALESCE(g.neg_credit, 0) - COALESCE(uc.amt, 0) - COALESCE(rf.amt, 0)) AS balance,
+           - MAX(0, COALESCE(g.neg_credit, 0) + COALESCE(oc.amt, 0) - COALESCE(uc.amt, 0) - COALESCE(rf.amt, 0)) AS balance,
          COALESCE(g.overdue_amount, 0) AS overdue_amount,
          COALESCE(g.overdue_count, 0) AS overdue_count,
          g.oldest_issue AS oldest_issue,
          g.oldest_due AS oldest_due
     FROM customers cu
     LEFT JOIN invg g ON g.cid = cu.id LEFT JOIN payin pi ON pi.cid = cu.id LEFT JOIN payalloc pa ON pa.cid = cu.id
-    LEFT JOIN adjall aa ON aa.cid = cu.id LEFT JOIN adjalloc al ON al.cid = cu.id
+    LEFT JOIN adjall aa ON aa.cid = cu.id LEFT JOIN adjalloc al ON al.cid = cu.id LEFT JOIN opencr oc ON oc.cid = cu.id
     LEFT JOIN usedcr uc ON uc.cid = cu.id LEFT JOIN refunded rf ON rf.cid = cu.id
 )`;
 

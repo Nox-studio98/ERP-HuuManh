@@ -1120,7 +1120,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
   const baseWhere = where.length ? "WHERE " + where.join(" AND ") : "";
   const baseBinds = [...binds];
   if (cursor) (where.push("x.id < ?"), binds.push(cursor));
-  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, cu.name_fold AS customer_name_fold, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no,
+  const inner = `SELECT i.id, i.code, i.kind, i.customer_id, cu.name AS customer_name, cu.name_fold AS customer_name_fold, COALESCE(i.address_id, o.address_id) AS address_id, ad.code AS address_code, ad.label AS address_label, i.issue_date, i.due_date, i.total, i.status, i.einvoice_status, i.einvoice_no, COALESCE(i.is_opening, 0) AS is_opening, i.note,
                   COALESCE(i.paid_at_sale, 0) + COALESCE((SELECT SUM(a.amount) FROM debt_allocations a
                              LEFT JOIN debt_payments ap ON ap.id = a.payment_id LEFT JOIN debt_adjustments ad ON ad.id = a.adjustment_id
                             WHERE a.invoice_id = i.id AND (ap.status = 'posted' OR ad.status = 'posted')), 0) AS paid,
@@ -1146,7 +1146,7 @@ b2bRoutes.get("/invoices", requirePerm("debt.view"), async (c) => {
       id: r.id, code: r.code, kind: r.kind, customerId: r.customer_id, customerName: r.customer_name, addressId: r.address_id ?? null, addressCode: r.address_code ?? null, addressLabel: r.address_label ?? null, issueDate: r.issue_date, dueDate: r.due_date,
       total: r.total, paid: r.paid, outstanding: r.outstanding,
       overdueDays: r.outstanding > 0 && r.due_date < today ? Math.round((Date.parse(today) - Date.parse(r.due_date)) / 86400_000) : 0,
-      einvoiceStatus: r.einvoice_status, einvoiceNo: r.einvoice_no,
+      einvoiceStatus: r.einvoice_status, einvoiceNo: r.einvoice_no, isOpening: !!r.is_opening, note: r.note ?? null,
     })),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     summary: { count: s?.cnt ?? 0, total: s?.total ?? 0, outstanding: s?.outstanding ?? 0, overdue: s?.overdue ?? 0 },
@@ -1174,7 +1174,7 @@ async function invoiceDetail(db: D1Database, iid: number) {
     id: i.id, code: i.code, kind: i.kind, originalInvoiceId: i.original_invoice_id, customerId: i.customer_id, customerName: i.customer_name, orderId: i.order_id,
     deliveryId: i.delivery_id, issueDate: i.issue_date, dueDate: i.due_date, subtotal: i.subtotal, vatRateBp: i.vat_rate_bp, vatAmount: i.vat_amount, total: i.total,
     branch: i.branch_id ? { addressId: i.branch_id, code: i.branch_code, label: i.branch_label, address: i.branch_address } : null,
-    status: i.status, outstanding: i.outstanding, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no, einvoiceSeries: i.einvoice_series,
+    status: i.status, outstanding: i.outstanding, isOpening: !!i.is_opening, einvoiceStatus: i.einvoice_status, einvoiceNo: i.einvoice_no, einvoiceSeries: i.einvoice_series,
     einvoiceLookupCode: i.einvoice_lookup_code, einvoiceError: i.einvoice_error,
     buyer: { name: i.buyer_name, taxCode: i.buyer_tax_code, address: i.buyer_address, email: i.buyer_email }, note: i.note, createdAt: i.created_at,
     lines: lines.map((l) => ({ id: l.id, orderLineId: l.order_line_id, productId: l.product_id, description: l.description, unit: l.unit, qtyMilli: l.qty_milli, unitPrice: l.unit_price, amount: l.amount })),
@@ -1188,9 +1188,10 @@ b2bRoutes.get("/invoices/:id", requirePerm("debt.view"), async (c) => c.json(awa
 b2bRoutes.post("/invoices/:id/einvoice", requirePerm("invoices.issue"), async (c) => {
   const db = c.env.DB;
   const iid = id(c);
-  const i = await db.prepare(`SELECT id, code, kind, einvoice_status, status FROM invoices WHERE id = ?`).bind(iid).first<any>();
+  const i = await db.prepare(`SELECT id, code, kind, einvoice_status, status, COALESCE(is_opening, 0) AS is_opening FROM invoices WHERE id = ?`).bind(iid).first<any>();
   if (!i) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn");
   if (i.status !== "open") throw conflict("invoice_cancelled", "Hoá đơn đã huỷ");
+  if (i.is_opening) throw new AppError(422, "opening_no_einvoice", "Chứng từ số dư nợ đầu kỳ không phát hành hoá đơn điện tử");
   if (i.einvoice_status === "issued") throw conflict("already_issued", "Hoá đơn đã phát hành điện tử");
   const pending = await db.prepare(`SELECT id FROM integration_jobs WHERE ref_type='invoice' AND ref_id=? AND type IN ('einvoice.issue','einvoice.adjust') AND status IN ('queued','running')`).bind(iid).first();
   const stmts: D1PreparedStatement[] = [db.prepare(`UPDATE invoices SET einvoice_status='queued', einvoice_error=NULL WHERE id=? AND einvoice_status <> 'issued'`).bind(iid)];
@@ -1213,10 +1214,11 @@ b2bRoutes.post("/invoices/bulk-einvoice", requirePerm("invoices.issue"), async (
   for (const iid of [...new Set(b.invoiceIds)]) {
     let code: string | null = null;
     try {
-      const i = await db.prepare(`SELECT id, code, kind, einvoice_status, status FROM invoices WHERE id = ?`).bind(iid).first<any>();
+      const i = await db.prepare(`SELECT id, code, kind, einvoice_status, status, COALESCE(is_opening, 0) AS is_opening FROM invoices WHERE id = ?`).bind(iid).first<any>();
       if (!i) throw notFound("invoice_not_found", "Không tìm thấy hoá đơn");
       code = i.code;
       if (i.status !== "open") throw conflict("invoice_cancelled", "Hoá đơn đã huỷ");
+      if (i.is_opening) throw new AppError(422, "opening_no_einvoice", "Chứng từ số dư nợ đầu kỳ không phát hành hoá đơn điện tử");
       if (i.einvoice_status === "issued") throw conflict("already_issued", "Hoá đơn đã phát hành điện tử");
       const pending = await db.prepare(`SELECT id FROM integration_jobs WHERE ref_type='invoice' AND ref_id=? AND type IN ('einvoice.issue','einvoice.adjust') AND status IN ('queued','running')`).bind(iid).first();
       const stmts: D1PreparedStatement[] = [db.prepare(`UPDATE invoices SET einvoice_status='queued', einvoice_error=NULL WHERE id=? AND einvoice_status <> 'issued'`).bind(iid)];
