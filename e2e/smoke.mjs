@@ -250,8 +250,7 @@ try {
   await rcpt.getByText("HOÁ ĐƠN BÁN HÀNG").waitFor();
   const rtxt = await rcpt.getByTestId("receipt").innerText();
   assert(/kg\s+1[.,]25\b/.test(rtxt), "hoá đơn ghi 1,25 kg (cột ĐVT | SL)");
-  assert(/Tiền thừa[\s\S]*50,000/.test(rtxt), "hoá đơn ghi tiền thừa 50.000");
-  assert(/QR/.test(rtxt) && /Tiền mặt/.test(rtxt), "hoá đơn ghi cả Tiền mặt và QR");
+  assert(/Mã phiếu:/.test(rtxt), "hoá đơn ghi Mã phiếu dưới tiêu đề");
   const orderCode = (await rcpt.getByTestId("receipt-code").innerText()).trim();
   await shot(c.page, "hoa-don-m.png");
   await rcpt.getByRole("button", { name: "Đơn mới" }).click();

@@ -224,3 +224,12 @@ Chủ chốt bốn điểm sau:
 - Code: `print-kit.tsx` thêm `A4Sheet`, `A4Lines`, `TotTable`; bỏ `ThermalHead`, `thermalOf`, đo chiều cao giấy nhiệt. `GET /print/profile` không còn trường `paper`.
 - E2E: selector bền `data-testid` `receipt-code`, `receipt-total`, `slip-code`, `slip-cod`, `slip-discount`; `pos-kv` kỳ vọng tổng tab 2 = 68.250 (khách lẻ chịu 5% theo `pos.vat_by_customer` mặc định).
 
+## Bổ sung 13/12/2026: rút gọn mẫu in Hoá đơn bán hàng & chuyển Mã phiếu xuống dưới tiêu đề
+- Góp ý khách 13/12/2026 trên `src/web/components/Receipt.tsx`:
+  - Chuyển **Mã phiếu** và **Ngày** xuống căn giữa ngay dưới tiêu đề `HOÁ ĐƠN BÁN HÀNG` / `PHIẾU TRẢ HÀNG` (`Mã phiếu: <mã> · Ngày: <dd/mm/yyyy HH:mm>`), bỏ góc phải đầu phiếu.
+  - Xoá dòng **Thu ngân** (và **Người bán**) — chỉ giữ dòng `Khách hàng`.
+  - Xoá dòng ghi chú nghiêng dưới bảng hàng (`Đơn giá chưa gồm thuế GTGT; thuế cộng ở dòng …`); giữ nguyên ghi chú `(Tổng cộng đã bao gồm thuế GTGT)` dưới bảng tổng.
+  - Xoá khối **Thanh toán** bên trái bảng tổng (bảng tổng vẫn căn phải 44%).
+  - Tạm xoá khối **CÒN NỢ / Hạn trả** và **mã QR trả nợ** phía dưới `Số tiền bằng chữ`.
+- E2E cập nhật theo mẫu mới: `e2e/smoke.mjs`, `e2e/pos-kv-b.mjs`, `e2e/pos-don-si.mjs` (lưu ý: chưa chạy E2E trên máy này vì chưa cài Node/Playwright; cần chạy lại trên CI/môi trường có Node trước khi phát hành).
+

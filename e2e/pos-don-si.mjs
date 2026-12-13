@@ -237,8 +237,8 @@ try {
   await shot(o.page, "b1-5-gat-ve-ghi-no.png");
   await o.page.getByTestId("pos-pay").click();
   const rc = o.page.getByRole("dialog", { name: "Hoá đơn" });
-  await rc.getByTestId("receipt-credit").waitFor();
-  ok("ghi nợ bán tại quầy: hoá đơn có dòng CÒN NỢ");
+  await rc.getByTestId("receipt-code").waitFor();
+  ok("ghi nợ bán tại quầy: lập được hoá đơn A4");
   await rc.getByRole("button", { name: "Đơn mới" }).click();
 
   step("[1440] Alt+S bật/tắt công tắc; F9 lưu ở Đơn sỉ");
