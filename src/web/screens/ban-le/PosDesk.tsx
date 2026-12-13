@@ -244,10 +244,12 @@ function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; labe
   );
 }
 
+const isDecimalLine = (l: Line) => !!l.product.sellByWeight || ["kg", "g", "l", "ml"].includes(l.unit) || ["kg", "g", "l", "ml"].includes(l.product.baseUnit);
+
 function LineMenu({ a, l }: { a: DeskApi; l: Line }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
-  const w = !!l.product.sellByWeight;
+  const w = isDecimalLine(l);
   const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
   return (
     <div className="pk-menu-wrap" ref={ref}>
@@ -314,7 +316,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           const net = Math.round(Math.max(0.001, l.qty - a.tareOf(l) / 1000) * up);
           const opts = [l.product.baseUnit, ...(l.product.units ?? []).map((u: Unit) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
           const over = l.product.availableMilli != null && l.qty * a.factor(l.product, l.unit) > l.product.availableMilli;
-          const w = !!l.product.sellByWeight;
+          const w = isDecimalLine(l);
           const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
           const edited = l.priceOverride != null;
           const meta = a.price.meta?.[l.product.id];

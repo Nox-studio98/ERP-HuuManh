@@ -99,9 +99,16 @@ try {
   const pZero = await apiPost(o.ctx, "/products", { sku: "CG-" + RUN.toUpperCase(), name: `Rau chờ giá ${RUN}`, baseUnit: "kg", sellByWeight: true, units: [] });
   assert(si.id > 0 && le.id > 0 && pZero.id > 0, "đã tạo dữ liệu thử");
 
-  const prods = (await apiGet(o.ctx, "/products?limit=40&active=1")).items.filter((p) => p.kind !== "service" && (p.availableMilli ?? 0) >= 9000 && (p.price ?? 0) > 0);
-  const [pa, pb] = [...prods].sort((x, y) => y.availableMilli - x.availableMilli);
+  const prods = (await apiGet(o.ctx, "/products?limit=40&active=1")).items.filter((p) => p.kind !== "service" && (p.price ?? 0) > 0);
+  const [pa, pb] = [...prods].sort((x, y) => (y.availableMilli ?? 0) - (x.availableMilli ?? 0));
   assert(pa && pb, `có 2 hàng để bán: ${pa?.name}, ${pb?.name}`);
+  // Nhập tồn khởi tạo để DB mới luôn có sẵn tồn dương cho 2 hàng thử (dùng baseUnit của từng hàng)
+  const exp = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+  const doc = await apiPost(o.ctx, "/stock-docs", { type: "receipt", locationId: 1, supplierId: 1 });
+  for (const p of [pa, pb]) {
+    await apiPost(o.ctx, `/stock-docs/${doc.id}/lines`, { productId: p.id, unit: p.baseUnit, qty: 50, unitCost: 15000, expiresAt: exp });
+  }
+  await apiPost(o.ctx, `/stock-docs/${doc.id}/post`, {});
 
   step("[1440] Menu Bán hàng gọn: chỉ còn Bán hàng · Hoá đơn · Báo giá · Ca bán hàng · Khuyến mãi (ẩn Đơn sỉ & Soạn & giao)");
   await go(o.page, "/products");
@@ -120,6 +127,7 @@ try {
   await qty(o.page, pa.name, 2);
   await attachCustomer(o.page, SI);
   await o.page.getByTestId("pos-branch-strip").waitFor();
+  await o.page.waitForTimeout(350);
   await o.page.getByTestId("pos-method-credit").click();
   await o.page.getByTestId("pos-credit-all").click();
   const stockBefore = (await apiGet(o.ctx, `/products?ids=${pa.id}`)).items[0].availableMilli;
@@ -150,7 +158,7 @@ try {
   await o.page.getByTestId("pos-branch-strip").waitFor();
   await addProduct(o.page, pa.name);
   await o.page.getByTestId("pos-branch-copy").click();
-  const cpDlg = o.page.getByRole("dialog", { name: "Chép đơn sang chi nhánh khác" });
+  const cpDlg = o.page.getByRole("dialog").filter({ hasText: "Chép đơn sang chi nhánh khác" }).last();
   await cpDlg.getByRole("button", { name: "Chọn tất cả" }).click();
   await cpDlg.getByTestId("pos-branch-copy-go").click();
   await o.page.getByTestId("pos-batch-box").waitFor();
@@ -176,7 +184,8 @@ try {
   await o.page.getByText(code0).first().click();
   await o.page.getByTestId("order-set-prices-btn").click();
   await o.page.getByTestId("order-set-prices-form").waitFor();
-  await o.page.getByLabel(new RegExp(`Đơn giá ${pZero.name}`)).fill("45000");
+  const pIn = o.page.getByLabel(new RegExp(`Đơn giá ${pZero.name}`));
+  await pIn.click(); await o.page.keyboard.press("Control+A"); await o.page.keyboard.type("45000"); await o.page.keyboard.press("Tab");
   await o.page.getByTestId("order-set-prices-submit").click();
   await o.page.locator(".toast", { hasText: "Đã cập nhật giá" }).waitFor();
   ok(`đã điền giá cho đơn chờ giá ${code0}`);

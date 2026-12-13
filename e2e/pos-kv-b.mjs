@@ -177,9 +177,11 @@ try {
   step("[PC 1440] Mở ca bán hàng");
   await go(o.page, "/pos");
   await o.page.getByTestId("pos-shift-chip").click();
-  await o.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
-  await o.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
-  await o.page.getByRole("button", { name: "Mở ca", exact: true }).click();
+  const openDlg = o.page.getByRole("dialog", { name: "Mở ca bán hàng" });
+  await openDlg.waitFor();
+  await openDlg.getByLabel("Tiền đầu ca (₫)").fill("500000");
+  await openDlg.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await openDlg.waitFor({ state: "detached" });
   await toastOk(o.page, /Đã mở ca/);
   await o.page.getByLabel("Tìm sản phẩm").waitFor();
   const shiftId = (await apiGet(o.ctx, "/shifts/current")).shift.id;
@@ -290,7 +292,7 @@ try {
   step("[PC 1440] B1 Thu nợ tại quầy: khách A trả 100.000đ tiền mặt vào két ca; hiện QR thu nợ");
   const before = (await apiGet(o.ctx, `/shifts/${shiftId}/summary`)).cashFormula;
   await o.page.getByTestId("pos-debt-btn").click();
-  const ds = o.page.getByRole("dialog", { name: "Thu nợ khách lẻ" });
+  const ds = o.page.getByRole("dialog", { name: "Thu nợ khách hàng" });
   await ds.getByTestId("debt-search").fill(NAME_A);
   await ds.getByTestId("debt-pick").first().click();
   await ds.getByTestId("debt-body").waitFor();
@@ -379,7 +381,7 @@ try {
   assert(mord.chargesTotal === 5000 && mord.credit.outstanding === mtotal, "API: đơn mobile có thu khác 5.000 và nợ đúng");
 
   await m.page.getByTestId("pos-debt-btn").click();
-  const mds = m.page.getByRole("dialog", { name: "Thu nợ khách lẻ" });
+  const mds = m.page.getByRole("dialog", { name: "Thu nợ khách hàng" });
   await mds.getByTestId("debt-search").fill(NAME_A);
   await mds.getByTestId("debt-pick").first().click();
   await mds.getByTestId("debt-body").waitFor();

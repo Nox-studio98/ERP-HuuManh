@@ -131,13 +131,13 @@ await page.reload(); await page.locator(".topbar").waitFor(); await page.waitFor
 check(await isWide(), "reload giữ trạng thái");
 
 console.log("\n[3] /pos mặc định dải icon, nhớ riêng");
-await go("/pos");
+await page.goto(BASE + "/pos"); await page.locator("nav").waitFor(); await page.waitForTimeout(500);
 check(await isRail(), "/pos mặc định dải icon");
-check(await toggleBtn(/Mở rộng thanh điều hướng/).isVisible(), "/pos: nút mở rộng thấy được");
+check(await toggleBtn(/Mở rộng thanh (điều hướng|bên)/).first().isVisible(), "/pos: nút mở rộng thấy được");
 await shot("1440-pos-icon");
 await page.keyboard.press("Control+b"); await page.waitForTimeout(400);
 check(await isWide(), "/pos: mở rộng");
-await page.reload(); await page.locator(".topbar").waitFor(); await page.waitForTimeout(500);
+await page.reload(); await page.locator("nav").waitFor(); await page.waitForTimeout(500);
 check(await isWide(), "/pos: nhớ đã mở rộng sau reload");
 await go("/products");
 check(await isWide(), "trang khác vẫn mở rộng (khoá riêng)");

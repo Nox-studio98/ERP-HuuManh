@@ -451,7 +451,15 @@ promotionRoutes.post("/promotions/preview", requirePerm("pos.sell"), async (c) =
     const factor = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ");
-    const unitPrice = l.unitPrice ?? (await resolvePrice(db, l.productId, { channel: b.channel, customerGroupId: cu?.customer_group_id, customerId: cu?.id })).unitPrice;
+    let unitPrice = l.unitPrice;
+    if (unitPrice == null) {
+      try {
+        unitPrice = (await resolvePrice(db, l.productId, { channel: b.channel, customerGroupId: cu?.customer_group_id, customerId: cu?.id })).unitPrice;
+      } catch (e) {
+        if (e instanceof AppError && e.code === "no_price") unitPrice = 0;
+        else throw e;
+      }
+    }
     lines.push({ productId: l.productId, groupId: groups.get(l.productId) ?? null, qtyMilli, unitPrice, lineTotal: lineAmount(unitPrice, qtyMilli) });
   }
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);

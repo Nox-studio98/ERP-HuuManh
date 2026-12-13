@@ -150,7 +150,7 @@ export function useCheckout({ total: localTotal, charges, payloadBase, customer,
     if (!lbody.lines.length) { setPrev(null); setPromoErr(""); return; } // giỏ trống: không có gì để xem trước
     (async () => {
       try {
-        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}), ...(lbody.promotionId ? { promotionId: lbody.promotionId } : {}) }, { silent: true });
+        const r: Preview = await post("/promotions/preview", { channel: "pos", lines: lbody.lines.map((l: any) => ({ productId: l.productId, unit: l.unit, qty: l.qty, ...(l.unitPriceOverride != null ? { unitPrice: l.unitPriceOverride } : {}) })), ...(customer ? { customerId: customer.id } : {}), ...(voucher ? { voucherCode: voucher } : {}), ...(redeem > 0 ? { redeemPoints: redeem } : {}), ...(lbody.promotionId ? { promotionId: lbody.promotionId } : {}) }, { silent: true });
         if (live) { setPrev(r); setPromoErr(""); setServerTotal(null); }
       } catch (e) {
         if (!live) return;
