@@ -112,6 +112,17 @@ describe("Giá gợi ý theo khách + dòng chờ giá (0đ) + điền giá sau"
       });
       expect(sold.status, JSON.stringify(sold.body)).toBe(201);
       expect(sold.body.lines[0].unit_price).toBe(55_000);
+
+      // Khách lẻ (type='retail', không thuộc nhóm) KHÔNG bị giá gợi ý từ giá nhập đè lên Giá chung
+      const retCust = await api("manager", "POST", `${V}/pos/customers`, { name: "Khách lẻ kiểm giá", phone: "0901234982" });
+      expect(retCust.status).toBe(201);
+      await db().prepare(`INSERT OR IGNORE INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES (1, 982, 89000, '2026-01-01T00:00:00Z', 'active', 1)`).run();
+      const qRet = await api("manager", "POST", `${V}/prices/quote-batch`, {
+        productIds: [982], channel: "pos", unified: true, customerId: retCust.body.id,
+      });
+      expect(qRet.status).toBe(200);
+      expect(qRet.body.items["982"]).toMatchObject({ source: "price_list", unitPrice: 89_000 });
+      await db().prepare(`DELETE FROM prices WHERE product_id = 982`).run();
     } finally {
       await set("b2b.suggest_before_general", "0");
     }

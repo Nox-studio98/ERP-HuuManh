@@ -209,10 +209,11 @@ try {
   await firstLogin(c.page, cashierName, cashierTmp);
   await go(c.page, "/pos");
   await c.page.getByTestId("pos-shift-chip").click();
-  await c.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
+  const openShiftM = c.page.getByRole("dialog", { name: "Mở ca bán hàng" });
+  await openShiftM.waitFor();
   await noDenom(c.page); // điện thoại mặc định "Đếm theo mệnh giá" (N8): tắt để nhập tổng tiền
-  await c.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
-  await c.page.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await openShiftM.getByLabel("Tiền đầu ca (₫)").fill("500000");
+  await openShiftM.getByRole("button", { name: "Mở ca", exact: true }).click();
   await toastOk(c.page, /Đã mở ca/);
   await c.page.getByLabel("Tìm sản phẩm").waitFor();
   await shot(c.page, "pos-m.png");
@@ -371,9 +372,10 @@ try {
   await login(d.page, cashierName, NEWPW);
   await go(d.page, "/pos");
   await d.page.getByTestId("pos-shift-chip").click();
-  await d.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
-  await d.page.getByLabel("Tiền đầu ca (₫)").fill("0");
-  await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
+  const openShiftD = d.page.getByRole("dialog", { name: "Mở ca bán hàng" });
+  await openShiftD.waitFor();
+  await openShiftD.getByLabel("Tiền đầu ca (₫)").fill("0");
+  await openShiftD.getByRole("button", { name: "Mở ca", exact: true }).click();
   await d.page.getByLabel("Tìm sản phẩm").waitFor();
   // màn Bán nhanh (máy tính): gõ vào ô tìm rồi chọn gợi ý thả xuống
   await d.page.getByLabel("Tìm sản phẩm").fill("Táo Envy");

@@ -265,20 +265,28 @@ export async function b2bUnitPrice(db: D1Database, productId: number, customer: 
 
 /**
  * Giá bán gộp 1 luồng (13/12/2026):
- * - Có khách hàng: áp cả bảng giá pos/b2b/all (bảng riêng khách, bảng nhóm sỉ vẫn có hiệu lực) → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung.
- * - Khách lẻ (không chọn khách): bảng giá pos/all; chỉ dùng giá gợi ý khi mặt hàng chưa có bảng giá nào.
+ * - Khách sỉ / khách thuộc nhóm: áp bảng giá pos/b2b/all → giá gợi ý (lần trước → giá nhập × % lãi) → Giá chung.
+ * - Khách lẻ (type='retail', không thuộc nhóm) hoặc không chọn khách: ưu tiên bảng giá riêng/Giá chung, chỉ dùng giá gợi ý khi mặt hàng chưa có bảng giá nào.
  */
 export async function unifiedPricesFor(
   db: D1Database,
   opts: { productIds: number[]; customerGroupId?: number | null; customerId?: number | null; at?: string; priceListId?: number | null },
 ): Promise<{ prices: Map<number, ResolvedPrice>; sugs: Map<number, CostSuggestion>; general: Map<number, number> }> {
+  let custType: string | null = null;
+  let groupId = opts.customerGroupId ?? null;
+  if (opts.customerId) {
+    const cu = await db.prepare(`SELECT type, customer_group_id FROM customers WHERE id = ?`).bind(opts.customerId).first<{ type: string | null; customer_group_id: number | null }>();
+    custType = cu?.type ?? null;
+    if (groupId == null) groupId = cu?.customer_group_id ?? null;
+  }
+  const isB2b = custType === "b2b" || groupId != null;
   const channels: Channel[] = opts.customerId ? ["pos", "b2b"] : ["pos"];
-  const prices = await resolvePricesFor(db, { ...opts, channel: "pos", channels });
+  const prices = await resolvePricesFor(db, { ...opts, customerGroupId: groupId, channel: "pos", channels });
   const general = new Map<number, number>();
   const ids = [...new Set(opts.productIds)];
-  const before = !!opts.customerId && (await getSettingInt(db, "b2b.suggest_before_general", 1)) === 1;
+  const before = isB2b && (await getSettingInt(db, "b2b.suggest_before_general", 1)) === 1;
   const cand = ids.filter((id) => { const r = prices.get(id); return !r || (before && isGeneralPrice(r)); });
-  const sugs = cand.length ? await suggestFromCostMany(db, cand, { customerId: opts.customerId, customerGroupId: opts.customerGroupId }) : new Map<number, CostSuggestion>();
+  const sugs = cand.length ? await suggestFromCostMany(db, cand, { customerId: opts.customerId, customerGroupId: groupId }) : new Map<number, CostSuggestion>();
   for (const id of sugs.keys()) { const r = prices.get(id); if (r) general.set(id, r.unitPrice); prices.delete(id); }
   return { prices, sugs, general };
 }
