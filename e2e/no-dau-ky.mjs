@@ -79,7 +79,7 @@ try {
   await page.getByRole("button", { name: "Công nợ", exact: true }).click();
   await page.getByText("Đầu kỳ", { exact: true }).first().waitFor();
   await page.getByRole("button", { name: "Sửa", exact: true }).last().waitFor();
-  await page.getByRole("button", { name: "Sổ nợ", exact: true }).click();
+  await page.getByRole("radio", { name: "Sổ nợ", exact: true }).or(page.locator("#main").getByText("Sổ nợ", { exact: true })).first().click();
   await page.getByText("Nợ đầu kỳ (Khách nợ)").first().waitFor();
   assert(true, "hồ sơ khách hiển thị huy hiệu Đầu kỳ + Sổ nợ Nợ đầu kỳ (Khách nợ)");
 
