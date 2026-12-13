@@ -90,7 +90,7 @@ async function unappliedMap(db: D1Database, side: "receivable" | "payable") {
     const adj = await db
       .prepare(
         `SELECT d.partner_id pid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) u
-           FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.status = 'posted' GROUP BY d.partner_id`,
+           FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.status = 'posted' AND d.type <> 'opening_balance' GROUP BY d.partner_id`,
       )
       .all<{ pid: number; u: number }>();
     for (const r of adj.results) m.set(r.pid, (m.get(r.pid) ?? 0) + r.u);
@@ -98,7 +98,7 @@ async function unappliedMap(db: D1Database, side: "receivable" | "payable") {
   return m;
 }
 
-/** Số dư có của khách từ hoá đơn (trả hàng sau thanh toán, A-01) theo khách: Σ(−còn nợ âm) − đã cấn − đã hoàn. */
+/** Số dư có khả dụng của khách (trả hàng sau thanh toán + số dư có đầu kỳ) theo khách: Σ(−còn nợ âm) + Σ(dư có đầu kỳ chưa gạch) − đã cấn − đã hoàn. */
 async function creditMap(db: D1Database) {
   const m = new Map<number, number>();
   const neg = await db
@@ -108,6 +108,13 @@ async function creditMap(db: D1Database) {
     )
     .all<{ pid: number; c: number }>();
   for (const r of neg.results) m.set(r.pid, r.c);
+  const openCr = await db
+    .prepare(
+      `SELECT d.partner_id pid, SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0)) c
+         FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.type = 'opening_balance' AND d.status = 'posted' GROUP BY d.partner_id`,
+    )
+    .all<{ pid: number; c: number }>();
+  for (const r of openCr.results) m.set(r.pid, (m.get(r.pid) ?? 0) + r.c);
   const used = await db
     .prepare(`SELECT partner_id pid, SUM(amount) c FROM debt_adjustments WHERE partner_type = 'customer' AND type = 'return_credit' AND status = 'posted' GROUP BY partner_id`)
     .all<{ pid: number; c: number }>();
@@ -786,7 +793,7 @@ debtRoutes.get("/debts/statements/:partnerType/:partnerId", requirePerm("debt.vi
     const payBranches = new Map<string, { addressId: number | null; code: string | null; amount: number }[]>();
     const pr = (await db.prepare(`SELECT p.code AS pcode, COALESCE(i.address_id, o.address_id) AS aid, a.code AS acode, SUM(x.amount) AS amt FROM debt_allocations x JOIN debt_payments p ON p.id = x.payment_id JOIN invoices i ON i.id = x.invoice_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses a ON a.id = COALESCE(i.address_id, o.address_id) WHERE p.partner_type = 'customer' AND p.partner_id = ? AND p.status = 'posted' GROUP BY p.code, aid`).bind(pid).all<any>()).results;
     for (const r of pr) payBranches.set(r.pcode, [...(payBranches.get(r.pcode) ?? []), { addressId: r.aid ?? null, code: r.acode ?? null, amount: r.amt }]);
-    const withBranch = lines.map((l) => ({ ...l, branch: l.docType === "invoice" || l.docType === "invoice_adjustment" ? invBranch.get(l.docCode) ?? null : undefined, branches: payBranches.get(l.docCode) }));
+    const withBranch = lines.map((l) => ({ ...l, branch: l.docType === "invoice" || l.docType === "invoice_adjustment" || l.docType === "opening_balance_receivable" ? invBranch.get(l.docCode) ?? null : undefined, branches: payBranches.get(l.docCode) }));
     return c.json({ partnerType: pt, partnerId: pid, partnerName: partner.name, from, to, opening, lines: withBranch, closing, byBranch: await debtByBranch(db, pid) });
   }
   return c.json({ partnerType: pt, partnerId: pid, partnerName: partner.name, from, to, opening, lines, closing });

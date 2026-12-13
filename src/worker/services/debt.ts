@@ -27,16 +27,21 @@ export const BILL_OUTSTANDING_SQL = `(b.total - COALESCE((SELECT SUM(x.amount) F
               WHERE x.bill_id = b.id AND (xp.status = 'posted' OR xd.status = 'posted')), 0))`;
 
 /**
- * Số dư có của khách phát sinh từ hoá đơn (A-01, EC-25): trả hàng sau khi đã thanh toán làm còn nợ hoá đơn ÂM.
- *  = Σ max(0, −còn nợ) các hoá đơn mở − Σ cấn vào hoá đơn khác (debt_adjustments 'return_credit') − Σ đã hoàn tiền (debt_payments out cho khách).
+ * Số dư có khả dụng của khách (A-01, EC-25 + số dư có đầu kỳ):
+ *  = Σ max(0, −còn nợ) các hoá đơn mở (trả hàng sau thanh toán)
+ *  + Σ số dư có đầu kỳ chưa gạch (`debt_adjustments` type = 'opening_balance', status = 'posted')
+ *  − Σ cấn vào hoá đơn khác (`debt_adjustments` type = 'return_credit')
+ *  − Σ đã hoàn tiền (`debt_payments` direction = 'out' cho khách).
  * Trả về điều kiện SQL + binds để dùng trong assertStmt (chặn dùng/hoàn quá số dư có khi đồng thời).
  */
 export function customerCreditSql(customerId: number) {
   const sql = `MAX(0,
     COALESCE((SELECT SUM(-os) FROM (SELECT ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement')) WHERE os < 0), 0)
+    + COALESCE((SELECT SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0))
+                  FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.partner_id = ? AND d.type = 'opening_balance' AND d.status = 'posted'), 0)
     - COALESCE((SELECT SUM(d.amount) FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.partner_id = ? AND d.type = 'return_credit' AND d.status = 'posted'), 0)
     - COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.partner_type = 'customer' AND p.partner_id = ? AND p.direction = 'out' AND p.status = 'posted'), 0))`;
-  return { sql, binds: [customerId, customerId, customerId] };
+  return { sql, binds: [customerId, customerId, customerId, customerId] };
 }
 
 export async function customerInvoiceCredit(db: D1Database, customerId: number): Promise<number> {
@@ -67,6 +72,8 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
        SELECT
          COALESCE((SELECT SUM(os) FROM inv WHERE os > 0), 0) AS outstanding,
          COALESCE((SELECT SUM(-os) FROM inv WHERE os < 0), 0) AS neg_credit,
+         COALESCE((SELECT SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0))
+                     FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.type='opening_balance' AND d.status='posted'), 0) AS opening_credit,
          COALESCE((SELECT SUM(d.amount) FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.type='return_credit' AND d.status='posted'), 0) AS used_credit,
          COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.partner_type='customer' AND p.partner_id=?1 AND p.direction='out' AND p.status='posted'), 0) AS refunded,
          COALESCE((SELECT SUM(os) FROM inv WHERE os > 0 AND due_date < ?2), 0) AS overdue_amount,
@@ -76,14 +83,14 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
                                                      WHERE p2.partner_type='customer' AND p2.partner_id=?1 AND p2.direction='in' AND p2.status='posted'), 0)
                      FROM debt_payments p WHERE p.partner_type='customer' AND p.partner_id=?1 AND p.direction='in' AND p.status='posted'), 0) AS unapplied_pay,
          COALESCE((SELECT SUM(d.amount) - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x JOIN debt_adjustments d2 ON d2.id = x.adjustment_id
-                                                     WHERE d2.partner_type='customer' AND d2.partner_id=?1 AND d2.status='posted'), 0)
-                     FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.status='posted'), 0) AS unapplied_adj`,
+                                                     WHERE d2.partner_type='customer' AND d2.partner_id=?1 AND d2.status='posted' AND d2.type <> 'opening_balance'), 0)
+                     FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.status='posted' AND d.type <> 'opening_balance'), 0) AS unapplied_adj`,
     )
     .bind(customerId, today)
-    .first<{ outstanding: number; neg_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number }>();
+    .first<{ outstanding: number; neg_credit: number; opening_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number }>();
   const outstanding = r?.outstanding ?? 0;
   const unapplied = (r?.unapplied_pay ?? 0) + (r?.unapplied_adj ?? 0);
-  const invoiceCredit = Math.max(0, (r?.neg_credit ?? 0) - (r?.used_credit ?? 0) - (r?.refunded ?? 0));
+  const invoiceCredit = Math.max(0, (r?.neg_credit ?? 0) + (r?.opening_credit ?? 0) - (r?.used_credit ?? 0) - (r?.refunded ?? 0));
   const balance = outstanding - unapplied - invoiceCredit;
   const oldestOverdueDays = r?.oldest_due ? Math.round((Date.parse(today) - Date.parse(r.oldest_due)) / 86400_000) : 0;
   return {

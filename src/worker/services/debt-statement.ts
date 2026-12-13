@@ -7,8 +7,8 @@ export interface StatementEv { date: string; ord: number; id: number; docType: s
 export async function statementEvents(db: D1Database, pt: "customer" | "supplier", pid: number): Promise<StatementEv[]> {
   const ev: StatementEv[] = [];
   if (pt === "customer") {
-    const inv = (await db.prepare(`SELECT id, code, kind, issue_date, total FROM invoices WHERE customer_id = ? AND status='open'`).bind(pid).all<any>()).results;
-    for (const r of inv) ev.push({ date: r.issue_date, ord: 0, id: r.id, docType: r.kind === "adjustment" ? "invoice_adjustment" : "invoice", docCode: r.code, debit: Math.max(r.total, 0), credit: Math.max(-r.total, 0) });
+    const inv = (await db.prepare(`SELECT id, code, kind, issue_date, total, COALESCE(is_opening, 0) AS is_opening FROM invoices WHERE customer_id = ? AND status='open'`).bind(pid).all<any>()).results;
+    for (const r of inv) ev.push({ date: r.issue_date, ord: 0, id: r.id, docType: r.is_opening ? "opening_balance_receivable" : r.kind === "adjustment" ? "invoice_adjustment" : "invoice", docCode: r.code, debit: Math.max(r.total, 0), credit: Math.max(-r.total, 0) });
   } else {
     const bills = (await db.prepare(`SELECT id, code, issue_date, total FROM supplier_bills WHERE supplier_id = ? AND status='open'`).bind(pid).all<any>()).results;
     for (const r of bills) ev.push({ date: r.issue_date, ord: 0, id: r.id, docType: "bill", docCode: r.code, debit: r.total, credit: 0 });

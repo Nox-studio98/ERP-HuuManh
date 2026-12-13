@@ -18,6 +18,10 @@ import { getSettingInt } from "../services/settings";
 import { nextBranchCode } from "../services/branch-code";
 import { customerHistory, deleteCustomerStmts, HAS_HISTORY_SQL } from "../services/customer-delete";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import {
+  assertOpeningUnlocked, buildOpeningInsertStmts, createOpeningDebt, deleteOpeningDebt, listOpeningDebts,
+  openingDebtDeleteSchema, openingDebtInputSchema, openingDebtNonZeroSchema, openingUnlockedGuard, updateOpeningDebt,
+} from "../services/opening-debt";
 
 import { IN_J, jarr } from "../lib/sql-in";
 import { guessTaxType } from "../lib/customer-vat";
@@ -99,7 +103,7 @@ async function customerDetail(c: Ctx, id: number) {
     points: r.points, spend: sp?.spend ?? 0, ordersCount: sp?.n ?? 0, lastPurchaseAt: sp?.last_at ?? null,
     area: r.area ?? null, anonymized: !!r.anonymized_at, mergedInto: r.merged_into ?? null, groupLocked: !!r.group_locked,
     marketingConsentAt: pii ? r.marketing_consent_at ?? null : null, marketingConsentSource: pii ? r.marketing_consent_source ?? null : null,
-    ...(dv ? { debt: await customerDebtStatus(db, id) } : {}),
+    ...(dv ? { debt: await customerDebtStatus(db, id), openingDebts: await listOpeningDebts(db, id) } : {}),
     ...personalShape(r, pii),
     createdAt: r.created_at ?? null,
   };
@@ -240,6 +244,8 @@ const unifiedCreateSchema = z.object({
   contacts: z.array(contactSchema).max(20).default([]),
   addresses: z.array(addressSchema).max(20).default([]),
   marketingConsent: z.object({ source: z.enum(["store", "web", "phone", "import"]) }).nullish(),
+  /** Số dư nợ đầu kỳ 2 chiều (âm = khách nợ cửa hàng, dương = cửa hàng nợ khách / dư có). */
+  openingDebt: openingDebtInputSchema.nullish(),
 });
 type UnifiedCreate = z.infer<typeof unifiedCreateSchema>;
 
@@ -308,7 +314,23 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
   const defaultIdx = Math.max(0, b.addresses.findIndex((a) => a.isDefault));
   const byCode = `(SELECT id FROM customers WHERE code = ?)`;
   const consentAt = b.marketingConsent ? new Date().toISOString() : null;
+  const hasOpening = !!(b.openingDebt && b.openingDebt.amount !== 0);
+  let openingBuilt: Awaited<ReturnType<typeof buildOpeningInsertStmts>> | null = null;
+  if (hasOpening) {
+    if (!can(c.get("user").role, "debt.write")) throw new AppError(403, "forbidden", "Nhập số dư nợ đầu kỳ cần quyền ghi công nợ");
+    await assertOpeningUnlocked(db);
+    openingBuilt = await buildOpeningInsertStmts(db, c, {
+      customerIdExpr: byCode,
+      customerBinds: [code],
+      customerName: b.name,
+      paymentTermsDays: startDays,
+      input: b.openingDebt!,
+      auditAction: "customer.opening_debt_create",
+      auditMeta: { customerCode: code, onCreate: true },
+    });
+  }
   const stmts: D1PreparedStatement[] = [
+    ...(hasOpening ? [openingUnlockedGuard(db)] : []),
     db
       .prepare(
         `INSERT INTO customers(code, type, name, phone, email, customer_group_id, tax_code, tax_type, credit_limit, payment_terms_days, owner_user_id, billing_address, note, honorific,
@@ -331,9 +353,10 @@ async function createUnified(c: Ctx, b: UnifiedCreate) {
         )
         .bind(code, branchCodes[i], a.label, a.address, ...(idx >= 0 ? [code, idx] : []), a.deliveryNote ?? null, a.printTitle || null, a.printNote || null, i === defaultIdx ? 1 : 0);
     }),
+    ...(openingBuilt ? openingBuilt.stmts : []),
     auditStmt(c, {
       action: "customer.create", entity: "customer", entityId: code,
-      after: { name: b.name, type, phone, taxCode: b.taxCode || null, taxType: b.taxType ?? guessTaxType(b.name, b.taxCode), paymentTermsDays: startDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null },
+      after: { name: b.name, type, phone, taxCode: b.taxCode || null, taxType: b.taxType ?? guessTaxType(b.name, b.taxCode), paymentTermsDays: startDays, customerGroupId: groupId, branches: b.addresses.length, consent: b.marketingConsent?.source ?? null, ...(openingBuilt ? { openingDebt: b.openingDebt!.amount, openingCode: openingBuilt.code } : {}) },
     }),
   ];
   await guarded(() => db.batch(stmts));
@@ -624,6 +647,37 @@ customerRoutes.put("/customers/:id/addresses/:aid", requirePerm("b2b.write"), as
   return c.json(await customerDetail(c, id));
 });
 
+// ---------------------------------------------------------------- số dư nợ đầu kỳ 2 chiều của khách
+const openingKindParam = z.enum(["invoice", "adjustment"]);
+
+customerRoutes.get("/customers/:id/opening-debt", requirePerm("debt.view"), async (c) => {
+  const id = idParam.parse(c.req.param("id"));
+  await loadCustomer(c.env.DB, id);
+  return c.json(await listOpeningDebts(c.env.DB, id));
+});
+
+customerRoutes.post("/customers/:id/opening-debt", requirePerm("debt.write"), async (c) => {
+  const id = idParam.parse(c.req.param("id"));
+  const body = await parse(c, openingDebtNonZeroSchema);
+  return c.json(await createOpeningDebt(c, id, body), 201);
+});
+
+customerRoutes.patch("/customers/:id/opening-debt/:kind/:entryId", requirePerm("debt.write"), async (c) => {
+  const id = idParam.parse(c.req.param("id"));
+  const kind = openingKindParam.parse(c.req.param("kind"));
+  const entryId = idParam.parse(c.req.param("entryId"));
+  const body = await parse(c, openingDebtNonZeroSchema);
+  return c.json(await updateOpeningDebt(c, id, kind, entryId, body));
+});
+
+customerRoutes.delete("/customers/:id/opening-debt/:kind/:entryId", requirePerm("debt.write"), async (c) => {
+  const id = idParam.parse(c.req.param("id"));
+  const kind = openingKindParam.parse(c.req.param("kind"));
+  const entryId = idParam.parse(c.req.param("entryId"));
+  const body = await parse(c, openingDebtDeleteSchema);
+  return c.json(await deleteOpeningDebt(c, id, kind, entryId, body.reason));
+});
+
 // ---------------------------------------------------------------- lịch sử M4-09
 customerRoutes.get("/customers/:id/history", requirePerm("b2b.view"), async (c) => {
   const db = c.env.DB;
@@ -637,20 +691,20 @@ customerRoutes.get("/customers/:id/history", requirePerm("b2b.view"), async (c) 
   ).results;
   const invoices = (
     await db
-      .prepare(`SELECT id, code, kind, issue_date, due_date, total, einvoice_status FROM invoices WHERE customer_id = ? AND status = 'open' ORDER BY id DESC LIMIT 100`)
+      .prepare(`SELECT id, code, kind, issue_date, due_date, total, einvoice_status, COALESCE(is_opening, 0) AS is_opening FROM invoices WHERE customer_id = ? AND status = 'open' ORDER BY id DESC LIMIT 100`)
       .bind(id)
       .all<any>()
   ).results;
-  // A11-01: doanh thu theo tháng = tiền hàng chưa thuế (invoices.subtotal)
+  // A11-01: doanh thu theo tháng = tiền hàng chưa thuế (invoices.subtotal), loại trừ chứng từ số dư đầu kỳ
   const rev = (
     await db
-      .prepare(`SELECT substr(issue_date,1,7) AS month, SUM(subtotal) AS revenue FROM invoices WHERE customer_id = ? AND status = 'open' GROUP BY 1 ORDER BY 1`)
+      .prepare(`SELECT substr(issue_date,1,7) AS month, SUM(subtotal) AS revenue FROM invoices WHERE customer_id = ? AND status = 'open' AND COALESCE(is_opening, 0) = 0 GROUP BY 1 ORDER BY 1`)
       .bind(id)
       .all<any>()
   ).results;
   return c.json({
     orders: orders.map((o) => ({ id: o.id, code: o.code, status: o.status, deliveryDate: o.delivery_date, total: o.total, createdAt: o.created_at })),
-    invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, einvoiceStatus: i.einvoice_status })),
+    invoices: invoices.map((i) => ({ id: i.id, code: i.code, kind: i.kind, issueDate: i.issue_date, dueDate: i.due_date, total: i.total, einvoiceStatus: i.einvoice_status, isOpening: !!i.is_opening })),
     revenueByMonth: rev.map((r) => ({ month: r.month, revenue: r.revenue })),
     debt: await customerDebtStatus(db, id),
   });
