@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Danh sách suite (cách nhau bằng dấu cách): sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in khach-hang no-dau-ky"
+        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 32 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: no-dau-ky)"
         required: false
-        default: "sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in khach-hang no-dau-ky"
+        default: "all"
 
 permissions:
   contents: read
@@ -21,7 +21,12 @@ jobs:
         env:
           RAW: ${{ inputs.suites }}
         run: |
-          JSON=$(node -e 'const raw=(process.env.RAW||"").trim()||"sidebar pos-don-si don-mau pos-kv pos-kv-b smoke-in"; console.log(JSON.stringify(raw.split(/\s+/).filter(Boolean)));')
+          JSON=$(node -e '
+            const ALL = ["pos-don-si","pos-kv","pos-extra","smoke-b2b","khach-hang","bulk","hang-hoa","giao-dich-po","hr","settings-gaps","shop-chain","d4-shop"];
+            const raw = (process.env.RAW || "").trim();
+            const out = (!raw || raw === "all") ? ALL : raw.split(/\s+/).filter(Boolean);
+            console.log(JSON.stringify(out));
+          ')
           echo "suites=$JSON" >> "$GITHUB_OUTPUT"
 
   e2e:
@@ -40,40 +45,167 @@ jobs:
           cache: npm
       - name: Cài dependencies + Playwright Chromium
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          sudo apt-get update && sudo apt-get install -y poppler-utils psmisc
           npm ci --legacy-peer-deps
           npm install --no-save --legacy-peer-deps playwright
           npx playwright install chromium --with-deps
-      - name: Build ứng dụng
-        run: npm run build
+      - name: Build ứng dụng (ERP + Shop nếu cần)
+        run: |
+          npm run build
+          if [[ "${{ matrix.suite }}" == "shop-chain" || "${{ matrix.suite }}" == "d4-shop" || "${{ matrix.suite }}" == "cms" || "${{ matrix.suite }}" == "shop" || "${{ matrix.suite }}" == "ncc" || "${{ matrix.suite }}" == "shop-b2b" || "${{ matrix.suite }}" == "d4" ]]; then
+            npm run build:shop
+          fi
       - name: Chạy suite ${{ matrix.suite }}
         env:
           AI_MOCK: "1"
           SHOTS: "0"
         run: |
-          set -euo pipefail
+          set -uo pipefail
           printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
-          STATE=".wrangler/e-${{ matrix.suite }}"
-          PORT=8873
-          bash scripts/e2e-db.sh "$STATE" "$PORT"
-          trap 'echo "=== wrangler dev log (tail 80) ==="; tail -n 80 "${STATE}.log" || true; pkill -f "wrangler dev" || true' EXIT
-          export BASE="http://localhost:${PORT}"
-          export PERSIST="$STATE"
+          trap 'fuser -k 8873/tcp 8874/tcp >/dev/null 2>&1 || true' EXIT
+
+          PASSED=()
+          FAILED=()
+
+          stop_wrangler() {
+            fuser -k 8873/tcp 8874/tcp >/dev/null 2>&1 || true
+            sleep 1
+          }
+
+          run_isolated() {
+            local script="$1"
+            local name="$(basename "$script" .mjs)"
+            local state=".wrangler/e-${name}"
+            local port=8873
+            echo "================================================================"
+            echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state})"
+            echo "================================================================"
+            stop_wrangler
+            bash scripts/e2e-db.sh "$state" "$port"
+            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
+              echo ">>> ĐẠT: ${script}"
+              PASSED+=("$name")
+            else
+              echo ">>> LỖI: ${script}"
+              echo "--- wrangler tail (${state}.log) ---"
+              tail -n 40 "${state}.log" || true
+              FAILED+=("$name")
+            fi
+          }
+
+          run_chained_erp() {
+            local state=".wrangler/e-chain-${{ matrix.suite }}"
+            local port=8873
+            stop_wrangler
+            bash scripts/e2e-db.sh "$state" "$port"
+            export BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state"
+            for script in "$@"; do
+              local name="$(basename "$script" .mjs)"
+              echo "================================================================"
+              echo ">>> BẮT ĐẦU (chung DB): ${script}"
+              echo "================================================================"
+              if node "$script"; then
+                echo ">>> ĐẠT: ${script}"
+                PASSED+=("$name")
+              else
+                echo ">>> LỖI: ${script}"
+                tail -n 40 "${state}.log" || true
+                FAILED+=("$name")
+              fi
+            done
+          }
+
+          run_chained_shop() {
+            local state=".wrangler/e-shop-${{ matrix.suite }}"
+            local erp_port=8873
+            local shop_port=8874
+            stop_wrangler
+            SHOP_BASE_URL="http://localhost:${shop_port}" bash scripts/e2e-db.sh "$state" "$erp_port"
+            cp .dev.vars dist-shop/huu_manh_shop/.dev.vars
+            printf '\nAPP_ENV=dev\n' >> dist-shop/huu_manh_shop/.dev.vars
+            nohup npx wrangler dev -c dist-shop/huu_manh_shop/wrangler.json --port "$shop_port" --inspector-port $((shop_port+1000)) --persist-to "$state" > "${state}-shop.log" 2>&1 &
+            for i in $(seq 1 60); do curl -s "localhost:${shop_port}/" >/dev/null 2>&1 && break; sleep 1; done
+            export BASE="http://localhost:${erp_port}" ERP="http://localhost:${erp_port}" SHOP="http://localhost:${shop_port}" PERSIST="$state"
+            for script in "$@"; do
+              local name="$(basename "$script" .mjs)"
+              echo "================================================================"
+              echo ">>> BẮT ĐẦU (ERP+Shop chung DB): ${script}"
+              echo "================================================================"
+              if node "$script"; then
+                echo ">>> ĐẠT: ${script}"
+                PASSED+=("$name")
+              else
+                echo ">>> LỖI: ${script}"
+                echo "--- erp tail ---"; tail -n 30 "${state}.log" || true
+                echo "--- shop tail ---"; tail -n 30 "${state}-shop.log" || true
+                FAILED+=("$name")
+              fi
+            done
+          }
+
           case "${{ matrix.suite }}" in
-            sidebar)    node e2e/sidebar.mjs ;;
-            pos-don-si) node e2e/pos-don-si.mjs ;;
-            don-mau)    node e2e/don-mau.mjs ;;
-            pos-kv)     node e2e/pos-kv.mjs ;;
-            pos-kv-b)   node e2e/pos-kv-b.mjs ;;
-            khach-hang) node e2e/khach-hang.mjs ;;
-            no-dau-ky)  node e2e/no-dau-ky.mjs ;;
-            smoke-in)
-              node e2e/smoke.mjs
-              node e2e/b2b.mjs
-              node e2e/in-hang-loat.mjs
+            pos-don-si)
+              run_isolated e2e/sidebar.mjs
+              run_isolated e2e/pos-don-si.mjs
+              run_isolated e2e/don-mau.mjs
+              ;;
+            pos-kv)
+              run_isolated e2e/pos-kv.mjs
+              run_isolated e2e/pos-kv-b.mjs
+              ;;
+            pos-extra)
+              run_isolated e2e/pos-kv-b-delivery.mjs
+              run_isolated e2e/pos-return-fix.mjs
+              run_isolated e2e/tem-can.mjs
+              ;;
+            smoke-b2b|smoke-in)
+              run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
+              ;;
+            khach-hang)
+              run_isolated e2e/khach-hang.mjs
+              run_isolated e2e/no-dau-ky.mjs
+              run_isolated e2e/khach-si.mjs
+              ;;
+            bulk)
+              run_isolated e2e/bulk-batch.mjs
+              run_isolated e2e/bulk-chat.mjs
+              run_isolated e2e/bulk-image.mjs
+              ;;
+            hang-hoa)
+              run_isolated e2e/hang-hoa.mjs
+              run_isolated e2e/count-import.mjs
+              ;;
+            giao-dich-po)
+              run_isolated e2e/giao-dich.mjs
+              run_isolated e2e/po.mjs
+              ;;
+            hr)
+              run_isolated e2e/hr.mjs
+              run_isolated e2e/hr-board.mjs
+              run_isolated e2e/hr-swap.mjs
+              ;;
+            settings-gaps)
+              run_isolated e2e/settings.mjs
+              run_isolated e2e/gaps2.mjs
+              run_isolated e2e/online.mjs
+              ;;
+            shop-chain)
+              run_chained_shop e2e/smoke.mjs e2e/b2b.mjs e2e/cms.mjs e2e/shop.mjs e2e/ncc.mjs e2e/shop-b2b.mjs
+              ;;
+            d4-shop)
+              run_chained_shop e2e/d4.mjs
               ;;
             *)
-              echo "Unknown suite: ${{ matrix.suite }}" >&2
-              exit 1
+              if [ -f "e2e/${{ matrix.suite }}.mjs" ]; then
+                run_isolated "e2e/${{ matrix.suite }}.mjs"
+              else
+                echo "Unknown suite: ${{ matrix.suite }}" >&2
+                exit 1
+              fi
               ;;
           esac
+
+          echo "================================================================"
+          echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"
+          echo "================================================================"
+          [ ${#FAILED[@]} -eq 0 ]
