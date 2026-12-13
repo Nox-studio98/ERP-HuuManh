@@ -222,7 +222,7 @@ try {
 
   // ================= 4. Tích điểm =================
   step("Tích điểm: gắn khách → bán tích điểm → bán kế tiếp đổi điểm");
-  const cust = await erp("POST", "/customers", { name: `Khách tích điểm ${RUN}`, phone: "09" + String(Math.floor(10000000 + Math.random() * 89999999)), customerGroupId: 1, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "Người nhận", phone: "0901234567", isReceiver: true }], addresses: [{ label: "Nhà", address: "12 Nguyễn Huệ, Quận 1", isDefault: true }] });
+  const cust = await erp("POST", "/customers", { name: `Khách tích điểm ${RUN}`, type: "retail", phone: "09" + String(Math.floor(10000000 + Math.random() * 89999999)), customerGroupId: 1, creditLimit: 0, paymentTermsDays: 0, contacts: [{ name: "Người nhận", phone: "0901234567", isReceiver: true }], addresses: [{ label: "Nhà", address: "12 Nguyễn Huệ, Quận 1", isDefault: true }] });
   await goErp(pg, "/pos");
   await pg.locator('button.ptile[aria-label="Thêm Táo Envy"]').click();
   // hàng cân vào giỏ ngay (mặc định 1 kg) và mở bảng sửa dòng — không còn nút chọn nhanh "1 kg"
