@@ -42,7 +42,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils
           npm ci --legacy-peer-deps
-          npm install --no-save playwright
+          npm install --no-save --legacy-peer-deps playwright
           npx playwright install chromium --with-deps
       - name: Build ứng dụng
         run: npm run build
