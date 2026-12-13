@@ -24,8 +24,8 @@ export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }
   const { charges, customer, onClose, noteValue, onNote, onDelivery } = props;
   const k = useCheckout(props);
   const vatSum = (props.vat ?? []).reduce((s, x) => s + x[1], 0);
-  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
-  const [on, setOn] = useState<string[]>(["cash"]);
+  const { busy, approval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, creditCard, debts, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, touched, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, hasLines, cashNeedsShift, valid, quick, pointVal, maxByBalance, submit, localTotal } = k;
+  const [on, setOn] = useState<string[]>(() => (props.shiftId === 0 ? ["transfer"] : ["cash"]));
   const methods = [...ROWS.map((r) => ({ m: r.m, label: r.label })), ...(creditCard ? [{ m: "credit", label: "Ghi nợ" }] : [])];
   const nonCash = (list: string[]) => list.filter((m) => m !== "cash" && m !== "credit");
 
@@ -49,10 +49,11 @@ export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }
     setAmt(keep);
   };
 
-  const doneLabel = `${approval ? "Thử lại" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"} · ${money(total)}`;
+  const doneLabel = `${approval ? "Thử lại" : total === 0 && hasLines ? "Hoàn tất (chờ giá 0₫)" : creditAmt > 0 ? "Ghi nợ & hoàn tất" : "Hoàn tất"}${total > 0 ? ` · ${money(total)}` : ""}`;
   return (
     <MScreen testId="m-checkout" title="Thanh toán" subtitle={customer ? `${customer.name}${customer.phone ? " · " + customer.phone : ""}` : "Khách lẻ"} onBack={onClose} backLabel="Quay lại giỏ hàng"
       footer={<Button label={doneLabel} variant="primary" size="lg" width="100%" isLoading={busy} isDisabled={!valid} data-testid="m-checkout-done" onClick={submit} />}>
+      {cashNeedsShift ? <Banner status="warning" title="Chưa mở ca bán hàng" description="Thu tiền mặt vào két cần mở ca trước, hoặc đổi sang Chuyển khoản / Ghi nợ." endContent={props.onOpenShift ? <Button label="Mở ca" size="sm" onClick={props.onOpenShift} /> : undefined} /> : null}
       {promoErr ? <Banner status="error" title={promoErr} /> : null}
       {stockErr ? <Banner status="error" title={`${stockErr}. Hãy giảm số lượng hoặc bỏ mặt hàng.`} /> : null}
       {approval ? (
@@ -127,6 +128,8 @@ export function MobileCheckout(props: CheckoutProps & { onDelivery: () => void }
           </HStack>
           <BranchPick branches={branches} value={addressId} onChange={setAddressPick} />
         </VStack>
+      ) : branches.length > 1 ? (
+        <BranchPick branches={branches} value={addressId} onChange={setAddressPick} />
       ) : null}
 
       <Divider />

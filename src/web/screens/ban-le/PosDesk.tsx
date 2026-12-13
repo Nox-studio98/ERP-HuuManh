@@ -25,18 +25,17 @@ import { SkeletonTiles } from "../../components/skeleton";
 import { allowNegativeNow, overStockText } from "../../store";
 import { MoneyRawInput } from "../../components/money-box";
 import { VAT_OPTIONS } from "../b2b/OrderLines";
-import { SiPanel, SiSwitch, type SiApi, type SiSwitchApi } from "./SiPanel";
-import BranchStrip from "./BranchStrip";
 import BranchMatrix from "../donsi/order/BranchMatrix";
+import type { Tab as MatrixTab } from "../donsi/order/model";
+import type { MatrixRow } from "../donsi/order/templates";
 import "../donsi/order/order.css";
 import "../donsi/order/mau.css";
 import "../../styles/pos-si-branch.css";
 
 type Tab = { id: string; n: number; total: number };
 type Seller = { id: number; name: string };
-/** Chế độ của màn Bán hàng: "list" ⚡ Bán nhanh (giỏ + panel), "grid" Bán thường (giỏ + lưới ô hàng),
- *  "si" Đơn sỉ (màn tạo đơn sỉ trong cùng khung — xem ban-le/PosSi.tsx). Hai chế độ đầu là bán lẻ tại quầy. */
-export type PosMode = "list" | "grid" | "si";
+/** Chế độ hiển thị màn Bán hàng: "list" ⚡ Bán nhanh (giỏ + panel thanh toán), "grid" Bán thường (giỏ + lưới ảnh hàng). */
+export type PosMode = "list" | "grid";
 type PriceLists = { items: { id: number; name: string }[]; current: { id: number; name: string } | null } | null;
 
 /** Thuế GTGT cả đơn theo loại khách (góp ý khách 12/12/2026). */
@@ -44,13 +43,27 @@ export type VatLock = { bp: number; taxType: TaxType; hasCustomer: boolean };
 const vatLockWhy = (v: VatLock) => (v.hasCustomer ? `Theo loại khách: ${TAX_TYPE_LABEL[v.taxType]}` : "Khách lẻ: tính như Cá nhân");
 const vatLockTitle = (v: VatLock) => `${vatLockWhy(v)} — đổi ở hồ sơ khách (Loại khách thuế)`;
 
+export type BatchPayApi = {
+  count: number; total: number; pendingPriceCount: number; busy: boolean; error: string;
+  paymentMode: "credit" | "transfer" | "cash"; onPaymentMode: (m: "credit" | "transfer" | "cash") => void;
+  needReason: boolean; overrideReason: string; onOverrideReason: (v: string) => void;
+  onSubmit: () => void; creditEnabled: boolean;
+};
+
+export type MatrixApi = {
+  tabs: MatrixTab[]; codes: Record<string, string | null | undefined>;
+  onQty: (addr: string, row: MatrixRow, qty: number) => void; onOpen: (addr: string) => void;
+};
+
 export type DeskApi = {
   // đầu trang
-  userName: string; shiftId: number; shiftOpenedAt?: string | null;
+  userName: string; shiftId: number; shiftOpenedAt?: string | null; canOpenShift?: boolean; onOpenShift?: () => void;
   tabs: Tab[]; tabId: string; maxTabs: number; onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
-  mode: PosMode; onMode: (m: PosMode) => void; /** có quyền tạo đơn sỉ (b2b.write) → phím tắt Alt+S, công tắc Đơn sỉ */ canSi: boolean;
-  /** công tắc "Thu tiền ngay | Đơn sỉ (giao sau)" ở đầu panel phải (chỉ có khi có quyền b2b.write) */ siSwitch?: SiSwitchApi;
-  /** dữ liệu Đơn sỉ của giỏ đang mở — có khi công tắc ở Đơn sỉ: bảng giỏ thêm cột Thuế GTGT, panel phải là SiPanel */ si?: SiApi;
+  mode: PosMode; onMode: (m: PosMode) => void;
+  /** Thanh nhập nhanh (Theo mẫu · Ảnh · Zalo · Excel · Báo giá / đơn cũ) */ tools?: ReactNode;
+  /** Dải chi nhánh (hiện khi khách có ≥ 2 chi nhánh) */ branchStrip?: ReactNode;
+  /** Lưới hàng × chi nhánh (khi bật "Dạng lưới" trên dải chi nhánh) */ branchMatrix?: MatrixApi | null;
+  /** Chốt nhiều chi nhánh trong 1 thao tác (khi ≥ 2 chi nhánh có hàng) */ batch?: BatchPayApi | null;
   q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
@@ -59,14 +72,14 @@ export type DeskApi = {
   lines: Line[]; setLines: (u: Line[] | ((l: Line[]) => Line[])) => void; unitPrice: (p: Product, unit: string) => number; factor: (p: Product, unit: string) => number; priceOf: (p: Product) => number;
   tare: { enabled: boolean; items: { id: number; name: string; tareMilli: number }[] } | null; tareOf: (l: Line) => number;
   /** Sửa giá tay (sales.price_edit) + dòng gợi ý giá; onSet nhận giá theo đơn vị đang chọn của dòng (null = về giá bảng giá). */
-  price: { canEdit: boolean; hints: Record<string, PriceHint>; onSet: (key: string, perUnit: number | null) => void };
+  price: { canEdit: boolean; hints: Record<string, PriceHint>; meta?: Record<number, { listLabel?: string; generalPrice?: number }>; onSet: (key: string, perUnit: number | null) => void };
   onEnterWeight: () => void; onDiscountPct: (key: string) => void; onWeigh: (key: string) => void; onClear: () => void;
   note: string; onNote: (v: string) => void;
   // khách, người bán, bảng giá
   customer: Cust | null; onPickCustomer: () => void; onNewCustomer: () => void; onClearCustomer: () => void;
   sellers: Seller[] | null; sellerValue: string; onSeller: (id: number) => void; pls: PriceLists; priceListValue: number | null; onPriceList: (id: number | null) => void;
   // tiền
-  subtotal: number; discount: number; onDiscount: (n: number) => void; /** thuế GTGT cộng thêm (Thu tiền ngay) */ vat: { total: number; byRate: [number, number][] }; /** thuế khoá theo loại khách (12/12/2026) — null = chọn theo dòng */ vatLock: VatLock | null; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
+  subtotal: number; discount: number; onDiscount: (n: number) => void; /** thuế GTGT cộng thêm */ vat: { total: number; byRate: [number, number][] }; /** thuế khoá theo loại khách (12/12/2026) — null = chọn theo dòng */ vatLock: VatLock | null; charges: Charge[]; onOpenCharges: () => void; onRemoveCharge: (key: string) => void;
   promo: { applied: { description: string; amount: number }[]; eligible?: PromoEligible[]; hints?: PromoHint[]; pickedId: number | null; onPick: (id: number | null) => void };
   checkoutProps: CheckoutProps; onPayDialog: () => void; onDelivery: () => void;
 };
@@ -157,6 +170,14 @@ function SearchBox({ a }: { a: DeskApi }) {
 function ShiftChip({ a }: { a: DeskApi }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  if (a.shiftId <= 0) {
+    return (
+      <button type="button" className="pk-chip pk-chip-idle" data-testid="pos-shift-chip" disabled={!a.canOpenShift}
+        title={a.canOpenShift ? "Chưa mở ca — bấm để mở ca khi cần thu tiền mặt" : "Chưa mở ca (không có quyền mở ca)"} onClick={a.onOpenShift}>
+        Chưa mở ca{a.canOpenShift ? " · Mở ca ▾" : ""}
+      </button>
+    );
+  }
   const t = a.shiftOpenedAt ? new Date(a.shiftOpenedAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" }) : "";
   return (
     <div className="pk-menu-wrap" ref={ref}>
@@ -196,9 +217,9 @@ function TopBar({ a }: { a: DeskApi }) {
       <div className="pk-top-end">
         {a.canReturn && <button type="button" className="pk-ibtn lite" aria-label="Trả hàng nhanh" title="Trả hàng nhanh (khách trả hàng không có hoá đơn)" data-testid="pos-quick-return-btn" onClick={a.onQuickReturn}><IcReturn /></button>}
         <button type="button" className="pk-ibtn lite" aria-label="Xem hoá đơn, in lại" title="Xem hoá đơn / in lại" onClick={a.onOrders}><IcPrint /></button>
-        <button type="button" className="pk-ibtn lite" aria-label="Thu nợ khách lẻ" title="Thu nợ khách lẻ" data-testid="pos-debt-btn" onClick={a.onDebt}><IcCoins /></button>
+        <button type="button" className="pk-ibtn lite" aria-label="Thu nợ khách lẻ" title="Thu nợ khách" data-testid="pos-debt-btn" onClick={a.onDebt}><IcCoins /></button>
         <button type="button" className="pk-ibtn lite" aria-label="Cài đặt quầy" title="Cài đặt quầy" data-testid="pos-settings" onClick={a.onSettings}><IcGear /></button>
-        {a.shiftId > 0 && <ShiftChip a={a} />}
+        <ShiftChip a={a} />
         <span className="pk-user" title="Thu ngân">{a.userName}</span>
       </div>
     </header>
@@ -265,8 +286,7 @@ function StockMeta({ p, className }: { p: Product; className: string }) {
 function VatAll({ a }: { a: DeskApi }) {
   if (a.vatLock) return <span className="pk-vatlock-h" data-testid="pos-vat-all-locked" title={vatLockTitle(a.vatLock)}>Thuế {vatRateText(a.vatLock.bp)}</span>;
   const apply = (bp: number) => {
-    if (a.si) a.si.setVatAll(bp);
-    else a.setLines((ls) => ls.map((l) => { const { vatRateBp: _old, ...rest } = l; return bp === 0 ? rest : { ...rest, vatRateBp: bp }; }));
+    a.setLines((ls) => ls.map((l) => { const { vatRateBp: _old, ...rest } = l; return bp === 0 ? rest : { ...rest, vatRateBp: bp }; }));
   };
   return (
     <select className="pk-vatall" data-testid="pos-vat-all" aria-label="Áp thuế GTGT cho tất cả dòng" title="Áp một mức thuế cho tất cả hàng trong giỏ"
@@ -294,10 +314,11 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
           const net = Math.round(Math.max(0.001, l.qty - a.tareOf(l) / 1000) * up);
           const opts = [l.product.baseUnit, ...(l.product.units ?? []).map((u: Unit) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
           const over = l.product.availableMilli != null && l.qty * a.factor(l.product, l.unit) > l.product.availableMilli;
-          const w = !!l.product.sellByWeight || !!a.si;
+          const w = !!l.product.sellByWeight;
           const patch = (x: Partial<Line>) => a.setLines((ls) => ls.map((y) => (y.key === l.key ? { ...y, ...x } : y)));
           const edited = l.priceOverride != null;
-          const hints = hintItems((l.product.listPrice as number | undefined) ?? a.priceOf(l.product), a.price.hints[String(l.product.id)], a.factor(l.product, l.unit), a.si?.order.listLabelByProduct?.[l.product.id], a.si?.order.generalByProduct?.[l.product.id]);
+          const meta = a.price.meta?.[l.product.id];
+          const hints = hintItems((l.product.listPrice as number | undefined) ?? a.priceOf(l.product), a.price.hints[String(l.product.id)], a.factor(l.product, l.unit), meta?.listLabel, meta?.generalPrice);
           return (
             <div className="pk-row" key={l.key}>
               <span className="pk-no">{i + 1}</span>
@@ -323,17 +344,13 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                 {a.price.canEdit
                   ? <PriceInput value={up} edited={edited} label={`Đơn giá ${l.product.name}`} onCommit={(n) => a.price.onSet(l.key, n)} />
                   : money(up).replace(/\s?₫$/, "")}
-                {edited ? <small className="pk-edited">sửa tay</small> : null}
+                {up === 0 ? <small className="pk-zero" data-testid="pos-zero-price">chờ giá 0đ</small> : edited ? <small className="pk-edited">sửa tay</small> : null}
               </span>
               {a.vatLock ? (
                 // thuế khoá theo loại khách: không đổi trên đơn, muốn khác thì sửa "Loại khách (thuế)" trong hồ sơ khách
                 <span className="pk-vat c-vat pk-vatlock" data-testid="pos-vat-locked" title={vatLockTitle(a.vatLock)}>{vatRateText(a.vatLock.bp)}</span>
-              ) : a.si ? (
-                <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-si-vat-select" value={a.si.order.lines.find((x) => x.key === l.key)?.vatRateBp ?? 0} onChange={(e) => a.si!.setVat(l.key, Number(e.target.value))}>
-                  {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-                </select>
               ) : (
-                // Thu tiền ngay (góp ý khách 10/12): mặc định 0%; chọn thuế thì tiền thuế CỘNG THÊM vào tổng (dòng "Thuế GTGT" ở panel phải)
+                // mặc định 0%; chọn thuế thì tiền thuế CỘNG THÊM vào tổng (dòng "Thuế GTGT" ở panel phải)
                 <select className="pk-vat c-vat" aria-label={`Thuế GTGT ${l.product.name}`} data-testid="pos-vat-select" title="Thuế cộng thêm vào tổng tiền"
                   value={l.vatRateBp ?? 0} onChange={(e) => { const v = Number(e.target.value); patch({ vatRateBp: v === 0 ? undefined : v }); }}>
                   {VAT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
@@ -344,7 +361,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
                   value={l.discount} onValue={(n) => patch({ discount: n })} />
                 <button type="button" className="pk-pct" aria-label={`Giảm % ${l.product.name}`} title="Giảm theo % + lý do" onClick={() => a.onDiscountPct(l.key)}>%</button>
               </span>
-              <b className="pk-total money">{money(a.si ? a.si.order.rowNet.get(l.key) ?? net - l.discount : net - l.discount).replace(/\s?₫$/, "")}</b>
+              <b className="pk-total money">{money(net - l.discount).replace(/\s?₫$/, "")}</b>
               <LineMenu a={a} l={l} />
               {/* dòng gợi ý giá: hàng riêng dưới dòng, từ cột tên hàng tới cột thành tiền */}
               {edited || hints.length > 1 || (hints.length === 1 && a.price.canEdit && hints[0].price !== up)
@@ -394,36 +411,38 @@ type MethodKey = (typeof METHOD_OPTS)[number]["k"];
 
 export function PosPanel({ a }: { a: DeskApi }) {
   const c = useCheckout(a.checkoutProps);
-  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, cc, debts, creditCard, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, change, qrAmt, qrPending, creditOk, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
+  const { busy, approval, setApproval, stockErr, needReason, overrideReason, setOverrideReason, promoErr, voucherIn, setVoucherIn, voucher, setVoucher, redeem, setRedeem, prev, loy, voucherDiscount, voucherApplied, voucherRejected, promoOnly, total, chargesTotal, debts, creditCard, credit, setCredit, branches, addressId, setAddressPick, sepayPos, amt, setAmt, setTouched, qr, setQr, creditAmt, set, paid, cash, need, over, remaining, qrAmt, qrPending, creditOk, hasLines, cashNeedsShift, valid, quick, pointVal, maxByBalance, submit, localTotal } = c;
   const clock = useClock();
-  const [method, setMethod] = useState<MethodKey>("cash");
+  const [method, setMethod] = useState<MethodKey>(() => (a.shiftId === 0 ? "qr" : "cash"));
   const [split, setSplit] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const { customer } = a;
   const rowOf = (m: MethodKey) => (m === "qr" ? (sepayPos ? "qr" : "transfer") : m === "credit" ? "cash" : m);
   const mainRow = rowOf(method);
   const mainLabel = ROWS.find((r) => r.m === mainRow)?.label ?? "Tiền mặt";
-  // Ghi nợ không còn khả dụng (đổi khách, tắt cài đặt) → về tiền mặt
-  useEffect(() => { if (method === "credit" && !creditCard) pickMethod("cash"); }, [creditCard]); // eslint-disable-line
+  // Ghi nợ không còn khả dụng (đổi khách, tắt cài đặt) → về phương thức mặc định theo ca
+  useEffect(() => { if (method === "credit" && !creditCard) pickMethod(a.shiftId === 0 ? "qr" : "cash"); }, [creditCard]); // eslint-disable-line
   // Tổng đổi (thêm hàng, giảm giá…) khi đang chọn phương thức không phải tiền mặt: số tiền theo kịp
-  useEffect(() => { if (!split && (method === "qr" || method === "card" || method === "ewallet")) setAmt({ [mainRow]: Math.max(0, need) }); }, [need, method, split]); // eslint-disable-line
+  useEffect(() => { if (!split && (method === "qr" || method === "card" || method === "ewallet")) setAmt({ [mainRow]: Math.max(0, need) }); }, [need, method, split, mainRow]); // eslint-disable-line
   function pickMethod(m: MethodKey) {
     setMethod(m); setQr(undefined);
-    if (m === "cash") { setCredit(0); setTouched(false); return; }
+    if (m === "cash") { setCredit(0); setTouched(true); setAmt({ cash: Math.max(0, total) }); return; }
     if (m === "credit") { setTouched(true); setAmt({}); setCredit(total); return; }
     setCredit(0); setTouched(true); setAmt({ [rowOf(m)]: Math.max(0, total) });
   }
   const resetTo = (m: MethodKey) => { setSplit(false); pickMethod(m); };
-  const payBlocked = !(valid || (qrPending && paid >= need && (over === 0 || cash >= over) && creditOk)) || total <= 0 || busy;
-  const payLabel = creditAmt > 0 ? "Ghi nợ" : "Thanh toán";
+  const payBlocked = !(valid || (qrPending && paid >= need && (over === 0 || cash >= over) && creditOk && !cashNeedsShift)) || !hasLines || busy;
+  const payLabel = total === 0 && hasLines ? "Hoàn tất (0₫)" : creditAmt > 0 ? "Ghi nợ" : "Thanh toán";
   const pay = () => { if (qrPending) setQrOpen(true); else void submit(); };
   const redeemOn = redeem > 0;
   const maxRedeem = Math.min(maxByBalance, Math.floor((Math.max(0, localTotal - chargesTotal - (promoOnly.reduce((s, d) => s + d.amount, 0) + (voucherDiscount?.amount ?? 0))) * 0.5) / (pointVal || 1)));
   const vnd = (n: number) => money(n).replace(/\s?₫$/, "");
   const cust = customer;
+  const batch = a.batch && a.batch.count >= 2 ? a.batch : null;
+  const batchCashNoShift = !!batch && batch.paymentMode === "cash" && a.shiftId === 0;
+  const batchBlocked = !batch || batch.busy || batchCashNoShift || (batch.needReason && batch.overrideReason.trim().length < 3);
   return (
     <aside className="pk-panel" data-testid="pos-panel" aria-label="Thanh toán">
-      {a.siSwitch && <SiSwitch sw={a.siSwitch} />}
       <div className="pk-who">
         {a.sellers && a.sellers.length > 0 ? (
           <label>Người bán: <select data-testid="pos-seller" aria-label="Người bán" value={a.sellerValue} onChange={(e) => a.onSeller(Number(e.target.value))}>
@@ -489,6 +508,35 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {cust && loy.data && !loy.data.enabled && <div className="pk-hint">Chương trình tích điểm đang tắt.</div>}
       </div>
 
+      {batch ? (
+        <div className="pk-batch" data-testid="pos-batch-box">
+          <div className="pk-line">
+            <b>Chốt {batch.count} chi nhánh cùng lúc</b>
+            <b className="grand num" data-testid="pos-batch-total">{vnd(batch.total)}</b>
+          </div>
+          {batch.pendingPriceCount > 0 && <div className="pk-hint">Có {batch.pendingPriceCount} dòng chờ giá (0₫) — điền giá sau ở màn Hoá đơn.</div>}
+          <div className="pk-methods" role="radiogroup" aria-label="Thanh toán cho tất cả chi nhánh">
+            {([["credit", "Ghi nợ"], ["transfer", "Chuyển khoản"], ["cash", "Tiền mặt"]] as const)
+              .filter(([k]) => k !== "credit" || batch.creditEnabled)
+              .map(([k, label]) => (
+                <button key={k} type="button" role="radio" aria-checked={batch.paymentMode === k} className={"pk-radio" + (batch.paymentMode === k ? " on" : "")} data-testid={`pos-batch-mode-${k}`} onClick={() => batch.onPaymentMode(k)}><i />{label}</button>
+              ))}
+          </div>
+          {batchCashNoShift && (
+            <div className="pk-shift-warn" data-testid="pos-shift-warn">
+              <span>Chưa mở ca — mở ca trước khi thu tiền mặt, hoặc chọn Ghi nợ / Chuyển khoản.</span>
+              {a.canOpenShift && a.onOpenShift && <button type="button" className="pk-mini" onClick={a.onOpenShift}>Mở ca</button>}
+            </div>
+          )}
+          {batch.error ? <Banner status="error" title={batch.error} /> : null}
+          {batch.needReason ? (
+            <VStack gap={2}>
+              <Banner status="warning" title="Có đơn giảm giá vượt ngưỡng hoặc dưới giá vốn" description="Nhập lý do để tự duyệt lô đơn này." />
+              <AxTextArea label="Lý do (bắt buộc)" value={batch.overrideReason} onChange={batch.onOverrideReason} rows={2} />
+            </VStack>
+          ) : null}
+        </div>
+      ) : (
       <div className="pk-pay-box">
         <div className="pk-line"><b>Khách thanh toán</b>
           <MoneyField label={`Số tiền (${mainLabel})`} isLabelHidden value={amt[mainRow] ?? 0} onChange={(n) => { set(mainRow, n); if (method === "credit") setCredit(Math.max(0, total - (paid - (amt[mainRow] ?? 0) + n))); }} width={148} onEnter={() => { if (!payBlocked) pay(); }} /></div>
@@ -497,6 +545,12 @@ export function PosPanel({ a }: { a: DeskApi }) {
             <button key={m.k} type="button" role="radio" aria-checked={method === m.k && !split} className={"pk-radio" + (method === m.k ? " on" : "")} data-testid={`pos-method-${m.k}`} onClick={() => resetTo(m.k)}><i />{m.label}</button>
           ))}
         </div>
+        {cashNeedsShift && (
+          <div className="pk-shift-warn" data-testid="pos-shift-warn">
+            <span>Chưa mở ca — mở ca trước khi thu tiền mặt, hoặc chọn Chuyển khoản / Ghi nợ.</span>
+            {a.canOpenShift && a.onOpenShift && <button type="button" className="pk-mini" onClick={a.onOpenShift}>Mở ca</button>}
+          </div>
+        )}
         {method === "cash" && quick.length > 0 && (
           <div className="pk-denoms">
             {quick.map((v, i) => <button key={v} type="button" className={"pk-denom" + (cash === v ? " on" : "")} onClick={() => set("cash", v)}>{i === 0 ? "Vừa đủ" : vnd(v)}</button>)}
@@ -534,12 +588,21 @@ export function PosPanel({ a }: { a: DeskApi }) {
         {over > 0 && cash < over && <div className="pk-hint err">Chỉ tiền mặt mới được thừa.</div>}
         {qrPending && <div className="pk-hint" data-testid="pos-qr-needed">Chờ báo “Đã nhận tiền” của mã QR trước khi hoàn tất.</div>}
       </div>
+      )}
 
       <span className="pk-grow" />
-      <div className="pk-actions">
-        <button type="button" className="pk-btn ghost" data-testid="pos-delivery" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Giao hàng (F10)</button>
-        <button type="button" className="pk-btn solid" data-testid="pos-pay" disabled={payBlocked} onClick={pay}>{busy ? "Đang xử lý…" : `${payLabel} (F9)`}</button>
-      </div>
+      {batch ? (
+        <div className="pk-actions-col">
+          <button type="button" className="pk-btn solid full" data-testid="pos-batch-pay" disabled={batchBlocked} onClick={batch.onSubmit}>
+            {batch.busy ? "Đang xử lý…" : `${batch.paymentMode === "credit" ? "Hoàn tất & ghi nợ tất cả" : "Hoàn tất tất cả"} (${batch.count} CN) (F9)`}
+          </button>
+        </div>
+      ) : (
+        <div className="pk-actions">
+          <button type="button" className="pk-btn ghost" data-testid="pos-delivery" disabled={a.lines.length <= 0} onClick={a.onDelivery}>Giao hàng (F10)</button>
+          <button type="button" className="pk-btn solid" data-testid="pos-pay" disabled={payBlocked} onClick={pay}>{busy ? "Đang xử lý…" : `${payLabel} (F9)`}</button>
+        </div>
+      )}
 
       {approval && (
         <Dlg isOpen setOpen={(v) => { if (!v) setApproval(null); }} title="Cần quản lý duyệt" width={520}
@@ -602,7 +665,7 @@ function GridPick({ a, onPay }: { a: DeskApi; onPay: () => void }) {
         <span className="pk-page" data-testid="pos-page">Trang {cur + 1}/{pages}</span>
         <button type="button" className="pk-mini" aria-label="Trang sau" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>›</button>
         <span className="pk-grow" />
-        <button type="button" className="pk-btn solid wide" data-testid="pos-pay" disabled={grandTotal <= 0} onClick={onPay}>Thanh toán {grandTotal > 0 ? money(grandTotal).replace(/\s?₫$/, "") : ""} (F9)</button>
+        <button type="button" className="pk-btn solid wide" data-testid="pos-pay" disabled={a.lines.length <= 0} onClick={onPay}>{grandTotal === 0 && a.lines.length > 0 ? "Hoàn tất (0₫)" : `Thanh toán${grandTotal > 0 ? " " + money(grandTotal).replace(/\s?₫$/, "") : ""}`} (F9)</button>
       </div>
     </section>
   );
@@ -631,8 +694,7 @@ export function ModeButtons({ mode, onMode, onDelivery, deliveryOff }: { mode: P
 }
 
 /** Lưới hàng × chi nhánh thay cho bảng hàng: gõ số lượng từng ô, sửa thẳng giỏ của từng chi nhánh trong tab. */
-function SiMatrix({ si }: { si: SiApi }) {
-  const m = si.br.matrix;
+function UnifiedMatrix({ m }: { m: MatrixApi }) {
   return (
     <section className="pk-cartbox" aria-label="Lưới hàng theo chi nhánh" data-testid="pos-si-matrix">
       <div className="pk-mx">
@@ -649,9 +711,9 @@ export function PosDesk({ a }: { a: DeskApi }) {
     document.body.classList.add("pos-desk-on");
     return () => document.body.classList.remove("pos-desk-on");
   }, []);
-  const grid = a.mode === "grid" && !a.si; // Đơn sỉ luôn dùng bố cục giỏ + panel phải (không có lưới ô hàng)
+  const grid = a.mode === "grid";
   return (
-    <div className="pk" data-testid="pos-desk"><div className={"pk-in vat-on" + (grid ? " is-grid" : "") + (a.si ? " si-on" : "")}>
+    <div className="pk" data-testid="pos-desk"><div className={"pk-in vat-on" + (grid ? " is-grid" : "")}>
       <TopBar a={a} />
       {a.queueCount > 0 && <div className="pk-banner">Có {a.queueCount} đơn chờ đồng bộ. <button type="button" className="pk-link" onClick={a.onSync}>Đồng bộ ngay</button></div>}
       <div className="pk-body">
@@ -663,19 +725,18 @@ export function PosDesk({ a }: { a: DeskApi }) {
         ) : (
           <>
             <div className="pk-main">
-              {a.si && <>{a.si.tools}{a.si.br.show && <BranchStrip {...a.si.br.strip} />}</>}
-              {a.si?.br.grid ? <SiMatrix si={a.si} /> : <CartTable a={a}><PromoStrip a={a} /></CartTable>}
+              {a.tools}
+              {a.branchStrip}
+              {a.branchMatrix ? <UnifiedMatrix m={a.branchMatrix} /> : <CartTable a={a}><PromoStrip a={a} /></CartTable>}
             </div>
-            {a.si && a.siSwitch
-              ? <SiPanel key={a.tabId} sw={a.siSwitch} a={a.si} customer={a.customer} discount={a.discount} onDiscount={a.onDiscount} onPickCustomer={a.onPickCustomer} onNewCustomer={a.onNewCustomer} onClearCustomer={a.onClearCustomer} sellerName={a.userName} lineCount={a.lines.length} />
-              : <PosPanel key={a.tabId} a={a} />}
+            <PosPanel key={a.tabId} a={a} />
           </>
         )}
       </div>
       <footer className="pk-bottom">
-        <ModeButtons mode={a.mode} onMode={a.onMode} onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0 || !!a.si} />
+        <ModeButtons mode={a.mode} onMode={a.onMode} onDelivery={a.onDelivery} deliveryOff={a.lines.length <= 0} />
         <span className="pk-grow" />
-        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> {a.si ? "Lưu & giữ hàng" : "Thanh toán"}</span>{!a.si && <span><b>F10</b> Giao hàng</span>}{a.canSi && <span><b>Alt+S</b> {a.si ? "Thu tiền ngay" : "Đơn sỉ"}</span>}</span>
+        <span className="pk-keys"><span><b>F1</b> Hoá đơn mới</span><span><b>F3</b> Tìm hàng</span><span><b>F4</b> Khách</span><span><b>F7</b> Quét</span><span><b>F8</b> Giảm giá</span><span><b>F9</b> {a.batch && a.batch.count >= 2 ? "Hoàn tất tất cả" : "Thanh toán"}</span><span><b>F10</b> Giao hàng</span></span>
       </footer>
     </div></div>
   );

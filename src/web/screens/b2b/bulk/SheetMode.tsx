@@ -196,7 +196,8 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
       return { col: c, addressId: choice[c.index] as number, lines, amount, priced, lineCount: parsed.rows.filter((r) => r.cells[i] != null).length };
     }).filter((o) => o.lineCount > 0);
     const imgRows = image ? parsed.rows.filter((r) => rowNeeds(r, cols)) : [];
-    const blocking = unmapped.length + dupCols.length + unlinked.length + unitIssues.length + noPrice.length + imgRows.length;
+    // Luồng 1 bước (13/12/2026): hàng chưa có giá không chặn — sẽ vào Bán hàng với giá 0₫ (chờ giá)
+    const blocking = unmapped.length + dupCols.length + unlinked.length + unitIssues.length + imgRows.length;
     const total = orders.reduce((s, o) => s + o.amount, 0);
     const items = parsed.rows.filter(hasQty).length;
     return { cols, active, unmapped, skipped, dupCols, unlinked, unitIssues, noPrice, orders, blocking, total, items, ci, hasQty, imgRows };
@@ -274,7 +275,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
         })),
         columnsToRemember: remember, aliasesToRemember: aliases, unmatchedNames, imageSrc,
       });
-      navigate("/b2b-orders/moi?from=bulk");
+      navigate("/pos?from=bulk");
     } finally { setSubmitting(false); }
   };
 
@@ -286,7 +287,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
     setStep(model.blocking ? 2 : 3);
     setBar({
       rows: model.items, subtotal: model.total, pending: model.blocking, busy: submitting,
-      createLabel: model.orders.length > 1 ? `Mở ${model.orders.length} tab chi nhánh` : "Mở đơn để lưu",
+      createLabel: model.orders.length > 1 ? `Mở ${model.orders.length} chi nhánh ở Bán hàng` : "Mở ở Bán hàng",
       onCreate: () => void submitRef.current(),
     });
   }, [parsed, model, submitting]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -338,7 +339,7 @@ export default function SheetMode({ customerId, deliveryDate, setBar, setStep, i
   model.unlinked.slice(0, 6).forEach((r) => todo.push({ key: "p" + r.line, node: <HStack gap={1} wrap="wrap" align="center"><Text>Chọn sản phẩm cho <Text weight="semibold">“{r.name}”</Text>.</Text>{link("Chọn", () => setPickLine(r.line))}</HStack> }));
   if (model.unlinked.length > 6) todo.push({ key: "pm", info: true, node: <Text>… và {model.unlinked.length - 6} mặt hàng khác chưa chọn sản phẩm</Text> });
   model.unitIssues.forEach((r) => todo.push({ key: "i" + r.line, node: <Text><Text weight="semibold">{prod[r.line].name}</Text>: {prod[r.line].issue}</Text> }));
-  model.noPrice.forEach((r) => todo.push({ key: "n" + r.line, node: <Text><Text weight="semibold">{prod[r.line].name}</Text> chưa có giá bán cho khách này.</Text> }));
+  model.noPrice.forEach((r) => todo.push({ key: "n" + r.line, info: true, node: <Text><Text weight="semibold">{prod[r.line].name}</Text> chưa có giá — vào Bán hàng ở mức 0₫ (chờ giá), có thể điền giá sau.</Text> }));
   parsed.rows.filter((r) => r.totalMismatch && !(image && model.imgRows.includes(r))).slice(0, 5).forEach((r) => todo.push({ key: "t" + r.line, info: true, node: <Text><Text weight="semibold">{r.name}</Text>: khách ghi TỔNG {q3(r.declaredTotal)} nhưng cộng các cột được {q3(r.sum)} — đơn tạo theo các cột.</Text> }));
   if (totalBad > 5) todo.push({ key: "tm", info: true, node: <Text>… và {totalBad - 5} hàng lệch TỔNG khác</Text> });
   parsed.warnings.filter((w) => ["bad_cell", "negative_cell", "no_name", "header_guess", "duplicate_column"].includes(w.kind)).slice(0, 4).forEach((w, i) => todo.push({ key: "w" + i, info: true, node: <Text>{w.message}</Text> }));
