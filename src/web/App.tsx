@@ -78,13 +78,13 @@ const G = { buy: "Giao dịch", sales: "Bán hàng", cust: "Đối tác", stock:
 const GROUP_ORDER = ["", G.sales, G.cust, G.stock, G.buy, G.online, G.fin, G.report, G.hr, G.admin];
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
-  // Nhóm "Bán hàng" (gộp Bán lẻ + Bán sỉ, góp ý khách 8/12): một màn Bán hàng 2 chế độ (bán lẻ tại quầy / Đơn sỉ) + các danh sách của hai luồng.
-  // /pos mở được với quyền bán lẻ HOẶC quyền tạo đơn sỉ (người chỉ có quyền sỉ vào thẳng chế độ Đơn sỉ). Thứ tự dưới đây là thứ tự trong menu.
+  // Nhóm "Bán hàng" (gộp 1 luồng 13/12/2026): một màn Bán hàng 1 bước (/pos) + một màn Hoá đơn (/orders).
+  // /b2b-orders và /deliveries ẩn khỏi sidebar nhưng vẫn giữ route để tra cứu dữ liệu đơn sỉ cũ và /b2b-orders/bulk.
   { path: "/pos", label: "Bán hàng", group: G.sales, pri: 1, perms: ["pos.sell", "b2b.write"], icon: <ShoppingCart size={20} />, el: <Pos /> },
   { path: "/orders", label: "Hoá đơn", group: G.sales, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
-  { path: "/b2b-orders", label: "Đơn sỉ", group: G.sales, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
+  { path: "/b2b-orders", label: "Đơn sỉ", group: G.sales, hidden: true, perms: ["b2b.view"], icon: <Package size={20} />, el: <B2bOrders /> },
   { path: "/quotes", label: "Báo giá", group: G.sales, perms: ["b2b.view"], icon: <FileText size={20} />, el: <Quotes /> },
-  { path: "/deliveries", label: "Soạn & giao", group: G.sales, pri: 2, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },
+  { path: "/deliveries", label: "Soạn & giao", group: G.sales, pri: 2, hidden: true, perms: ["b2b.deliver"], icon: <Truck size={20} />, el: <Delivery /> },
   { path: "/shift-history", label: "Lịch sử ca", group: G.sales, perms: ["pos.shift", "reports.view"], icon: <History size={20} />, el: <ShiftHistory /> },
   { path: "/shift-close", label: "Chốt ca", perms: ["pos.shift"], icon: <Clock size={20} />, el: <ShiftClose />, hidden: true },
   { path: "/promotions", label: "Khuyến mãi", group: G.sales, perms: ["prices.view_sell"], icon: <Tag size={20} />, el: <Promotions /> },
@@ -157,8 +157,6 @@ export function SyncBadge() {
 type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; short?: string; perms?: string[] }[] };
 const SETS: TabSet[] = [
   { label: "Ca bán hàng", group: G.sales, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
-  // Hoá đơn | Đơn sỉ (gộp 9/12): mục menu hiện khi có quyền của MỘT trong hai tab; tạo đơn sỉ đi qua /pos?mode=si.
-  { label: "Hoá đơn", group: G.sales, icon: <ReceiptText size={20} />, tabs: [{ path: "/orders", label: "Hoá đơn", perms: ["orders.view"] }, { path: "/b2b-orders", label: "Đơn sỉ", perms: ["b2b.view"] }] },
   { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng", short: "Gợi ý" }, { path: "/purchase-orders", label: "Đơn đặt NCC", short: "Đơn đặt" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp", short: "Từ NCC" }] },
   { label: "Chi phí đầu vào", group: G.buy, icon: <FileInput size={20} />, tabs: [{ path: "/purchase-invoices", label: "Hoá đơn đầu vào" }, { path: "/service-purchases", label: "Dịch vụ mua ngoài" }] },
@@ -347,9 +345,8 @@ function Shell() {
     </SideNav>
   );
   const tabsInHeader = !!(wide && cur && curSet);
-  // Ctrl K: thêm lối tắt "Tạo đơn sỉ" mở thẳng chế độ Đơn sỉ của màn Bán hàng
-  const screens: CmdScreen[] = [...nav.map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon })),
-    ...(can("b2b.write") ? [{ path: "/pos?mode=si", label: "Tạo đơn sỉ", group: G.sales, icon: <Package size={20} /> }] : [])];
+  // Ctrl K: danh sách màn theo quyền hiện có (bỏ lối tắt tách riêng "Tạo đơn sỉ" vì bán hàng chỉ còn 1 luồng /pos)
+  const screens: CmdScreen[] = nav.filter((n) => !n.hidden).map((n) => ({ path: n.path, label: n.label, group: n.group, icon: n.icon }));
   return (
     <AppShell
       height="auto"

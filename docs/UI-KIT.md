@@ -115,17 +115,16 @@ Máy chủ trả tối đa 200 dòng/lần, nên **không** tải "tất cả" h
 ## Ô nhập tiền (`src/web/components/money-box.tsx`)
 Mọi ô nhập TIỀN (₫) dùng `MoneyBox` (bọc Astryx `TextInput`) thay cho `NumberInput`: chia nhóm bằng dấu phẩy ngay khi gõ (1300000 → 1,300,000), giữ đúng vị trí con trỏ (hàm thuần `reformat` ở `src/web/money-caret.ts`, có test `test/money-box.test.ts`), Backspace/Delete cạnh dấu phẩy xoá luôn chữ số. Props chính: `value`, `onChange(n)`, `min`/`max` (max kẹp khi gõ, min kẹp khi rời ô), `allowNegative`, `allowEmpty` (ô trống ↔ `null`). Với `<input>` tự viết trong dòng lặp dùng `MoneyRawInput`; trong form `ui.tsx` dùng `MoneyInput`. `onChange` chạy từng phím: nếu việc chốt giá trị có tác dụng phụ (gọi API, hỏi xác nhận) thì giữ giá trị nháp ở state và chốt trong `onBlur` (xem `hh/PriceSetup.tsx`, `ban-le/MobileCart.tsx`). Ô số lượng, %, ngày, điểm vẫn dùng `NumberInput`.
 
-## Giỏ Bán hàng — Đơn sỉ (`src/web/screens/ban-le/`, 9/12/2026)
-Bán lẻ và đơn sỉ dùng **một giỏ**; Đơn sỉ là trạng thái `Cart.si` của tab giỏ (xem `docs/GOP-Y-KHACH-8-12.md`).
+## Giỏ Bán hàng 1 luồng (`src/web/screens/ban-le/`, cập nhật 13/12/2026)
+Bán lẻ và đơn sỉ gộp hẳn thành **một quy trình 1 bước** duy nhất trên `/pos` (không còn `SiSwitch` / `SiPanel` / `MobileSiSheet` trên luồng chính; xem `docs/GOP-Y-KHACH-8-12.md`).
 
-- `SiSwitch` (`SiPanel.tsx`) — công tắc "Thu tiền ngay | Đơn sỉ (giao sau)", props `sw: { on, locked, lockedWhy?, onChange }`. Đặt đầu panel phải (máy tính) / đầu giỏ (điện thoại).
-- `SiPanel` — panel phải khi ở Đơn sỉ: khách, chi nhánh, ngày giao, khung giờ, công nợ, tổng, nút lưu. Lấy dữ liệu từ hook `useSiOrder` (dùng chung máy tính + điện thoại; không gọi API trực tiếp trong thành phần).
-- `BranchStrip` — dải nút chi nhánh: `items` (`{ id, code, label, lines, total }`), `activeId`, `onPick`, `onCopy(targets)`, `overwrite(ids)` (danh sách sẽ bị ghi đè để hỏi lại), `gridOn`/`onGrid`, `compact` (điện thoại). Lấy props từ `useSiBranches({ cart, order, setCart }).strip`. Chỉ hiện khi khách có ≥ 2 chi nhánh.
-- `SiTools` — thanh "Nhập nhanh" trên bảng hàng: Theo mẫu, Ảnh · Zalo · Excel, Báo giá / đơn cũ.
-- `MobileSiSheet` — bottom sheet "Đơn sỉ" (390px), chân nút dính đáy.
-- Thuế GTGT ở giỏ (10/12/2026): đầu cột "Thuế GTGT" là ô chọn `.pk-vatall` (`VatAll` trong `PosDesk.tsx`) — chọn một mức là áp cho mọi dòng. Thu tiền ngay mặc định 0%, thuế **cộng thêm**; số tiền tính bằng hàm thuần `posVat` (`pos-vat.ts`, test `test/pos-vat.test.ts`) — phải khớp máy chủ `POST /pos/orders`.
-- Hoá đơn in bán lẻ: `components/Receipt.tsx` (khổ A4, tờ `A4Sheet`; 13/12/2026 rút gọn: mã phiếu & ngày dưới tiêu đề, bỏ Thu ngân/Người bán, ghi chú đơn giá chưa gồm thuế, khối Thanh toán và khối CÒN NỢ/QR). Giữ `data-testid` `receipt`, `receipt-code`, `receipt-line`, `receipt-total`, `receipt-charge` / `receipt-vat` / `receipt-total-note` vì E2E đọc.
-- Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (đổi chi nhánh, chép, lưới, gom để lưu) — thêm hành vi mới thì viết ở đây kèm test `test/si-branches.test.ts`, không nhét vào thành phần.
+- `ShiftChip` (`PosDesk.tsx`) — hiện `Ca #id · mở HH:mm ▾` khi đã mở ca hoặc `Chưa mở ca · Mở ca ▾` (`data-testid="pos-shift-chip"`) khi chưa mở ca. Không chặn vào `/pos`; chỉ hiện `.pk-shift-warn` khi chọn thu **Tiền mặt** lúc chưa mở ca.
+- `SiTools` — thanh "Nhập nhanh" trên bảng hàng: `Theo mẫu`, `Ảnh · Zalo · Excel`, `Báo giá / đơn cũ`.
+- `BranchStrip` — dải nút chi nhánh (hiện khi khách có ≥ 2 chi nhánh): `items` (`{ id, code, label, lines, total }`), `activeId`, `onPick`, `onCopy(targets)`, `overwrite(ids)`, `gridOn`/`onGrid`, `compact` (điện thoại). Khi ≥ 2 chi nhánh có hàng, panel phải chuyển sang khối chốt lô `.pk-batch` (`data-testid="pos-batch-box"`, nút `pos-batch-pay`) gọi `POST /pos/orders/batch` và mở hộp kết quả có nút `In tất cả N hoá đơn A4` (`POST /orders/print`).
+- Dòng chờ giá 0đ: hiện nhãn `.pk-zero` (`data-testid="pos-zero-price"`) dưới đơn giá; vẫn hoàn tất đơn được và điền giá sau ở màn `/orders` (`POST /orders/:id/set-prices`).
+- Thuế GTGT ở giỏ: theo loại khách (`pos.vat_by_customer`, mặc định bật) hoặc chọn theo dòng / áp cả giỏ (`.pk-vatall`); tiền thuế tính bằng hàm thuần `posVat` (`pos-vat.ts`).
+- Hoá đơn in: `components/Receipt.tsx` (khổ A4 gọn, PR #118). Giữ `data-testid` `receipt`, `receipt-code`, `receipt-line`, `receipt-total`, `receipt-charge` / `receipt-vat` / `receipt-total-note`.
+- Logic nhiều chi nhánh là **hàm thuần** trong `si-branches.ts` (`test/si-branches.test.ts`).
 
 ## Mẫu in (`src/web/components/print-kit.tsx`, 11/12/2026; 12/12/2026: chỉ còn khổ A4, bỏ giấy nhiệt 80/58mm)
 - Thông tin đầu phiếu: `usePrintProfile()` / `loadPrintProfile()` (GET `/print/profile`, có cache; gọi `invalidatePrintProfile()` sau khi lưu Cài đặt).

@@ -32,15 +32,15 @@ await page.keyboard.press("Enter");
 await page.locator(".topbar").waitFor();
 await page.waitForTimeout(600);
 
-console.log("\n[0] Menu Bán hàng: không còn mục Đơn sỉ riêng; Hoá đơn là bộ tab Hoá đơn | Đơn sỉ");
+console.log("\n[0] Menu Bán hàng (gộp 1 luồng 13/12): không còn Đơn sỉ / Soạn & giao; Hoá đơn là 1 trang duy nhất");
 await go("/orders");
-check((await page.locator("nav:not(.astryx-tab-list) a[href='/b2b-orders']").count()) === 0, "menu không có liên kết riêng tới /b2b-orders");
+check((await page.locator("nav:not(.astryx-tab-list) a[href='/b2b-orders']").count()) === 0, "menu không có liên kết tới /b2b-orders");
+check((await page.locator("nav:not(.astryx-tab-list) a[href='/deliveries']").count()) === 0, "menu không có liên kết tới /deliveries");
 check((await page.locator("nav:not(.astryx-tab-list)").getByText("Đơn sỉ", { exact: true }).count()) === 0, "menu không có chữ 'Đơn sỉ'");
-check((await page.locator(".topbar a.astryx-tab", { hasText: "Hoá đơn" }).count()) === 1 && (await page.locator(".topbar a.astryx-tab", { hasText: "Đơn sỉ" }).count()) === 1, "thanh trên có tab Hoá đơn | Đơn sỉ");
-await page.locator(".topbar a.astryx-tab", { hasText: "Đơn sỉ" }).click(); await page.waitForTimeout(500);
-check(new URL(page.url()).pathname === "/b2b-orders", "bấm tab Đơn sỉ mở /b2b-orders");
-check((await page.locator("nav a[aria-current='page']").first().innerText()).includes("Hoá đơn"), "ở /b2b-orders, mục menu Hoá đơn sáng");
-await shot("tab-don-si");
+check((await page.locator("nav:not(.astryx-tab-list)").getByText("Soạn & giao", { exact: true }).count()) === 0, "menu không có chữ 'Soạn & giao'");
+check((await page.locator(".topbar a.astryx-tab", { hasText: "Đơn sỉ" }).count()) === 0, "thanh trên của Hoá đơn không còn tab Đơn sỉ tách riêng");
+check((await page.locator("nav a[aria-current='page']").first().innerText()).includes("Hoá đơn"), "ở /orders, mục menu Hoá đơn sáng");
+await shot("hoa-don-1-luong");
 
 console.log("\n[1] Nhóm thu gọn: bấm 10 lần mỗi nhóm");
 async function hammer(label) {

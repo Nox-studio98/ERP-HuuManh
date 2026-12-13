@@ -208,7 +208,8 @@ try {
   const c = await newPage(mobile, "cashier");
   await firstLogin(c.page, cashierName, cashierTmp);
   await go(c.page, "/pos");
-  await c.page.getByRole("heading", { name: "Mở ca bán hàng" }).waitFor();
+  await c.page.getByTestId("pos-shift-chip").click();
+  await c.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
   await noDenom(c.page); // điện thoại mặc định "Đếm theo mệnh giá" (N8): tắt để nhập tổng tiền
   await c.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
   await c.page.getByRole("button", { name: "Mở ca", exact: true }).click();
@@ -369,6 +370,8 @@ try {
   const d = await newPage(desktop, "cashier-desktop");
   await login(d.page, cashierName, NEWPW);
   await go(d.page, "/pos");
+  await d.page.getByTestId("pos-shift-chip").click();
+  await d.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
   await d.page.getByLabel("Tiền đầu ca (₫)").fill("0");
   await d.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await d.page.getByLabel("Tìm sản phẩm").waitFor();

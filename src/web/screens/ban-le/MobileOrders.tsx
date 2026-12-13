@@ -24,6 +24,7 @@ import { rangeOf, usePagedList, type DateRange, type Preset } from "../../compon
 import { CHANNELS, METHODS, fmtDateTime, money } from "../../format";
 import { navigate, setQuery, useSearchChange } from "../../router";
 import { useCan } from "../../store";
+import { openPdf } from "../../download";
 import { MetaSheet, OrderDetail, useOrderSources, useSellers } from "../Orders";
 import { BulkVoidDialog } from "./VoidDialog";
 import { statusLabel, statusVariant } from "./MobileOrderView";
@@ -37,29 +38,29 @@ const sp = () => new URLSearchParams(location.search);
 
 export default function MobileOrders() {
   const can = useCan();
-  const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") ? rangeOf("month") : rangeOf("today"); });
+  const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") || q.get("noPrice") === "1" ? rangeOf("month") : rangeOf("today"); });
   const [q, setQ] = useState(() => sp().get("q") ?? "");
   const [status, setStatus] = useState(""), [channel, setChannel] = useState(""), [source, setSource] = useState(""), [seller, setSeller] = useState("");
-  const [tab, setTab] = useState("all"), [sort, setSort] = useState("");
+  const [tab, setTab] = useState(() => (sp().get("noPrice") === "1" ? "noprice" : "all")), [sort, setSort] = useState("");
   const [show, setShowState] = useState<string[]>(loadShow);
   const [scan, setScan] = useState(false);
-  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false), [printing, setPrinting] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
-  // Link sâu (?q=, ?open=, ?source=) khi màn đang mở: màn không còn bị dựng lại nên tự cập nhật
-  // (màn tự ghi ?q=/?open= khi gõ tìm / mở dòng → chỉ xử lý khi khác state hiện tại, tức là thay đổi từ bên ngoài)
   useSearchChange((p, changed) => {
     const nq = p.get("q") ?? "", no = Number(p.get("open")) || null;
     const ext = (changed("q") && nq !== q) || (changed("open") && no !== sel);
     if (changed("q") && nq !== q) setQ(nq);
     if (changed("open") && no !== sel) setSel(no);
+    if (changed("noPrice") && p.get("noPrice") === "1") setTab("noprice");
     if (ext && (nq || no)) setRange((r) => (r.preset === "today" ? rangeOf("month") : r));
   });
   const sellers = useSellers();
   const sources = useOrderSources();
-  const effStatus = tab === "giao" ? "shipping" : tab === "huy" ? "cancelled" : status;
-  const debt = tab === "no" ? "open" : "";
-  const query = { from: range.from, to: range.to, channel, source, sellerId: seller, q, debt, sort, ...(effStatus === "returns" ? { kind: "return" } : { status: effStatus }), limit: 30 };
-  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, source, effStatus, seller, q, debt, sort]);
+  const effStatus = tab === "huy" ? "cancelled" : status;
+  const payment = tab === "no" ? "unpaid" : tab === "quahan" ? "overdue" : "";
+  const noPrice = tab === "noprice" ? "1" : "";
+  const query = { ...(noPrice ? {} : { from: range.from, to: range.to }), channel, source, sellerId: seller, q, payment, noPrice, sort, ...(effStatus === "returns" ? { kind: "return" } : { status: effStatus }), limit: 30 };
+  const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, source, effStatus, seller, q, payment, noPrice, sort]);
   const sum = list.extra?.summary;
   const open = (id: number | null) => { setSel(id); setQuery({ open: id ? String(id) : undefined }); };
   const setShow = (v: string[]) => { setShowState(v); try { localStorage.setItem(SHOW_KEY, JSON.stringify(v)); } catch { /* bỏ qua */ } };
@@ -81,14 +82,14 @@ export default function MobileOrders() {
   return (
     <MScreen testId="m-orders" title="Hoá đơn"
       right={<HStack gap={1} vAlign="center">
-        {can("orders.edit") ? <Button label={picking ? "Thoát chọn nhiều" : "Chọn nhiều"} size="sm" variant={picking ? "secondary" : "ghost"} onClick={() => (picking ? stopPicking() : setPicking(true))} /> : null}
+        <Button label={picking ? "Thoát chọn nhiều" : "Chọn nhiều"} size="sm" variant={picking ? "secondary" : "ghost"} onClick={() => (picking ? stopPicking() : setPicking(true))} />
         <IconButton label="Quét mã hoá đơn" icon={<Icon icon={ScanLine} />} variant="ghost" onClick={() => setScan(true)} />
       </HStack>}
       sub={<VStack gap={2}>
         <TextInput label="Tìm hoá đơn" isLabelHidden value={q} onChange={(v) => { setQ(v); setQuery({ q: v || undefined }); }} startIcon={<Icon icon={Search} />} placeholder="Mã hoá đơn, khách, SĐT, tên hàng…" />
         {chips}
-        <TabList value={tab} onChange={setTab} size="sm">
-          <Tab value="all" label="Tất cả" /><Tab value="no" label="Còn nợ" /><Tab value="giao" label="Đang giao" /><Tab value="huy" label="Đã huỷ" />
+        <TabList value={tab} onChange={(v) => { setTab(v); setQuery({ noPrice: v === "noprice" ? "1" : undefined }); }} size="sm">
+          <Tab value="all" label="Tất cả" /><Tab value="no" label="Còn nợ" /><Tab value="quahan" label="Quá hạn" /><Tab value="noprice" label="Chờ giá 0đ" /><Tab value="huy" label="Đã huỷ" />
         </TabList>
       </VStack>}>
       <VStack gap={2}>
@@ -111,14 +112,14 @@ export default function MobileOrders() {
               const info = [
                 // nguồn đơn (đứng đầu để không bị cắt): luôn hiện với đơn không bán tại quầy (website, Zalo…) để phân biệt trong danh sách chung
                 show.includes("kenh") || (o.sourceCode && o.sourceCode !== "quay") ? (o.sourceName ?? CHANNELS[o.channel] ?? o.channel) : null,
-                show.includes("khach") ? (o.customerName ?? "Khách lẻ") : null,
+                show.includes("khach") ? [o.customerName ?? "Khách lẻ", o.addressLabel].filter(Boolean).join(" · ") : null,
                 show.includes("ban") ? o.sellerName : null,
                 show.includes("tt") && o.methods?.length ? o.methods.map((m: string) => METHODS[m] ?? m).join(" + ") : null,
               ].filter(Boolean).join(" · ");
               return (
                 <Item key={o.id} onClick={() => (picking ? selectable(o) && toggle(o.id) : open(o.id))}
                   startContent={picking ? <CheckboxInput label={`Chọn đơn ${o.code}`} isLabelHidden value={picked.has(o.id)} isDisabled={!selectable(o)} onChange={() => toggle(o.id)} /> : undefined}
-                  label={<HStack gap={2} vAlign="center"><Text weight="semibold">{o.code}</Text><Badge label={statusLabel(o)} variant={statusVariant(o)} /></HStack>}
+                  label={<HStack gap={2} vAlign="center" wrap="wrap"><Text weight="semibold">{o.code}</Text><Badge label={statusLabel(o)} variant={statusVariant(o)} />{o.noPriceLines > 0 ? <Badge label="Chờ giá" variant="warning" /> : null}{o.overdue ? <Badge label="Quá hạn" variant="error" /> : null}</HStack>}
                   description={`${fmtDateTime(o.createdAt)}${info ? " · " + info : ""}`}
                   endContent={<VStack gap={0} align="end"><Text weight="semibold" hasTabularNumbers>{o.kind === "return" ? "-" : ""}{money(o.total)}</Text>{o.debtOutstanding > 0 ? <span data-testid="m-order-debt"><Text type="supporting" color="accent" hasTabularNumbers>nợ {money(o.debtOutstanding)}</Text></span> : null}</VStack>} />
               );
@@ -130,14 +131,15 @@ export default function MobileOrders() {
         <VStack gap={2} role="region" aria-label="Chọn nhiều đơn" className="m-foot">
           <HStack hAlign="between" vAlign="center"><Text><b>{picked.size}</b> đơn đã chọn</Text><Button label="Bỏ chọn" size="sm" variant="ghost" isDisabled={!picked.size} onClick={() => setPicked(new Set())} /></HStack>
           <HStack gap={2} wrap="wrap">
-            <Button label="Sửa người bán / ghi chú" isDisabled={!picked.size} onClick={() => setBulkOpen(true)} />
+            <Button label={`In hoá đơn A4 (${picked.size})`} variant="primary" isLoading={printing} isDisabled={!picked.size || printing} onClick={async () => { setPrinting(true); try { await openPdf("/orders/print", { orderIds: [...picked] }, "hoa-don.pdf"); } finally { setPrinting(false); } }} />
+            {can("orders.edit") ? <Button label="Sửa người bán / ghi chú" isDisabled={!picked.size} onClick={() => setBulkOpen(true)} /> : null}
             {can("pos.void") ? <Button label="Huỷ hàng loạt" variant="destructive" isDisabled={!picked.size} onClick={() => setBulkVoid(true)} /> : null}
           </HStack>
         </VStack>
       ) : null}
       <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); stopPicking(); }} />
       {bulkOpen ? <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} /> : null}
-      {can("pos.sell") && !picking ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos?mode=le")} /></span> : null}
+      {can("pos.sell") && !picking ? <span className="m-fab"><IconButton label="Tạo hoá đơn mới" icon={<Icon icon={Plus} />} variant="primary" size="lg" elevation="med" onClick={() => navigate("/pos")} /></span> : null}
       <Sheet open={scan} onClose={() => setScan(false)} title="Quét mã hoá đơn"><Scanner onCode={(c) => { setQ(c); setQuery({ q: c }); setScan(false); }} /></Sheet>
     </MScreen>
   );

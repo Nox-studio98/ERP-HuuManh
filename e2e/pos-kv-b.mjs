@@ -82,10 +82,6 @@ const showCart = async (page) => {
 const isDesk = (page) => page.getByTestId("pos-desk").isVisible().catch(() => false);
 const payScope = (page) => page.getByTestId("pos-panel").or(page.getByTestId("m-checkout"));
 async function openPay(page) {
-  // khách sỉ (≥ 2 chi nhánh hoặc có MST) → giỏ tự chuyển sang "Đơn sỉ (giao sau)" (cả máy tính lẫn điện thoại); các bước bán tại quầy gạt về "Thu tiền ngay"
-  const r = page.getByTestId("pos-si-switch").getByRole("radio", { name: "Thu tiền ngay" });
-  if (await r.count()) await page.waitForTimeout(1500); // chờ giỏ tự chuyển xong (khách tải bất đồng bộ)
-  if ((await r.count()) && (await r.getAttribute("aria-checked")) !== "true") await r.click();
   if (!(await isDesk(page))) await page.getByRole("button", { name: /^Thanh toán/ }).click();
   return payScope(page);
 }
@@ -180,7 +176,8 @@ try {
   // ============================================================ POS PC
   step("[PC 1440] Mở ca bán hàng");
   await go(o.page, "/pos");
-  await o.page.getByRole("heading", { name: "Mở ca bán hàng" }).waitFor();
+  await o.page.getByTestId("pos-shift-chip").click();
+  await o.page.getByRole("dialog", { name: "Mở ca bán hàng" }).waitFor();
   await o.page.getByLabel("Tiền đầu ca (₫)").fill("500000");
   await o.page.getByRole("button", { name: "Mở ca", exact: true }).click();
   await toastOk(o.page, /Đã mở ca/);

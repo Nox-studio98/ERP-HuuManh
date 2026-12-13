@@ -21,7 +21,11 @@ import { downloadReceiptImage, shareReceiptImage } from "../../lib/receipt-image
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./OrderExtras";
 import { MScreen } from "./mobile-kit";
 
-export type OrderActions = { onReceipt?: () => void; onCopy?: () => void; onMeta?: () => void; onReturn?: () => void; onExchange?: () => void; onCorrect?: () => void; onVoid?: () => void; ops?: { label: string; onClick: () => void } };
+export type OrderActions = {
+  onReceipt?: () => void; onCopy?: () => void; onMeta?: () => void; onReturn?: () => void; onExchange?: () => void; onCorrect?: () => void; onVoid?: () => void;
+  onSetPrices?: () => void; onCollectDebt?: () => void; onIssueInvoice?: () => void;
+  ops?: { label: string; onClick: () => void };
+};
 
 export const statusVariant = (o: any): "success" | "error" | "warning" | "info" | "neutral" =>
   o.status === "completed" ? "success" : o.status === "cancelled" ? "error" : o.status === "returned" ? "warning" : o.status === "delivery_failed" ? "error" : "info";
@@ -38,7 +42,7 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
   const [share, setShare] = useState(false);
   const a = actions;
   const names: Record<number, string> | undefined = undefined;
-  const hasMenu = !!(a.ops || a.onReturn || a.onExchange || a.onCorrect || a.onMeta || a.onCopy || a.onVoid);
+  const hasMenu = !!(a.ops || a.onSetPrices || a.onCollectDebt || a.onIssueInvoice || a.onReturn || a.onExchange || a.onCorrect || a.onMeta || a.onCopy || a.onVoid);
   const copyText = async () => { try { await navigator.clipboard.writeText(receiptText(d, names)); toast("Đã sao chép nội dung hoá đơn", "ok"); } catch { toast("Không sao chép được", "error"); } setShare(false); };
   const copyLink = async () => { try { await navigator.clipboard.writeText(`${location.origin}/orders?open=${d.id}`); toast("Đã sao chép liên kết (chỉ người đăng nhập của cửa hàng mở được)", "ok"); } catch { toast("Không sao chép được", "error"); } setShare(false); };
   const sign = d.kind === "return" ? "-" : "";
@@ -50,6 +54,9 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
         <span data-testid="m-order-menu">
           <DropdownMenu button={{ label: "Thao tác", variant: "ghost", isIconOnly: true, icon: <Icon icon={MoreVertical} /> }} hasChevron={false} alignment="end">
             {a.ops ? <DropdownMenuItem label={a.ops.label} onClick={a.ops.onClick} /> : null}
+            {a.onSetPrices ? <DropdownMenuItem label="Điền giá (dòng 0đ)" onClick={a.onSetPrices} /> : null}
+            {a.onCollectDebt ? <DropdownMenuItem label="Thu nợ" onClick={a.onCollectDebt} /> : null}
+            {a.onIssueInvoice ? <DropdownMenuItem label="Xuất HĐĐT" onClick={a.onIssueInvoice} /> : null}
             {a.onReturn ? <DropdownMenuItem label="Trả hàng" onClick={a.onReturn} /> : null}
             {a.onExchange ? <DropdownMenuItem label="Đổi hàng" onClick={a.onExchange} /> : null}
             {a.onReceipt ? <DropdownMenuItem label="In" onClick={a.onReceipt} /> : null}
@@ -73,8 +80,11 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
       <Card variant="muted" padding={3}>
         <VStack gap={1}>
           <Text weight="semibold">{d.customerName ?? "Khách lẻ"}{d.customerPhone ? ` · ${d.customerPhone}` : ""}</Text>
+          {d.address?.label ? <Text type="supporting" color="secondary">Chi nhánh: {d.address.label}{d.address.address ? ` — ${d.address.address}` : ""}</Text> : null}
           <Text type="supporting" color="secondary">{fmtDateTime(d.createdAt)} · {d.sourceName ?? CHANNELS[d.channel] ?? d.channel} · Người bán {d.sellerName ?? d.cashierName ?? "—"}</Text>
           {d.sellerId && d.sellerId !== d.createdBy && d.cashierName ? <Text type="supporting" color="secondary">Thu ngân {d.cashierName}</Text> : null}
+          {d.invoice?.einvoiceStatus === "issued" ? <Badge label={`HĐĐT ${d.invoice.einvoiceNo ?? d.invoice.code}`} variant="success" /> : d.invoice?.einvoiceStatus === "queued" ? <Badge label="Đang xuất HĐĐT" variant="info" /> : null}
+          {d.noPriceLines > 0 ? <Badge label={`${d.noPriceLines} dòng chờ giá (0đ)`} variant="warning" /> : null}
           {d.note ? <Text type="supporting" color="secondary">Ghi chú: {d.note}</Text> : null}
         </VStack>
       </Card>
@@ -93,7 +103,7 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
             {(d.charges ?? []).map((c: any) => <Kv key={c.id ?? c.name} k={c.name} v={`+${money(c.amount)}`} />)}
             <Kv strong k={d.kind === "return" ? "Tổng hoàn" : "Khách cần trả"} v={`${sign}${money(d.total)}`} tone="accent" />
             {paid.map((p: any) => <Kv key={p.id} k={`Đã trả (${METHODS[p.method] ?? p.method})`} v={money(p.amount)} />)}
-            {d.credit && d.credit.outstanding > 0 ? <Kv k="Còn nợ" v={money(d.credit.outstanding)} tone="accent" /> : null}
+            {Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0) > 0 ? <Kv k="Còn nợ" v={money(Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0))} tone="accent" /> : null}
           </VStack>
         </>
       )}

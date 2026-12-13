@@ -1,4 +1,4 @@
-# Bàn giao công việc — ERP Rau Huy Hùng (cập nhật 12/12/2026)
+# Bàn giao công việc — ERP Rau Huy Hùng (cập nhật 13/12/2026)
 
 Dành cho **người hoặc tài khoản tiếp nhận** (kể cả một phiên Claude Code mới). Đọc theo thứ tự:
 1. File này — trạng thái, cách vận hành production, thiết lập lại khi đổi tài khoản.
@@ -13,7 +13,7 @@ Tên dự án trong repo vẫn là "ERP Hữu Mạnh" (`huu-manh-*`). Tên hiể
 
 | Hạng mục | Trạng thái |
 |---|---|
-| `main` | Gồm mọi thứ tới PR [#115](https://github.com/Nox-studio98/ERP-HuuManh/pull/115) (12/12/2026, commit `fb12df4`). Không còn PR nào đang mở. **`main` đi trước production 2 PR (#114, #115), chưa phát hành** — xem mục "Đã gộp, chưa phát hành" bên dưới. |
+| `main` | Gồm mọi thứ tới loạt PR bán hàng 1 luồng 13/12/2026 ([#118](https://github.com/Nox-studio98/ERP-HuuManh/pull/118), [#119](https://github.com/Nox-studio98/ERP-HuuManh/pull/119), [#120](https://github.com/Nox-studio98/ERP-HuuManh/pull/120), [#121](https://github.com/Nox-studio98/ERP-HuuManh/pull/121)). Xem mục "Đã gộp, chưa phát hành" bên dưới. |
 | **Production** | ✅ **Đang chạy**, dữ liệu trống (chưa nạp dữ liệu thật, chưa mở bán). ERP `https://app.rauhuyhung.com`, website `https://rauhuyhung.com` (+ `www`). Tài khoản chủ đã tạo. |
 | Bản đang chạy trên production | Release **`v1.4.3`** (11/12/2026). Lịch sử release: trang Releases trên GitHub và `docs/GOP-Y-KHACH-8-12.md`. Với v1.4.0 → v1.4.3, các bước migration, deploy ERP và website đều xong; chỉ bước smoke test báo đỏ (xem dòng dưới). |
 | Job `deploy-production` | ⚠️ Bước **Smoke test** báo lỗi ở v1.4.0, v1.4.1, v1.4.2, v1.4.3. Nguyên nhân: `https://rauhuyhung.com/api/health` trả trang challenge "Just a moment..." của Cloudflare (Bot Fight Mode hoặc quy tắc chặn) cho GitHub Actions. Deploy vẫn xong. Chưa sửa. |
@@ -40,6 +40,8 @@ Các release này đều chạy job `deploy-production`; bước smoke test báo
 |---|---|---|
 | [#114](https://github.com/Nox-studio98/ERP-HuuManh/pull/114) | Mẫu in: một dòng "Thuế GTGT" cho cả đơn + ghi chú "(Tổng cộng đã bao gồm thuế GTGT)" dưới ô tổng (phiếu giao, hoá đơn, báo giá, giấy nhiệt, phiếu giao A4, bảng kê). Cập nhật tài liệu theo v1.4.3. | — |
 | [#115](https://github.com/Nox-studio98/ERP-HuuManh/pull/115) | **Thuế GTGT theo loại khách** (góp ý khách 12/12). Hồ sơ khách có ô "Loại khách (thuế)": Công ty/HTX → **KKKNT**, Hộ kinh doanh / Cá nhân → **5%**. Cả đơn một mức, nhân viên không đổi được trên đơn. Áp cho đơn sỉ, báo giá, website B2B (tham số `b2b.vat_by_customer`) và bán lẻ tại quầy (`pos.vat_by_customer`), cả hai mặc định bật. Phiếu in ghi "Thuế GTGT 5%" / "Thuế GTGT KKKNT". Chi tiết: `docs/GOP-Y-KHACH-8-12.md`. | `0098_customer_tax_type.sql` |
+| [#118](https://github.com/Nox-studio98/ERP-HuuManh/pull/118) | Rút gọn mẫu in A4 `HOÁ ĐƠN BÁN HÀNG` (`Receipt.tsx`): chuyển Mã phiếu + Ngày xuống dưới tiêu đề, bỏ Thu ngân, ghi chú thuế dưới bảng, khối Thanh toán, Còn nợ & QR. | — |
+| [#119](https://github.com/Nox-studio98/ERP-HuuManh/pull/119), [#120](https://github.com/Nox-studio98/ERP-HuuManh/pull/120), [#121](https://github.com/Nox-studio98/ERP-HuuManh/pull/121) | **Gộp bán lẻ & đơn sỉ thành 1 luồng bán hàng 1 bước** (phản hồi 13/12): không bắt buộc mở ca khi không thu tiền mặt, bỏ công tắc Sỉ/Lẻ và các bước soạn/giao, chốt nhiều chi nhánh 1 lượt (`POST /pos/orders/batch`), in hoá đơn A4 hàng loạt (`POST /orders/print`), dòng chờ giá 0đ + `Điền giá` (`POST /orders/:id/set-prices`), `Xuất HĐĐT` theo yêu cầu (`POST /orders/:id/issue-invoice`), gộp màn Hoá đơn `/orders` & ẩn Đơn sỉ / Soạn & giao khỏi sidebar. Chi tiết: `docs/GOP-Y-KHACH-8-12.md`. | `0099_ban_hang_mot_luong.sql` |
 
 Trên nhánh `claude/sharp-einstein-m14azz` (chưa gộp, 12/12/2026): thêm hàng đã có trong giỏ → luôn thêm dòng mới; **mọi mẫu in chỉ còn khổ A4, bỏ giấy nhiệt 80/58mm** (hoá đơn bán lẻ, phiếu trả hàng, phiếu giao tại quầy, báo cáo cuối ngày, bàn giao ca, phiếu thu chi; bỏ tham số `print.receipt_paper` khỏi Cài đặt). Chi tiết: `docs/GOP-Y-KHACH-8-12.md`.
 
@@ -55,7 +57,7 @@ Trên nhánh `claude/sharp-einstein-m14azz` (chưa gộp, 12/12/2026): thêm hà
 - **PR #26** (29/11): gộp 4 cron thành **1** (`COMBINED_CRON` trong `src/worker/scheduled.ts`) vì gói Workers Free giới hạn 5 cron / account; gỡ bản demo.
 - **PR #27** (29/11): script E2E local gọi D1 theo binding `DB`; production `workers_dev: false`; smoke test chấp nhận Cloudflare Access.
 
-Migration mới nhất trên `main`: **`0098_customer_tax_type.sql`** (12/12/2026, chưa phát hành: thuế GTGT theo loại khách — xem `docs/GOP-Y-KHACH-8-12.md`). Bản production v1.4.3 dừng ở `0097_cai_dat_in.sql` (cài đặt in ấn, logo, footer). Số tiếp theo: **0099**. Các migration 0096 (bỏ hạn mức công nợ) và 0095 (% lãi theo nhóm khách) cũng ở v1.4.x. Lịch sử phát hành xem mục "Release sau 29/11" bên dưới.
+Migration mới nhất trên `main`: **`0099_ban_hang_mot_luong.sql`** (13/12/2026: `invoices.paid_at_sale`, tắt `po.allow_short_confirm` mặc định — xem `docs/GOP-Y-KHACH-8-12.md`). Số tiếp theo: **0100**.
 
 ---
 
