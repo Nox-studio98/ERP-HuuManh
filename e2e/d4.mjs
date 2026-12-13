@@ -182,12 +182,13 @@ try {
   await goErp(pg, "/pos");
   await posAddTao();
   const disc10 = Math.round(taoPrice * 0.1);
+  const vatTao = Math.round((taoPrice * 500) / 10000); // thuế GTGT 5% mặc định cho bán lẻ (12/12/2026); tính trên tiền hàng trước KM
   await pg.locator("[data-testid=pos-discount]").first().waitFor();
-  assert(digits(await pg.locator("[data-testid=pos-total]").innerText()) === taoPrice - disc10, `tổng sau KM 10% = ${vnd(taoPrice - disc10)}`);
+  assert(digits(await pg.locator("[data-testid=pos-total]").innerText()) === taoPrice - disc10 + vatTao, `tổng sau KM 10% + VAT 5% = ${vnd(taoPrice - disc10 + vatTao)}`);
   await finishSale();
   let last = (await erp("GET", "/orders?limit=1&kind=sale")).items?.[0];
   const ord1 = last ? await erp("GET", `/pos/orders/${last.id}`).catch(() => null) : null;
-  if (ord1) assert(ord1.discounts?.length >= 1 && ord1.total === taoPrice - disc10, "đơn POS lưu discounts[] và tổng đúng");
+  if (ord1) assert(ord1.discounts?.length >= 1 && ord1.total === taoPrice - disc10 + vatTao, "đơn POS lưu discounts[] và tổng đúng");
 
   // ================= 3. POS: voucher dùng 1 lần =================
   step("POS: bán với voucher (lần 1 thành công, lần 2 bị từ chối)");
@@ -195,7 +196,7 @@ try {
   await pg.getByLabel("Mã voucher").fill(vPos);
   await pg.getByRole("button", { name: "Áp mã" }).click();
   await pg.getByText(`Đã áp dụng voucher ${vPos}`).waitFor();
-  assert(digits(await pg.locator("[data-testid=pos-total]").innerText()) === taoPrice - 20000, `tổng sau voucher 20.000 = ${vnd(taoPrice - 20000)} (voucher lợi hơn KM 10%)`);
+  assert(digits(await pg.locator("[data-testid=pos-total]").innerText()) === taoPrice - 20000 + vatTao, `tổng sau voucher 20.000 + VAT 5% = ${vnd(taoPrice - 20000 + vatTao)} (voucher lợi hơn KM 10%)`);
   await pg.locator(".sheet .body").evaluate((e) => { e.scrollTop = 0; }, null, { timeout: 1000 }).catch(() => {}); // khung thanh toán Astryx không còn .sheet .body
   await shot(pg, "d4-pos-voucher.png");
   await finishSale();
@@ -253,13 +254,14 @@ try {
   assert(digits(await pg.locator("[data-testid=pos-points]").innerText()) === earn, `POS hiển thị số dư ${earn} điểm`);
   await pg.getByRole("button", { name: "Tối đa" }).click();
   await pg.getByText(`Đổi ${earn} điểm`).waitFor();
-  const afterRedeem = taoPrice - disc10 - earn * 100;
+  const goodsAfterRedeem = taoPrice - disc10 - earn * 100;
+  const afterRedeem = goodsAfterRedeem + vatTao;
   await pg.waitForFunction((v) => document.querySelector("[data-testid=pos-total]")?.textContent.replace(/\D/g, "") === String(v), afterRedeem);
-  ok(`tổng sau đổi ${earn} điểm = ${vnd(afterRedeem)}`);
+  ok(`tổng sau đổi ${earn} điểm (+ VAT 5%) = ${vnd(afterRedeem)}`);
   await finishSale();
   loy = await erp("GET", `/customers/${cust.id}/loyalty`);
   assert(loy.ledger.some((l) => l.kind === "redeem" && l.points === -earn), "sổ điểm có dòng đổi điểm");
-  assert(loy.points === Math.floor(afterRedeem / 10000), `số dư sau đổi + tích lại = ${loy.points}`);
+  assert(loy.points === Math.floor(goodsAfterRedeem / 10000), `số dư sau đổi + tích lại = ${loy.points}`);
   // điều chỉnh qua màn Khuyến mãi → Tích điểm
   await goErp(pg, "/promotions");
   await pg.getByRole("tab", { name: "Tích điểm" }).click();

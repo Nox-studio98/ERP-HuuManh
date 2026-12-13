@@ -46,9 +46,14 @@ try {
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await page.locator("#main").waitFor();
 
-  // dữ liệu nền: khách sỉ + nhập hàng để đơn lặp có tồn
+  // dữ liệu nền: khách sỉ + nhập hàng để đơn lặp có tồn (chạy độc lập trên DB mới khi po.allow_short_confirm = 0)
   const cName = `Quán lặp ${RUN}`;
   const cust = await apiPost("/customers", { name: cName, type: "b2b", customerGroupId: 1, creditLimit: 50_000_000, paymentTermsDays: 7, contacts: [{ name: "Chị Lan", phone: "0900000009", isReceiver: true }], addresses: [{ label: "Quán chính", address: "12 Nguyễn Huệ, Q1", isDefault: true }] });
+  {
+    const rc = await apiPost("/stock-docs", { type: "receipt", locationId: 1, supplierId: 1 });
+    await apiPost(`/stock-docs/${rc.id}/lines`, { productId: 1, unit: "kg", qty: 20, unitCost: 100000, expiresAt: addDays(TODAY, 20) });
+    await apiPost(`/stock-docs/${rc.id}/post`, {});
+  }
 
   step("Chọn người phụ trách khách sỉ từ /users/assignable (quản lý không có users.manage)");
   const mgrU = "ql" + RUN;

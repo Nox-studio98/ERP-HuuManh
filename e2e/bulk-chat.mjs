@@ -144,12 +144,12 @@ try {
   ok("hết việc → thanh dưới báo \"Xong\"");
   await shot(o.page, "04-san-sang-tao-don-1440.png", true);
   await bar.getByRole("button", { name: "Tạo đơn" }).click();
-  await o.page.waitForURL(/\/b2b-orders\/\d+$/);
-  const oid = Number(o.page.url().match(/b2b-orders\/(\d+)/)[1]);
-  const od = await apiGet(o.ctx, `/b2b/orders/${oid}`);
-  assert(od.lines.length === 6 && od.note?.includes("Mai giao"), `đơn tạo qua luồng đơn sỉ sẵn có: ${od.code}, 6 dòng, có ghi chú`);
-  const tong = od.lines.reduce((s, l) => s + l.lineTotal, 0);
-  assert(tong === 27000 + 30000 + 25000 + 180000 + 12000 + 36000, `tổng tiền đúng bảng giá (${tong})`);
+  await o.page.waitForURL(/\/orders\?open=\d+/);
+  const oid = Number(new URL(o.page.url()).searchParams.get("open"));
+  const od = await apiGet(o.ctx, `/orders/${oid}`);
+  assert(od.lines.length === 6 && od.note?.includes("Mai giao"), `hoá đơn tạo qua luồng bán 1 bước: ${od.code}, 6 dòng, có ghi chú`);
+  const tong = od.lines.reduce((s, l) => s + l.line_total - (l.vat_amount ?? 0), 0);
+  assert(tong === 27000 + 30000 + 25000 + 180000 + 12000 + 36000 && od.subtotal === tong, `tiền hàng đúng bảng giá (${tong}), tổng gồm thuế = ${od.total}`);
 
   step("Tên riêng theo khách đã nhớ; tên chưa nhận ra đã gom");
   const al = (await apiGet(o.ctx, `/bulk-import/customer-aliases?customerId=${cu.id}`)).items.map((a) => a.aliasNorm).sort();

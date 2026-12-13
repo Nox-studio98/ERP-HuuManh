@@ -82,7 +82,8 @@ try {
   const tao = (await apiGet(o.ctx, "/products?q=Táo Envy&limit=5&active=1")).items.find((p) => p.id === 1);
   const price = typeof tao.price === "number" ? tao.price : tao.price?.unitPrice;
   assert(price > 0, `Táo Envy có giá bán hiện hành (${price})`);
-  const sell = async (qty) => apiPost(o.ctx, "/pos/orders", { clientUuid: "g9-" + Math.random().toString(36).slice(2, 12), lines: [{ productId: 1, unit: "kg", qty }], payments: [{ method: "cash", amount: price * qty }] });
+  const withVat = (sub) => sub + Math.round((sub * 500) / 10000); // thuế GTGT 5% mặc định cho bán lẻ (12/12/2026)
+  const sell = async (qty) => apiPost(o.ctx, "/pos/orders", { clientUuid: "g9-" + Math.random().toString(36).slice(2, 12), lines: [{ productId: 1, unit: "kg", qty }], payments: [{ method: "cash", amount: withVat(price * qty) }] });
   const cashExpected = async () => { const s = await apiGet(o.ctx, "/shifts/current"); return (await apiGet(o.ctx, `/shifts/${s.shift.id}/summary`)).cashFormula.expected; };
 
   // ============================================================ Trả hàng nhanh (PC 1440)
@@ -126,16 +127,17 @@ try {
   await form.getByLabel(/^Số lượng/).first().fill("3");
   assert(await form.getByTestId("oc-submit").isDisabled(), "chưa nhập lý do → nút xác nhận bị khoá");
   await form.getByTestId("oc-reason").fill("Khách lấy thêm 1kg, nhập nhầm số lượng");
+  const diff32 = withVat(price * 3) - withVat(price * 2);
   await form.getByText("Khách trả thêm").waitFor();
-  await form.getByLabel("Khách đưa (₫)").fill(String(price).replace(/\B(?=(\d{3})+(?!\d))/g, "."));
+  await form.getByLabel("Khách đưa (₫)").fill(String(diff32).replace(/\B(?=(\d{3})+(?!\d))/g, "."));
   await shot(o.page, "order-correction-1440.png");
   await form.getByTestId("oc-submit").click();
   await toastOk(o.page, /Đã sửa hoá đơn/);
   const after = await apiGet(o.ctx, "/orders/" + ord.id);
   assert(after.correction?.role === "replaced", "đơn cũ liên kết tới đơn thay thế");
   const sale = await apiGet(o.ctx, "/orders/" + after.correction.linkedId);
-  assert(sale.total === price * 3 && sale.correctedFromOrderId === ord.id, `đơn mới ${price * 3} liên kết đơn cũ`);
-  assert((await cashExpected()) === e1 + price, "két chỉ tăng phần chênh (khoản đã thu chuyển sang đơn mới)");
+  assert(sale.total === withVat(price * 3) && sale.correctedFromOrderId === ord.id, `đơn mới ${withVat(price * 3)} (gồm VAT 5%) liên kết đơn cũ`);
+  assert((await cashExpected()) === e1 + diff32, "két chỉ tăng phần chênh (khoản đã thu chuyển sang đơn mới)");
   await o.page.getByText("Đơn này thay thế đơn đã sửa").waitFor();
   await shot(o.page, "order-correction-ket-qua-1440.png");
 
@@ -172,7 +174,7 @@ try {
   await toastOk(m.page, /Đã sửa hoá đơn/);
   const after2 = await apiGet(o.ctx, "/orders/" + ord2.id);
   const sale2 = await apiGet(o.ctx, "/orders/" + after2.correction.linkedId);
-  assert(sale2.total === price, "đơn sau khi sửa còn 1kg");
+  assert(sale2.total === withVat(price), `đơn sau khi sửa còn 1kg (${withVat(price)} gồm VAT 5%)`);
   await noOverflow(m.page, "chi tiết đơn sau khi sửa");
 } catch (e) {
   if (!/^assert:/.test(e.message)) fail("EXCEPTION: " + (e.stack ?? e.message));

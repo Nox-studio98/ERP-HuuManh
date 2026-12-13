@@ -123,11 +123,16 @@ const findOrder = async (ctx, code) => {
 const bigNum = (s) => digits(s);
 async function openShiftUi(page) {
   await go(page, "/pos");
-  await page.getByRole("heading", { name: "Mở ca bán hàng" }).or(page.getByLabel("Tìm sản phẩm")).first().waitFor();
-  if (await page.getByRole("heading", { name: "Mở ca bán hàng" }).isVisible().catch(() => false)) {
-    await page.getByLabel("Tiền đầu ca (₫)").fill("500000");
-    await page.getByRole("button", { name: "Mở ca", exact: true }).click();
+  await page.getByLabel("Tìm sản phẩm").waitFor();
+  const chip = page.getByTestId("pos-shift-chip");
+  if (/Chưa mở ca/.test(await chip.innerText())) {
+    await chip.click();
+    const dlg = page.getByRole("dialog", { name: "Mở ca bán hàng" });
+    await dlg.waitFor();
+    await dlg.getByLabel("Tiền đầu ca (₫)").fill("500000");
+    await dlg.getByRole("button", { name: "Mở ca", exact: true }).click();
     await toastOk(page, /Đã mở ca/);
+    await dlg.waitFor({ state: "detached" });
   }
   await page.getByLabel("Tìm sản phẩm").waitFor();
 }
