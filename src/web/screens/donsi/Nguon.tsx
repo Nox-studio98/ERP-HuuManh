@@ -27,7 +27,7 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
   const [busy, setBusy] = useState(false);
   const cd = useAsync(() => (customerId ? get(`/customers/${customerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [customerId]);
   const quotes = useAsync(() => (customerId ? get("/quotes", { customerId, limit: 20 }, { silent: true }).then((r: any) => (r.items as any[]).filter((x) => ["draft", "sent", "expired"].includes(x.status))).catch(() => [] as any[]) : Promise.resolve([] as any[])), [customerId]);
-  const recent = useAsync(() => (customerId ? get("/b2b/orders", { customerId, limit: 8 }, { silent: true }).then((r: any) => (r.items as any[]).filter((x) => x.status !== "draft")).catch(() => [] as any[]) : Promise.resolve([] as any[])), [customerId]);
+  const recent = useAsync(() => (customerId ? get("/orders", { customerId, kind: "sale", limit: 10 }, { silent: true }).then((r: any) => (r.items as any[]).filter((x) => x.status !== "draft" && x.status !== "cancelled")).catch(() => [] as any[]) : Promise.resolve([] as any[])), [customerId]);
   const recur = useAsync(() => get("/b2b/recurring", undefined, { silent: true }).then((r) => items<any>(r).filter((x) => String(x.customerId) === customerId)).catch(() => [] as any[]), [customerId]);
   const qd = useAsync(() => (bg ? get(`/quotes/${bg}`, undefined, { silent: true }) : Promise.resolve(null)), [bg]);
   const q: any = qd.data;
@@ -59,6 +59,29 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
         const ls: any[] = t?.lines ?? [];
         onApply(await lay(ls, (l) => ({ qty: l.qty, unit: l.unit, ...(l.vatRateBp != null ? { vat: l.vatRateBp } : {}) })), { note: "Từ mẫu đơn lặp" });
       }
+      onClose();
+    } finally { setBusy(false); }
+  };
+  const copyOrder = async (orderId: number) => {
+    setBusy(true);
+    try {
+      const o: any = await get(`/orders/${orderId}`, undefined, { silent: true });
+      const ls: any[] = o?.lines ?? [];
+      if (!ls.length) return;
+      const cg = { groupId: (cd.data as any)?.customerGroupId, customerId: Number(customerId) };
+      const pm = await productsByIds(ls.map((l) => l.productId));
+      const gs = await linesFor(
+        ls.map((l) => pm.get(l.productId) ?? { id: l.productId, name: l.productName, baseUnit: l.unit }),
+        cg,
+        ls.map((l) => {
+          const p = pm.get(l.productId);
+          const f = !p || l.unit === p.baseUnit ? 1000 : p.units?.find((u: any) => u.unit === l.unit)?.factorMilli ?? 1000;
+          const raw = (l.qtyMilli ?? 0) / f;
+          const qty = p?.sellByWeight ? Math.round(raw * 1000) / 1000 : Math.max(1, Math.round(raw));
+          return { qty, unit: l.unit };
+        }),
+      );
+      onApply(gs, {});
       onClose();
     } finally { setBusy(false); }
   };
@@ -99,10 +122,10 @@ export default function Nguon({ customerId, onClose, onApply }: { customerId: st
           {n === "cp" && (
             <VStack gap={2}>
               {(recent.data ?? []).length === 0 ? <Text type="supporting">Khách chưa có đơn nào.</Text> : (recent.data ?? []).map((d: any) => (
-                <SelectableCard key={d.id} label={d.code} isSelected={false} onChange={() => navigate(`/b2b-orders/moi?copy=${d.id}`)}>
-                  <HStack justify="between" wrap="wrap" gap={2}><VStack gap={0}><Text weight="semibold">{d.code} · {d.addressLabel}</Text><Text type="supporting" size="xsm">Giao {fmtDay(d.deliveryDate)} · giá cũ có thể đã đổi</Text></VStack><Text hasTabularNumbers>{vnd(d.total)}</Text></HStack>
+                <SelectableCard key={d.id} label={d.code} isSelected={false} onChange={() => { if (!busy) void copyOrder(d.id); }}>
+                  <HStack justify="between" wrap="wrap" gap={2}><VStack gap={0}><Text weight="semibold">{d.code}{d.addressLabel ? ` · ${d.addressLabel}` : ""}</Text><Text type="supporting" size="xsm">{fmtDay(d.createdAt)} · giá lấy lại theo bảng giá hiện tại</Text></VStack><Text hasTabularNumbers>{vnd(d.total)}</Text></HStack>
                 </SelectableCard>))}
-              <Text type="supporting" size="xsm">Bấm một đơn để sao chép: số lượng giữ nguyên, giá lấy lại theo bảng giá hiện tại.</Text>
+              <Text type="supporting" size="xsm">Bấm một đơn để nạp vào giỏ: số lượng giữ nguyên, giá lấy lại theo bảng giá hiện tại.</Text>
             </VStack>
           )}
           {n === "lap" && (

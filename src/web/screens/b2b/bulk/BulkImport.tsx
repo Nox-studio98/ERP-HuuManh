@@ -71,9 +71,9 @@ const SOURCES: { id: SourceId; label: string; el: ComponentType<SourceProps> }[]
 
 type TabId = "entry" | "naming" | "templates" | "batches";
 const STEPS: Record<SourceId, string[]> = {
-  chat: ["Dán tin nhắn", "Duyệt dòng", "Tạo đơn"],
-  sheet: ["Dán bảng", "Duyệt hàng", "Mở đơn theo chi nhánh"],
-  image: ["Tải ảnh", "Chỉnh vạch & đọc", "Duyệt dòng", "Mở đơn theo chi nhánh"],
+  chat: ["Dán tin nhắn", "Duyệt dòng", "Hoàn tất hoá đơn"],
+  sheet: ["Dán bảng", "Duyệt hàng", "Mở ở Bán hàng"],
+  image: ["Tải ảnh", "Chỉnh vạch & đọc", "Duyệt dòng", "Mở ở Bán hàng"],
 };
 
 export default function BulkImport() {
@@ -137,7 +137,7 @@ export default function BulkImport() {
 
   return (
     <Trang title="Nhập đơn hàng loạt" hint="Dán tin nhắn Zalo, bảng Excel hoặc tải ảnh bảng của khách, hệ thống đọc thành các dòng đơn; chỉ xử lý những dòng chưa chắc rồi tạo đơn."
-      actions={<AButton label="Đơn sỉ" variant="ghost" href="/b2b-orders" />}
+      actions={<AButton label="Bán hàng" variant="ghost" href="/pos" />}
       footer={bar && tab === "entry" ? (
             <div className="bk-bar" role="region" aria-label="Tóm tắt đơn">
               <div className="kv"><span>Dòng</span><b>{bar.rows}</b></div>

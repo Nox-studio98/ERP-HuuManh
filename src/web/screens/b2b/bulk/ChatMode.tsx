@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, get, items, post } from "../../../api";
+import { ApiError, post } from "../../../api";
+import { openPdf } from "../../../download";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
@@ -56,7 +57,7 @@ interface Row {
 }
 
 const nf = new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 3 });
-const needs = (r: Row) => !r.skip && (r.status === "choose" || r.status === "missing" || r.status === "unparsed" || !!r.issue);
+const needs = (r: Row) => !r.skip && (r.status === "choose" || r.status === "missing" || r.status === "unparsed" || r.issue === "unit");
 const rank = (r: Row) => (r.origStatus === "choose" || r.origStatus === "unparsed" ? 0 : r.origStatus === "missing" ? 1 : 2);
 const PRODUCT_FIELDS = ["productId", "productName", "baseUnit", "unit", "qty", "qtyMilli", "unitPrice", "lineTotal", "issue", "issueText"] as const;
 
@@ -140,23 +141,23 @@ export default function ChatMode({ customerId, customer, deliveryDate, addressId
 
   const submit = async () => {
     if (!addressId) { toast("Khách chưa có địa chỉ giao", "error"); return; }
-    const lines = active.map((r) => ({ productId: r.productId!, unit: r.unit!, qty: r.qty! }));
+    const lines = active.map((r) => ({ productId: r.productId!, unit: r.unit!, qty: r.qty!, ...(r.issue === "no_price" ? { unitPriceOverride: 0, pendingPrice: true } : {}) }));
     const aliasesToRemember = remember ? active.filter((r) => r.picked && r.name && r.productId).map((r) => ({ alias: r.name, productId: r.productId!, unit: r.unitInput ? r.unit ?? null : null })) : [];
     const unmatchedNames = [...new Set(rows.filter((r) => r.origStatus !== "ok" && r.origStatus !== "unparsed" && r.name).map((r) => r.name))];
     setBusy(true);
     try {
-      const o = await post("/b2b/orders", {
-        customerId, addressId: Number(addressId), deliveryDate, note: orderNote.trim() || undefined, lines, clientUuid: uid,
+      const r: any = await post("/pos/orders/batch", {
+        clientUuid: uid, customerId, paymentMode: "credit", note: orderNote.trim() || undefined,
+        orders: [{ addressId: Number(addressId), lines }],
         ...(aliasesToRemember.length ? { aliasesToRemember } : {}), ...(unmatchedNames.length ? { unmatchedNames } : {}),
       }, { silent: true });
-      toast(`Đã tạo đơn ${o.code}${o.status === "confirmed" ? " và giữ hàng" : ""}`, "ok");
-      navigate(`/b2b-orders/${o.id}`);
+      const o = r.orders?.[0];
+      toast(`Đã tạo hoá đơn ${o?.code ?? ""}`, "ok", o?.id ? { label: "In hoá đơn A4", onClick: () => { void openPdf("/orders/print", { orderIds: [o.id] }, "hoa-don.pdf"); } } : undefined);
+      navigate(o?.id ? `/orders?open=${o.id}` : "/orders");
     } catch (e) {
       if (e instanceof ApiError && e.code === "insufficient_stock") {
-        let id: number | undefined;
-        try { id = items<any>(await get("/b2b/orders", { customerId, status: "new", limit: 1 }, { silent: true }))[0]?.id; } catch { /* bỏ qua */ }
-        setRes({ kind: "stock", orderId: id });
-      } else toast(e instanceof ApiError ? e.message : "Không tạo được đơn", "error");
+        setRes({ kind: "stock" });
+      } else toast(e instanceof ApiError ? e.message : "Không tạo được hoá đơn", "error");
     } finally { setBusy(false); }
   };
 
@@ -264,7 +265,7 @@ function LineRow({ r, canCreate, canUnit, customerId, quickOpen, onQuick, onPick
           {r.status === "guess" && sub && <Text type="supporting" size="xsm">{sub}</Text>}
           {r.note && <Text type="supporting" size="xsm">Ghi chú: {r.note}</Text>}
           {r.issue === "unit" && <UnitFixAx text={r.issueText ?? ""} unitText={r.unitInputText ?? ""} baseUnit={r.baseUnit ?? ""} canUnit={canUnit} onAdd={onAddUnit} />}
-          {r.issue === "no_price" && <Text size="xsm" weight="semibold">{r.issueText} — đặt giá ở màn Bảng giá rồi đọc lại, hoặc bỏ dòng.</Text>}
+          {r.issue === "no_price" && <Text size="xsm" type="supporting">Chưa có giá — vào hoá đơn ở mức 0₫ (chờ giá), có thể điền giá sau ở màn Hoá đơn.</Text>}
           <HStack gap={1}>{link("Đổi", onPickOpen)}{link("Bỏ dòng", () => onSkip(true))}</HStack>
         </>
       )}
