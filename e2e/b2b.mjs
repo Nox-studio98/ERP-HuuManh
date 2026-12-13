@@ -104,8 +104,8 @@ try {
   const o = await newPage(mobile, "owner");
   await login(o.page, OWNER.u, OWNER.p);
   await o.page.getByRole("button", { name: "Mở điều hướng" }).waitFor();
-  // Các bước cũ (báo giá → đơn → hoá đơn → sao kê) giả định không thuế: đặt thuế suất mặc định = 0%; phần thuế theo dòng ở bước 15 tự chọn từng dòng
-  { const r = await o.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "product.default_vat_bp": "0" } } }); assert(r.ok(), "đặt thuế suất mặc định = 0% cho các bước cũ"); }
+  // Các bước cũ (báo giá → đơn → hoá đơn → sao kê) giả định không thuế: đặt thuế suất mặc định = 0% và tắt khoá thuế theo khách; phần thuế theo dòng ở bước 11b tự chọn từng dòng
+  { const r = await o.ctx.request.put(BASE + "/api/v1/settings", { headers: hdr, data: { settings: { "product.default_vat_bp": "0", "b2b.vat_by_customer": "0" } } }); assert(r.ok(), "đặt thuế suất mặc định = 0% cho các bước cũ"); }
   await o.page.getByRole("button", { name: "Mở điều hướng" }).click(); // điện thoại: AppShell Astryx mở menu dạng ngăn kéo
   ok("điện thoại có nút mở menu (thay thanh dưới cũ)");
   // nhóm trong ngăn kéo là nút thu gọn (Astryx SideNavItem, #69): tìm theo vai trò để không trùng nhãn ẩn của nhóm

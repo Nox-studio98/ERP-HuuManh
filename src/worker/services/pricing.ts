@@ -279,7 +279,7 @@ export async function unifiedPricesFor(
     custType = cu?.type ?? null;
     if (groupId == null) groupId = cu?.customer_group_id ?? null;
   }
-  const isB2b = custType === "b2b" || groupId != null;
+  const isB2b = custType === "b2b" || (custType === null && groupId != null);
   const channels: Channel[] = isB2b ? ["pos", "b2b"] : ["pos"];
   const prices = await resolvePricesFor(db, { ...opts, customerGroupId: groupId, channel: "pos", channels });
   const general = new Map<number, number>();
