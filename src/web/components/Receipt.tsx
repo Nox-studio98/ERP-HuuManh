@@ -1,9 +1,8 @@
 import { useRef } from "react";
-import { METHODS, fmtDate, fmtDateTime, money, qtyText, unitLabel } from "../format";
+import { fmtDate, fmtDateTime, money, qtyText, unitLabel } from "../format";
 import { vatRateText, vatSummary } from "../../worker/lib/customer-vat";
-import { QrImage } from "./QrImage";
 import { Button } from "./ui";
-import { A4Foot, A4Head, A4Lines, A4Sheet, BankLines, Party, Signatures, TotTable, Words, printPaper, usePrintProfile, type TotRow } from "./print-kit";
+import { A4Foot, A4Head, A4Lines, A4Sheet, Party, Signatures, TotTable, Words, printPaper, usePrintProfile, type TotRow } from "./print-kit";
 import { toast } from "./toast";
 
 export type ReceiptOrder = any;
@@ -26,17 +25,13 @@ export function receiptText(o: ReceiptOrder, names?: Record<number, string>) {
   return [`Hoá đơn ${o.code ?? ""}`, fmtDateTime(o.createdAt), ...L, ...(o.subtotal != null ? T : []), ...C, `Tổng: ${money(o.total)}`, ...D].join("\n");
 }
 
-const num = (n: number) => money(n).replace(/\s?₫$/, "");
-
 /**
- * Hoá đơn bán lẻ / phiếu trả hàng khổ A4 kiểu A (12/12/2026: bỏ giấy nhiệt 80/58mm) — cùng bố cục hoá đơn sỉ:
- * đầu phiếu (Số, Ngày), khách / thu ngân / người bán, bảng hàng kẻ ô, ô thanh toán + bảng tổng, bằng chữ, còn nợ + QR trả nợ, ký tên, chân phiếu.
+ * Hoá đơn bán lẻ / phiếu trả hàng khổ A4 kiểu A (12/12/2026: bỏ giấy nhiệt 80/58mm; 13/12/2026: gọn theo góp ý khách) —
+ * đầu phiếu, tiêu đề + mã phiếu & ngày bên dưới, khách hàng, bảng hàng kẻ ô, bảng tổng, bằng chữ, ký tên, chân phiếu.
  * Trên màn hình hiện như tờ A4 thu nhỏ; nút "In hoá đơn" in đúng tờ này.
  */
-export function Receipt({ order, names, change }: { order: ReceiptOrder; names?: Record<number, string>; change?: number }) {
+export function Receipt({ order, names }: { order: ReceiptOrder; names?: Record<number, string>; change?: number }) {
   const o = order;
-  // tiền thừa: lúc vừa bán có trong phản hồi; in lại thì tính từ tiền khách đưa (tendered) − số ghi nhận
-  const ch = change ?? o.change ?? (o.payments ?? []).reduce((s: number, p: any) => s + Math.max(0, (p.tendered ?? p.amount) - p.amount), 0);
   const p = usePrintProfile();
   const ref = useRef<HTMLDivElement>(null);
   const isReturn = o.kind === "return";
@@ -52,8 +47,6 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
       else { await navigator.clipboard.writeText(text); toast("Đã sao chép nội dung hoá đơn", "ok"); }
     } catch { /* người dùng huỷ */ }
   };
-  const cashier = o.cashierName ?? null;
-  const seller = o.sellerName && o.sellerName !== cashier ? o.sellerName : null;
   const customer = o.customer?.name ?? o.customerName ?? "Khách lẻ";
   const totals: TotRow[] = [
     ...(o.subtotal != null ? [{ label: "Tiền hàng", amount: o.subtotal }] : []),
@@ -63,11 +56,6 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
     ...(o.charges ?? []).map((c: any) => ({ label: c.name, amount: c.amount, sign: "+" as const, testid: "receipt-charge" })),
     { label: isReturn ? "TỔNG TIỀN TRẢ" : "TỔNG CỘNG", amount: o.total ?? 0, strong: true, testid: "receipt-total" },
   ];
-  const pays: TotRow[] = [
-    ...(o.payments ?? []).map((x: any) => ({ label: METHODS[x.method] ?? x.method, amount: x.tendered ?? x.amount })),
-    ...(ch ? [{ label: "Tiền thừa", amount: ch }] : []),
-  ];
-  const cr = o.credit;
   return (
     <div className="stack">
       <div className="row">
@@ -76,12 +64,8 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
       </div>
       <A4Sheet elRef={ref} label="Hoá đơn" testid="receipt">
         <A4Head p={p} title={isReturn ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"}
-          meta={[<>Số: <span data-testid="receipt-code">{o.code}</span></>, `Ngày: ${fmtDateTime(o.completedAt ?? o.createdAt)}`]} />
-        <Party items={[
-          { label: "Khách hàng", value: customer, bold: true },
-          ...(cashier ? [{ label: "Thu ngân", value: cashier }] : []),
-          ...(seller ? [{ label: "Người bán", value: seller }] : []),
-        ]} />
+          sub={[<>Mã phiếu: <b data-testid="receipt-code">{o.code}</b> · Ngày: {fmtDateTime(o.completedAt ?? o.createdAt)}</>]} />
+        <Party items={[{ label: "Khách hàng", value: customer, bold: true, wide: true }]} />
         <A4Lines rowTestId="receipt-line" vat={hasVat} lines={lines.map((l) => ({
           name: lineName(l, names),
           note: l.note ? `Ghi chú: ${l.note}` : null,
@@ -91,38 +75,12 @@ export function Receipt({ order, names, change }: { order: ReceiptOrder; names?:
           amount: lineGross(l),
           vat: (l.vatAmount ?? 0) > 0 && (l.vatRateBp ?? 0) > 0 ? vatRateText(l.vatRateBp) : hasVat ? "—" : null,
         }))} />
-        {hasVat ? <div className="pk-lnote">Đơn giá chưa gồm thuế GTGT; thuế cộng ở dòng {vs?.label ?? "Thuế GTGT"}.</div> : null}
         <div className="pk-pay">
-          {pays.length ? (
-            <div className="pk-paybox">
-              <div className="pk-boxh">Thanh toán</div>
-              <TotTable rows={pays} />
-            </div>
-          ) : <div />}
+          <div />
           <TotTable rows={totals} />
         </div>
         {vs?.note ? <div className="pk-vatnote" data-testid="receipt-total-note">{vs.note}</div> : null}
         {o.total ? <Words amount={Math.abs(o.total)} label="Số tiền bằng chữ" /> : null}
-        {cr && (
-          <div className="pk-debt" data-testid="receipt-credit">
-            {cr.outstanding > 0 ? (
-              <div className="pk-pay">
-                {cr.qrPayload ? (
-                  <div className="pk-qr" data-testid="receipt-credit-qr">
-                    <QrImage value={cr.qrPayload} size={110} label={`Mã QR trả nợ ${money(cr.outstanding)}`} />
-                    <div>
-                      <b>Quét mã để trả nợ</b>
-                      <BankLines p={p} />
-                      <div>Nội dung: <b>{cr.payCode}</b></div>
-                      <div>Số tiền: {num(cr.outstanding)} đ</div>
-                    </div>
-                  </div>
-                ) : <div />}
-                <TotTable rows={[{ label: "CÒN NỢ", amount: cr.outstanding, strong: true }, { label: "Hạn trả", amount: 0, text: fmtDate(cr.dueDate) }]} />
-              </div>
-            ) : <div className="pk-words">Khoản nợ đã được thanh toán đủ.</div>}
-          </div>
-        )}
         <Signatures p={p} labels={isReturn ? ["Khách hàng", "Người lập phiếu"] : ["Người mua hàng", "Người bán hàng"]} />
         <A4Foot p={p} />
       </A4Sheet>
