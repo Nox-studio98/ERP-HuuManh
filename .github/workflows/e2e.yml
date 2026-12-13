@@ -66,21 +66,21 @@ jobs:
 
           PASSED=()
           FAILED=()
+          NEXT_PORT=8873
 
           stop_wrangler() {
             fuser -k 8873/tcp 8874/tcp >/dev/null 2>&1 || true
-            sleep 1
           }
 
           run_isolated() {
             local script="$1"
             local name="$(basename "$script" .mjs)"
             local state=".wrangler/e-${name}"
-            local port=8873
+            local port=$NEXT_PORT
+            NEXT_PORT=$((NEXT_PORT + 2))
             echo "================================================================"
-            echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state})"
+            echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state}, cổng: ${port})"
             echo "================================================================"
-            stop_wrangler
             bash scripts/e2e-db.sh "$state" "$port"
             if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
               echo ">>> ĐẠT: ${script}"
@@ -91,6 +91,7 @@ jobs:
               tail -n 40 "${state}.log" || true
               FAILED+=("$name")
             fi
+            fuser -k "${port}/tcp" >/dev/null 2>&1 || true
           }
 
           run_chained_erp() {
