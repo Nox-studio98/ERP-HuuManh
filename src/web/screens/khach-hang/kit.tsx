@@ -53,7 +53,7 @@ export function ErrorBanner({ err, onRetry, title = "Không tải được dữ 
   return <Banner status="error" title={title} description={msg} collapsible={false} endContent={onRetry ? <Button label="Tải lại" size="sm" onClick={onRetry} /> : undefined} />;
 }
 
-export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "error" | "warning" }) {
+export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "error" | "warning" | "success" }) {
   return (
     <Card variant="muted" padding={3}>
       <VStack gap={0.5}>

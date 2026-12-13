@@ -92,7 +92,7 @@ function DebtBody({ cust, onBack }: { cust: Cust; onBack: () => void }) {
             </button>
             {invoices.map((i) => (
               <button key={i.id} className="card flat row between" role="radio" aria-checked={sel === i.id} data-testid="debt-invoice" onClick={() => { setSel(i.id); setAmount(null); setQr(null); }} style={{ textAlign: "left", cursor: "pointer", outline: sel === i.id ? "2px solid var(--accent)" : undefined }}>
-                <span><b className="nw">{i.code}</b>{i.orderCode && <div className="small muted nw">đơn {i.orderCode}</div>}
+                <span><b className="nw">{i.code}</b>{i.isOpening && <> <Badge tone="info">Đầu kỳ</Badge></>}{i.orderCode && <div className="small muted nw">đơn {i.orderCode}</div>}{i.isOpening && i.note && <div className="small muted">{i.note}</div>}
                   <div className="small muted">Hạn {fmtDate(i.dueDate)}{i.overdueDays > 0 && <> <Badge tone="danger">quá {i.overdueDays} ngày</Badge></>}</div></span>
                 <b className="money">{money(i.outstanding)}</b>
               </button>

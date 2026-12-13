@@ -153,7 +153,7 @@ export default function KhachHang() {
     area: { key: "area", header: "Khu vực", width: pixel(110), renderCell: (k: Cust) => <Text>{k.area ?? "—"}</Text> },
     owner: { key: "owner", header: "Phụ trách", width: pixel(130), renderCell: (k: Cust) => <Text>{k.ownerName ?? "—"}</Text> },
     sales: { key: "sales", header: "Tổng bán", align: "end", width: pixel(112), sortable: true, renderCell: (k: Cust) => <Text hasTabularNumbers>{vnd(k.spend)}</Text> },
-    debt: { key: "debt", header: "Nợ hiện tại", align: "end", width: pixel(124), sortable: true, renderCell: (k: Cust) => !k.debt ? <Text color="secondary">—</Text> : k.debt.overdueAmount > 0 ? <Badge label={vnd(k.debt.balance)} variant="error" /> : k.debt.balance > 0 ? <b className="num kh-debt">{vnd(k.debt.balance)}</b> : <Text hasTabularNumbers color="secondary">0 ₫</Text> },
+    debt: { key: "debt", header: "Nợ hiện tại", align: "end", width: pixel(140), sortable: true, renderCell: (k: Cust) => !k.debt ? <Text color="secondary">—</Text> : k.debt.overdueAmount > 0 ? <Badge label={vnd(k.debt.balance)} variant="error" /> : k.debt.balance > 0 ? <b className="num kh-debt">{vnd(k.debt.balance)}</b> : k.debt.balance < 0 ? <Badge label={`Dư có ${vnd(-k.debt.balance)}`} variant="success" /> : <Text hasTabularNumbers color="secondary">0 ₫</Text> },
     last: { key: "last", header: "Mua cuối", width: pixel(108), sortable: true, renderCell: (k: Cust) => <Text>{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)) : "—"}</Text> },
     points: { key: "points", header: "Điểm", align: "end", width: pixel(64), renderCell: (k: Cust) => <Text hasTabularNumbers>{k.points || "—"}</Text> },
     status: { key: "status", header: "Trạng thái", width: pixel(140), renderCell: (k: Cust) => <StatusBadge c={k} /> },
@@ -198,7 +198,7 @@ export default function KhachHang() {
         <List hasDividers edge="bleed">
           {rows.map((k) => (
             <Item key={k.id} label={k.name} description={`${k.code}${k.phone ? ` · ${k.phone}` : ""}${k.groupName ? ` · ${k.groupName}` : ""}${traits(k) ? ` · ${traits(k)}` : ""}`}
-              endContent={canDebt && k.debt ? (k.debt.balance > 0 ? <b className="num kh-debt">Nợ {vnd(k.debt.balance)}</b> : <Text type="supporting" color="secondary">Nợ 0</Text>) : <Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
+              endContent={canDebt && k.debt ? (k.debt.balance > 0 ? <b className="num kh-debt">Nợ {vnd(k.debt.balance)}</b> : k.debt.balance < 0 ? <Badge label={`Dư có ${vnd(-k.debt.balance)}`} variant="success" /> : <Text type="supporting" color="secondary">Nợ 0</Text>) : <Text type="supporting">{k.lastPurchaseAt ? fmtDay(k.lastPurchaseAt.slice(0, 10)).slice(0, 5) : ""}</Text>} onClick={() => setOpen(k.id)} />
           ))}
         </List>
       );

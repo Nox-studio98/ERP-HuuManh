@@ -254,6 +254,24 @@ Phản hồi anh Hữu Mạnh 13/12/2026: *"không phân biệt sỉ hay lẻ n�
 
 ### Kiểm thử
 - `test/ban-hang-mot-luong.test.ts`: kiểm bán không cần mở ca (ghi nợ/chuyển khoản qua, tiền mặt chặn `no_open_shift`), `quote-batch unified`, tạo & điền giá đơn 0đ, `POST /pos/orders/batch` (3 chi nhánh + idempotent), `POST /orders/print` (PDF nhiều trang), lọc `/orders`, và `POST /orders/:id/issue-invoice` (đơn trả ngay không tạo nợ ảo + đơn ghi nợ 1 phần nâng cấp giữ đúng số nợ).
-- E2E cập nhật: `e2e/sidebar.mjs`, `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`, `e2e/in-hang-loat.mjs`, `e2e/smoke.mjs`, `e2e/pos-kv.mjs`, `e2e/pos-kv-b.mjs` (cần chạy lại trên máy có Node/Playwright trước khi phát hành).
+- E2E cập nhật & đã chạy xanh trên GitHub Actions (`.github/workflows/e2e.yml`): `e2e/sidebar.mjs`, `e2e/pos-don-si.mjs`, `e2e/don-mau.mjs`, `e2e/in-hang-loat.mjs`, `e2e/smoke.mjs`, `e2e/pos-kv.mjs`, `e2e/pos-kv-b.mjs`, `e2e/b2b.mjs`.
+
+## Bổ sung 13/12/2026 (tối): nhập & cập nhật Số dư nợ đầu kỳ 2 chiều cho Khách hàng (PR #123, #124)
+
+Phản hồi khách khi chuyển đổi số từ sổ Excel: cần nhập **số dư nợ đầu kỳ** trực tiếp khi tạo khách thủ công và cập nhật được cho khách có sẵn, theo quy ước **âm (`< 0`) = khách đang nợ cửa hàng**, **dương (`> 0`) = cửa hàng đang nợ khách (dư có)**.
+
+### Hành vi & kiến trúc (không cần migration DB mới)
+- **Lưu trữ sổ cái:**
+  - `amount < 0` (khách nợ cửa hàng) → `invoices(kind='sale', is_opening=1, order_id=NULL, einvoice_status='not_required')`; chặn phát hành HĐĐT (`422 opening_no_einvoice`) và loại khỏi doanh thu lịch sử khách.
+  - `amount > 0` (cửa hàng nợ khách / dư có) → `debt_adjustments(type='opening_balance', partner_type='customer', status='posted')`; không tạo phiếu quỹ ảo, không tính vào P&L; hợp nhất vào `customerCreditSql` / `DEBT_CTE` / `customerDebtStatus` / `creditMap` để cấn trừ vào hoá đơn mới (`return_credit`) hoặc hoàn trả tiền (`direction='out'`).
+- **API:** mở rộng `POST /customers` (`openingDebt`), bổ sung `GET/POST/PATCH/DELETE /customers/:id/opening-debt` (hỗ trợ sửa cùng chiều, đổi chiều âm ↔ dương nguyên tử, và huỷ kèm lý do khi chưa khoá đầu kỳ và chưa phát sinh thu/hoàn/cấn trừ); trả `isOpening` ở `GET /invoices` và `GET /pos/customers/:id/debts`; tách `docType = 'opening_balance_receivable'` trên sao kê.
+- **Giao diện (Astryx):**
+  - `ThemKhachDialog` & `SuaKhachDialog`: thêm 1 ô `MoneyBox(allowNegative)` **Số dư nợ đầu kỳ** (chỉ hiện với quyền `debt.write` khi chưa khoá đầu kỳ), dòng chú thích tự diễn giải theo dấu, chỉ mở Ngày chốt / Hạn trả / Ghi chú khi nhập khác 0.
+  - `CustomerDetail` & `KhachHang.tsx`: hiển thị rõ **Dư có** khi `balance < 0` (không ẩn sau màn "Khách chưa có nợ"), bổ sung nút **Số dư đầu kỳ**, **Hoàn tiền**, **Cấn vào hoá đơn**, huy hiệu **`Đầu kỳ`** / **`Dư có đầu kỳ`**, và nút **Sửa / Huỷ** inline khi chưa thanh toán.
+  - Đồng bộ huy hiệu **`Đầu kỳ`** trên `PosDebtSheet`, `Invoices.tsx`, và nhãn sao kê trên `Debts.tsx` / `DebtsOld.tsx`.
+
+### Kiểm thử
+- Unit test: `test/opening-debt.test.ts` (đủ 2 chiều âm/dương, hoàn tiền & cấn trừ dư có, sửa/đổi dấu/huỷ cho khách cũ, chặn sửa sau khi thu/hoàn, chặn HĐĐT, phân quyền, khoá đầu kỳ).
+- Playwright E2E: `e2e/no-dau-ky.mjs` & `e2e/khach-hang.mjs` chạy trên `.github/workflows/e2e.yml`.
 
 
