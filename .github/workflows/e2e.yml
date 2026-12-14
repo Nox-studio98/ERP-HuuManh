@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 32 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: no-dau-ky)"
+        description: "NhÃ³m suite (cÃ¡ch nhau dáº¥u cÃ¡ch, máº·c Ä‘á»‹nh cháº¡y TOÃ€N Bá»˜ 32 bá»™ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoáº·c tÃªn tá»«ng file (vd: no-dau-ky)"
         required: false
         default: "all"
 
@@ -43,22 +43,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Cài dependencies + Playwright Chromium
+      - name: CÃ i dependencies + Playwright Chromium
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils psmisc
           npm ci --legacy-peer-deps
           npm install --no-save --legacy-peer-deps playwright
           npx playwright install chromium --with-deps
-      - name: Build ứng dụng (ERP + Shop nếu cần)
+      - name: Build á»©ng dá»¥ng (ERP + Shop náº¿u cáº§n)
         run: |
           npm run build
           if [[ "${{ matrix.suite }}" == "shop-chain" || "${{ matrix.suite }}" == "d4-shop" || "${{ matrix.suite }}" == "cms" || "${{ matrix.suite }}" == "shop" || "${{ matrix.suite }}" == "ncc" || "${{ matrix.suite }}" == "shop-b2b" || "${{ matrix.suite }}" == "d4" ]]; then
             npm run build:shop
           fi
-      - name: Chạy suite ${{ matrix.suite }}
+      - name: Cháº¡y suite ${{ matrix.suite }}
         env:
           AI_MOCK: "1"
-          SHOTS: "0"
+          SHOTS: "1"
+          OUT: "wizard-shots"
         run: |
           set -uo pipefail
           printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
@@ -79,14 +80,14 @@ jobs:
             local port=$NEXT_PORT
             NEXT_PORT=$((NEXT_PORT + 2))
             echo "================================================================"
-            echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state}, cổng: ${port})"
+            echo ">>> Báº®T Äáº¦U: ${script} (DB má»›i: ${state}, cá»•ng: ${port})"
             echo "================================================================"
             bash scripts/e2e-db.sh "$state" "$port"
             if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
-              echo ">>> ĐẠT: ${script}"
+              echo ">>> Äáº T: ${script}"
               PASSED+=("$name")
             else
-              echo ">>> LỖI: ${script}"
+              echo ">>> Lá»–I: ${script}"
               echo "--- wrangler tail (${state}.log) ---"
               tail -n 40 "${state}.log" || true
               FAILED+=("$name")
@@ -103,13 +104,13 @@ jobs:
             for script in "$@"; do
               local name="$(basename "$script" .mjs)"
               echo "================================================================"
-              echo ">>> BẮT ĐẦU (chung DB): ${script}"
+              echo ">>> Báº®T Äáº¦U (chung DB): ${script}"
               echo "================================================================"
               if node "$script"; then
-                echo ">>> ĐẠT: ${script}"
+                echo ">>> Äáº T: ${script}"
                 PASSED+=("$name")
               else
-                echo ">>> LỖI: ${script}"
+                echo ">>> Lá»–I: ${script}"
                 tail -n 40 "${state}.log" || true
                 FAILED+=("$name")
               fi
@@ -130,13 +131,13 @@ jobs:
             for script in "$@"; do
               local name="$(basename "$script" .mjs)"
               echo "================================================================"
-              echo ">>> BẮT ĐẦU (ERP+Shop chung DB): ${script}"
+              echo ">>> Báº®T Äáº¦U (ERP+Shop chung DB): ${script}"
               echo "================================================================"
               if node "$script"; then
-                echo ">>> ĐẠT: ${script}"
+                echo ">>> Äáº T: ${script}"
                 PASSED+=("$name")
               else
-                echo ">>> LỖI: ${script}"
+                echo ">>> Lá»–I: ${script}"
                 echo "--- erp tail ---"; tail -n 30 "${state}.log" || true
                 echo "--- shop tail ---"; tail -n 30 "${state}-shop.log" || true
                 FAILED+=("$name")
@@ -210,3 +211,11 @@ jobs:
           echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"
           echo "================================================================"
           [ ${#FAILED[@]} -eq 0 ]
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wizard-layout-screenshots
+          path: wizard-shots/*.png
+          if-no-files-found: ignore

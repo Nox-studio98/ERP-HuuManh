@@ -1,7 +1,9 @@
 // Nhóm khách hàng: danh sách (/customer-groups), tạo/sửa nhóm với điều kiện tự động, chi tiết nhóm (/customer-groups/:id).
 import { useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
+import { Card } from "@astryxdesign/core/Card";
 import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
@@ -66,7 +68,22 @@ function ruleOf(d: Draft): Rule | null {
   return { all: d.conds.map((c) => ({ field: c.field, op: c.op, value: FIELD[c.field]?.kind === "enum" || FIELD[c.field]?.kind === "text" ? c.value : Number(c.value) })), ...(d.windowDays ? { windowDays: Number(d.windowDays) } : {}) };
 }
 
+const gSt = stylex.create({
+  condRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1.3fr) minmax(88px, 0.7fr) minmax(0, 1fr) auto",
+    gap: 8,
+    alignItems: "center",
+  },
+  condRowCompact: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: 8,
+  },
+});
+
 export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOpen: boolean; onOpenChange: (o: boolean) => void; group?: Group; seed?: Partial<Draft>; onDone: (g: any) => void }) {
+  const compact = useCompact();
   const [d, setD] = useState<Draft>(blank());
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -100,9 +117,8 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
     <FormWizardDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width={620}
       title={group ? "Sửa nhóm khách hàng" : "Nhóm khách hàng"}
-      subtitle="Mỗi khách thuộc đúng một nhóm; nhóm quyết định bảng giá và giảm giá mặc định"
+      subtitle="Mỗi khách thuộc đúng một nhóm; nhóm quyết định bảng giá và giảm giá mặc định."
       step={step}
       onStepChange={setStep}
       allowStepClick={!!group}
@@ -115,16 +131,16 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
       steps={[
         {
           key: "info",
-          label: "Thông tin nhóm",
+          label: "Thông tin",
           content: (
             <>
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-                <TextInput label="Tên nhóm" isRequired value={d.name} onChange={(v) => set({ name: v })} status={d.name.trim() ? undefined : { type: "error", message: "Bắt buộc nhập tên nhóm" }} />
-                <NumberInput label="Giảm giá mặc định" value={d.discountPct} onChange={(v) => set({ discountPct: v ?? 0 })} units="%" min={0} max={100} step={0.5} description="Ưu tiên sau giá riêng, khuyến mãi và bảng giá nhóm." />
-                {canCost ? <NumberInput label="% lãi gợi ý giá" value={d.marginPct} hasClear onChange={(v) => set({ marginPct: v ?? null })} units="%" min={0} max={100} step={0.5} placeholder="Mức chung"
-                  description="Giá nhập gần nhất × (1 + %) khi hàng chưa có bảng giá. Trống = mức chung." /> : null}
-                <NumberInput label="Ưu tiên" value={d.priority} onChange={(v) => set({ priority: v ?? 0 })} min={0} description="Khách đủ điều kiện nhiều nhóm tự động: nhóm số lớn thắng." />
+              <TextInput label="Tên nhóm" isRequired value={d.name} onChange={(v) => set({ name: v })} placeholder="VD: Sỉ cấp 1, Quán ăn thân thiết" status={d.name.trim() ? undefined : { type: "error", message: "Bắt buộc nhập tên nhóm" }} />
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
+                <NumberInput label="Giảm giá mặc định" value={d.discountPct} onChange={(v) => set({ discountPct: v ?? 0 })} units="%" min={0} max={100} step={0.5} description="Áp dụng sau bảng giá riêng." />
+                <NumberInput label="Ưu tiên" value={d.priority} onChange={(v) => set({ priority: v ?? 0 })} min={0} description="Nhóm số lớn thắng khi trùng." />
               </Grid>
+              {canCost ? <NumberInput label="% lãi gợi ý giá" value={d.marginPct} hasClear onChange={(v) => set({ marginPct: v ?? null })} units="%" min={0} max={100} step={0.5} placeholder="Mức chung"
+                description="Giá nhập gần nhất × (1 + %) khi hàng chưa có bảng giá. Trống = mức chung." /> : null}
               <Switch label="Khách trong nhóm được tích điểm" value={d.loyaltyEarn} onChange={(v) => set({ loyaltyEarn: v })}
                 description="Điểm tích khi mua tại quầy và trên website; đơn sỉ không tích điểm. Tắt cho nhóm đại lý, quán ăn lấy giá sỉ." />
               <TextArea label="Ghi chú" rows={2} value={d.note} onChange={(v) => set({ note: v })} />
@@ -133,7 +149,7 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
         },
         {
           key: "rules",
-          label: "Điều kiện tự động",
+          label: "Điều kiện",
           isOptional: true,
           status: conflict ? "error" : undefined,
           content: (
@@ -146,22 +162,24 @@ export function NhomDialog({ isOpen, onOpenChange, group, seed, onDone }: { isOp
                   <SegmentedControlItem value="add_remove" label="Tự thêm và bỏ" isDisabled={d.appliesTo === "b2b"} />
                 </SegmentedControl>
               </VStack>
-              <VStack gap={2}>
-                <HStack justify="between" vAlign="center"><Heading level={4}>Điều kiện (khớp tất cả)</Heading><Button label="Thêm điều kiện" size="sm" icon={<Icon icon={Plus} />} isDisabled={d.conds.length >= 8} onClick={() => set({ conds: [...d.conds, { field: "spend", op: "gte", value: "" }] })} /></HStack>
+              <VStack gap={3}>
+                <HStack justify="between" vAlign="center" gap={2} wrap="wrap"><Heading level={4}>Điều kiện (khớp tất cả)</Heading><Button label="Thêm điều kiện" size="sm" icon={<Icon icon={Plus} />} isDisabled={d.conds.length >= 8} onClick={() => set({ conds: [...d.conds, { field: "spend", op: "gte", value: "" }] })} /></HStack>
                 {d.conds.length === 0 ? <Text type="supporting">Chưa có điều kiện: khách chỉ vào nhóm khi được thêm tay.</Text> : null}
                 {d.conds.map((c, i) => {
                   const k = FIELD[c.field]?.kind;
                   const upd = (p: Partial<typeof c>) => set({ conds: d.conds.map((x, j) => (j === i ? { ...x, ...p } : x)) });
                   return (
-                    <Grid key={i} columns={{ minWidth: 130, max: 4 }} gap={2}>
-                      <Selector label="Tiêu chí" isLabelHidden size="sm" value={c.field} onChange={(v) => upd({ field: v, value: "", op: FIELD[v].kind === "enum" || FIELD[v].kind === "text" ? "eq" : c.op })} options={Object.entries(FIELD).map(([v, x]) => ({ value: v, label: x.label }))} />
-                      <Selector label="So sánh" isLabelHidden size="sm" value={c.op} onChange={(v) => upd({ op: v })} options={(k === "enum" || k === "text" ? ["eq", "neq"] : Object.keys(OPS)).map((v) => ({ value: v, label: OPS[v] }))} />
-                      {k === "enum" ? <Selector label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Chọn" options={Object.entries(GENDER).map(([v, l]) => ({ value: v, label: l }))} />
-                        : k === "text" ? <TextInput label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-                        : k === "money" ? <MoneyBox label="Giá trị (₫)" isLabelHidden size="sm" hasClear allowNegative value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: String(v) })} />
-                        : <NumberInput label="Giá trị" isLabelHidden size="sm" hasClear value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} min={0} />}
-                      <HStack><IconButton label="Bỏ điều kiện" tooltip="Bỏ điều kiện" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => set({ conds: d.conds.filter((_, j) => j !== i) })} /></HStack>
-                    </Grid>
+                    <Card key={i} variant="muted" padding={2}>
+                      <div {...stylex.props(compact ? gSt.condRowCompact : gSt.condRow)}>
+                        <Selector label="Tiêu chí" isLabelHidden size="sm" value={c.field} onChange={(v) => upd({ field: v, value: "", op: FIELD[v].kind === "enum" || FIELD[v].kind === "text" ? "eq" : c.op })} options={Object.entries(FIELD).map(([v, x]) => ({ value: v, label: x.label }))} />
+                        <Selector label="So sánh" isLabelHidden size="sm" value={c.op} onChange={(v) => upd({ op: v })} options={(k === "enum" || k === "text" ? ["eq", "neq"] : Object.keys(OPS)).map((v) => ({ value: v, label: OPS[v] }))} />
+                        {k === "enum" ? <Selector label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="Chọn" options={Object.entries(GENDER).map(([v, l]) => ({ value: v, label: l }))} />
+                          : k === "text" ? <TextInput label="Giá trị" isLabelHidden size="sm" value={c.value} onChange={(v) => upd({ value: v })} placeholder="VD: Hoàn Kiếm" />
+                          : k === "money" ? <MoneyBox label="Giá trị (₫)" isLabelHidden size="sm" hasClear allowNegative value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: String(v) })} />
+                          : <NumberInput label="Giá trị" isLabelHidden size="sm" hasClear value={c.value === "" ? null : Number(c.value)} onChange={(v) => upd({ value: v == null ? "" : String(v) })} min={0} />}
+                        <HStack hAlign={compact ? "end" : "start"}><IconButton label="Bỏ điều kiện" tooltip="Bỏ điều kiện" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => set({ conds: d.conds.filter((_, j) => j !== i) })} /></HStack>
+                      </div>
+                    </Card>
                   );
                 })}
                 {d.conds.some((c) => c.field === "spend" || c.field === "orders_count") ? <NumberInput label="Khung thời gian (ngày)" size="sm" hasClear value={d.windowDays ? Number(d.windowDays) : null} onChange={(v) => set({ windowDays: v ? String(v) : "" })} min={1} max={3650} description="Chỉ tính đơn trong khoảng này (Tổng bán, Số lần mua). Trống = từ trước đến nay." /> : null}

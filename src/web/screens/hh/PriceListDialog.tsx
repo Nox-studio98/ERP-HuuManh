@@ -171,7 +171,6 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
     <FormWizardDialog
       isOpen
       onOpenChange={(o) => !o && onClose()}
-      width={640}
       title={pl ? "Sửa bảng giá" : "Tạo bảng giá"}
       step={step}
       onStepChange={setStep}
@@ -187,15 +186,15 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
       steps={[
         {
           key: "info",
-          label: "Thông tin & Lịch",
+          label: "Thông tin",
           content: (
             <>
               {err ? <Banner status="error" title={err} container="section" collapsible={false} /> : null}
               <TextInput label="Tên bảng giá" isRequired value={f.name} onChange={(v: string) => set({ name: v })} placeholder="VD: Bảng giá Giờ vàng" />
               <Block title="Hiệu lực">
-                <Grid columns={{ minWidth: 220 }} gap={3}>
+                <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                   <DateTimeInput label="Hiệu lực từ" hasClear value={(f.from || undefined) as never} onChange={(v) => set({ from: String(v ?? "").slice(0, 16) })} />
-                  <DateTimeInput label="đến" hasClear value={(f.to || undefined) as never} onChange={(v) => set({ to: String(v ?? "").slice(0, 16) })} />
+                  <DateTimeInput label="Hiệu lực đến" hasClear value={(f.to || undefined) as never} onChange={(v) => set({ to: String(v ?? "").slice(0, 16) })} />
                 </Grid>
                 <RadioList label="Trạng thái" orientation="horizontal" value={f.active ? "on" : "off"} onChange={(v: string) => set({ active: v === "on" })}>
                   <RadioListItem value="on" label="Áp dụng" /><RadioListItem value="off" label="Chưa áp dụng" />
@@ -222,7 +221,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
                     {WD.map((d, i) => <ToggleButton key={d} value={String(i + 1)} label={d} />)}
                   </ToggleButtonGroup>
                   <Text type="supporting" size="sm">Không chọn thứ nào = áp dụng mọi ngày trong tuần.</Text>
-                  <Grid columns={{ minWidth: 220 }} gap={3}>
+                  <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                     <MultiSelector label="Tháng" options={MONTHS} value={f.months} onChange={(v: string[]) => set({ months: v })} placeholder="Không thiết lập" hasClear />
                     <MultiSelector label="Ngày trong tháng" options={DAYS} value={f.monthDays} onChange={(v: string[]) => set({ monthDays: v })} placeholder="Không thiết lập" hasClear />
                   </Grid>
@@ -233,17 +232,17 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
         },
         {
           key: "formula",
-          label: "Công thức giá",
+          label: "Công thức",
           isOptional: true,
           content: (
             <Block title="Công thức giá" hint="Để trống nền công thức nếu muốn đặt giá thủ công cho từng mặt hàng.">
-              <HStack gap={2} vAlign="end" wrap="wrap">
+              <HStack gap={2} vAlign="center" wrap="wrap">
                 <Text>Giá mới =</Text>
                 <Selector label="Nền công thức" isLabelHidden hasClear value={f.base || null} onChange={(v: string | null) => set({ base: v ?? "", follow: false })} placeholder="Chọn bảng giá / giá vốn" options={baseOpts} />
                 <SegmentedControl label="Cộng hay trừ" value={f.sign} onChange={(v: string) => set({ sign: v })}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
                 {f.unit === "pct"
-                  ? <NumberInput label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
-                  : <MoneyBox label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v) => set({ amount: v })} />}
+                  ? <NumberInput label="Số cộng trừ" isLabelHidden width={130} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
+                  : <MoneyBox label="Số cộng trừ" isLabelHidden width={130} min={0} value={f.amount} onChange={(v) => set({ amount: v })} />}
                 <SegmentedControl label="Đơn vị" value={f.unit} onChange={(v: string) => set({ unit: v })}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
               </HStack>
               <CheckboxInput label={`Tự động cập nhật giá bán theo bảng giá ${baseName || "gốc"}`} value={f.follow && !costBase && !!f.base} isDisabled={!f.base || costBase} onChange={(v: boolean) => set({ follow: v })} />
@@ -259,7 +258,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
         },
         {
           key: "scope",
-          label: "Phạm vi & Lưu",
+          label: "Phạm vi",
           isOptional: true,
           content: (
             <>
@@ -271,7 +270,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
               <Block title="Kênh bán & Thứ tự ưu tiên" hint="Khi nhiều bảng giá cùng hợp lệ, bảng có số ưu tiên lớn hơn được áp dụng trước.">
                 <RadioList label="Kênh bán" isLabelHidden value={scopeChannel ? "some" : "all"} onChange={(v: string) => { setScopeChannel(v === "some"); if (v === "all") set({ channel: "all" }); else set({ channel: f.channel === "all" ? "pos" : f.channel }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Kênh bán cụ thể" /></RadioList>
                 {scopeChannel ? <Selector label="Kênh bán" value={f.channel} onChange={(v: string) => set({ channel: v })} options={(["pos", "online", "b2b"] as const).map((k) => ({ value: k, label: CHANNELS[k] }))} /> : null}
-                <Grid columns={{ minWidth: 220 }} gap={3}>
+                <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                   <Selector label="Loại bảng giá" value={f.kind} onChange={(v: string) => set({ kind: v })} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
                   <NumberInput label="Ưu tiên (số lớn thắng)" min={0} max={1000} value={f.priority} onChange={(v: number | undefined) => set({ priority: v ?? 0 })} />
                 </Grid>
