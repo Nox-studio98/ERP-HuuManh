@@ -88,6 +88,27 @@ describe("GET /dashboard", () => {
     expect(r.body.todo.onlinePending).toBe(1);
     expect(r.body.todo.b2bDeliveries).toEqual({ dueToday: 1, late: 1 });
   });
+
+  it("supports range=7d and range=month with seriesPrev7d while enforcing RBAC", async () => {
+    const r7 = await api("owner", "GET", "/api/v1/dashboard?range=7d");
+    expect(r7.status).toBe(200);
+    expect(r7.body.range).toBe("7d");
+    expect(r7.body.series7d).toHaveLength(7);
+    expect(r7.body.seriesPrev7d).toHaveLength(7);
+    expect(r7.body.sales.current).toMatchObject({ orders: 2, revenue: 400000 });
+    expect(r7.body.sales.canSeeCost).toBe(true);
+
+    const rm = await api("owner", "GET", "/api/v1/dashboard?range=month");
+    expect(rm.status).toBe(200);
+    expect(rm.body.range).toBe("month");
+    expect(rm.body.period.from).toBe(today.slice(0, 8) + "01");
+    expect(rm.body.sales.current.revenue).toBeGreaterThanOrEqual(400000);
+
+    const cash7 = await api("cashier", "GET", "/api/v1/dashboard?range=7d");
+    expect(cash7.status).toBe(200);
+    expect(cash7.body.sales.canSeeCost).toBe(false);
+    expect(JSON.stringify(cash7.body)).not.toMatch(/grossProfit|costTotal|unitCost|salary/i);
+  });
 });
 
 describe("GET /orders filters + summary", () => {

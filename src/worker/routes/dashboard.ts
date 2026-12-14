@@ -11,13 +11,37 @@ import { receivableCard } from "../services/debt-summary";
 /**
  * GET /dashboard — tổng hợp "Tổng quan" trong MỘT lần gọi. Mỗi phần chỉ có mặt khi vai trò có quyền tương ứng
  * (không có quyền → khoá không xuất hiện trong JSON), tuyệt đối không trả giá vốn/lãi gộp/lương cho vai trò không được xem.
+ * Hỗ trợ tuỳ chọn `?range=today|7d|month` (mặc định `today` để giữ tương thích hoàn toàn).
  */
 export const dashboardRoutes = new Hono<AppBindings>();
 
+type DashRange = "today" | "7d" | "month";
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
 
-async function salesFor(db: D1Database, day: string, withCost: boolean) {
-  const r = vnDayRangeUtc(day);
+function parseRange(raw: string | undefined): DashRange {
+  return raw === "7d" || raw === "month" ? raw : "today";
+}
+
+function periodBounds(today: string, range: DashRange) {
+  if (range === "7d") {
+    return { from: addDays(today, -6), to: today, prevFrom: addDays(today, -13), prevTo: addDays(today, -7) };
+  }
+  if (range === "month") {
+    const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)), dayNum = Number(today.slice(8, 10));
+    const from = `${today.slice(0, 8)}01`;
+    const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+    const pmStr = String(pm).padStart(2, "0");
+    const lastDayPrev = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const prevToDay = String(Math.min(dayNum, lastDayPrev)).padStart(2, "0");
+    return { from, to: today, prevFrom: `${py}-${pmStr}-01`, prevTo: `${py}-${pmStr}-${prevToDay}` };
+  }
+  const yest = addDays(today, -1);
+  return { from: today, to: today, prevFrom: yest, prevTo: yest };
+}
+
+async function salesForRange(db: D1Database, fromDay: string, toDay: string, withCost: boolean) {
+  const fromUtc = vnDayRangeUtc(fromDay).from;
+  const toUtc = vnDayRangeUtc(toDay).to;
   const W = `o.status='completed' AND o.completed_at >= ? AND o.completed_at < ?`;
   const byChannel = (
     await db
@@ -26,7 +50,7 @@ async function salesFor(db: D1Database, day: string, withCost: boolean) {
                 SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue
            FROM orders o WHERE ${W} GROUP BY o.channel`,
       )
-      .bind(r.from, r.to)
+      .bind(fromUtc, toUtc)
       .all<{ channel: string; orders: number; revenue: number }>()
   ).results;
   const t = await db
@@ -36,7 +60,7 @@ async function salesFor(db: D1Database, day: string, withCost: boolean) {
               COALESCE(SUM(CASE WHEN o.kind='return' THEN ${netTotalSql()} ELSE 0 END),0) AS returns
          FROM orders o WHERE ${W}`,
     )
-    .bind(r.from, r.to)
+    .bind(fromUtc, toUtc)
     .first<{ orders: number; revenue: number; returns: number }>();
   let grossProfit: number | undefined;
   if (withCost) {
@@ -45,36 +69,46 @@ async function salesFor(db: D1Database, day: string, withCost: boolean) {
         `SELECT COALESCE(SUM(CASE WHEN o.kind='sale' THEN ol.cost_amount ELSE -ol.cost_amount END),0) AS cogs
            FROM order_lines ol JOIN orders o ON o.id = ol.order_id WHERE ${W}`,
       )
-      .bind(r.from, r.to)
+      .bind(fromUtc, toUtc)
       .first<{ cogs: number }>();
     grossProfit = t!.revenue - cg!.cogs;
   }
-  return { day, orders: t!.orders, revenue: t!.revenue, returns: t!.returns, byChannel, ...(withCost ? { grossProfit } : {}) };
+  return { day: toDay, from: fromDay, to: toDay, orders: t!.orders, revenue: t!.revenue, returns: t!.returns, byChannel, ...(withCost ? { grossProfit } : {}) };
 }
 
 dashboardRoutes.get("/dashboard", async (c) => {
   const db = c.env.DB;
   const role = c.get("user").role;
   const today = vnDate();
-  const yesterday = addDays(today, -1);
-  const out: Record<string, unknown> = { today, generatedAt: new Date().toISOString() };
+  const range = parseRange(c.req.query("range"));
+  const period = periodBounds(today, range);
+  const out: Record<string, unknown> = { today, range, period, generatedAt: new Date().toISOString() };
 
   if (can(role, "orders.view")) {
     const withCost = can(role, "prices.view_cost") && can(role, "reports.view");
-    const [t, y] = await Promise.all([salesFor(db, today, withCost), salesFor(db, yesterday, withCost)]);
-    out.sales = { today: t, yesterday: y, canSeeCost: withCost };
-    const from = addDays(today, -6);
+    const [cur, prev] = await Promise.all([
+      salesForRange(db, period.from, period.to, withCost),
+      salesForRange(db, period.prevFrom, period.prevTo, withCost),
+    ]);
+    out.sales = { today: cur, yesterday: prev, current: cur, previous: prev, canSeeCost: withCost };
+
+    const from14 = addDays(today, -13);
+    const from7 = addDays(today, -6);
     const { results } = await db
       .prepare(
         `SELECT substr(datetime(substr(o.completed_at,1,19), '+7 hours'),1,10) AS day,
                 SUM(CASE WHEN o.kind='sale' THEN ${netTotalSql()} ELSE -${netTotalSql()} END) AS revenue, SUM(CASE WHEN o.kind='sale' THEN 1 ELSE 0 END) AS orders
            FROM orders o WHERE o.status='completed' AND o.completed_at >= ? AND o.completed_at < ? GROUP BY day`,
       )
-      .bind(vnDayRangeUtc(from).from, vnDayRangeUtc(today).to)
+      .bind(vnDayRangeUtc(from14).from, vnDayRangeUtc(today).to)
       .all<{ day: string; revenue: number; orders: number }>();
     const m = new Map(results.map((r) => [r.day, r]));
     out.series7d = Array.from({ length: 7 }, (_, i) => {
-      const d = addDays(from, i);
+      const d = addDays(from7, i);
+      return { day: d, revenue: m.get(d)?.revenue ?? 0, orders: m.get(d)?.orders ?? 0 };
+    });
+    out.seriesPrev7d = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(from14, i);
       return { day: d, revenue: m.get(d)?.revenue ?? 0, orders: m.get(d)?.orders ?? 0 };
     });
   }
