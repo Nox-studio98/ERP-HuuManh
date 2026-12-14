@@ -65,10 +65,13 @@ try {
     const x = dlg(page);
     await x.getByLabel("Tên khách hàng").fill(negName);
     await x.getByLabel("Số điện thoại").fill("0961" + rnd6());
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "-2500000");
     await x.getByText(/Khách đang nợ cửa hàng 2[.,]500[.,]000/).first().waitFor();
     await x.getByText("Hạn thanh toán", { exact: true }).first().waitFor();
     assert(true, "nhập -2,500,000 hiện đúng chú thích khách nợ & ô hạn thanh toán");
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+    await x.getByText(/Khách nợ cửa hàng 2[.,]500[.,]000/).first().waitFor();
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
   }
   await toastOk(page, /Đã tạo khách KH-\d{4}/);
@@ -91,6 +94,7 @@ try {
     const x = dlg(page);
     await x.getByLabel("Tên khách hàng").fill(posName);
     await x.getByLabel("Số điện thoại").fill("0962" + rnd6());
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "800000");
     await x.getByText(/Cửa hàng đang nợ khách \(dư có\) 800[.,]000/).first().waitFor();
     assert((await x.getByText("Hạn thanh toán", { exact: true }).count()) === 0, "nhập dương (+800,000) hiện đúng chú thích dư có & không hiện Hạn thanh toán");
@@ -127,10 +131,11 @@ try {
   const exist = await call("post", "/customers", { name: `Khách Có Sẵn ${RUN}`, phone: "0963" + rnd6() });
   await go(page, `/khach-hang/${exist.id}`);
 
-  // 3a. Thêm -1,000,000 qua Sửa khách
+  // 3a. Thêm -1,000,000 qua Sửa khách (Bước 2 Công nợ đầu kỳ)
   await page.getByRole("button", { name: "Sửa", exact: true }).first().click();
   {
     const x = dlg(page);
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "-1000000");
     await x.getByText(/Khách đang nợ cửa hàng 1[.,]000[.,]000/).first().waitFor();
     await x.getByRole("button", { name: "Lưu", exact: true }).click();
@@ -143,6 +148,7 @@ try {
   await page.getByRole("button", { name: "Sửa", exact: true }).first().click();
   {
     const x = dlg(page);
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await x.getByText(/Đầu kỳ/).first().waitFor();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "600000");
     await x.getByText(/Cửa hàng đang nợ khách \(dư có\) 600[.,]000/).first().waitFor();
@@ -156,6 +162,7 @@ try {
   await page.getByRole("button", { name: "Sửa", exact: true }).first().click();
   {
     const x = dlg(page);
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await x.getByText(/Đầu kỳ/).first().waitFor();
     await typeNum(page, x.getByLabel(/^Số dư nợ đầu kỳ/), "");
     await x.getByLabel(/^Lý do huỷ số dư đầu kỳ/).fill("Nhập nhầm số liệu đối soát");

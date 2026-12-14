@@ -253,20 +253,21 @@ try {
   await page.locator("#main").getByRole("heading", { name: "Thiết lập giá", level: 1 }).waitFor();
   await page.getByText(/Hiển thị \d+ - \d+ trên tổng số \d+ mã hàng/).waitFor();
   await shot("m12-thiet-lap-gia-1440");
-  // tạo bảng giá giờ vàng bằng hộp thoại: Theo giờ + công thức Giá chung − 30%
+  // tạo bảng giá giờ vàng bằng FormWizardDialog: Bước 1 Theo giờ + Bước 2 Công thức Giá chung − 30% + Bước 3 Phạm vi & Lưu
   await page.getByRole("button", { name: "Bảng giá", exact: true }).first().click();
   const gd = page.getByRole("dialog").last();
   await gd.getByLabel("Tên bảng giá").fill(`Giờ vàng ${RUN}`);
   await gd.getByText("Khung thời gian áp dụng").click();
   await gd.getByRole("radio", { name: "Theo giờ" }).click();
   await gd.getByRole("button", { name: "Thứ 2", exact: true }).click();
-  await gd.getByText("Công thức giá").click();
+  await gd.getByRole("button", { name: "Tiếp tục", exact: true }).click();
   await gd.getByRole("combobox", { name: "Nền công thức" }).click();
   await page.getByRole("option", { name: /^Giá chung/ }).first().click();
   await gd.getByRole("radio", { name: "−" }).click();
   await gd.getByRole("spinbutton", { name: "Số cộng trừ" }).fill("30");
   await gd.getByRole("spinbutton", { name: "Số cộng trừ" }).blur();
   await shot("m13-hop-thoai-bang-gia-1440");
+  await gd.getByRole("button", { name: "Tiếp tục", exact: true }).click();
   await gd.getByRole("button", { name: "Lưu", exact: true }).click();
   await toastOk(/Đã tạo bảng giá/);
   const gv = (await api("GET", "/price-lists")).body.items.find((x) => x.name === `Giờ vàng ${RUN}`);
