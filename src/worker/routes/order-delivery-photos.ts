@@ -26,6 +26,8 @@ export type OrderDeliveryPhotoItem = {
 export const canUploadDeliveryPhoto = (role: Role) =>
   can(role, "pos.sell") || can(role, "orders.edit") || can(role, "b2b.deliver") || can(role, "orders.online.manage");
 
+const toIsoUtc = (s: string) => (s && !s.includes("T") ? s.replace(" ", "T") + "Z" : s);
+
 export async function listOrderDeliveryPhotos(db: D1Database, orderId: number): Promise<OrderDeliveryPhotoItem[]> {
   const { results } = await db
     .prepare(
@@ -47,7 +49,7 @@ export async function listOrderDeliveryPhotos(db: D1Database, orderId: number): 
     caption: r.caption ?? null,
     createdBy: r.createdBy ?? null,
     createdByName: r.createdByName ?? null,
-    createdAt: r.createdAt,
+    createdAt: toIsoUtc(String(r.createdAt ?? "")),
   }));
 }
 
@@ -81,11 +83,12 @@ orderDeliveryPhotoRoutes.post("/orders/:id/delivery-photos", requirePerm("orders
   const caption = rawCaption ? rawCaption.slice(0, 200) : null;
   const up = await uploadImage(c, `order-delivery/${order.id}`);
 
+  const nowIso = new Date().toISOString();
   try {
     await db.batch([
       db
-        .prepare(`INSERT INTO order_delivery_photos(order_id, r2_key, content_type, size, caption, created_by) VALUES (?,?,?,?,?,?)`)
-        .bind(order.id, up.key, up.type, up.size, caption, user.id),
+        .prepare(`INSERT INTO order_delivery_photos(order_id, r2_key, content_type, size, caption, created_by, created_at) VALUES (?,?,?,?,?,?,?)`)
+        .bind(order.id, up.key, up.type, up.size, caption, user.id, nowIso),
       auditStmt(c, {
         action: "order.delivery_photo_add",
         entity: "order",

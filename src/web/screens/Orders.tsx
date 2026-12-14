@@ -265,7 +265,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   }
   return (
     <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
-      {o.loading || !d || !pmap ? <SkeletonDetail title pairs={8} /> : form ?? (
+      {!d || d.id !== id || !pmap ? <SkeletonDetail title pairs={8} /> : form ?? (
         <div className="stack">
           <div className="row wrap">
             <Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge>

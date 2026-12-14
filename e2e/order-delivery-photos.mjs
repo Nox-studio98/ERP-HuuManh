@@ -131,6 +131,7 @@ try {
   await page.getByText("2/6", { exact: true }).waitFor();
   await page.getByTestId("order-photo-badge").filter({ hasText: "Ảnh (2)" }).first().waitFor();
   ok("tải 2 ảnh thành công, badge Ảnh (2) hiện ngay trên bảng Hoá đơn");
+  await page.getByTestId("order-delivery-photos").scrollIntoViewIfNeeded();
   await shot(page, "01-orders-delivery-photos-1440.png");
 
   step("3. Tải lại trang /orders và mở lại chi tiết đơn -> vẫn xem được đủ 2 ảnh thật");
