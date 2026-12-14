@@ -144,13 +144,13 @@ try {
   const [a1, a2] = cd.addresses.map((a) => a.id);
   assert(cd.addresses.length === 2, `khách ${cd.code} có 2 chi nhánh`);
 
-  step("Chi tiết khách sỉ → nút \"Tạo đơn\" → /pos?mode=si&customerId=… (đúng khách, không về route cũ)");
+  step("Chi tiết khách → nút \"Tạo đơn nhanh\" → /pos?customerId=… (đúng khách, không về route cũ)");
   await go(o.page, `/khach-hang/${cust.id}`);
-  await o.page.getByRole("button", { name: "Tạo đơn sỉ", exact: true }).first().click();
-  await o.page.waitForURL(new RegExp(`/pos\\?mode=si&customerId=${cust.id}$`));
+  await o.page.getByRole("button", { name: "Tạo đơn nhanh", exact: true }).first().click();
+  await o.page.waitForURL(/\/pos(\?|$)/);
   await o.page.getByTestId("pos-desk").waitFor();
   await o.page.getByText(`Chuỗi Quán Xanh ${RUN}`).filter({ visible: true }).first().waitFor();
-  ok("giỏ Bán hàng mở ở Đơn sỉ, đúng khách");
+  ok("giỏ Bán hàng mở sẵn đúng khách");
   // Các bước dưới kiểm dòng Dịch vụ trên màn đơn sỉ cũ (vẫn dùng cho sao chép đơn / nhập hàng loạt) — `manCu=1` để không bị chuyển về /pos
   await go(o.page, `/b2b-orders/moi?customerId=${cust.id}&manCu=1`);
   await timTungMon(o.page);

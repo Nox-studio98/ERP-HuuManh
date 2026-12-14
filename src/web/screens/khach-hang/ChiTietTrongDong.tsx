@@ -55,7 +55,7 @@ export function ChiTietTrongDong({ id }: { id: number }) {
         </TabList>
         <HStack gap={2}>
           {canDebt && can("debt.write") && owes && !anon ? <Button label="Thu tiền" size="sm" icon={<Icon icon={HandCoins} />} onClick={() => full("debt")} /> : null}
-          {can("b2b.write") && c.active && !anon ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?mode=si&customerId=${id}`)} /> : null}
+          {(can("pos.sell") || can("b2b.write")) && c.active && !anon ? <Button label="Tạo đơn nhanh" size="sm" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?customerId=${id}`)} /> : null}
           <Button label="Mở hồ sơ đầy đủ" size="sm" variant="ghost" icon={<Icon icon={Maximize2} />} onClick={() => full()} />
         </HStack>
       </HStack>
