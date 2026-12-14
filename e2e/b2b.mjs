@@ -523,6 +523,8 @@ try {
     await go(pg, `/khach-hang/${cid}`);
     await pg.getByRole("button", { name: "Sửa", exact: true }).first().click();
     const ed = pg.getByRole("dialog").last();
+    await ed.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+    await ed.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     const newCode = `${code}-B`;
     await ed.getByLabel("Mã khách").fill(newCode);
     await ed.getByText(/Mã chi nhánh cũ không tự đổi/).waitFor();
