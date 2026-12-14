@@ -98,13 +98,14 @@ try {
     phone: "0988776655",
     addresses: [{ label: "Địa chỉ giao hàng", address: "540 đường láng", isDefault: true }],
   });
+  await apiPost("/shifts/open", { openingCash: 0 });
   const totalEst = Math.round((p0.price ?? 22000) * 5);
   const order = await apiPost("/pos/orders", {
     clientUuid: "e2e-dp-" + Date.now(),
     customerId: cust.id,
     addressId: cust.addresses?.[0]?.id,
     lines: [{ productId: p0.id, unit: p0.baseUnit, qty: 5 }],
-    payments: [{ method: "transfer", amount: totalEst }],
+    payments: [{ method: "cash", amount: Math.max(totalEst * 2, 1_000_000) }],
   });
   ok(`đã tạo đơn ${order.code} (id=${order.id})`);
 

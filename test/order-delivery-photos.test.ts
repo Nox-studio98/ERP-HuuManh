@@ -23,7 +23,7 @@ const JPG_MIN = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 
 async function uploadPhoto(role: Role, orderId: number, bytes: Uint8Array, filename: string, mime: string, query = "") {
   const token = await login(role);
   const fd = new FormData();
-  fd.append("file", new File([bytes], filename, { type: mime }));
+  fd.append("file", new File([bytes.slice().buffer], filename, { type: mime }));
   const res = await app.request(`/api/v1/orders/${orderId}/delivery-photos${query}`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
