@@ -58,7 +58,8 @@ jobs:
       - name: Chạy suite ${{ matrix.suite }}
         env:
           AI_MOCK: "1"
-          SHOTS: "0"
+          SHOTS: "1"
+          OUT: "dp-shots"
         run: |
           set -uo pipefail
           printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
@@ -158,6 +159,7 @@ jobs:
               run_isolated e2e/pos-kv-b-delivery.mjs
               run_isolated e2e/pos-return-fix.mjs
               run_isolated e2e/tem-can.mjs
+              run_isolated e2e/order-delivery-photos.mjs
               ;;
             smoke-b2b|smoke-in)
               run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
@@ -211,3 +213,11 @@ jobs:
           echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"
           echo "================================================================"
           [ ${#FAILED[@]} -eq 0 ]
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dp-shots-${{ matrix.suite }}
+          path: dp-shots/*.png
+          if-no-files-found: ignore
