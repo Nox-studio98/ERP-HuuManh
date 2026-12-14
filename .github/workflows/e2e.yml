@@ -188,6 +188,7 @@ jobs:
               run_isolated e2e/hr-swap.mjs
               ;;
             settings-gaps)
+              run_isolated e2e/login-card.mjs
               run_isolated e2e/settings.mjs
               run_isolated e2e/gaps2.mjs
               run_isolated e2e/online.mjs
