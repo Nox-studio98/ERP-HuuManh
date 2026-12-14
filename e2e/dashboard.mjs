@@ -73,7 +73,7 @@ try {
   await page.getByText("Doanh thu hôm nay").first().waitFor();
 
   step("3. Bấm một mục Việc cần làm chuyển hướng đúng trang");
-  await page.getByTestId("dash-todo").getByRole("button", { name: /Hàng sắp hết/ }).click();
+  await page.getByTestId("dash-todo").getByText("Hàng sắp hết", { exact: true }).click();
   await page.waitForURL(/\/inventory$/);
   ok("bấm Hàng sắp hết → chuyển tới /inventory");
   await ctx.close();

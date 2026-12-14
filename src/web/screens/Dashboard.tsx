@@ -182,7 +182,7 @@ function ScorecardTile({
     <Card padding={compact ? 3 : 4}>
       <VStack gap={1} xstyle={st.minZero}>
         <Text type="supporting" size="xsm" maxLines={1}>{label}</Text>
-        <HStack gap={1.5} vAlign="baseline" wrap="wrap">
+        <HStack gap={1.5} vAlign="center" wrap="wrap">
           <Text type={compact ? "body" : "large"} weight="semibold" hasTabularNumbers xstyle={valStyle}>{value}</Text>
           {pct !== undefined ? <DeltaBadge pct={pct} higherIsBetter={higherIsBetter} /> : null}
         </HStack>
@@ -194,7 +194,7 @@ function ScorecardTile({
 
 function SectionHead({ title, hint }: { title: string; hint?: string }) {
   return (
-    <HStack justify="between" vAlign="baseline" gap={2} wrap="wrap">
+    <HStack justify="between" vAlign="center" gap={2} wrap="wrap">
       <Heading level={3}>{title}</Heading>
       {hint ? <Text type="supporting" size="xsm">{hint}</Text> : null}
     </HStack>
@@ -214,7 +214,7 @@ function TodoRail({ items }: { items: TodoEntry[] }) {
           const Glyph = active ? item.icon : CheckCircle2;
           return (
             <ClickableCard key={item.key} label={`${item.title}: ${num(item.count)}`} padding={3} onClick={() => navigate(item.to)}>
-              <HStack gap={2.5} vAlign="start">
+              <HStack gap={3} vAlign="start">
                 <div {...stylex.props(st.icoBadge, badgeStyle(tone))}>
                   <Icon icon={Glyph} size="sm" />
                 </div>
@@ -443,7 +443,7 @@ export default function Dashboard() {
                   return (
                     <VStack key={c.channel} gap={2}>
                       {idx > 0 ? <Divider /> : null}
-                      <HStack justify="between" vAlign="baseline" gap={2}>
+                      <HStack justify="between" vAlign="center" gap={2}>
                         <Text size="sm" weight="semibold">{CHANNELS[c.channel] ?? c.channel}</Text>
                         <Text size="sm" weight="semibold" hasTabularNumbers>{pct}%</Text>
                       </HStack>
@@ -474,7 +474,7 @@ export default function Dashboard() {
           <Grid columns={{ minWidth: isPhone ? 250 : 300, max: 2 }} gap={3}>
             <Card padding={isPhone ? 3 : 4}>
               <VStack gap={3}>
-                <HStack justify="between" vAlign="baseline" gap={2} wrap="wrap">
+                <HStack justify="between" vAlign="center" gap={2} wrap="wrap">
                   <VStack gap={0}>
                     <Text type="supporting" size="xsm">Doanh thu 7 ngày</Text>
                     <Text type="large" weight="semibold" hasTabularNumbers>{money(rev7d)}</Text>
@@ -494,7 +494,7 @@ export default function Dashboard() {
 
             <Card padding={isPhone ? 3 : 4}>
               <VStack gap={3}>
-                <HStack justify="between" vAlign="baseline" gap={2} wrap="wrap">
+                <HStack justify="between" vAlign="center" gap={2} wrap="wrap">
                   <VStack gap={0}>
                     <Text type="supporting" size="xsm">Số đơn 7 ngày</Text>
                     <Text type="large" weight="semibold" hasTabularNumbers>{num(ord7d)} đơn</Text>
@@ -526,10 +526,10 @@ export default function Dashboard() {
     <VStack gap={4} xstyle={st.root} data-testid="dashboard-scorecard">
       {/* Thanh tiêu đề kỳ so sánh — gắn gọn ngay dưới .topbar của AppShell, không trùng <h1> */}
       <HStack justify="between" vAlign="center" gap={3} wrap="wrap">
-        <HStack gap={1.5} vAlign="baseline" wrap="wrap" xstyle={st.minZero}>
+        <HStack gap={1.5} vAlign="center" wrap="wrap" xstyle={st.minZero}>
           <Text type="supporting" size="sm">{rangeSubtitle(D, range)}</Text>
           {D.generatedAt ? (
-            <HStack gap={1} vAlign="baseline">
+            <HStack gap={1} vAlign="center">
               <Text type="supporting" size="xsm">·</Text>
               <Timestamp value={D.generatedAt} format="time" type="supporting" size="xsm" color="secondary" />
             </HStack>
