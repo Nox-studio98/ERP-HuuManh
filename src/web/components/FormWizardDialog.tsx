@@ -1,9 +1,11 @@
-// Bộ hộp thoại chuẩn hoá theo template Astryx `form-wizard-dialog` (620px, purpose="form",
-// Layout header + Stepper ngang cố định, thân FormLayout tự cuộn, chân ghim nút + FieldStatus).
+// Bộ hộp thoại chuẩn hoá theo template Astryx `form-wizard-dialog` (responsive tới 700px trên máy tính,
+// toàn màn hình trên điện thoại ≤ 768px; đầu ghim tiêu đề + Stepper ngang chống cắt chữ, thân FormLayout
+// có đệm trên/dưới thoáng và tự cuộn, chân ghim nút căn thẳng mép + FieldStatus tách riêng dòng lỗi).
 import { useEffect, useState, type ReactNode } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Layout, LayoutContent, LayoutFooter, LayoutHeader } from "@astryxdesign/core/Layout";
-import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
+import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Stepper, Step, type StepStatus } from "@astryxdesign/core/Stepper";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { FieldStatus } from "@astryxdesign/core/FieldStatus";
@@ -12,12 +14,29 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 
 const COMPACT_QUERY = "(max-width: 768px)";
 
+const wx = stylex.create({
+  stepperHeader: {
+    paddingBlockStart: 8,
+    paddingBlockEnd: 12,
+  },
+  footer: {
+    paddingBlockStart: 12,
+    paddingBlockEnd: 12,
+  },
+  bodyInner: {
+    minWidth: 0,
+  },
+});
+
+const resolveDesktopWidth = (width: number | string) =>
+  typeof width === "number" ? `min(${width}px, calc(100vw - 32px))` : width;
+
 export type WizardStep = {
   /** Khoá duy nhất của bước. */
   key: string;
-  /** Nhãn ngắn hiển thị trên thanh Stepper ngang (1–3 từ). */
+  /** Nhãn ngắn hiển thị trên thanh Stepper ngang (1–3 từ, tránh cắt chữ). */
   label: string;
-  /** Đánh dấu bước không bắt buộc trên Stepper. */
+  /** Ghi chú ngữ nghĩa bước không bắt buộc (không gắn hậu tố "• Tùy chọn" gây vỡ dòng trên thanh ngang). */
   isOptional?: boolean;
   /** Tạm khoá bước (không cho bấm nhảy khi bật allowStepClick). */
   isDisabled?: boolean;
@@ -46,8 +65,8 @@ export type FormWizardDialogProps = {
   allowStepClick?: boolean;
   /** Nhãn trợ năng cho thanh Stepper. */
   stepperLabel?: string;
-  /** Độ rộng hộp thoại trên máy tính (mặc định 620px theo Astryx `form-wizard-dialog`). */
-  width?: number;
+  /** Độ rộng tối đa hộp thoại trên máy tính (mặc định 700px, tự co theo viewport `calc(100vw - 32px)`). */
+  width?: number | string;
   maxHeight?: number | string;
   /** Kiểm tra hợp lệ trước khi bấm "Tiếp tục" (hoặc lưu bước cuối). Trả về thông báo lỗi hoặc null. */
   onValidateStep?: (stepIndex: number) => string | null;
@@ -55,7 +74,7 @@ export type FormWizardDialogProps = {
   errorMessage?: string | null;
   /** Nút phụ bên trái chân hộp thoại (trước nút Quay lại, vd: nút Xoá khi sửa). */
   footerStart?: ReactNode;
-  /** Nút bổ sung cạnh nút chính bên phải (vd: "Lưu ngay" ở Bước 1/2 hoặc "Lưu và thêm tiếp"). */
+  /** Nút bổ sung cạnh nút chính bên phải (vd: "Lưu" ở Bước 1/2 hoặc "Lưu và thêm tiếp"). */
   extraActions?: ReactNode;
   backLabel?: string;
   nextLabel?: string;
@@ -69,9 +88,9 @@ export type FormWizardDialogProps = {
 /**
  * Hộp thoại đa bước (2–4 bước) theo chuẩn Astryx `form-wizard-dialog`:
  * - `purpose="form"` tránh bấm nhầm ra nền tối làm mất dữ liệu đang nhập (vẫn hỗ trợ Esc và nút ×).
- * - Đầu hộp thoại gồm tiêu đề + thanh `Stepper` ngang gọn không kẻ vạch đôi.
- * - Thân hộp thoại cuộn nội bộ bọc `FormLayout defaultOptionality="optional"`.
- * - Chân hộp thoại ghim cố định với nút Quay lại, `FieldStatus` báo lỗi và nút Tiếp tục / Lưu.
+ * - Đầu hộp thoại gồm tiêu đề + thanh `Stepper` ngang có vạch ngăn rõ ràng, tự thu gọn khi hẹp (< 165px/bước).
+ * - Thân hộp thoại có đệm thoáng 20px (16px trên di động), cuộn nội bộ bọc `FormLayout defaultOptionality="optional"`.
+ * - Chân hộp thoại ghim cố định, dòng báo lỗi tách riêng trên hàng nút để nút không bị vỡ dòng.
  * - Tự động chuyển toàn màn hình (`variant="fullscreen"`) trên điện thoại ≤ 768px.
  */
 export function FormWizardDialog({
@@ -85,8 +104,8 @@ export function FormWizardDialog({
   onStepChange,
   allowStepClick = false,
   stepperLabel,
-  width = 620,
-  maxHeight = "88dvh",
+  width = 700,
+  maxHeight = "90dvh",
   onValidateStep,
   errorMessage,
   footerStart,
@@ -169,29 +188,34 @@ export function FormWizardDialog({
 
   const shownError = errorMessage || stepErrors[step] || null;
   const current = steps[step];
+  const pad = compact ? 4 : 5;
 
   return (
     <Dialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       purpose="form"
-      width={width}
-      maxHeight={maxHeight}
+      width={compact ? undefined : resolveDesktopWidth(width)}
+      maxHeight={compact ? undefined : maxHeight}
       variant={compact ? "fullscreen" : "standard"}
       padding={0}
     >
       <Layout
         height="fill"
-        padding={compact ? 3 : 4}
+        padding={pad}
         defaultHasDividers
         header={
-          <>
+          <VStack gap={0}>
             <DialogHeader title={title} subtitle={subtitle} onOpenChange={onOpenChange} hasDivider={false} />
-            <LayoutHeader hasDivider={false}>
+            <LayoutHeader hasDivider padding={pad} xstyle={wx.stepperHeader}>
               <Stepper
                 activeStep={step}
                 orientation="horizontal"
-                density="compact"
+                density={compact ? "compact" : "balanced"}
+                horizontalOptions={{
+                  minimumStepWidth: 165,
+                  collapsedVariant: "withLabelAndControls",
+                }}
                 label={stepperLabel ?? (typeof title === "string" ? `Tiến độ ${title}` : "Tiến độ biểu mẫu")}
                 onStepClick={allowStepClick ? handleStepClick : undefined}
               >
@@ -200,36 +224,40 @@ export function FormWizardDialog({
                     key={s.key}
                     step={i}
                     label={s.label}
-                    isOptional={s.isOptional}
                     isDisabled={s.isDisabled}
                     status={s.status ?? (stepErrors[i] ? "error" : undefined)}
                   />
                 ))}
               </Stepper>
             </LayoutHeader>
-          </>
+          </VStack>
         }
         content={
-          <LayoutContent>
+          <LayoutContent padding={pad}>
             <FormLayout defaultOptionality="optional">
-              <VStack gap={4}>{current?.content}</VStack>
+              <VStack gap={4} paddingBlock={1} xstyle={wx.bodyInner}>{current?.content}</VStack>
             </FormLayout>
           </LayoutContent>
         }
         footer={
-          <LayoutFooter>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              {footerStart}
-              <Button label={backLabel} variant="secondary" isDisabled={step === 0 || isSubmitting} onClick={handleBack} />
-              <StackItem size="fill" />
+          <LayoutFooter hasDivider padding={pad} xstyle={wx.footer}>
+            <VStack gap={2}>
               {shownError ? <FieldStatus type="error" variant="detached" message={shownError} /> : null}
-              {extraActions}
-              {isLastStep ? (
-                <Button label={submitLabel} variant="primary" isLoading={isSubmitting} isDisabled={submitDisabled} onClick={handleSubmit} />
-              ) : (
-                <Button label={nextLabel} variant="primary" isDisabled={nextDisabled || isSubmitting} onClick={handleNext} />
-              )}
-            </HStack>
+              <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  {footerStart}
+                  <Button label={backLabel} variant="secondary" isDisabled={step === 0 || isSubmitting} onClick={handleBack} />
+                </HStack>
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  {extraActions}
+                  {isLastStep ? (
+                    <Button label={submitLabel} variant="primary" isLoading={isSubmitting} isDisabled={submitDisabled} onClick={handleSubmit} />
+                  ) : (
+                    <Button label={nextLabel} variant="primary" isDisabled={nextDisabled || isSubmitting} onClick={handleNext} />
+                  )}
+                </HStack>
+              </HStack>
+            </VStack>
           </LayoutFooter>
         }
       />
@@ -242,7 +270,7 @@ export type FormDialogProps = {
   onOpenChange: (isOpen: boolean) => void;
   title: ReactNode;
   subtitle?: ReactNode;
-  width?: number;
+  width?: number | string;
   maxHeight?: number | string;
   footerStart?: ReactNode;
   footer?: ReactNode;
@@ -259,8 +287,8 @@ export function FormDialog({
   onOpenChange,
   title,
   subtitle,
-  width = 560,
-  maxHeight = "88dvh",
+  width = 580,
+  maxHeight = "90dvh",
   footerStart,
   footer,
   errorMessage,
@@ -268,38 +296,40 @@ export function FormDialog({
 }: FormDialogProps) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const hasFooter = Boolean(footer || footerStart || errorMessage);
+  const pad = compact ? 4 : 5;
 
   return (
     <Dialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       purpose="form"
-      width={width}
-      maxHeight={maxHeight}
+      width={compact ? undefined : resolveDesktopWidth(width)}
+      maxHeight={compact ? undefined : maxHeight}
       variant={compact ? "fullscreen" : "standard"}
       padding={0}
     >
       <Layout
         height="fill"
-        padding={compact ? 3 : 4}
+        padding={pad}
         defaultHasDividers
         header={<DialogHeader title={title} subtitle={subtitle} onOpenChange={onOpenChange} />}
         content={
-          <LayoutContent>
+          <LayoutContent padding={pad}>
             <FormLayout defaultOptionality="optional">
-              <VStack gap={4}>{children}</VStack>
+              <VStack gap={4} paddingBlock={1} xstyle={wx.bodyInner}>{children}</VStack>
             </FormLayout>
           </LayoutContent>
         }
         footer={
           hasFooter ? (
-            <LayoutFooter>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                {footerStart}
-                <StackItem size="fill" />
+            <LayoutFooter hasDivider padding={pad} xstyle={wx.footer}>
+              <VStack gap={2}>
                 {errorMessage ? <FieldStatus type="error" variant="detached" message={errorMessage} /> : null}
-                {footer}
-              </HStack>
+                <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
+                  <HStack gap={2} vAlign="center" wrap="wrap">{footerStart}</HStack>
+                  <HStack gap={2} vAlign="center" wrap="wrap">{footer}</HStack>
+                </HStack>
+              </VStack>
             </LayoutFooter>
           ) : undefined
         }

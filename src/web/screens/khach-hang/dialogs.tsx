@@ -88,8 +88,8 @@ function OpeningDebtFields({
       ? { type: "success" as const, message: `Cửa hàng đang nợ khách (dư có) ${vnd(n)}` }
       : undefined;
   return (
-    <VStack gap={3}>
-      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+    <VStack gap={4}>
+      <Grid columns={n !== 0 ? { minWidth: 260, max: 2 } : 1} gap={4}>
         <MoneyBox
           label="Số dư nợ đầu kỳ"
           isOptional={isOptional}
@@ -106,7 +106,7 @@ function OpeningDebtFields({
         ) : null}
       </Grid>
       {n !== 0 ? (
-        <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+        <Grid columns={n < 0 ? { minWidth: 260, max: 2 } : 1} gap={4}>
           {n < 0 ? (
             <DateInput label="Hạn thanh toán" value={dueDate as any} onChange={(v: any) => v && onDueDate(String(v).slice(0, 10))} />
           ) : null}
@@ -251,9 +251,8 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
     <FormWizardDialog
       isOpen={isOpen}
       onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}
-      width={620}
       title="Thêm khách hàng"
-      subtitle="Chỉ cần tên và SĐT ở Bước 1 — có thể bấm Lưu ngay hoặc Tiếp tục để nhập công nợ đầu kỳ & chi nhánh."
+      subtitle="Nhập tên ở Bước 1 để lưu nhanh, hoặc bấm Tiếp tục để thêm công nợ & chi nhánh."
       step={step}
       onStepChange={setStep}
       onValidateStep={validateStep}
@@ -275,13 +274,13 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
           content: (
             <>
               {can("b2b.write") ? null : <Banner status="error" title="Bạn không có quyền thêm khách" collapsible={false} />}
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-                <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Chị Quỳnh Anh, Nhà hàng Sen Hồ Tây" />
-                <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
+                <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="VD: Quán Ốc Thuỷ, Chị Lan" />
+                <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} placeholder="09xx xxx xxx"
                   status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
-                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
+                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Quyết định bảng giá và tích điểm." />
                 <TaxTypeField value={resolvedTax} auto={!f.taxType} onChange={(v) => set({ taxType: v })} />
-                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
+                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng xuất hoá đơn GTGT."
                   status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
                 <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} description="Nhận hoá đơn điện tử." />
               </Grid>
@@ -291,7 +290,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
         },
         {
           key: "debt",
-          label: "Công nợ đầu kỳ",
+          label: "Công nợ",
           isOptional: true,
           content: (
             <>
@@ -309,7 +308,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
               ) : (
                 <Banner status="info" collapsible={false} title="Không áp dụng nhập số dư đầu kỳ" description={can("debt.write") ? "Sổ số dư đầu kỳ đã khoá — bạn vẫn đặt kỳ hạn thanh toán bên dưới." : "Tài khoản chưa có quyền ghi công nợ."} />
               )}
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                 <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
                 <TextInput label="Địa chỉ xuất hoá đơn" value={f.billing} onChange={(v) => set({ billing: v })} />
               </Grid>
@@ -318,7 +317,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
         },
         {
           key: "branches",
-          label: "Chi nhánh & Lưu",
+          label: "Chi nhánh",
           isOptional: true,
           content: (
             <>
@@ -327,12 +326,12 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
                 {branches.length === 0 ? <Text type="supporting">Chưa có. Thêm khi khách có nhiều nơi nhận hàng; mã tự sinh dạng KH-xxxx-CN01.</Text> : null}
                 {branches.map((b, i) => (
                   <Card key={i} variant="muted" padding={3}>
-                    <VStack gap={2}>
+                    <VStack gap={3}>
                       <HStack justify="between" vAlign="center"><Text weight="semibold">{b.label.trim() || `Chi nhánh ${i + 1}`}</Text><IconButton label={`Bỏ chi nhánh ${i + 1}`} tooltip="Bỏ chi nhánh" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => setBranches(branches.filter((_, j) => j !== i))} /></HStack>
-                      <Grid columns={{ minWidth: 180, max: compact ? 1 : 2 }} gap={2}>
+                      <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBr(i, { address: v })} placeholder="Số nhà, đường, quận/huyện" />
+                      <Grid columns={{ minWidth: 220, max: compact ? 1 : 2 }} gap={3}>
                         <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBr(i, { label: v })} />
                         <TextInput label="Mã chi nhánh" size="sm" value={b.code} onChange={(v) => setBr(i, { code: v })} />
-                        <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBr(i, { address: v })} />
                         <TextInput label="Người nhận hàng" size="sm" value={b.recvName} onChange={(v) => setBr(i, { recvName: v })} />
                         <TextInput label="SĐT người nhận" size="sm" type="tel" value={b.recvPhone} onChange={(v) => setBr(i, { recvPhone: v })} />
                       </Grid>
@@ -341,15 +340,15 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
                 ))}
               </VStack>
               <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin cá nhân &amp; phụ trách (mã khách, ngày sinh, ghi chú)</Text>}>
-                <VStack gap={3} paddingBlockStart={3}>
-                  <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <VStack gap={4} paddingBlockStart={3}>
+                  <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
+                  <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
+                    <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} placeholder="Tự sinh KH-xxxx" />
                     {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
-                    <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
                     <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
                     <TextInput label="Ngày sinh" value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
                     <Selector label="Giới tính" value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
-                    <TextInput label="Khu vực (quận)" value={f.area} onChange={(v) => set({ area: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-                    <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
+                    <TextInput label="Khu vực (quận)" value={f.area} onChange={(v) => set({ area: v })} placeholder="VD: Hoàn Kiếm" />
                   </Grid>
                   <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} description="Chỉ bật khi khách đã đồng ý (NĐ 13). Hệ thống ghi thời điểm và nguồn đồng ý." />
                   <TextArea label="Ghi chú" rows={2} value={f.note} onChange={(v) => set({ note: v })} />
@@ -377,7 +376,7 @@ function TaxTypeField({ value, auto, onChange }: { value: TaxType; auto?: boolea
   return (
     <Selector label="Loại khách (thuế)" value={value} onChange={(v) => v && onChange(v as TaxType)} data-testid="cust-tax-type"
       options={TAX_TYPES.map((t) => ({ value: t, label: TAX_TYPE_LABEL[t] }))}
-      description={`${auto ? "Tự đoán theo tên và MST. " : ""}Thuế GTGT trên đơn: ${vatRateText(bp)}${bp === -2 ? " (không kê khai, tính nộp thuế GTGT)" : ""}.`} />
+      description={`Thuế GTGT: ${vatRateText(bp)}${auto ? " (tự đoán)" : ""}.`} />
   );
 }
 
@@ -483,7 +482,6 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
     <FormWizardDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width={620}
       title="Sửa thông tin khách"
       subtitle={`${c.name} · ${c.code}`}
       step={step}
@@ -501,22 +499,22 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
           label: "Thông tin",
           content: (
             <>
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                 <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
                 <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
-                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} description="Quyết định bảng giá và tích điểm." />
                 <TaxTypeField value={f.taxType as TaxType} onChange={(v) => set({ taxType: v })} />
+                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
                 <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} />
-                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
-                {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
               </Grid>
+              {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
               <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
             </>
           ),
         },
         {
           key: "debt",
-          label: "Công nợ đầu kỳ",
+          label: "Công nợ",
           status: cancellingOpening && cancelReason.trim().length < 3 ? "error" : undefined,
           content: (
             <>
@@ -558,11 +556,11 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
         },
         {
           key: "extra",
-          label: "Địa chỉ & Khác",
+          label: "Bổ sung",
           content: (
             <>
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-                <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
+              <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                 <TextInput label="Khu vực (quận)" value={f.area} onChange={(v) => set({ area: v })} />
                 <TextInput label="Ngày sinh" value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
                 <Selector label="Giới tính" value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
@@ -742,7 +740,6 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
     <FormWizardDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width={620}
       title="Thu tiền công nợ"
       subtitle={`${c.name} · ${c.code} · còn nợ ${vnd(totalOut)}`}
       step={step}
@@ -760,12 +757,14 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
           content: (
             <>
               {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Tiền mặt." collapsible={false} /> : null}
-              <MoneyBox label="Số tiền thu" value={amount} onChange={setAmount} min={0} isRequired />
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
+                <MoneyBox label="Số tiền thu" value={amount} onChange={setAmount} min={0} isRequired />
+                <Selector label="Vào quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
+              </Grid>
               <SegmentedControl label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }}>
                 <SegmentedControlItem value="cash" label="Tiền mặt" />
                 <SegmentedControlItem value="transfer" label="Chuyển khoản" />
               </SegmentedControl>
-              <Selector label="Vào quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
               <TextArea label="Ghi chú" rows={2} value={note} onChange={setNote} />
               <Banner status="info" collapsible={false} title={list.length ? `Còn ${list.length} hoá đơn mở (${vnd(totalOut)})` : "Khách không còn hoá đơn nợ"} description={list.length ? "Mặc định tự động gạch hoá đơn cũ nhất trước. Bấm Tiếp tục nếu muốn xem hoặc chọn tay từng hoá đơn." : "Số tiền thu sẽ ghi thành tiền trả trước (dư có)."} />
             </>
@@ -773,10 +772,10 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
         },
         {
           key: "alloc",
-          label: "Phân bổ & Lưu",
+          label: "Phân bổ",
           content: (
             <>
-              <VStack gap={2}>
+              <VStack gap={3}>
                 <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
                   <Heading level={4}>Phân bổ vào hoá đơn</Heading>
                   <SegmentedControl label="Cách phân bổ" size="sm" value={mode} onChange={(v) => { setMode(v); setAlloc({}); }}>
@@ -789,7 +788,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
                     { key: "code", header: "Hoá đơn", renderCell: (r: any) => <VStack gap={0}><Text weight="medium">{r.code}</Text><Text type="supporting">hạn {ymd(r.dueDate)}{r.overdueDays > 0 ? ` · quá ${r.overdueDays} ngày` : ""}</Text></VStack> },
                     { key: "left", header: "Còn nợ", align: "end", renderCell: (r: any) => <Text hasTabularNumbers>{vnd(r.outstanding)}</Text> },
                     { key: "t", header: "Gạch lần này", align: "end", renderCell: (r: any) => hand
-                      ? <MoneyBox label="Gạch" isLabelHidden size="sm" width={130} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} />
+                      ? <MoneyBox label="Gạch" isLabelHidden size="sm" width={120} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} />
                       : <Text hasTabularNumbers weight="semibold">{vnd(r.t)}</Text> },
                   ]} />
                 )}
@@ -1107,7 +1106,6 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
     <FormWizardDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width={620}
       title="Nhập khách từ file Excel"
       subtitle="Tối đa 1,000 dòng mỗi lần; dùng lúc chuyển đổi dữ liệu để nhập khách và điểm đầu kỳ"
       step={step}
@@ -1121,10 +1119,10 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
       steps={[
         {
           key: "upload",
-          label: "Chọn file",
+          label: "Chọn tệp",
           content: (
             <>
-              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+              <Grid columns={{ minWidth: 260, max: 2 }} gap={4}>
                 <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh" }]} />
                 <Selector label="Dòng trùng khách đã có" value={mode} onChange={setMode} options={[{ value: "skip", label: "Bỏ qua" }, { value: "update", label: "Cập nhật" }]} />
               </Grid>

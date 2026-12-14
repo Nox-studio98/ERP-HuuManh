@@ -166,6 +166,7 @@ jobs:
               run_isolated e2e/khach-hang.mjs
               run_isolated e2e/no-dau-ky.mjs
               run_isolated e2e/khach-si.mjs
+              run_isolated e2e/wizard-layout.mjs
               ;;
             bulk)
               run_isolated e2e/bulk-batch.mjs
