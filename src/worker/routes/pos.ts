@@ -29,6 +29,7 @@ import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditReceipt
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { CLEARING_FUND_TYPES } from "../services/finance-reports";
 import { shiftDepositStmts } from "../services/shift-cash";
+import { listOrderDeliveryPhotos } from "./order-delivery-photos";
 
 export const posRoutes = new Hono<AppBindings>();
 
@@ -363,6 +364,7 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   ).results;
   const charges = (await db.prepare(`SELECT id, charge_type_id, name, amount, refunded_amount FROM order_charges WHERE order_id = ? ORDER BY id`).bind(orderId).all()).results;
   const credit = o.kind === "sale" && o.channel === "pos" ? await creditReceiptInfo(db, orderId) : null;
+  const deliveryPhotos = o.kind === "sale" ? await listOrderDeliveryPhotos(db, orderId) : [];
   const invRow = o.kind === "sale"
     ? await db
         .prepare(`SELECT i.id, i.code, i.total, i.einvoice_status, i.einvoice_no, ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.order_id = ? AND i.kind = 'sale' AND i.status = 'open' ORDER BY i.id LIMIT 1`)
@@ -405,6 +407,7 @@ export async function getOrderFull(c: Ctx, orderId: number) {
     discounts,
     charges,
     credit,
+    deliveryPhotos,
   };
 }
 
@@ -839,7 +842,8 @@ posRoutes.get("/orders", requirePerm("orders.view"), async (c) => {
                 (SELECT MAX(i.id) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS invoice_id,
                 (SELECT MAX(i.einvoice_status) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open') AS einvoice_status,
                 (SELECT MIN(i.due_date) FROM invoices i WHERE i.order_id = o.id AND i.kind = 'sale' AND i.status = 'open' AND ${INVOICE_OUTSTANDING_SQL} > 0) AS due_date,
-                (SELECT COUNT(*) FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0) AS no_price_lines
+                (SELECT COUNT(*) FROM order_lines nl WHERE nl.order_id = o.id AND nl.unit_price = 0) AS no_price_lines,
+                (SELECT COUNT(*) FROM order_delivery_photos dp WHERE dp.order_id = o.id) AS delivery_photo_count
            ${join} ${cursorCond} ORDER BY o.id ${asc ? "ASC" : "DESC"} LIMIT ?`,
       )
       .bind(...params, ...(q.cursor ? [Number(q.cursor)] : []), limit + 1)

@@ -19,6 +19,7 @@ import { toast } from "../../components/toast";
 import { CHANNELS, METHODS, ORDER_STATUS, fmtDateTime, money, qtyText } from "../../format";
 import { downloadReceiptImage, shareReceiptImage } from "../../lib/receipt-image";
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./OrderExtras";
+import { OrderDeliveryPhotos } from "../../components/OrderDeliveryPhotos";
 import { MScreen } from "./mobile-kit";
 
 export type OrderActions = {
@@ -38,7 +39,7 @@ const Kv = ({ k, v, strong, tone }: { k: string; v: string; strong?: boolean; to
   </HStack>
 );
 
-export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d: any; tab: OrderTab; onTab: (t: OrderTab) => void; onBack: () => void; onOpen: (id: number) => void; actions: OrderActions }) {
+export function MobileOrderView({ d, tab, onTab, onBack, onOpen, onPhotosChanged, actions }: { d: any; tab: OrderTab; onTab: (t: OrderTab) => void; onBack: () => void; onOpen: (id: number) => void; onPhotosChanged?: () => void; actions: OrderActions }) {
   const [share, setShare] = useState(false);
   const a = actions;
   const names: Record<number, string> | undefined = undefined;
@@ -105,6 +106,16 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, actions }: { d:
             {paid.map((p: any) => <Kv key={p.id} k={`Đã trả (${METHODS[p.method] ?? p.method})`} v={money(p.amount)} />)}
             {Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0) > 0 ? <Kv k="Còn nợ" v={money(Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0))} tone="accent" /> : null}
           </VStack>
+          {d.kind === "sale" ? (
+            <OrderDeliveryPhotos
+              mobile
+              orderId={d.id}
+              orderCode={d.code}
+              orderStatus={d.status}
+              photos={d.deliveryPhotos ?? []}
+              onChanged={() => onPhotosChanged?.()}
+            />
+          ) : null}
         </>
       )}
       <BottomSheet isOpen={share} onOpenChange={setShare} label="Chia sẻ hoá đơn" height="hug">

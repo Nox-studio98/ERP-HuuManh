@@ -222,7 +222,7 @@ export function DetailPanel({ title, onClose, children: kids, footer, inline, lo
   const children = loading ? <SkeletonDetail title /> : kids;
   useEffect(() => {
     if (!wide) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !(document.querySelector(".sheet-back"))) onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".sheet-back, dialog[open]") && !(e.target instanceof Element && e.target.closest("dialog"))) onClose(); };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
   }, [wide]); // eslint-disable-line

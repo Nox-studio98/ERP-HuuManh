@@ -16,6 +16,7 @@ import { CorrectionForm } from "./OrderCorrection";
 import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./ban-le/OrderExtras";
+import { OrderDeliveryPhotos } from "../components/OrderDeliveryPhotos";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 import { MobileOrderView } from "./ban-le/MobileOrderView";
 import { MScreen, useMobile } from "./ban-le/mobile-kit";
@@ -90,6 +91,7 @@ function OrdersDesktop() {
             {o.noPriceLines > 0 && <Badge tone="warn">Chờ giá</Badge>}
             {o.overdue && <Badge tone="danger">Quá hạn</Badge>}
             {o.einvoiceStatus === "issued" && <Badge tone="ok">HĐĐT</Badge>}
+            {o.deliveryPhotoCount > 0 && <span title={`${o.deliveryPhotoCount} ảnh giao hàng`} data-testid="order-photo-badge"><Badge tone="info">Ảnh ({o.deliveryPhotoCount})</Badge></span>}
           </span>
         ) },
         { key: "tt", label: "Tổng", num: true, sort: signed, render: (o) => <span className="money">{o.kind === "return" ? "-" : ""}{money(o.total)}{o.debtOutstanding > 0 ? <span className="small" style={{ display: "block", color: "var(--warn)" }} data-testid="order-debt">nợ {money(o.debtOutstanding)}</span> : null}</span> },
@@ -243,7 +245,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
     const returnable = can("pos.return") && d.kind !== "return" && d.status !== "cancelled";
     return (
       <>
-        <MobileOrderView d={d} tab={tab} onTab={setTab} onBack={onClose} onOpen={onOpen} actions={{
+        <MobileOrderView d={d} tab={tab} onTab={setTab} onBack={onClose} onOpen={onOpen} onPhotosChanged={() => { onChanged(); o.reload(); }} actions={{
           onReceipt: () => { o.reload(); setMode("receipt"); },
           ops: (() => { const l = opsLink(d); return l && can(l.perm) && !(d.channel === "b2b" && d.status === "completed") ? { label: l.label, onClick: () => navigate(l.href) } : undefined; })(),
           onSetPrices: canSetPrices ? () => setMode("prices") : undefined,
@@ -263,7 +265,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   }
   return (
     <DetailPanel inline={inline} onClose={onClose} title={d ? `Đơn ${d.code}` : "Đơn hàng"}>
-      {o.loading || !d || !pmap ? <SkeletonDetail title pairs={8} /> : form ?? (
+      {!d || d.id !== id || !pmap ? <SkeletonDetail title pairs={8} /> : form ?? (
         <div className="stack">
           <div className="row wrap">
             <Badge tone={tone(d.status)}>{ORDER_STATUS[d.status] ?? d.status}</Badge>
@@ -311,6 +313,15 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
             {can("orders.edit") && can("pos.sell") && can("pos.return") && d.kind === "sale" && d.status === "completed" && d.channel === "pos" && d.correction?.role !== "replaced" && <Button variant="ghost" data-testid="order-correct-btn" onClick={() => setMode("correct")}>Sửa hoá đơn</Button>}
             {can("pos.void") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="danger" onClick={() => setVoidOpen(true)}>Huỷ đơn</Button>}
           </div>
+          {tab === "info" && d.kind === "sale" && (
+            <OrderDeliveryPhotos
+              orderId={d.id}
+              orderCode={d.code}
+              orderStatus={d.status}
+              photos={d.deliveryPhotos ?? []}
+              onChanged={() => { onChanged(); o.reload(); }}
+            />
+          )}
         </div>
       )}
       {voidDlg}

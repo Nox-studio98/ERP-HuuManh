@@ -158,6 +158,7 @@ jobs:
               run_isolated e2e/pos-kv-b-delivery.mjs
               run_isolated e2e/pos-return-fix.mjs
               run_isolated e2e/tem-can.mjs
+              run_isolated e2e/order-delivery-photos.mjs
               ;;
             smoke-b2b|smoke-in)
               run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
