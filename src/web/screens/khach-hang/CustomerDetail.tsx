@@ -97,7 +97,7 @@ function CongNo({
         actions={
           <HStack gap={2} wrap="wrap">
             {can("debt.write") && !od?.locked ? <Button label="Nhập số dư đầu kỳ" icon={<Icon icon={Plus} />} onClick={onOpenNew} /> : null}
-            {can("b2b.write") ? <Button label="Tạo đơn" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?customerId=${c.id}`)} /> : null}
+            {(can("pos.sell") || can("b2b.write")) ? <Button label="Tạo đơn nhanh" variant="primary" icon={<Icon icon={ShoppingCart} />} onClick={() => navigate(`/pos?customerId=${c.id}`)} /> : null}
           </HStack>
         } />
     );
@@ -321,7 +321,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         {canDebt && can("debt.write") && hasCredit && availCredit > 0
           ? <Button label="Hoàn tiền" icon={<Icon icon={HandCoins} />} variant="primary" size="sm" isDisabled={anon} onClick={() => open("refund")} />
           : canDebt && can("debt.write") ? <Button label="Thu tiền" icon={<Icon icon={HandCoins} />} variant="primary" size="sm" isDisabled={anon || !owes} onClick={() => open("thu")} /> : null}
-        {can("b2b.write") ? <Button label="Tạo đơn sỉ" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/pos?mode=si&customerId=${id}`)} /> : null}
+        {(can("pos.sell") || can("b2b.write")) ? <Button label="Tạo đơn nhanh" size="sm" icon={<Icon icon={ShoppingCart} />} isDisabled={!c.active} onClick={() => navigate(`/pos?customerId=${id}`)} /> : null}
         {can("b2b.write") && !dense ? <Button label="Tạo báo giá" size="sm" icon={<Icon icon={FileText} />} isDisabled={!c.active} onClick={() => navigate(`/quotes?new=${id}`)} /> : null}
         <Button label="Gọi" icon={<Icon icon={Phone} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `tel:${c.phone}`} />
         <Button label="Zalo" icon={<Icon icon={MessageCircle} />} size="sm" isDisabled={anon || masked(c.phone)} href={masked(c.phone) ? undefined : `https://zalo.me/${String(c.phone).replace(/\D/g, "")}`} />
