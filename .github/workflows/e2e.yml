@@ -58,8 +58,7 @@ jobs:
       - name: Chạy suite ${{ matrix.suite }}
         env:
           AI_MOCK: "1"
-          SHOTS: "1"
-          OUT: "wizard-shots"
+          SHOTS: "0"
         run: |
           set -uo pipefail
           printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
@@ -167,6 +166,7 @@ jobs:
               run_isolated e2e/khach-hang.mjs
               run_isolated e2e/no-dau-ky.mjs
               run_isolated e2e/khach-si.mjs
+              run_isolated e2e/wizard-layout.mjs
               ;;
             bulk)
               run_isolated e2e/bulk-batch.mjs
@@ -211,11 +211,3 @@ jobs:
           echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"
           echo "================================================================"
           [ ${#FAILED[@]} -eq 0 ]
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: wizard-shots-${{ matrix.suite }}
-          path: wizard-shots/*.png
-          if-no-files-found: ignore
