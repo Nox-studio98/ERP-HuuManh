@@ -61,7 +61,10 @@ try {
   await go("/khach-hang?type=b2b");
   await page.getByRole("button", { name: "Thêm khách" }).first().click();
   const d1 = dlg();
-  await d1.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
+  await d1.getByLabel("Tên khách hàng").fill(`Khách phụ trách ${RUN}`);
+  await d1.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  await d1.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  await d1.getByText(/^Thông tin cá nhân/).click();
   const ownerSel = d1.getByRole("combobox", { name: /^Nhân viên phụ trách/ });
   await ownerSel.waitFor();
   await ownerSel.click();
@@ -69,7 +72,6 @@ try {
   assert(opts.some((t) => t.includes(`Quản lý ${RUN}`)) && opts.some((t) => t.includes("(tôi)")), "danh sách phụ trách gồm chủ (tôi) và quản lý mới");
   await shot("gaps2-customer-owner.png");
   await page.getByRole("option", { name: new RegExp(`Quản lý ${RUN}`) }).click();
-  await d1.getByLabel("Tên khách hàng").fill(`Khách phụ trách ${RUN}`);
   await page.keyboard.press("Escape");
   ok("form có bộ chọn người phụ trách");
 
@@ -120,7 +122,8 @@ try {
   await page.getByRole("button", { name: "Bảng giá", exact: true }).first().click();
   const d3 = dlg();
   await d3.getByLabel("Tên bảng giá").fill(`Sỉ E2E ${RUN}`);
-  await d3.locator('[data-tab-value="scope"]').click();
+  await btn(d3, "Tiếp tục").click();
+  await btn(d3, "Tiếp tục").click();
   await d3.getByRole("radio", { name: "Nhóm khách hàng cụ thể" }).click();
   await d3.getByRole("combobox", { name: "Nhóm khách hàng" }).click();
   await page.getByRole("option").first().click();
@@ -136,10 +139,12 @@ try {
   await toastOk(/Đã tạo bảng giá/);
   await page.getByRole("button", { name: `Sửa bảng giá Sỉ E2E ${RUN}` }).first().click(); // bảng mới được chọn sẵn trong lưới
   const d4 = dlg();
-  await d4.locator('[data-tab-value="scope"]').click();
+  await btn(d4, "Tiếp tục").click();
+  await btn(d4, "Tiếp tục").click();
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).fill("55");
   await d4.getByRole("spinbutton", { name: "Ưu tiên (số lớn thắng)" }).blur();
-  await d4.locator('[data-tab-value="info"]').click();
+  await btn(d4, "Quay lại").click();
+  await btn(d4, "Quay lại").click();
   await d4.getByRole("radio", { name: "Chưa áp dụng" }).click();
   await btn(d4, "Lưu").click();
   await toastOk(/Đã lưu bảng giá/);
@@ -147,9 +152,9 @@ try {
   assert(pl && pl.priority === 55 && pl.active === false && pl.channel === "b2b" && pl.kind === "group" && pl.customerGroupId, "bảng giá đã sửa: ưu tiên 55, chưa áp dụng, nhóm khách gắn");
   // Điện thoại: danh sách bảng giá chỉ là các nút sửa (không hiện chấm trạng thái) → mở lại để kiểm UI hiện "Chưa áp dụng"
   await page.getByRole("button", { name: `Sửa bảng giá Sỉ E2E ${RUN}` }).first().click();
-  { const d5 = dlg(); await d5.locator('[data-tab-value="info"]').click();
+  { const d5 = dlg();
     assert(await d5.getByRole("radio", { name: "Chưa áp dụng" }).isChecked(), "mở lại bảng giá: trạng thái Chưa áp dụng");
-    await btn(d5, "Bỏ qua").click(); await page.getByRole("dialog").waitFor({ state: "hidden" }); }
+    await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "hidden" }); }
   await shot("gaps2-pricelists.png");
 
   step("Công nợ → Phiếu thu/chi: lọc và đảo phiếu");

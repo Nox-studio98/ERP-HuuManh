@@ -110,6 +110,8 @@ try {
   {
     const x = dlg(page);
     await typeNum(page, x.getByLabel("Số tiền thu"), 150000);
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+    await x.getByText("Phân bổ vào hoá đơn").waitFor();
     await x.getByRole("button", { name: "Lưu phiếu thu" }).click();
     await x.getByText(/Đã ghi phiếu thu/).waitFor();
     await x.getByRole("button", { name: "Xong" }).click();
@@ -133,6 +135,7 @@ try {
   {
     const x = dlg(page);
     await x.getByLabel("Tên nhóm").fill(`Mua nhiều ${RUN}`);
+    await x.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await x.getByRole("radio", { name: "Tự thêm và bỏ" }).click();
     await x.getByRole("button", { name: "Thêm điều kiện" }).click();
     await typeNum(page, x.getByRole("textbox", { name: /^Giá trị/ }).first(), 400000);

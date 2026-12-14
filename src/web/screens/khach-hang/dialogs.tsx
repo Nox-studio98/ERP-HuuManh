@@ -24,9 +24,12 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Card } from "@astryxdesign/core/Card";
+import { Divider } from "@astryxdesign/core/Divider";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Plus, Trash2, CheckCircle2, Download } from "lucide-react";
 import { api, get, post, put, items } from "../../api";
 import { toast } from "../../components/toast";
+import { FormWizardDialog } from "../../components/FormWizardDialog";
 import { QrImage } from "../../components/QrImage";
 import { downloadFile } from "../../download";
 import { navigate } from "../../router";
@@ -173,6 +176,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const openLock = useOpeningLock(can("debt.write") && isOpen);
   const showOpening = can("debt.write") && !openLock.loading && !openLock.data?.locked;
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
   const [more, setMore] = useState(false);
   const [f, setF] = useState(EMPTY_FORM);
   const [branches, setBranches] = useState<BranchRow[]>([]);
@@ -181,6 +185,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const [openDue, setOpenDue] = useState(() => todayVN(15));
   const [openDueTouched, setOpenDueTouched] = useState(false);
   const [openNote, setOpenNote] = useState("");
+  useEffect(() => { if (isOpen) setStep(0); }, [isOpen]);
   const set = (p: Partial<typeof f>) => {
     setF((x) => {
       const next = { ...x, ...p };
@@ -196,7 +201,7 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
   const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
   const canSave = !!f.name.trim() && branches.every((b) => b.address.trim().length >= 3) && !blocked;
   const reset = () => {
-    setF(EMPTY_FORM); setBranches([]); setMore(false);
+    setF(EMPTY_FORM); setBranches([]); setMore(false); setStep(0);
     const t = todayVN(); setOpenAmt(null); setOpenIssue(t); setOpenDue(shiftYmd(t, EMPTY_FORM.terms)); setOpenDueTouched(false); setOpenNote("");
   };
   const save = async (again: boolean) => {
@@ -225,88 +230,143 @@ export function ThemKhachDialog({ isOpen, onOpenChange, onCreated }: OpenDlg & {
       if (again) reset(); else { reset(); onOpenChange(false); }
     } catch { /* toast do api hiển thị */ } finally { setBusy(false); }
   };
+  const resolvedTax = (f.taxType || guessTaxType(f.name, f.taxCode)) as TaxType;
+  const debtSummary = !showOpening || !openAmt
+    ? "0 ₫ (chưa ghi nhận)"
+    : openAmt < 0
+      ? `Khách nợ cửa hàng ${vnd(-openAmt)}`
+      : `Cửa hàng nợ khách (dư có) ${vnd(openAmt)}`;
+  const validateStep = (idx: number) => {
+    if (idx === 0) {
+      if (!f.name.trim()) return "Nhập tên khách hàng trước khi tiếp tục.";
+      if (blocked) return `SĐT trùng khách ${dup?.code ?? ""} đang hoạt động.`;
+    }
+    if (idx === 2 && !branches.every((b) => b.address.trim().length >= 3)) {
+      return "Mỗi chi nhánh cần địa chỉ giao từ 3 ký tự trở lên.";
+    }
+    return null;
+  };
   const sub = (t: string) => <Heading level={4}>{t}</Heading>;
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={760} title="Thêm khách hàng" subtitle="Chỉ cần tên và số điện thoại. Thông tin khác bổ sung khi cần."
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu và thêm tiếp" isDisabled={!canSave || busy} onClick={() => save(true)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!canSave} onClick={() => save(false)} /></>}>
-      {can("b2b.write") ? null : <Banner status="error" title="Bạn không có quyền thêm khách" collapsible={false} />}
-      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Chị Quỳnh Anh, Nhà hàng Sen Hồ Tây" />
-        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
-          status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
-      </Grid>
-      {showOpening ? (
-        <OpeningDebtFields
-          amount={openAmt}
-          onAmount={setOpenAmt}
-          issueDate={openIssue}
-          onIssueDate={(d) => { setOpenIssue(d); if (!openDueTouched) setOpenDue(shiftYmd(d, Math.max(0, f.terms))); }}
-          dueDate={openDue}
-          onDueDate={(d) => { setOpenDue(d); setOpenDueTouched(true); }}
-          note={openNote}
-          onNote={setOpenNote}
-        />
-      ) : null}
-      <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
-      <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin thêm: MST, chi nhánh, kỳ hạn nợ, nhóm, ngày sinh</Text>}>
-        <VStack gap={5} paddingBlockStart={3}>
-          <VStack gap={3}>
-            {sub("Hoá đơn")}
-            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
-                status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
-              <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} description="Nhận hoá đơn điện tử." />
-              <TaxTypeField value={(f.taxType || guessTaxType(f.name, f.taxCode)) as TaxType} auto={!f.taxType} onChange={(v) => set({ taxType: v })} />
-            </Grid>
-            <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
-          </VStack>
-          <VStack gap={3}>
-            <HStack justify="between" vAlign="center" gap={2} wrap="wrap">{sub("Chi nhánh / địa chỉ giao")}<Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setBranches([...branches, newBranch(branches.length)])} /></HStack>
-            {branches.length === 0 ? <Text type="supporting">Chưa có. Thêm khi khách có nhiều nơi nhận hàng; mã tự sinh dạng KH-xxxx-CN01.</Text> : null}
-            {branches.map((b, i) => (
-              <Card key={i} variant="muted" padding={3}>
-                <VStack gap={2}>
-                  <HStack justify="between" vAlign="center"><Text weight="semibold">{b.label.trim() || `Chi nhánh ${i + 1}`}</Text><IconButton label={`Bỏ chi nhánh ${i + 1}`} tooltip="Bỏ chi nhánh" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => setBranches(branches.filter((_, j) => j !== i))} /></HStack>
-                  <Grid columns={{ minWidth: 200, max: compact ? 1 : 3 }} gap={2}>
-                    <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBr(i, { label: v })} />
-                    <TextInput label="Mã chi nhánh" size="sm" isOptional value={b.code} onChange={(v) => setBr(i, { code: v })} />
-                    <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBr(i, { address: v })} />
-                    <TextInput label="Người nhận hàng" size="sm" isOptional value={b.recvName} onChange={(v) => setBr(i, { recvName: v })} />
-                    <TextInput label="SĐT người nhận" size="sm" isOptional type="tel" value={b.recvPhone} onChange={(v) => setBr(i, { recvPhone: v })} />
+    <FormWizardDialog
+      isOpen={isOpen}
+      onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}
+      width={620}
+      title="Thêm khách hàng"
+      subtitle="Chỉ cần tên và SĐT ở Bước 1 — có thể bấm Lưu ngay hoặc Tiếp tục để nhập công nợ đầu kỳ & chi nhánh."
+      step={step}
+      onStepChange={setStep}
+      onValidateStep={validateStep}
+      submitLabel="Lưu"
+      submitDisabled={!canSave}
+      isSubmitting={busy}
+      onSubmit={() => void save(false)}
+      extraActions={
+        step < 2 ? (
+          <Button label="Lưu" variant="secondary" isLoading={busy} isDisabled={!canSave || busy} onClick={() => void save(false)} />
+        ) : (
+          <Button label="Lưu và thêm tiếp" variant="secondary" isDisabled={!canSave || busy} onClick={() => void save(true)} />
+        )
+      }
+      steps={[
+        {
+          key: "info",
+          label: "Thông tin",
+          content: (
+            <>
+              {can("b2b.write") ? null : <Banner status="error" title="Bạn không có quyền thêm khách" collapsible={false} />}
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} placeholder="Ví dụ: Chị Quỳnh Anh, Nhà hàng Sen Hồ Tây" />
+                <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })}
+                  status={dup && dup.reason === "phone" ? { type: blocked ? "error" : "warning", message: `Trùng khách ${dup.code} ${dup.name}${blocked ? ". Mở hồ sơ đó thay vì tạo mới." : ". Kiểm tra lại trước khi lưu."}` } : undefined} />
+                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
+                <TaxTypeField value={resolvedTax} auto={!f.taxType} onChange={(v) => set({ taxType: v })} />
+                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} description="Dùng để xuất hoá đơn GTGT."
+                  status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+                <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} description="Nhận hoá đơn điện tử." />
+              </Grid>
+              <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
+            </>
+          ),
+        },
+        {
+          key: "debt",
+          label: "Công nợ đầu kỳ",
+          isOptional: true,
+          content: (
+            <>
+              {showOpening ? (
+                <OpeningDebtFields
+                  amount={openAmt}
+                  onAmount={setOpenAmt}
+                  issueDate={openIssue}
+                  onIssueDate={(d) => { setOpenIssue(d); if (!openDueTouched) setOpenDue(shiftYmd(d, Math.max(0, f.terms))); }}
+                  dueDate={openDue}
+                  onDueDate={(d) => { setOpenDue(d); setOpenDueTouched(true); }}
+                  note={openNote}
+                  onNote={setOpenNote}
+                />
+              ) : (
+                <Banner status="info" collapsible={false} title="Không áp dụng nhập số dư đầu kỳ" description={can("debt.write") ? "Sổ số dư đầu kỳ đã khoá — bạn vẫn đặt kỳ hạn thanh toán bên dưới." : "Tài khoản chưa có quyền ghi công nợ."} />
+              )}
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
+                <TextInput label="Địa chỉ xuất hoá đơn" value={f.billing} onChange={(v) => set({ billing: v })} />
+              </Grid>
+            </>
+          ),
+        },
+        {
+          key: "branches",
+          label: "Chi nhánh & Lưu",
+          isOptional: true,
+          content: (
+            <>
+              <VStack gap={3}>
+                <HStack justify="between" vAlign="center" gap={2} wrap="wrap">{sub("Chi nhánh / địa chỉ giao")}<Button label="Thêm chi nhánh" size="sm" icon={<Icon icon={Plus} />} onClick={() => setBranches([...branches, newBranch(branches.length)])} /></HStack>
+                {branches.length === 0 ? <Text type="supporting">Chưa có. Thêm khi khách có nhiều nơi nhận hàng; mã tự sinh dạng KH-xxxx-CN01.</Text> : null}
+                {branches.map((b, i) => (
+                  <Card key={i} variant="muted" padding={3}>
+                    <VStack gap={2}>
+                      <HStack justify="between" vAlign="center"><Text weight="semibold">{b.label.trim() || `Chi nhánh ${i + 1}`}</Text><IconButton label={`Bỏ chi nhánh ${i + 1}`} tooltip="Bỏ chi nhánh" icon={<Icon icon={Trash2} />} size="sm" variant="ghost" onClick={() => setBranches(branches.filter((_, j) => j !== i))} /></HStack>
+                      <Grid columns={{ minWidth: 180, max: compact ? 1 : 2 }} gap={2}>
+                        <TextInput label="Tên chi nhánh" size="sm" value={b.label} onChange={(v) => setBr(i, { label: v })} />
+                        <TextInput label="Mã chi nhánh" size="sm" value={b.code} onChange={(v) => setBr(i, { code: v })} />
+                        <TextInput label="Địa chỉ giao" size="sm" isRequired value={b.address} onChange={(v) => setBr(i, { address: v })} />
+                        <TextInput label="Người nhận hàng" size="sm" value={b.recvName} onChange={(v) => setBr(i, { recvName: v })} />
+                        <TextInput label="SĐT người nhận" size="sm" type="tel" value={b.recvPhone} onChange={(v) => setBr(i, { recvPhone: v })} />
+                      </Grid>
+                    </VStack>
+                  </Card>
+                ))}
+              </VStack>
+              <Collapsible isOpen={more} onOpenChange={setMore} chevronPosition="start" trigger={<Text weight="semibold">Thông tin cá nhân &amp; phụ trách (mã khách, ngày sinh, ghi chú)</Text>}>
+                <VStack gap={3} paddingBlockStart={3}>
+                  <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                    {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
+                    <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
+                    <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
+                    <TextInput label="Ngày sinh" value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
+                    <Selector label="Giới tính" value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
+                    <TextInput label="Khu vực (quận)" value={f.area} onChange={(v) => set({ area: v })} placeholder="Ví dụ: Hoàn Kiếm" />
+                    <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
                   </Grid>
+                  <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} description="Chỉ bật khi khách đã đồng ý (NĐ 13). Hệ thống ghi thời điểm và nguồn đồng ý." />
+                  <TextArea label="Ghi chú" rows={2} value={f.note} onChange={(v) => set({ note: v })} />
                 </VStack>
-              </Card>
-            ))}
-          </VStack>
-          <VStack gap={3}>
-            {sub("Công nợ")}
-            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <NumberInput label="Kỳ hạn thanh toán" value={f.terms} onChange={(v) => set({ terms: v ?? 0 })} units="ngày" min={0} />
-            </Grid>
-          </VStack>
-          <VStack gap={3}>
-            {sub("Nhóm và phụ trách")}
-            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <Selector label="Nhóm khách" isOptional value={f.groupId} onChange={(v) => set({ groupId: v })} placeholder={f.taxCode.trim() || branches.length > 0 ? "Mặc định: Sỉ cấp 1" : "Mặc định: Khách lẻ"} options={opts} description="Nhóm quyết định bảng giá và tích điểm." />
-              {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={owners.data ?? []} /> : null}
-              <TextInput label="Mã khách" isOptional value={f.code} onChange={(v) => set({ code: v })} description="Để trống: hệ thống tự sinh KH-xxxx." />
-              <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
-            </Grid>
-          </VStack>
-          <VStack gap={3}>
-            {sub("Cá nhân")}
-            <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-              <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
-              <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
-              <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} placeholder="Ví dụ: Hoàn Kiếm" />
-              <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
-            </Grid>
-            <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} description="Chỉ bật khi khách đã đồng ý (NĐ 13). Hệ thống ghi thời điểm và nguồn đồng ý." />
-          </VStack>
-          <TextArea label="Ghi chú" isOptional rows={2} value={f.note} onChange={(v) => set({ note: v })} />
-        </VStack>
-      </Collapsible>
-    </Modal>
+              </Collapsible>
+              <Divider />
+              <MetadataList columns={1} label={{ width: 140 }}>
+                <MetadataListItem label="Khách hàng">{f.name.trim() || "—"}{f.phone.trim() ? ` · ${f.phone.trim()}` : ""}</MetadataListItem>
+                <MetadataListItem label="Thuế GTGT">{TAX_TYPE_LABEL[resolvedTax]} ({vatRateText(vatBpForTaxType(resolvedTax))})</MetadataListItem>
+                <MetadataListItem label="Số dư đầu kỳ">{debtSummary}</MetadataListItem>
+                <MetadataListItem label="Chi nhánh">{branches.length ? `${branches.length} chi nhánh` : "Mặc định"}</MetadataListItem>
+              </MetadataList>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -327,7 +387,9 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
   const can = useCan();
   const init = { code: c.code as string, renameBranches: false, name: c.name, phone: c.phone ?? "", email: c.email ?? "", taxCode: c.taxCode ?? "", taxType: (c.taxType ?? "personal") as string, billing: c.billingAddress ?? "", note: c.note ?? "", area: c.area ?? "", birthday: c.birthday ?? "", gender: c.gender ?? "", address: c.address ?? "", groupId: c.customerGroupId ? String(c.customerGroupId) : "", consent: !!c.marketingConsentAt, owner: c.ownerUserId ? String(c.ownerUserId) : "", honorific: c.honorific ?? "" };
   const [f, setF] = useState(init);
+  const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (isOpen) setStep(0); }, [isOpen]);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const dup = useDuplicate(f.phone, f.taxCode, c.id);
   const opts = (groups.data ?? []).map((g) => ({ value: String(g.id), label: g.name }));
@@ -401,69 +463,135 @@ export function SuaKhachDialog({ isOpen, onOpenChange, c, onDone }: OpenDlg & { 
       onDone(); onOpenChange(false);
     } catch { /* toast */ } finally { setBusy(false); }
   };
+  const validateStep = (idx: number) => {
+    if (idx === 0 && !f.name.trim()) return "Nhập tên khách hàng trước khi tiếp tục.";
+    if (idx === 1 && cancellingOpening && cancelReason.trim().length < 3) return "Nhập lý do tối thiểu 3 ký tự để huỷ số dư đầu kỳ.";
+    return null;
+  };
+  const openingSummary = !canEditOpening
+    ? "Theo sổ công nợ"
+    : !editableInline
+      ? (single ? `${single.code} (đã phát sinh giao dịch)` : `${odEntries.length} chứng từ đầu kỳ`)
+      : curAmt < 0
+        ? `Khách nợ cửa hàng ${vnd(-curAmt)}`
+        : curAmt > 0
+          ? `Cửa hàng nợ khách ${vnd(curAmt)}`
+          : single
+            ? "Huỷ số dư đầu kỳ về 0 ₫"
+            : "0 ₫";
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={720} title="Sửa thông tin khách" subtitle={`${c.name} · ${c.code}`}
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu" variant="primary" isLoading={busy} isDisabled={!canSave} onClick={save} /></>}>
-      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
-        <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
-        <TextInput label="Mã số thuế" isOptional value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
-        <TaxTypeField value={f.taxType as TaxType} onChange={(v) => set({ taxType: v })} />
-        <TextInput label="Email" isOptional type="email" value={f.email} onChange={(v) => set({ email: v })} />
-        <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
-        {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" isOptional value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
-        <TextInput label="Ngày sinh" isOptional value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
-        <Selector label="Giới tính" isOptional value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
-        <TextInput label="Khu vực (quận)" isOptional value={f.area} onChange={(v) => set({ area: v })} />
-        <Selector label="Ngôn xưng trong tin nhắn" isOptional value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
-      </Grid>
-      <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
-      {canEditOpening ? (
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={4}>Số dư nợ đầu kỳ</Heading>
-            {single ? <Badge label={`${single.code} · Đầu kỳ`} variant="info" /> : null}
-          </HStack>
-          {editableInline ? (
-            <OpeningDebtFields
-              amount={openAmt}
-              onAmount={setOpenAmt}
-              issueDate={openIssue}
-              onIssueDate={(d) => { setOpenIssue(d); if (!single?.dueDate) setOpenDue(shiftYmd(d, defTerms)); }}
-              dueDate={openDue}
-              onDueDate={setOpenDue}
-              note={openNote}
-              onNote={setOpenNote}
-              showCancelReason={cancellingOpening}
-              cancelReason={cancelReason}
-              onCancelReason={setCancelReason}
-            />
-          ) : (
-            <Banner
-              status="info"
-              collapsible={false}
-              title={single ? `Chứng từ đầu kỳ ${single.code} (${vnd(single.absAmount)}) đã phát sinh giao dịch` : `Khách có ${odEntries.length} chứng từ số dư đầu kỳ`}
-              description={single?.lockReason ? `${single.lockReason}. Xem hoặc xử lý tiếp tại tab Công nợ.` : "Xem chi tiết hoặc sửa từng khoản tại tab Công nợ."}
-            />
-          )}
-        </VStack>
-      ) : null}
-      <TextInput label="Địa chỉ xuất hoá đơn" isOptional value={f.billing} onChange={(v) => set({ billing: v })} />
-      <TextInput label="Địa chỉ" isOptional value={f.address} onChange={(v) => set({ address: v })} />
-      {can("b2b.approve") ? (
-        <VStack gap={2}>
-          <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Đổi mã cần quyền duyệt." />
-          {f.code.trim().toUpperCase() !== c.code ? (
-            <VStack gap={2}>
-              <Banner status="warning" title="Mã chi nhánh cũ không tự đổi" description="Hoá đơn và PDF đã phát hành vẫn mang mã cũ. Bật bên dưới để đổi tiền tố mã chi nhánh theo mã mới." collapsible={false} />
-              <Switch label="Đổi luôn mã chi nhánh theo mã khách mới" value={f.renameBranches} onChange={(v) => set({ renameBranches: v })} />
-            </VStack>
-          ) : null}
-        </VStack>
-      ) : null}
-      <TextArea label="Ghi chú" isOptional rows={2} value={f.note} onChange={(v) => set({ note: v })} />
-      <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} />
-    </Modal>
+    <FormWizardDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      width={620}
+      title="Sửa thông tin khách"
+      subtitle={`${c.name} · ${c.code}`}
+      step={step}
+      onStepChange={setStep}
+      allowStepClick
+      onValidateStep={validateStep}
+      submitLabel="Lưu"
+      submitDisabled={!canSave}
+      isSubmitting={busy}
+      onSubmit={() => void save()}
+      extraActions={step < 2 ? <Button label="Lưu" variant="secondary" isLoading={busy} isDisabled={!canSave || busy} onClick={() => void save()} /> : undefined}
+      steps={[
+        {
+          key: "info",
+          label: "Thông tin",
+          content: (
+            <>
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <TextInput label="Tên khách hàng" isRequired value={f.name} onChange={(v) => set({ name: v })} />
+                <TextInput label="Số điện thoại" type="tel" value={f.phone} onChange={(v) => set({ phone: v })} status={dup && dup.reason === "phone" ? { type: "warning", message: `Trùng SĐT của ${dup.code} ${dup.name}` } : undefined} />
+                <TextInput label="Mã số thuế" value={f.taxCode} onChange={(v) => set({ taxCode: v })} status={dup && dup.reason === "tax_code" ? { type: "warning", message: `Trùng MST của ${dup.code} ${dup.name}` } : undefined} />
+                <TaxTypeField value={f.taxType as TaxType} onChange={(v) => set({ taxType: v })} />
+                <TextInput label="Email" type="email" value={f.email} onChange={(v) => set({ email: v })} />
+                <Selector label="Nhóm khách" value={f.groupId} onChange={(v) => set({ groupId: v })} options={opts} />
+                {(owners.data ?? []).length ? <Selector label="Nhân viên phụ trách" value={f.owner} onChange={(v) => set({ owner: v })} placeholder="Chưa gán" options={[{ value: "", label: "Chưa gán" }, ...(owners.data ?? [])]} /> : null}
+              </Grid>
+              <TrungMst dup={dup} onOpen={() => onOpenChange(false)} />
+            </>
+          ),
+        },
+        {
+          key: "debt",
+          label: "Công nợ đầu kỳ",
+          status: cancellingOpening && cancelReason.trim().length < 3 ? "error" : undefined,
+          content: (
+            <>
+              {canEditOpening ? (
+                <VStack gap={3}>
+                  <HStack gap={2} vAlign="center" wrap="wrap">
+                    <Heading level={4}>Số dư nợ đầu kỳ</Heading>
+                    {single ? <Badge label={`${single.code} · Đầu kỳ`} variant="info" /> : null}
+                  </HStack>
+                  {editableInline ? (
+                    <OpeningDebtFields
+                      amount={openAmt}
+                      onAmount={setOpenAmt}
+                      issueDate={openIssue}
+                      onIssueDate={(d) => { setOpenIssue(d); if (!single?.dueDate) setOpenDue(shiftYmd(d, defTerms)); }}
+                      dueDate={openDue}
+                      onDueDate={setOpenDue}
+                      note={openNote}
+                      onNote={setOpenNote}
+                      showCancelReason={cancellingOpening}
+                      cancelReason={cancelReason}
+                      onCancelReason={setCancelReason}
+                    />
+                  ) : (
+                    <Banner
+                      status="info"
+                      collapsible={false}
+                      title={single ? `Chứng từ đầu kỳ ${single.code} (${vnd(single.absAmount)}) đã phát sinh giao dịch` : `Khách có ${odEntries.length} chứng từ số dư đầu kỳ`}
+                      description={single?.lockReason ? `${single.lockReason}. Xem hoặc xử lý tiếp tại tab Công nợ.` : "Xem chi tiết hoặc sửa từng khoản tại tab Công nợ."}
+                    />
+                  )}
+                </VStack>
+              ) : (
+                <Banner status="info" collapsible={false} title="Không chỉnh sửa số dư đầu kỳ" description="Số dư đầu kỳ đã khoá hoặc tài khoản chưa có quyền cập nhật công nợ." />
+              )}
+              <TextInput label="Địa chỉ xuất hoá đơn" value={f.billing} onChange={(v) => set({ billing: v })} />
+            </>
+          ),
+        },
+        {
+          key: "extra",
+          label: "Địa chỉ & Khác",
+          content: (
+            <>
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <TextInput label="Địa chỉ" value={f.address} onChange={(v) => set({ address: v })} />
+                <TextInput label="Khu vực (quận)" value={f.area} onChange={(v) => set({ area: v })} />
+                <TextInput label="Ngày sinh" value={f.birthday} onChange={(v) => set({ birthday: v })} placeholder="YYYY-MM-DD hoặc MM-DD" />
+                <Selector label="Giới tính" value={f.gender} onChange={(v) => set({ gender: v })} placeholder="Chọn" options={GENDERS} />
+                <Selector label="Ngôn xưng trong tin nhắn" value={f.honorific} onChange={(v) => set({ honorific: v })} options={HONORIFICS} />
+              </Grid>
+              {can("b2b.approve") ? (
+                <VStack gap={2}>
+                  <TextInput label="Mã khách" value={f.code} onChange={(v) => set({ code: v })} description="Đổi mã cần quyền duyệt." />
+                  {f.code.trim().toUpperCase() !== c.code ? (
+                    <VStack gap={2}>
+                      <Banner status="warning" title="Mã chi nhánh cũ không tự đổi" description="Hoá đơn và PDF đã phát hành vẫn mang mã cũ. Bật bên dưới để đổi tiền tố mã chi nhánh theo mã mới." collapsible={false} />
+                      <Switch label="Đổi luôn mã chi nhánh theo mã khách mới" value={f.renameBranches} onChange={(v) => set({ renameBranches: v })} />
+                    </VStack>
+                  ) : null}
+                </VStack>
+              ) : null}
+              <TextArea label="Ghi chú" rows={2} value={f.note} onChange={(v) => set({ note: v })} />
+              <Switch label="Khách đồng ý nhận ưu đãi" value={f.consent} onChange={(v) => set({ consent: v })} />
+              <Divider />
+              <MetadataList columns={1} label={{ width: 140 }}>
+                <MetadataListItem label="Khách hàng">{f.name.trim()} · {f.code.trim().toUpperCase()}</MetadataListItem>
+                <MetadataListItem label="Thuế GTGT">{TAX_TYPE_LABEL[f.taxType as TaxType] ?? f.taxType}</MetadataListItem>
+                <MetadataListItem label="Số dư đầu kỳ">{openingSummary}</MetadataListItem>
+              </MetadataList>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -562,6 +690,7 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
   const [mode, setMode] = useState("auto");
   const [alloc, setAlloc] = useState<Record<number, number>>({});
   const [note, setNote] = useState("");
+  const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<any>(null);
   const [key] = useState(() => uuid());
@@ -569,16 +698,18 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
   const totalOut = list.reduce((s, d) => s + d.outstanding, 0);
   useEffect(() => {
     if (!isOpen) return;
-    setRes(null); setMode(presetInvoiceIds?.length ? "hand" : "auto");
+    setRes(null); setStep(0); setMode(presetInvoiceIds?.length ? "hand" : "auto");
     const pre = list.filter((d) => presetInvoiceIds?.includes(d.id));
     if (pre.length) { setAlloc(Object.fromEntries(pre.map((d) => [d.id, d.outstanding]))); setAmount(pre.reduce((s, d) => s + d.outstanding, 0)); }
     else if (!amount) setAmount(totalOut);
   }, [isOpen, invs.data]); // eslint-disable-line
   const fid = fund || String((funds.data ?? []).find((f: any) => (method === "transfer" ? f.type === "bank" : f.type === "cash"))?.id ?? funds.data?.[0]?.id ?? "");
+  const fundName = (funds.data ?? []).find((f: any) => String(f.id) === fid)?.name ?? "—";
   const hand = mode === "hand";
   const allocSum = Object.values(alloc).reduce((s, v) => s + v, 0);
   const rest = hand ? (amount ?? 0) - allocSum : Math.max(0, (amount ?? 0) - totalOut);
   const bad = hand && (allocSum > (amount ?? 0) || list.some((d) => (alloc[d.id] ?? 0) > d.outstanding));
+  const canPay = !!(amount && amount > 0) && !!fid && !bad;
   // Xem trước phân bổ tự động: hoá đơn cũ trước
   const autoRows = useMemo(() => { let left = amount ?? 0; return [...list].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((d) => { const t = Math.min(left, d.outstanding); left -= t; return { ...d, t }; }); }, [list, amount]);
   const submit = async () => {
@@ -599,36 +730,82 @@ export function ThuTienDialog({ isOpen, onOpenChange, c, presetInvoiceIds, onDon
         ) : null}
       </Modal>
     );
+  const validateStep = (idx: number) => {
+    if (idx === 0) {
+      if (!(amount && amount > 0)) return "Nhập số tiền thu lớn hơn 0.";
+      if (!fid) return "Chọn quỹ để ghi phiếu thu.";
+    }
+    if (idx === 1 && bad) return "Số gạch vượt số thu hoặc vượt số còn nợ của hoá đơn.";
+    return null;
+  };
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Thu tiền công nợ" subtitle={`${c.name} · ${c.code} · còn nợ ${vnd(totalOut)}`}
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label="Lưu phiếu thu" variant="primary" isLoading={busy} isDisabled={!(amount && amount > 0) || !fid || bad} onClick={submit} /></>}>
-      {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Tiền mặt." collapsible={false} /> : null}
-      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <MoneyBox label="Số tiền thu" value={amount} onChange={setAmount} min={0} isRequired />
-        <Selector label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }} options={[{ value: "cash", label: "Tiền mặt" }, { value: "transfer", label: "Chuyển khoản" }]} />
-        <Selector label="Vào quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
-      </Grid>
-      <VStack gap={2}>
-        <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-          <Heading level={4}>Phân bổ vào hoá đơn</Heading>
-          <SegmentedControl label="Cách phân bổ" size="sm" value={mode} onChange={(v) => { setMode(v); setAlloc({}); }}>
-            <SegmentedControlItem value="auto" label="Tự động: cũ trước" />
-            <SegmentedControlItem value="hand" label="Chọn tay" />
-          </SegmentedControl>
-        </HStack>
-        {invs.loading ? <SkeletonRows rows={3} height={44} label="Đang tải hoá đơn" /> : list.length === 0 ? <Text type="supporting">Khách không còn hoá đơn nợ: số tiền ghi thành tiền trả trước.</Text> : (
-          <Table density="compact" idKey="id" data={hand ? list : autoRows} columns={[
-            { key: "code", header: "Hoá đơn", renderCell: (r: any) => <VStack gap={0}><Text weight="medium">{r.code}</Text><Text type="supporting">hạn {ymd(r.dueDate)}{r.overdueDays > 0 ? ` · quá ${r.overdueDays} ngày` : ""}</Text></VStack> },
-            { key: "left", header: "Còn nợ", align: "end", renderCell: (r: any) => <Text hasTabularNumbers>{vnd(r.outstanding)}</Text> },
-            { key: "t", header: "Gạch lần này", align: "end", renderCell: (r: any) => hand
-              ? <MoneyBox label="Gạch" isLabelHidden size="sm" width={130} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} />
-              : <Text hasTabularNumbers weight="semibold">{vnd(r.t)}</Text> },
-          ]} />
-        )}
-        {bad ? <Banner status="error" title="Số gạch vượt số thu hoặc vượt số còn nợ của hoá đơn" collapsible={false} /> : <Text type="supporting">{rest > 0 ? `Dư ${vnd(rest)} chưa gạch: ghi thành tiền trả trước.` : "Đã gạch đủ số tiền thu."}</Text>}
-      </VStack>
-      <TextArea label="Ghi chú" isOptional rows={2} value={note} onChange={setNote} />
-    </Modal>
+    <FormWizardDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      width={620}
+      title="Thu tiền công nợ"
+      subtitle={`${c.name} · ${c.code} · còn nợ ${vnd(totalOut)}`}
+      step={step}
+      onStepChange={setStep}
+      onValidateStep={validateStep}
+      submitLabel="Lưu phiếu thu"
+      submitDisabled={!canPay}
+      isSubmitting={busy}
+      onSubmit={() => void submit()}
+      extraActions={step === 0 ? <Button label="Lưu phiếu thu" variant="secondary" isLoading={busy} isDisabled={!canPay || busy} onClick={() => void submit()} /> : undefined}
+      steps={[
+        {
+          key: "amount",
+          label: "Số tiền & Quỹ",
+          content: (
+            <>
+              {!(funds.data ?? []).length && !funds.loading ? <Banner status="warning" title="Chưa có quỹ để ghi phiếu thu" description="Cần quyền xem quỹ hoặc tạo quỹ tiền mặt / ngân hàng trong màn Tiền mặt." collapsible={false} /> : null}
+              <MoneyBox label="Số tiền thu" value={amount} onChange={setAmount} min={0} isRequired />
+              <SegmentedControl label="Hình thức" value={method} onChange={(v) => { setMethod(v); setFund(""); }}>
+                <SegmentedControlItem value="cash" label="Tiền mặt" />
+                <SegmentedControlItem value="transfer" label="Chuyển khoản" />
+              </SegmentedControl>
+              <Selector label="Vào quỹ" value={fid} onChange={setFund} options={(funds.data ?? []).map((f: any) => ({ value: String(f.id), label: f.name }))} />
+              <TextArea label="Ghi chú" rows={2} value={note} onChange={setNote} />
+              <Banner status="info" collapsible={false} title={list.length ? `Còn ${list.length} hoá đơn mở (${vnd(totalOut)})` : "Khách không còn hoá đơn nợ"} description={list.length ? "Mặc định tự động gạch hoá đơn cũ nhất trước. Bấm Tiếp tục nếu muốn xem hoặc chọn tay từng hoá đơn." : "Số tiền thu sẽ ghi thành tiền trả trước (dư có)."} />
+            </>
+          ),
+        },
+        {
+          key: "alloc",
+          label: "Phân bổ & Lưu",
+          content: (
+            <>
+              <VStack gap={2}>
+                <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
+                  <Heading level={4}>Phân bổ vào hoá đơn</Heading>
+                  <SegmentedControl label="Cách phân bổ" size="sm" value={mode} onChange={(v) => { setMode(v); setAlloc({}); }}>
+                    <SegmentedControlItem value="auto" label="Tự động: cũ trước" />
+                    <SegmentedControlItem value="hand" label="Chọn tay" />
+                  </SegmentedControl>
+                </HStack>
+                {invs.loading ? <SkeletonRows rows={3} height={44} label="Đang tải hoá đơn" /> : list.length === 0 ? <Text type="supporting">Khách không còn hoá đơn nợ: số tiền ghi thành tiền trả trước.</Text> : (
+                  <Table density="compact" idKey="id" data={hand ? list : autoRows} columns={[
+                    { key: "code", header: "Hoá đơn", renderCell: (r: any) => <VStack gap={0}><Text weight="medium">{r.code}</Text><Text type="supporting">hạn {ymd(r.dueDate)}{r.overdueDays > 0 ? ` · quá ${r.overdueDays} ngày` : ""}</Text></VStack> },
+                    { key: "left", header: "Còn nợ", align: "end", renderCell: (r: any) => <Text hasTabularNumbers>{vnd(r.outstanding)}</Text> },
+                    { key: "t", header: "Gạch lần này", align: "end", renderCell: (r: any) => hand
+                      ? <MoneyBox label="Gạch" isLabelHidden size="sm" width={130} value={alloc[r.id] ?? 0} onChange={(v) => setAlloc({ ...alloc, [r.id]: v ?? 0 })} min={0} />
+                      : <Text hasTabularNumbers weight="semibold">{vnd(r.t)}</Text> },
+                  ]} />
+                )}
+                {bad ? <Banner status="error" title="Số gạch vượt số thu hoặc vượt số còn nợ của hoá đơn" collapsible={false} /> : <Text type="supporting">{rest > 0 ? `Dư ${vnd(rest)} chưa gạch: ghi thành tiền trả trước.` : "Đã gạch đủ số tiền thu."}</Text>}
+              </VStack>
+              <Divider />
+              <MetadataList columns={1} label={{ width: 130 }}>
+                <MetadataListItem label="Khách hàng">{c.name} · {c.code}</MetadataListItem>
+                <MetadataListItem label="Số tiền thu">{vnd(amount ?? 0)}</MetadataListItem>
+                <MetadataListItem label="Hình thức">{method === "transfer" ? "Chuyển khoản" : "Tiền mặt"} · {fundName}</MetadataListItem>
+              </MetadataList>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -908,9 +1085,10 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
   const [file, setFile] = useState<File | File[] | null>(null);
   const [mode, setMode] = useState("skip");
   const [pv, setPv] = useState<any>(null);
+  const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const f = Array.isArray(file) ? file[0] : file;
-  useEffect(() => { if (isOpen) { setFile(null); setPv(null); } }, [isOpen]);
+  useEffect(() => { if (isOpen) { setFile(null); setPv(null); setStep(0); } }, [isOpen]);
   useEffect(() => { setPv(null); if (!f) return; const fd = new FormData(); fd.append("file", f); fd.append("mode", mode); (async () => { setBusy(true); try { setPv(await api(`/imports/${kind}/preview`, { method: "POST", body: fd })); } catch { setFile(null); } finally { setBusy(false); } })(); }, [f, kind]); // eslint-disable-line
   const commit = async () => {
     if (!f) return;
@@ -923,31 +1101,64 @@ export function NhapDialog({ isOpen, onOpenChange, onDone }: OpenDlg & { onDone:
     } catch { /* toast */ } finally { setBusy(false); }
   };
   const s = pv?.summary;
+  const readyCount = s ? s.create + (mode === "update" ? s.exists : 0) : 0;
   const errors = (pv?.rows ?? []).filter((r: any) => r.errors.length);
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} width={640} title="Nhập khách từ file Excel" subtitle="Tối đa 1,000 dòng mỗi lần; dùng lúc go-live để nhập khách và điểm đầu kỳ"
-      footer={<><Button label="Huỷ" variant="ghost" onClick={() => onOpenChange(false)} /><Button label={s ? `Nhập ${s.create + (mode === "update" ? s.exists : 0)} dòng hợp lệ` : "Nhập"} variant="primary" isLoading={busy} isDisabled={!s || s.create + (mode === "update" ? s.exists : 0) === 0} onClick={commit} /></>}>
-      <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
-        <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh" }]} />
-        <Selector label="Dòng trùng khách đã có" value={mode} onChange={setMode} options={[{ value: "skip", label: "Bỏ qua" }, { value: "update", label: "Cập nhật" }]} />
-      </Grid>
-      <HStack gap={3} wrap="wrap">
-        <Button label="Tải file mẫu .xlsx" size="sm" variant="ghost" icon={<Icon icon={Download} />} onClick={() => downloadFile(`/imports/${kind}/template.xlsx`, {}, "mau-nhap-khach.xlsx")} />
-      </HStack>
-      <FileInput label="File Excel" mode="dropzone" accept=".xlsx,.csv" value={file} onChange={setFile} placeholder="Kéo thả file vào đây hoặc bấm để chọn" />
-      {busy && !pv ? <Spinner label="Đang kiểm tra file" /> : null}
-      {s ? (
-        <VStack gap={2}>
-          <Heading level={4}>Kết quả kiểm tra</Heading>
-          <Table density="compact" idKey="k" data={[
-            { k: "ok", label: "Khách mới, hợp lệ", n: s.create, v: "success" },
-            { k: "dup", label: mode === "update" ? "Trùng khách đã có (sẽ cập nhật)" : "Trùng khách đã có (bỏ qua)", n: s.exists, v: "warning" },
-            { k: "err", label: "Lỗi (thiếu tên, SĐT sai…)", n: s.error, v: "error" },
-          ]} columns={[{ key: "label", header: "Nhóm dòng" }, { key: "n", header: "Số dòng", align: "end", renderCell: (r: any) => <Badge label={String(r.n)} variant={r.v} /> }]} />
-          {errors.length ? <Table density="compact" idKey="line" data={errors.slice(0, 8)} columns={[{ key: "line", header: "Dòng" }, { key: "label", header: "Khách" }, { key: "errors", header: "Lỗi", renderCell: (r: any) => <Text type="supporting">{r.errors.join("; ")}</Text> }]} /> : null}
-        </VStack>
-      ) : <Text type="supporting">Chưa chọn file. Quá 1,000 dòng hoặc sai định dạng sẽ báo lỗi ở đây.</Text>}
-    </Modal>
+    <FormWizardDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      width={620}
+      title="Nhập khách từ file Excel"
+      subtitle="Tối đa 1,000 dòng mỗi lần; dùng lúc chuyển đổi dữ liệu để nhập khách và điểm đầu kỳ"
+      step={step}
+      onStepChange={setStep}
+      onValidateStep={(idx) => (idx === 0 && !s ? "Chọn file Excel và chờ kiểm tra xong trước khi tiếp tục." : null)}
+      nextDisabled={busy || !s}
+      submitLabel={s ? `Nhập ${readyCount} dòng hợp lệ` : "Nhập"}
+      submitDisabled={!s || readyCount === 0}
+      isSubmitting={busy}
+      onSubmit={() => void commit()}
+      steps={[
+        {
+          key: "upload",
+          label: "Chọn file",
+          content: (
+            <>
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+                <Selector label="Mẫu file" value={kind} onChange={setKind} options={[{ value: "retail_customers", label: "Khách cá nhân (kèm điểm đầu kỳ)" }, { value: "customers", label: "Khách có MST, chi nhánh" }]} />
+                <Selector label="Dòng trùng khách đã có" value={mode} onChange={setMode} options={[{ value: "skip", label: "Bỏ qua" }, { value: "update", label: "Cập nhật" }]} />
+              </Grid>
+              <HStack gap={3} wrap="wrap">
+                <Button label="Tải file mẫu .xlsx" size="sm" variant="ghost" icon={<Icon icon={Download} />} onClick={() => downloadFile(`/imports/${kind}/template.xlsx`, {}, "mau-nhap-khach.xlsx")} />
+              </HStack>
+              <FileInput label="File Excel" mode="dropzone" accept=".xlsx,.csv" value={file} onChange={setFile} placeholder="Kéo thả file vào đây hoặc bấm để chọn" />
+              {busy && !pv ? <Spinner label="Đang kiểm tra file" /> : null}
+              {s ? <Banner status="success" collapsible={false} title={`Đã đọc xong: ${readyCount} dòng sẵn sàng nhập`} description={`${s.create} mới · ${s.exists} trùng · ${s.error} lỗi. Bấm Tiếp tục để xem chi tiết và xác nhận nhập.`} /> : <Text type="supporting">Chưa chọn file. Quá 1,000 dòng hoặc sai định dạng sẽ báo lỗi ở đây.</Text>}
+            </>
+          ),
+        },
+        {
+          key: "review",
+          label: "Kiểm tra & Nhập",
+          content: s ? (
+            <>
+              <Table density="compact" idKey="k" data={[
+                { k: "ok", label: "Khách mới, hợp lệ", n: s.create, v: "success" },
+                { k: "dup", label: mode === "update" ? "Trùng khách đã có (sẽ cập nhật)" : "Trùng khách đã có (bỏ qua)", n: s.exists, v: "warning" },
+                { k: "err", label: "Lỗi (thiếu tên, SĐT sai…)", n: s.error, v: "error" },
+              ]} columns={[{ key: "label", header: "Nhóm dòng" }, { key: "n", header: "Số dòng", align: "end", renderCell: (r: any) => <Badge label={String(r.n)} variant={r.v} /> }]} />
+              {errors.length ? <Table density="compact" idKey="line" data={errors.slice(0, 8)} columns={[{ key: "line", header: "Dòng" }, { key: "label", header: "Khách" }, { key: "errors", header: "Lỗi", renderCell: (r: any) => <Text type="supporting">{r.errors.join("; ")}</Text> }]} /> : null}
+              <Divider />
+              <MetadataList columns={1} label={{ width: 130 }}>
+                <MetadataListItem label="Tệp nguồn">{f?.name ?? "—"}</MetadataListItem>
+                <MetadataListItem label="Mẫu dữ liệu">{kind === "retail_customers" ? "Khách cá nhân" : "Khách có MST, chi nhánh"}</MetadataListItem>
+                <MetadataListItem label="Dòng trùng">{mode === "update" ? "Cập nhật đè" : "Bỏ qua"}</MetadataListItem>
+              </MetadataList>
+            </>
+          ) : <Text type="supporting">Quay lại bước 1 để chọn file Excel.</Text>,
+        },
+      ]}
+    />
   );
 }
 

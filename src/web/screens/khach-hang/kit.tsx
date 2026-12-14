@@ -1,4 +1,4 @@
-// Thành phần dùng chung của nhóm Khách hàng (Astryx): thẻ số, tiêu đề trang, hộp thoại/ngăn kéo, tải dữ liệu.
+// Thành phần dùng chung của nhóm Khách hàng (Astryx): thẻ số, tiêu đề trang, hộp thoại, tải dữ liệu.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
@@ -11,13 +11,9 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
-import { Section } from "@astryxdesign/core/Section";
-import { Divider } from "@astryxdesign/core/Divider";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { SkeletonRows } from "../../components/skeleton";
+import { FormDialog } from "../../components/FormWizardDialog";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ApiError } from "../../api";
 import { money } from "../../format";
 
@@ -103,34 +99,13 @@ export function Bar({ label, value, max, text }: { label: string; value: number;
 }
 
 const fx = stylex.create({ noShrink: { flexShrink: 0 } });
-// Khung Dialog là cột flex bị cắt (overflow hidden) ở maxHeight: thân phải tự cuộn, chân không co → nút luôn thấy dù form dài (nhiều chi nhánh).
-const md = stylex.create({
-  body: { flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: "auto" },
-  foot: { flexShrink: 0 },
-});
-const qr = stylex.create({
-  sticky: { position: "sticky", bottom: "calc(-1 * var(--container-padding-block-end, 0px))", backgroundColor: colorVars["--color-background-surface"], zIndex: 1 },
-});
 
-/** Hộp thoại ở máy tính, ngăn kéo đáy ở điện thoại. */
+/** Hộp thoại 1 bước dùng chung khung vỏ Astryx chuẩn `FormDialog` (toàn màn hình trên điện thoại). */
 export function Modal({ isOpen, onOpenChange, title, subtitle, width = 560, footer, children }: { isOpen: boolean; onOpenChange: (o: boolean) => void; title: string; subtitle?: string; width?: number; footer?: ReactNode; children: ReactNode }) {
-  const compact = useCompact();
-  if (compact)
-    return (
-      <BottomSheet isOpen={isOpen} onOpenChange={onOpenChange} label={title} height="tall" padding={4} purpose="form">
-        <VStack gap={4}>
-          <VStack gap={0.5}><Heading level={2}>{title}</Heading>{subtitle ? <Text type="supporting">{subtitle}</Text> : null}</VStack>
-          {children}
-          <VStack gap={0} paddingBlock={3} xstyle={qr.sticky}><HStack gap={2} justify="end" wrap="wrap">{footer}</HStack></VStack>
-        </VStack>
-      </BottomSheet>
-    );
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form" width={width} maxHeight="90dvh" padding={0}>
-      <VStack gap={0} xstyle={md.foot}><VStack gap={0} padding={4} paddingBlockEnd={3}><DialogHeader title={title} subtitle={subtitle} onOpenChange={onOpenChange} /></VStack><Divider /></VStack>
-      <VStack gap={0} xstyle={md.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
-      <VStack gap={0} xstyle={md.foot}><Section variant="transparent" padding={4} dividers={["top"]}><HStack gap={2} justify="end" wrap="wrap">{footer}</HStack></Section></VStack>
-    </Dialog>
+    <FormDialog isOpen={isOpen} onOpenChange={onOpenChange} title={title} subtitle={subtitle} width={width} footer={footer}>
+      {children}
+    </FormDialog>
   );
 }
 

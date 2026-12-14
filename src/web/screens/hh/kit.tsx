@@ -10,10 +10,10 @@ import { Text } from "@astryxdesign/core/Text";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Section } from "@astryxdesign/core/Section";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Divider } from "@astryxdesign/core/Divider";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { FormDialog } from "../../components/FormWizardDialog";
 import { unitLabel, NUM_LOCALE } from "../../format";
 
 export const useNarrow = () => useMediaQuery("(max-width: 767px)");
@@ -71,15 +71,12 @@ const st = stylex.create({
   foot: { flexShrink: 0 },
 });
 
-/** Hộp thoại có đầu, thân cuộn, chân nút. */
-export function Modal({ title, subtitle, width = 640, footer, footerStart, children, onClose }: { title: string; subtitle?: string; width?: number; footer: ReactNode; footerStart?: ReactNode; children: ReactNode; onClose: () => void }) {
-  const narrow = useNarrow(); // điện thoại: toàn màn hình, chân nút dính đáy
+/** Hộp thoại 1 bước chuẩn Astryx (`FormDialog`, tự toàn màn hình trên điện thoại). */
+export function Modal({ title, subtitle, width = 620, footer, footerStart, children, onClose }: { title: string; subtitle?: string; width?: number; footer: ReactNode; footerStart?: ReactNode; children: ReactNode; onClose: () => void }) {
   return (
-    <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={width} maxHeight="94dvh" variant={narrow ? "fullscreen" : "standard"}>
-      <DialogHeader title={title} subtitle={subtitle} onOpenChange={(o) => !o && onClose()} />
-      <VStack gap={0} xstyle={st.body}><Section variant="transparent" padding={4}><VStack gap={4}>{children}</VStack></Section></VStack>
-      <VStack gap={0} xstyle={st.foot}><Divider /><Section variant="transparent" padding={3}><HStack gap={2} hAlign={footerStart ? "between" : "end"} vAlign="center" wrap="wrap">{footerStart}<HStack gap={2} wrap="wrap">{footer}</HStack></HStack></Section></VStack>
-    </Dialog>
+    <FormDialog isOpen onOpenChange={(o) => !o && onClose()} width={width} maxHeight="92dvh" title={title} subtitle={subtitle} footerStart={footerStart} footer={footer}>
+      {children}
+    </FormDialog>
   );
 }
 

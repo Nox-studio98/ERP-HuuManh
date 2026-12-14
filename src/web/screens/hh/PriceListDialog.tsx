@@ -15,14 +15,16 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { ToggleButton, ToggleButtonGroup } from "@astryxdesign/core/ToggleButton";
-import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Divider } from "@astryxdesign/core/Divider";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Card } from "@astryxdesign/core/Card";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { ApiError, del, get, items, post, put } from "../../api";
 import { toast } from "../../components/toast";
+import { FormWizardDialog } from "../../components/FormWizardDialog";
 import { CHANNELS } from "../../format";
 import { Modal } from "./kit";
 import { MoneyBox } from "../../components/money-box";
@@ -49,7 +51,7 @@ const Block = ({ title, hint, children }: { title: string; hint?: string; childr
 export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved, onDeleted }: {
   pl: PriceList | null; lists: PriceList[]; canCost: boolean; canWrite: boolean; onClose: () => void; onSaved: (id: number, isNew: boolean) => void; onDeleted: () => void;
 }) {
-  const [tab, setTab] = useState("info");
+  const [step, setStep] = useState(0);
   const sch = pl?.schedule ?? null;
   const hasSch = !!(sch && (sch.months?.length || sch.monthDays?.length || sch.weekdays?.length));
   const baseStr = pl?.formulaBase && pl.formulaBase !== "list" ? pl.formulaBase : pl?.baseListId ? String(pl.baseListId) : "";
@@ -68,7 +70,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
   const [custs, setCusts] = useState<any[]>([]), [cq, setCq] = useState("");
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null), [confirmDel, setConfirmDel] = useState(false), [delErr, setDelErr] = useState<{ msg: string; deactivate: boolean } | null>(null);
   const [scopeGroup, setScopeGroup] = useState(!!pl?.customerGroupId), [scopeChannel, setScopeChannel] = useState((pl?.channel ?? "all") !== "all");
-  const [showSched, setShowSched] = useState(hasSch || !!pl?.validFrom), [showFormula, setShowFormula] = useState(!!baseStr);
+  const [showSched, setShowSched] = useState(hasSch || !!pl?.validFrom);
   useEffect(() => { get("/customer-groups", undefined, { silent: true }).then((r) => setGroups(items<any>(r))).catch(() => {}); }, []);
   const [full, setFull] = useState<PriceList[]>([]);
   useEffect(() => { get("/price-lists", undefined, { silent: true }).then((r) => setFull(items<PriceList>(r))).catch(() => {}); }, []);
@@ -96,7 +98,7 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
     return () => clearTimeout(t);
   }, [f.kind, cq]);
 
-  const hasFormulaNow = showFormula && !!f.base;
+  const hasFormulaNow = !!f.base;
   const costBase = f.base === "cost" || f.base === "last_cost";
   const baseName = (lists.find((l) => String(l.id) === f.base)?.name) ?? "";
   const baseOpts = [
@@ -117,11 +119,16 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
       roundTo: hasFormulaNow && f.round ? Number(f.roundTo) : 0, roundMode: f.mode, autoFollow: hasFormulaNow && !costBase && f.follow,
     };
   };
+  const validateStep0 = () => {
+    if (!f.name.trim()) return "Nhập tên bảng giá";
+    if (!f.allDay && f.windows.some((w) => !w.from || !w.to || w.from >= w.to)) { setShowSched(true); return "Khung giờ: giờ bắt đầu phải trước giờ kết thúc"; }
+    if (f.from && f.to && f.from > f.to) return "Hiệu lực: ngày bắt đầu phải trước ngày kết thúc";
+    return null;
+  };
   const save = async () => {
     setErr(null);
-    if (!f.name.trim()) { setTab("info"); setErr("Nhập tên bảng giá"); return; }
-    if (!f.allDay && f.windows.some((w) => !w.from || !w.to || w.from >= w.to)) { setTab("info"); setShowSched(true); setErr("Khung giờ: giờ bắt đầu phải trước giờ kết thúc"); return; }
-    if (f.from && f.to && f.from > f.to) { setTab("info"); setErr("Hiệu lực: ngày bắt đầu phải trước ngày kết thúc"); return; }
+    const e0 = validateStep0();
+    if (e0) { setStep(0); setErr(e0); return; }
     setBusy(true);
     try {
       let id = pl?.id ?? 0;
@@ -155,98 +162,136 @@ export function PriceListDialog({ pl, lists, canCost, canWrite, onClose, onSaved
     </Modal>
   );
 
+  const formulaText = hasFormulaNow
+    ? `${baseOpts.find((b) => b.value === f.base)?.label ?? f.base} ${f.sign === "-" ? "−" : "+"} ${f.amount}${f.unit === "pct" ? "%" : " ₫"}`
+    : "Đặt giá thủ công";
+  const groupText = scopeGroup && f.groupId ? (groups.find((g) => String(g.id) === f.groupId)?.name ?? "Nhóm cụ thể") : "Tất cả nhóm khách";
+
   return (
-    <Modal onClose={onClose} width={680} title={pl ? "Sửa bảng giá" : "Tạo bảng giá"}
+    <FormWizardDialog
+      isOpen
+      onOpenChange={(o) => !o && onClose()}
+      width={640}
+      title={pl ? "Sửa bảng giá" : "Tạo bảng giá"}
+      step={step}
+      onStepChange={setStep}
+      allowStepClick={!!pl}
+      onValidateStep={(idx) => (idx === 0 ? validateStep0() : null)}
+      errorMessage={err}
       footerStart={pl && canWrite ? <Button variant="ghost" label="Xóa" icon={<Icon icon={Trash2} />} onClick={() => setConfirmDel(true)} /> : undefined}
-      footer={<><Button label="Bỏ qua" onClick={onClose} /><Button variant="primary" label="Lưu" isLoading={busy} isDisabled={!canWrite} onClick={save} /></>}>
-      <TabList value={tab} onChange={setTab}><Tab value="info" label="Thông tin" /><Tab value="scope" label="Phạm vi áp dụng" /></TabList>
-      {err ? <Banner status="error" title={err} container="section" collapsible={false} /> : null}
-      {tab === "info" ? (<>
-        <TextInput label="Tên bảng giá" value={f.name} onChange={(v: string) => set({ name: v })} placeholder="VD: Bảng giá Giờ vàng" />
-        <Block title="Hiệu lực">
-          <Grid columns={{ minWidth: 220 }} gap={3}>
-            <DateTimeInput label="Hiệu lực từ" hasClear value={(f.from || undefined) as never} onChange={(v) => set({ from: String(v ?? "").slice(0, 16) })} />
-            <DateTimeInput label="đến" hasClear value={(f.to || undefined) as never} onChange={(v) => set({ to: String(v ?? "").slice(0, 16) })} />
-          </Grid>
-          <RadioList label="Trạng thái" orientation="horizontal" value={f.active ? "on" : "off"} onChange={(v: string) => set({ active: v === "on" })}>
-            <RadioListItem value="on" label="Áp dụng" /><RadioListItem value="off" label="Chưa áp dụng" />
-          </RadioList>
-        </Block>
-        <Collapsible isOpen={showSched} onOpenChange={setShowSched} trigger={<VStack gap={0.5}><Heading level={4}>Khung thời gian áp dụng</Heading><Text type="supporting" size="sm">Chọn giờ, ngày, thứ và tháng sử dụng trong bảng giá này</Text></VStack>}>
-          <VStack gap={3} paddingBlockStart={3}>
-            <SegmentedControl label="Khung giờ" value={f.allDay ? "all" : "hours"} onChange={(v: string) => set({ allDay: v === "all" })}>
-              <SegmentedControlItem value="all" label="Cả ngày" /><SegmentedControlItem value="hours" label="Theo giờ" />
-            </SegmentedControl>
-            {!f.allDay ? (
-              <VStack gap={2}>
-                {f.windows.map((w, i) => (
-                  <HStack key={i} gap={2} vAlign="end" wrap="wrap">
-                    <TimeInput label={`Từ giờ (khung ${i + 1})`} value={w.from as never} onChange={(v) => set({ windows: f.windows.map((x, j) => (j === i ? { ...x, from: String(v ?? "").slice(0, 5) } : x)) })} />
-                    <TimeInput label="Đến giờ" value={w.to as never} onChange={(v) => set({ windows: f.windows.map((x, j) => (j === i ? { ...x, to: String(v ?? "").slice(0, 5) } : x)) })} />
-                    <Button isIconOnly variant="ghost" label={`Xoá khung giờ ${i + 1}`} icon={<Icon icon={Trash2} />} isDisabled={f.windows.length <= 1} onClick={() => set({ windows: f.windows.filter((_, j) => j !== i) })} />
-                  </HStack>
-                ))}
-                {f.windows.length < 3 ? <HStack><Button variant="ghost" label="Thêm khung giờ" icon={<Icon icon={Plus} />} onClick={() => set({ windows: [...f.windows, { from: "17:00", to: "19:00" }] })} /></HStack> : <Text type="supporting" size="sm">Tối đa 3 khung giờ mỗi ngày.</Text>}
-              </VStack>
-            ) : null}
-            <ToggleButtonGroup label="Thứ" type="multiple" value={f.weekdays} onChange={(v) => set({ weekdays: Array.isArray(v) ? v : v ? [v] : [] })} size="sm">
-              {WD.map((d, i) => <ToggleButton key={d} value={String(i + 1)} label={d} />)}
-            </ToggleButtonGroup>
-            <Text type="supporting" size="sm">Không chọn thứ nào = áp dụng mọi ngày trong tuần.</Text>
-            <Grid columns={{ minWidth: 220 }} gap={3}>
-              <MultiSelector label="Tháng" options={MONTHS} value={f.months} onChange={(v: string[]) => set({ months: v })} placeholder="Không thiết lập" hasClear />
-              <MultiSelector label="Ngày trong tháng" options={DAYS} value={f.monthDays} onChange={(v: string[]) => set({ monthDays: v })} placeholder="Không thiết lập" hasClear />
-            </Grid>
-          </VStack>
-        </Collapsible>
-        <Collapsible isOpen={showFormula} onOpenChange={setShowFormula} trigger={<VStack gap={0.5}><Heading level={4}>Công thức giá</Heading><Text type="supporting" size="sm">Tạo công thức dựa trên giá vốn, giá nhập hoặc giá bán ở các bảng giá khác</Text></VStack>}>
-          <VStack gap={3} paddingBlockStart={3}>
-            <HStack gap={2} vAlign="end" wrap="wrap">
-              <Text>Giá mới =</Text>
-              <Selector label="Nền công thức" isLabelHidden hasClear value={f.base || null} onChange={(v: string | null) => set({ base: v ?? "", follow: false })} placeholder="Chọn bảng giá / giá vốn" options={baseOpts} />
-              <SegmentedControl label="Cộng hay trừ" value={f.sign} onChange={(v: string) => set({ sign: v })}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
-              {f.unit === "pct"
-                ? <NumberInput label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
-                : <MoneyBox label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v) => set({ amount: v })} />}
-              <SegmentedControl label="Đơn vị" value={f.unit} onChange={(v: string) => set({ unit: v })}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
-            </HStack>
-            <CheckboxInput label={`Tự động cập nhật giá bán theo bảng giá ${baseName || "gốc"}`} value={f.follow && !costBase && !!f.base} isDisabled={!f.base || costBase} onChange={(v: boolean) => set({ follow: v })} />
-            {costBase ? <Text type="supporting" size="sm">Không áp dụng tự động cập nhật với giá vốn và giá nhập cuối.</Text> : null}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <CheckboxInput label="Tự động làm tròn giá bán đến hàng" value={f.round} onChange={(v: boolean) => set({ round: v })} />
-              <Selector label="Làm tròn đến hàng" isLabelHidden value={f.roundTo} isDisabled={!f.round} onChange={(v: string) => set({ roundTo: v })} options={ROUND_OPTS} />
-              <Selector label="Cách làm tròn" isLabelHidden value={f.mode} isDisabled={!f.round} onChange={(v: string) => set({ mode: v })} options={MODE_OPTS} />
-            </HStack>
-            {pl && f.base ? <CheckboxInput label="Tính lại các giá đã có trong bảng theo công thức khi lưu" value={f.recalc} onChange={(v: boolean) => set({ recalc: v })} /> : <Text type="supporting" size="sm">Sau khi lưu, thêm hàng vào bảng giá — giá được tính sẵn theo công thức.</Text>}
-          </VStack>
-        </Collapsible>
-      </>) : (<>
-        <Block title="Chi nhánh áp dụng">
-          <RadioList label="Chi nhánh áp dụng" isLabelHidden value="all" onChange={() => {}}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="one" label="Chi nhánh cụ thể" isDisabled /></RadioList>
-          <Text type="supporting" size="sm">Hiện hệ thống có một cửa hàng nên bảng giá áp dụng cho tất cả.</Text>
-        </Block>
-        <Block title="Nhóm khách hàng">
-          <RadioList label="Nhóm khách hàng" isLabelHidden value={scopeGroup ? "some" : "all"} onChange={(v: string) => { setScopeGroup(v === "some"); if (v === "all") set({ groupId: null }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Nhóm khách hàng cụ thể" /></RadioList>
-          {scopeGroup ? <Selector label="Nhóm khách hàng" hasClear value={f.groupId} onChange={(v: string | null) => set({ groupId: v })} placeholder="Chọn nhóm khách" options={groups.map((g) => ({ value: String(g.id), label: g.name }))} /> : null}
-          {groupClash.length ? <Banner status="warning" container="section" collapsible={false} title="Nhóm khách này đã có bảng giá khác đang áp dụng" description={`${groupClash.map((o) => o.name).join(", ")} cũng áp cho nhóm này vào cùng kênh và khung giờ. Bảng có ưu tiên cao hơn sẽ thắng; nên để mỗi nhóm khách một bảng giá.`} /> : null}
-        </Block>
-        <Block title="Kênh bán">
-          <RadioList label="Kênh bán" isLabelHidden value={scopeChannel ? "some" : "all"} onChange={(v: string) => { setScopeChannel(v === "some"); if (v === "all") set({ channel: "all" }); else set({ channel: f.channel === "all" ? "pos" : f.channel }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Kênh bán cụ thể" /></RadioList>
-          {scopeChannel ? <Selector label="Kênh bán" value={f.channel} onChange={(v: string) => set({ channel: v })} options={(["pos", "online", "b2b"] as const).map((k) => ({ value: k, label: CHANNELS[k] }))} /> : null}
-        </Block>
-        <Block title="Thứ tự ưu tiên" hint="Khi nhiều bảng giá cùng hợp lệ (đúng nhóm khách, kênh, ngày, khung giờ), bảng có số ưu tiên lớn hơn được áp dụng trước.">
-          <Grid columns={{ minWidth: 220 }} gap={3}>
-            <Selector label="Loại bảng giá" value={f.kind} onChange={(v: string) => set({ kind: v })} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
-            <NumberInput label="Ưu tiên (số lớn thắng)" min={0} max={1000} value={f.priority} onChange={(v: number | undefined) => set({ priority: v ?? 0 })} />
-          </Grid>
-          {f.kind === "customer" ? (
-            <VStack gap={2}>
-              <TextInput label="Tìm khách hàng (tên / SĐT / mã)" startIcon={Search} value={cq} onChange={setCq} />
-              <Selector label="Khách hàng áp dụng" hasClear hasSearch value={f.customerId} onChange={(v: string | null) => set({ customerId: v })} options={custs.map((x) => ({ value: String(x.id), label: `${x.name}${x.code ? ` (${x.code})` : ""}` }))} />
-            </VStack>
-          ) : null}
-        </Block>
-      </>)}
-    </Modal>
+      submitLabel="Lưu"
+      submitDisabled={!canWrite}
+      isSubmitting={busy}
+      onSubmit={() => void save()}
+      extraActions={step < 2 ? <Button label="Lưu" variant="secondary" isLoading={busy} isDisabled={!canWrite || busy} onClick={() => void save()} /> : undefined}
+      steps={[
+        {
+          key: "info",
+          label: "Thông tin & Lịch",
+          content: (
+            <>
+              {err ? <Banner status="error" title={err} container="section" collapsible={false} /> : null}
+              <TextInput label="Tên bảng giá" isRequired value={f.name} onChange={(v: string) => set({ name: v })} placeholder="VD: Bảng giá Giờ vàng" />
+              <Block title="Hiệu lực">
+                <Grid columns={{ minWidth: 220 }} gap={3}>
+                  <DateTimeInput label="Hiệu lực từ" hasClear value={(f.from || undefined) as never} onChange={(v) => set({ from: String(v ?? "").slice(0, 16) })} />
+                  <DateTimeInput label="đến" hasClear value={(f.to || undefined) as never} onChange={(v) => set({ to: String(v ?? "").slice(0, 16) })} />
+                </Grid>
+                <RadioList label="Trạng thái" orientation="horizontal" value={f.active ? "on" : "off"} onChange={(v: string) => set({ active: v === "on" })}>
+                  <RadioListItem value="on" label="Áp dụng" /><RadioListItem value="off" label="Chưa áp dụng" />
+                </RadioList>
+              </Block>
+              <Collapsible isOpen={showSched} onOpenChange={setShowSched} trigger={<VStack gap={0.5}><Heading level={4}>Khung thời gian áp dụng</Heading><Text type="supporting" size="sm">Chọn giờ, ngày, thứ và tháng sử dụng trong bảng giá này</Text></VStack>}>
+                <VStack gap={3} paddingBlockStart={3}>
+                  <SegmentedControl label="Khung giờ" value={f.allDay ? "all" : "hours"} onChange={(v: string) => set({ allDay: v === "all" })}>
+                    <SegmentedControlItem value="all" label="Cả ngày" /><SegmentedControlItem value="hours" label="Theo giờ" />
+                  </SegmentedControl>
+                  {!f.allDay ? (
+                    <VStack gap={2}>
+                      {f.windows.map((w, i) => (
+                        <HStack key={i} gap={2} vAlign="end" wrap="wrap">
+                          <TimeInput label={`Từ giờ (khung ${i + 1})`} value={w.from as never} onChange={(v) => set({ windows: f.windows.map((x, j) => (j === i ? { ...x, from: String(v ?? "").slice(0, 5) } : x)) })} />
+                          <TimeInput label="Đến giờ" value={w.to as never} onChange={(v) => set({ windows: f.windows.map((x, j) => (j === i ? { ...x, to: String(v ?? "").slice(0, 5) } : x)) })} />
+                          <Button isIconOnly variant="ghost" label={`Xoá khung giờ ${i + 1}`} icon={<Icon icon={Trash2} />} isDisabled={f.windows.length <= 1} onClick={() => set({ windows: f.windows.filter((_, j) => j !== i) })} />
+                        </HStack>
+                      ))}
+                      {f.windows.length < 3 ? <HStack><Button variant="ghost" label="Thêm khung giờ" icon={<Icon icon={Plus} />} onClick={() => set({ windows: [...f.windows, { from: "17:00", to: "19:00" }] })} /></HStack> : <Text type="supporting" size="sm">Tối đa 3 khung giờ mỗi ngày.</Text>}
+                    </VStack>
+                  ) : null}
+                  <ToggleButtonGroup label="Thứ" type="multiple" value={f.weekdays} onChange={(v) => set({ weekdays: Array.isArray(v) ? v : v ? [v] : [] })} size="sm">
+                    {WD.map((d, i) => <ToggleButton key={d} value={String(i + 1)} label={d} />)}
+                  </ToggleButtonGroup>
+                  <Text type="supporting" size="sm">Không chọn thứ nào = áp dụng mọi ngày trong tuần.</Text>
+                  <Grid columns={{ minWidth: 220 }} gap={3}>
+                    <MultiSelector label="Tháng" options={MONTHS} value={f.months} onChange={(v: string[]) => set({ months: v })} placeholder="Không thiết lập" hasClear />
+                    <MultiSelector label="Ngày trong tháng" options={DAYS} value={f.monthDays} onChange={(v: string[]) => set({ monthDays: v })} placeholder="Không thiết lập" hasClear />
+                  </Grid>
+                </VStack>
+              </Collapsible>
+            </>
+          ),
+        },
+        {
+          key: "formula",
+          label: "Công thức giá",
+          isOptional: true,
+          content: (
+            <Block title="Công thức giá" hint="Để trống nền công thức nếu muốn đặt giá thủ công cho từng mặt hàng.">
+              <HStack gap={2} vAlign="end" wrap="wrap">
+                <Text>Giá mới =</Text>
+                <Selector label="Nền công thức" isLabelHidden hasClear value={f.base || null} onChange={(v: string | null) => set({ base: v ?? "", follow: false })} placeholder="Chọn bảng giá / giá vốn" options={baseOpts} />
+                <SegmentedControl label="Cộng hay trừ" value={f.sign} onChange={(v: string) => set({ sign: v })}><SegmentedControlItem value="+" label="+" /><SegmentedControlItem value="-" label="−" /></SegmentedControl>
+                {f.unit === "pct"
+                  ? <NumberInput label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v: number | undefined) => set({ amount: v ?? 0 })} />
+                  : <MoneyBox label="Số cộng trừ" isLabelHidden width={140} min={0} value={f.amount} onChange={(v) => set({ amount: v })} />}
+                <SegmentedControl label="Đơn vị" value={f.unit} onChange={(v: string) => set({ unit: v })}><SegmentedControlItem value="vnd" label="VND" /><SegmentedControlItem value="pct" label="%" /></SegmentedControl>
+              </HStack>
+              <CheckboxInput label={`Tự động cập nhật giá bán theo bảng giá ${baseName || "gốc"}`} value={f.follow && !costBase && !!f.base} isDisabled={!f.base || costBase} onChange={(v: boolean) => set({ follow: v })} />
+              {costBase ? <Text type="supporting" size="sm">Không áp dụng tự động cập nhật với giá vốn và giá nhập cuối.</Text> : null}
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <CheckboxInput label="Tự động làm tròn giá bán đến hàng" value={f.round} onChange={(v: boolean) => set({ round: v })} />
+                <Selector label="Làm tròn đến hàng" isLabelHidden value={f.roundTo} isDisabled={!f.round} onChange={(v: string) => set({ roundTo: v })} options={ROUND_OPTS} />
+                <Selector label="Cách làm tròn" isLabelHidden value={f.mode} isDisabled={!f.round} onChange={(v: string) => set({ mode: v })} options={MODE_OPTS} />
+              </HStack>
+              {pl && f.base ? <CheckboxInput label="Tính lại các giá đã có trong bảng theo công thức khi lưu" value={f.recalc} onChange={(v: boolean) => set({ recalc: v })} /> : <Text type="supporting" size="sm">Sau khi lưu, thêm hàng vào bảng giá — giá được tính sẵn theo công thức.</Text>}
+            </Block>
+          ),
+        },
+        {
+          key: "scope",
+          label: "Phạm vi & Lưu",
+          isOptional: true,
+          content: (
+            <>
+              <Block title="Nhóm khách hàng">
+                <RadioList label="Nhóm khách hàng" isLabelHidden value={scopeGroup ? "some" : "all"} onChange={(v: string) => { setScopeGroup(v === "some"); if (v === "all") set({ groupId: null }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Nhóm khách hàng cụ thể" /></RadioList>
+                {scopeGroup ? <Selector label="Nhóm khách hàng" hasClear value={f.groupId} onChange={(v: string | null) => set({ groupId: v })} placeholder="Chọn nhóm khách" options={groups.map((g) => ({ value: String(g.id), label: g.name }))} /> : null}
+                {groupClash.length ? <Banner status="warning" container="section" collapsible={false} title="Nhóm khách này đã có bảng giá khác đang áp dụng" description={`${groupClash.map((o) => o.name).join(", ")} cũng áp cho nhóm này vào cùng kênh và khung giờ. Bảng có ưu tiên cao hơn sẽ thắng; nên để mỗi nhóm khách một bảng giá.`} /> : null}
+              </Block>
+              <Block title="Kênh bán & Thứ tự ưu tiên" hint="Khi nhiều bảng giá cùng hợp lệ, bảng có số ưu tiên lớn hơn được áp dụng trước.">
+                <RadioList label="Kênh bán" isLabelHidden value={scopeChannel ? "some" : "all"} onChange={(v: string) => { setScopeChannel(v === "some"); if (v === "all") set({ channel: "all" }); else set({ channel: f.channel === "all" ? "pos" : f.channel }); }}><RadioListItem value="all" label="Tất cả" /><RadioListItem value="some" label="Kênh bán cụ thể" /></RadioList>
+                {scopeChannel ? <Selector label="Kênh bán" value={f.channel} onChange={(v: string) => set({ channel: v })} options={(["pos", "online", "b2b"] as const).map((k) => ({ value: k, label: CHANNELS[k] }))} /> : null}
+                <Grid columns={{ minWidth: 220 }} gap={3}>
+                  <Selector label="Loại bảng giá" value={f.kind} onChange={(v: string) => set({ kind: v })} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
+                  <NumberInput label="Ưu tiên (số lớn thắng)" min={0} max={1000} value={f.priority} onChange={(v: number | undefined) => set({ priority: v ?? 0 })} />
+                </Grid>
+                {f.kind === "customer" ? (
+                  <VStack gap={2}>
+                    <TextInput label="Tìm khách hàng (tên / SĐT / mã)" startIcon={Search} value={cq} onChange={setCq} />
+                    <Selector label="Khách hàng áp dụng" hasClear hasSearch value={f.customerId} onChange={(v: string | null) => set({ customerId: v })} options={custs.map((x) => ({ value: String(x.id), label: `${x.name}${x.code ? ` (${x.code})` : ""}` }))} />
+                  </VStack>
+                ) : null}
+              </Block>
+              <Divider />
+              <MetadataList columns={1} label={{ width: 130 }}>
+                <MetadataListItem label="Bảng giá">{f.name.trim() || "—"} ({f.active ? "Áp dụng" : "Chưa áp dụng"})</MetadataListItem>
+                <MetadataListItem label="Công thức">{formulaText}</MetadataListItem>
+                <MetadataListItem label="Phạm vi">{groupText} · {scopeChannel ? (CHANNELS[f.channel as keyof typeof CHANNELS] ?? f.channel) : "Mọi kênh"}</MetadataListItem>
+              </MetadataList>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }

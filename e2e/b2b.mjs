@@ -128,14 +128,15 @@ try {
     await d.getByLabel("Tên khách hàng").fill(custName);
     const save = d.getByRole("button", { name: "Lưu", exact: true });
     assert(await save.isEnabled(), "form chung: chỉ cần tên là lưu được");
-    await d.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
+    await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
+    await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
+    await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+    await d.getByLabel("Kỳ hạn thanh toán").fill("7");
+    await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await d.getByRole("button", { name: "Thêm chi nhánh" }).click();
     await d.getByLabel("Địa chỉ giao").fill("12 Nguyễn Huệ, Quận 1");
     await d.getByLabel("Người nhận hàng").fill("Chị Lan");
     await d.getByLabel("SĐT người nhận").fill("0909123456");
-    await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
-    await o.page.getByRole("option", { name: "Sỉ cấp 1" }).click();
-    await d.getByLabel("Kỳ hạn thanh toán").fill("7");
     const created = o.page.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
     await save.click();
     var custId = (await (await created).json()).id;
@@ -317,6 +318,7 @@ try {
   {
     const d = dlg(o.page);
     await typeNum(o.page, d.getByLabel("Số tiền thu"), 1500000);
+    await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await d.getByText("Chọn tay", { exact: true }).click();
     await typeNum(o.page, d.getByLabel("Gạch").first(), 1144000);
     await d.getByText(/Dư 356,000/).waitFor();
@@ -373,16 +375,18 @@ try {
     {
       const d = dlg(pg);
       await d.getByLabel("Tên khách hàng").fill(`Khách thuế ${RUN}`);
-      await d.getByText(/^Thông tin thêm/).click(); // PR 4a: form chung, phần MST / chi nhánh / hạn mức nằm trong "Thông tin thêm"
-      await d.getByLabel("Mã khách").fill(code.toLowerCase());
+      await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
+      await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
+      await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+      await d.getByLabel("Kỳ hạn thanh toán").fill("7");
+      await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
       await d.getByRole("button", { name: "Thêm chi nhánh" }).click();
       await d.getByLabel("Người nhận hàng").fill("Chị Mai");
       await d.getByLabel("Mã chi nhánh").first().fill(`${code}-CN01`);
       await d.getByLabel("Tên chi nhánh").first().fill("Chi nhánh Tây Hồ");
       await d.getByLabel("Địa chỉ giao").fill("5 Lạc Long Quân, Tây Hồ");
-      await d.getByRole("combobox", { name: /^Nhóm khách/ }).click();
-      await pg.getByRole("option", { name: "Sỉ cấp 1" }).click();
-      await d.getByLabel("Kỳ hạn thanh toán").fill("7");
+      await d.getByText(/^Thông tin cá nhân/).click();
+      await d.getByLabel("Mã khách").fill(code.toLowerCase());
       await dsShot(pg, "khach-si-them-1440.png");
       const created = pg.waitForResponse((r) => /\/api\/v1\/customers$/.test(r.url()) && r.request().method() === "POST");
       await d.getByRole("button", { name: "Lưu", exact: true }).click();
@@ -519,6 +523,8 @@ try {
     await go(pg, `/khach-hang/${cid}`);
     await pg.getByRole("button", { name: "Sửa", exact: true }).first().click();
     const ed = pg.getByRole("dialog").last();
+    await ed.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+    await ed.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     const newCode = `${code}-B`;
     await ed.getByLabel("Mã khách").fill(newCode);
     await ed.getByText(/Mã chi nhánh cũ không tự đổi/).waitFor();
