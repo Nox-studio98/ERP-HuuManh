@@ -24,13 +24,13 @@ export async function loadMe() {
     set({ status: "in", user: me, mustChange: mcp() });
   } catch { set({ status: "out", user: null }); }
 }
-export async function login(username: string, password: string, deviceId: string) {
-  const r = await post<{ mustChangePassword: boolean }>("/api/auth/login", { username, password, deviceId });
+export async function login(username: string, password: string, deviceId: string, opt?: { silent?: boolean }) {
+  const r = await post<{ mustChangePassword: boolean }>("/api/auth/login", { username, password, deviceId }, opt);
   try { sessionStorage.setItem("hm_mcp", r.mustChangePassword ? "1" : "0"); } catch {}
   await loadMe();
 }
-export async function changePassword(current: string, next: string) {
-  await post("/api/auth/change-password", { current, next });
+export async function changePassword(current: string, next: string, opt?: { silent?: boolean }) {
+  await post("/api/auth/change-password", { current, next }, opt);
   try { sessionStorage.setItem("hm_mcp", "0"); } catch {}
   set({ mustChange: false });
 }
