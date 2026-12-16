@@ -5,13 +5,14 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Card } from "@astryxdesign/core/Card";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Divider } from "@astryxdesign/core/Divider";
 import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
-import { ShoppingBasket, MapPin, Truck, Scale, Leaf, Phone, Check, TriangleAlert } from "lucide-react";
+import { ShoppingBasket, MapPin, Truck, Scale, Leaf, Phone, Check, TriangleAlert, ChevronDown, ShieldCheck } from "lucide-react";
 import { api, type ProductDetail } from "../lib/api";
 import { money, num, unitName } from "../lib/format";
 import { useSite } from "../lib/site";
@@ -27,13 +28,17 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   const list = images.length ? images : [null];
   return (
     <VStack gap={3}>
-      <Img src={list[i]} alt={images.length ? `${name} — ảnh ${i + 1}` : name} ratio={1} eager />
+      <Card padding={0} xstyle={s.catCard}>
+        <Img src={list[i]} alt={images.length ? `${name} — ảnh ${i + 1}` : name} ratio={1} eager />
+      </Card>
       {list.length > 1 && (
         <Grid columns={4} gap={3}>
           {list.map((src, k) => (
-            <ClickableCard key={k} label={`Xem ảnh ${k + 1}`} onClick={() => setI(k)} padding={0} variant={k === i ? "green" : "muted"}>
-              <AspectRatio ratio={1.4}>{src ? <img src={src} alt="" loading="lazy" {...stylex.props(s.fill)} /> : null}</AspectRatio>
-            </ClickableCard>
+            <div key={k} {...stylex.props(k === i ? s.thumbActive : s.thumbIdle)}>
+              <ClickableCard label={`Xem ảnh ${k + 1}`} onClick={() => setI(k)} padding={0}>
+                <AspectRatio ratio={1.25}>{src ? <img src={src} alt="" loading="lazy" {...stylex.props(s.fill)} /> : null}</AspectRatio>
+              </ClickableCard>
+            </div>
           ))}
         </Grid>
       )}
@@ -41,12 +46,24 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   );
 }
 
-/** Gợi ý khối lượng nhanh theo đơn vị đang chọn: 500 g / 1 kg / 2 kg cho hàng cân, còn lại 1 / 2 / 4 bước đặt. */
+/** Gợi ý khối lượng nhanh theo đơn vị đang chọn: 500 g / 1 kg / 1,5 kg / 2 kg cho hàng cân, còn lại 1 / 2 / 4 bước đặt. */
 function quickPicks(unit: string, step: number): number[] {
-  const raw = unit === "kg" && step <= 500 ? [500, 1000, 2000] : [step, step * 2, step * 4];
+  const raw = unit === "kg" && step <= 500 ? [500, 1000, 1500, 2000] : [step, step * 2, step * 4];
   return [...new Set(raw.filter((m) => m >= step && m % step === 0))];
 }
 const pickLabel = (m: number, unit: string) => (unit === "kg" && m < 1000 ? `${m} g` : `${num(m / 1000)} ${unitName(unit)}`);
+
+function SpecAccordion({ title, defaultOpen = false, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  return (
+    <details open={defaultOpen} {...stylex.props(s.accordion)}>
+      <summary {...stylex.props(s.accordionSummary)}>
+        <span>{title}</span>
+        <Icon icon={ChevronDown} size="sm" color="secondary" />
+      </summary>
+      <div {...stylex.props(s.accordionBody)}>{children}</div>
+    </details>
+  );
+}
 
 export function ProductPage({ slug }: { slug: string }) {
   const mobile = useMobile();
@@ -72,77 +89,139 @@ export function ProductPage({ slug }: { slug: string }) {
   const total = Math.round((pricePer * q) / 1000);
   const picks = quickPicks(unit, step);
   const buyNow = () => { if (!inCart) cartActions.add(p, unit, q); navigate("/gio-hang"); };
+
   return (
     <Page gap={8}>
       <VStack gap={5}>
         <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Sản phẩm", href: "/san-pham" }, ...(p.groupName ? [{ label: p.groupName }] : []), { label: p.name }]} />
-        <Grid columns={{ minWidth: 340, max: 2, repeat: "fit" }} gap={mobile ? 5 : 8}>
+        <Grid columns={{ minWidth: mobile ? 280 : 340, max: 2, repeat: "fit" }} gap={mobile ? 5 : 8} align="start">
           <VStack gap={0} xstyle={mobile ? undefined : s.sticky}><Gallery images={p.images} name={p.name} /></VStack>
-          <VStack gap={5}>
-            <VStack gap={2}>
-              {(p.groupName || p.origin) && <HStack gap={2} vAlign="center"><Icon icon={MapPin} size="sm" color="secondary" /><Text color="secondary">{[p.groupName, p.origin].filter(Boolean).join(" · ")}</Text></HStack>}
-              <Heading level={1} type="display-3">{p.name}</Heading>
-            </VStack>
-            <VStack gap={1}>
-              <HStack gap={1} vAlign="end">
-                <Text type="display-3" weight="bold" hasTabularNumbers>{money(pricePer)}</Text>
-                <Text type="large" color="secondary">/ {unitName(unit)}</Text>
-              </HStack>
-              <HStack gap={2} vAlign="center">
-                <Icon icon={p.inStock ? Check : TriangleAlert} size="sm" color={p.inStock ? "success" : "warning"} />
-                <Text type="supporting" size="sm" color="secondary">{p.inStock ? `Còn hàng${p.availableMilli < 99000 ? ` (còn khoảng ${num(p.availableMilli / 1000)} ${unitName(p.baseUnit)})` : ""}` : "Tạm hết hàng"}</Text>
-              </HStack>
-            </VStack>
-            <Divider />
-            {p.units.length > 1 && (
-              <HStack gap={2} wrap="wrap" role="group" aria-label="Đơn vị mua">
-                {p.units.map((u) => <Button key={u.unit} label={unitName(u.unit)} variant={u.unit === unit ? "primary" : "secondary"} aria-pressed={u.unit === unit} onClick={() => { setUnit(u.unit); setQty(null); }} />)}
-              </HStack>
-            )}
-            <VStack gap={3}>
-              <HStack hAlign="between" vAlign="center"><Text type="label" weight="semibold">Số lượng</Text></HStack>
-              <HStack gap={2} wrap="wrap" role="group" aria-label="Chọn nhanh số lượng">
-                {picks.map((m) => <Button key={m} label={pickLabel(m, unit)} size="sm" variant={m === q ? "primary" : "secondary"} aria-pressed={m === q} onClick={() => setQty(m)} />)}
-              </HStack>
-              <HStack gap={3} vAlign="center" wrap="wrap">
-                <Stepper item={item} onChange={(m) => setQty(Math.max(step, m))} />
-                <VStack gap={0}>
-                  <Text type="supporting" size="sm" color="secondary">Tạm tính</Text>
-                  <Text type="large" weight="bold" hasTabularNumbers>{money(total)}</Text>
-                </VStack>
-              </HStack>
-              {p.sellByWeight && (
-                <HStack gap={2} vAlign="start">
-                  <Icon icon={Scale} size="sm" color="accent" />
-                  <Text type="supporting" size="sm" color="secondary">Giá tạm tính, chốt theo cân thực tế khi đóng gói. Thiếu thì hoàn phần chênh.</Text>
+          <Card padding={mobile ? 4 : 6} xstyle={s.catCard}>
+            <VStack gap={5}>
+              <VStack gap={2}>
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  {p.groupName && <Badge label={p.groupName} variant="neutral" />}
+                  {p.origin && (
+                    <HStack gap={1} vAlign="center">
+                      <Icon icon={MapPin} size="sm" color="secondary" />
+                      <Text type="supporting" size="sm" color="secondary">{p.origin}</Text>
+                    </HStack>
+                  )}
                 </HStack>
-              )}
-            </VStack>
-            <HStack gap={3} wrap="wrap">
-              <Button label={inCart ? `Thêm nữa vào giỏ · ${money(total)}` : `Thêm vào giỏ · ${money(total)}`} variant="primary" size="lg" isDisabled={soldOut} icon={<Icon icon={ShoppingBasket} />} onClick={() => cartActions.add(p, unit, q)} />
-              <Button label="Mua ngay" variant="secondary" size="lg" isDisabled={soldOut} onClick={buyNow} />
-            </HStack>
-            {inCart && <Text type="supporting" size="sm" color="secondary" role="status">Trong giỏ: {num(inCart.qtyMilli / 1000)} {unitName(inCart.unit)}</Text>}
-            <Card variant="muted" padding={4}>
-              <VStack gap={3}>
-                <HStack gap={3} vAlign="center"><Icon icon={Truck} color="accent" /><Text>Giao theo khung giờ bạn chọn khi thanh toán</Text></HStack>
-                <Divider />
-                <HStack gap={3} vAlign="center"><Icon icon={Leaf} color="accent" /><Text>Chọn kỹ, đổi trả nếu không hài lòng</Text></HStack>
-                {site?.hotline && <><Divider /><HStack gap={3} vAlign="center"><Icon icon={Phone} color="accent" /><Text>Cần tư vấn: {site.hotline}</Text></HStack></>}
+                <Heading level={1} type="display-3">{p.name}</Heading>
               </VStack>
-            </Card>
-            <Divider />
-            {p.description && <VStack gap={3}><Heading level={2}>Mô tả</Heading><Content source={p.description} /></VStack>}
-            <VStack gap={3}>
-              <Heading level={2}>Thông tin sản phẩm</Heading>
-              <MetadataList columns="single" label={{ position: "start", width: 140 }}>
-                {p.groupName && <MetadataListItem label="Nhóm hàng">{p.groupName}</MetadataListItem>}
-                {p.origin && <MetadataListItem label="Xuất xứ">{p.origin}</MetadataListItem>}
-                <MetadataListItem label="Đơn vị bán">{p.units.map((u) => unitName(u.unit)).join(", ") || unitName(p.baseUnit)}</MetadataListItem>
-                <MetadataListItem label="Cách tính giá">{p.sellByWeight ? "Theo cân, chốt theo khối lượng thực tế" : "Theo đơn vị bán"}</MetadataListItem>
-              </MetadataList>
+
+              <div {...stylex.props(s.priceBox)}>
+                <VStack gap={2}>
+                  <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+                    <HStack gap={1.5} vAlign="end">
+                      <Text type="display-3" weight="bold" hasTabularNumbers>{money(pricePer)}</Text>
+                      <Text type="large" color="secondary">/ {unitName(unit)}</Text>
+                    </HStack>
+                    <Badge
+                      variant={p.inStock ? "success" : "warning"}
+                      label={p.inStock ? (p.availableMilli < 99000 ? `Còn khoảng ${num(p.availableMilli / 1000)} ${unitName(p.baseUnit)}` : "Còn hàng") : "Tạm hết hàng"}
+                      icon={<Icon icon={p.inStock ? Check : TriangleAlert} size="xsm" />}
+                    />
+                  </HStack>
+                  {p.sellByWeight && (
+                    <HStack gap={2} vAlign="start">
+                      <Icon icon={Scale} size="sm" color="accent" />
+                      <Text type="supporting" size="sm" color="secondary">Giá tạm tính, chốt theo cân thực tế khi đóng gói. Thiếu thì hoàn phần chênh.</Text>
+                    </HStack>
+                  )}
+                </VStack>
+              </div>
+
+              {p.units.length > 1 && (
+                <VStack gap={2}>
+                  <Text type="label" weight="semibold">Đơn vị mua</Text>
+                  <HStack gap={2} wrap="wrap" role="group" aria-label="Đơn vị mua">
+                    {p.units.map((u) => <Button key={u.unit} label={unitName(u.unit)} variant={u.unit === unit ? "primary" : "secondary"} aria-pressed={u.unit === unit} onClick={() => { setUnit(u.unit); setQty(null); }} />)}
+                  </HStack>
+                </VStack>
+              )}
+
+              <VStack gap={3}>
+                <HStack hAlign="between" vAlign="center">
+                  <Text type="label" weight="semibold">Chọn khối lượng / số lượng</Text>
+                  <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>Tạm tính: <b>{money(total)}</b></Text>
+                </HStack>
+                <Grid columns={{ minWidth: 110, max: 4 }} gap={2} role="group" aria-label="Chọn nhanh số lượng">
+                  {picks.map((m) => {
+                    const sub = Math.round((pricePer * m) / 1000);
+                    return (
+                      <Button
+                        key={m}
+                        label={`${pickLabel(m, unit)} — ${money(sub)}`}
+                        size="sm"
+                        width="100%"
+                        variant={m === q ? "primary" : "secondary"}
+                        aria-pressed={m === q}
+                        onClick={() => setQty(m)}
+                      >
+                        {pickLabel(m, unit)}
+                      </Button>
+                    );
+                  })}
+                </Grid>
+                <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+                  <Stepper item={item} onChange={(m) => setQty(Math.max(step, m))} />
+                  <VStack gap={0} hAlign="end" align="end">
+                    <Text type="supporting" size="sm" color="secondary">Tạm tính</Text>
+                    <Text type="large" weight="bold" hasTabularNumbers>{money(total)}</Text>
+                  </VStack>
+                </HStack>
+              </VStack>
+
+              <HStack gap={3} wrap="wrap">
+                <Button
+                  label={inCart ? `Thêm nữa vào giỏ · ${money(total)}` : `Thêm vào giỏ · ${money(total)}`}
+                  variant="primary"
+                  size="lg"
+                  width={mobile ? "100%" : undefined}
+                  xstyle={mobile ? undefined : s.grow}
+                  isDisabled={soldOut}
+                  icon={<Icon icon={ShoppingBasket} />}
+                  onClick={() => cartActions.add(p, unit, q)}
+                />
+                <Button label="Mua ngay" variant="secondary" size="lg" width={mobile ? "100%" : undefined} isDisabled={soldOut} onClick={buyNow} />
+              </HStack>
+              {inCart && <Text type="supporting" size="sm" color="accent" weight="medium" role="status">Trong giỏ hiện có: {num(inCart.qtyMilli / 1000)} {unitName(inCart.unit)}</Text>}
+
+              <Divider />
+
+              <Grid columns={{ minWidth: 160, max: 2 }} gap={3}>
+                <HStack gap={2} vAlign="start"><Icon icon={Truck} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Giao đúng khung giờ chọn</Text></HStack>
+                <HStack gap={2} vAlign="start"><Icon icon={ShieldCheck} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Đổi trả nếu rau không tươi</Text></HStack>
+                <HStack gap={2} vAlign="start"><Icon icon={Leaf} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Nhập mới mỗi sáng</Text></HStack>
+                {site?.hotline && <HStack gap={2} vAlign="start"><Icon icon={Phone} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Tư vấn: {site.hotline}</Text></HStack>}
+              </Grid>
+
+              <VStack gap={2.5}>
+                {p.description && (
+                  <SpecAccordion title="Mô tả sản phẩm" defaultOpen>
+                    <Content source={p.description} />
+                  </SpecAccordion>
+                )}
+                <SpecAccordion title="Thông tin & nguồn gốc" defaultOpen>
+                  <MetadataList columns="single" label={{ position: "start", width: 130 }}>
+                    {p.groupName && <MetadataListItem label="Nhóm hàng">{p.groupName}</MetadataListItem>}
+                    {p.origin && <MetadataListItem label="Xuất xứ">{p.origin}</MetadataListItem>}
+                    <MetadataListItem label="Đơn vị bán">{p.units.map((u) => unitName(u.unit)).join(", ") || unitName(p.baseUnit)}</MetadataListItem>
+                    <MetadataListItem label="Cách tính giá">{p.sellByWeight ? "Theo cân, chốt theo khối lượng thực tế" : "Theo đơn vị bán"}</MetadataListItem>
+                  </MetadataList>
+                </SpecAccordion>
+                <SpecAccordion title="Bảo quản & giao hàng">
+                  <VStack gap={2}>
+                    <Text type="supporting" size="sm" color="secondary">• Giữ rau củ trong ngăn mát 4–8°C, tránh đọng nước để tươi lâu hơn.</Text>
+                    <Text type="supporting" size="sm" color="secondary">• Đơn hàng cân thực tế sẽ được chụp/thông báo rõ nếu chênh lệch vượt ngưỡng cho phép.</Text>
+                    <Text type="supporting" size="sm" color="secondary">• Hỗ trợ đổi trả hoặc hoàn chênh lệch trong ngày nếu sản phẩm không đạt chất lượng.</Text>
+                  </VStack>
+                </SpecAccordion>
+              </VStack>
             </VStack>
-          </VStack>
+          </Card>
         </Grid>
       </VStack>
       {p.related.length > 0 && (

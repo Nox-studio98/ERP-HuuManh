@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="Rổ rau củ quả tươi Rau Huy Hùng">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#f7f2e3"/>
+      <stop offset="65%" stop-color="#e5efe4"/>
+      <stop offset="100%" stop-color="#cfe2d3"/>
+    </radialGradient>
+    <radialGradient id="sun" cx="25%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#fffdf4" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#fffdf4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="basketRim" cx="45%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#d8a86a"/>
+      <stop offset="65%" stop-color="#b67d3d"/>
+      <stop offset="100%" stop-color="#875725"/>
+    </radialGradient>
+    <radialGradient id="basketIn" cx="50%" cy="48%" r="55%">
+      <stop offset="0%" stop-color="#4e371f"/>
+      <stop offset="100%" stop-color="#2c1d0f"/>
+    </radialGradient>
+    <linearGradient id="leafDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2f9e53"/>
+      <stop offset="100%" stop-color="#145c30"/>
+    </linearGradient>
+    <linearGradient id="leafBright" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#69c96f"/>
+      <stop offset="100%" stop-color="#248543"/>
+    </linearGradient>
+    <radialGradient id="tomato" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ff6b52"/>
+      <stop offset="55%" stop-color="#df3124"/>
+      <stop offset="100%" stop-color="#981812"/>
+    </radialGradient>
+    <radialGradient id="citrus" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffd152"/>
+      <stop offset="60%" stop-color="#f29218"/>
+      <stop offset="100%" stop-color="#c46208"/>
+    </radialGradient>
+    <linearGradient id="carrot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff993b"/>
+      <stop offset="100%" stop-color="#d45512"/>
+    </linearGradient>
+    <radialGradient id="avocado" cx="35%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#53853a"/>
+      <stop offset="100%" stop-color="#1f3f19"/>
+    </radialGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#133822" flood-opacity="0.22"/>
+    </filter>
+    <filter id="itemShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#132e1a" flood-opacity="0.24"/>
+    </filter>
+  </defs>
+  <rect width="800" height="600" fill="url(#bg)"/>
+  <rect width="800" height="600" fill="url(#sun)"/>
+  <!-- Subtle botanical table rings & ambient foliage -->
+  <circle cx="115" cy="95" r="140" fill="#1d7f46" opacity="0.06"/>
+  <circle cx="715" cy="515" r="170" fill="#d99b26" opacity="0.08"/>
+  <g opacity="0.14" fill="#1b6b3a">
+    <path d="M52 490c42-48 112-46 146 6-46 38-112 34-146-6z"/>
+    <path d="M620 96c38-44 108-42 142 8-48 36-108 32-142-8z"/>
+  </g>
+  <!-- Ground cast shadow -->
+  <ellipse cx="408" cy="330" rx="268" ry="222" fill="#113620" opacity="0.14"/>
+  <!-- Woven bamboo basket outer rim -->
+  <g filter="url(#softShadow)">
+    <ellipse cx="400" cy="306" rx="254" ry="214" fill="url(#basketRim)"/>
+    <ellipse cx="400" cy="306" rx="236" ry="196" fill="none" stroke="#f0cca0" stroke-width="5" stroke-dasharray="18 10" opacity="0.72"/>
+    <ellipse cx="400" cy="306" rx="224" ry="184" fill="url(#basketIn)"/>
+  </g>
+  <!-- Lush leafy greens base (rau cai, xa lach) -->
+  <g filter="url(#itemShadow)">
+    <path d="M210 265c-28-68 24-132 98-124 38-46 118-48 156-2 68-22 142 28 134 98 48 48 32 132-28 164-32 62-116 86-184 62-76 26-162-14-184-86-38-34-34-86 8-112z" fill="url(#leafDark)"/>
+    <!-- Crisp bright romaine & kale leaves -->
+    <path d="M238 228c-12-52 38-92 86-76 26 8 44 46 28 84-16 36-96 42-114-8z" fill="url(#leafBright)"/>
+    <path d="M276 168c22 36 32 64 34 92" stroke="#b9edb5" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.75"/>
+    <path d="M356 154c18-38 78-44 114-12 24 22 14 70-26 86-42 16-104-38-88-74z" fill="url(#leafBright)"/>
+    <path d="M404 148c4 32 4 62-4 88" stroke="#c3f2bc" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.7"/>
+    <path d="M482 192c44-24 102 6 106 58 4 36-38 72-82 64-46-8-64-98-24-122z" fill="url(#leafBright)"/>
+    <path d="M558 224c-26 16-54 30-78 38" stroke="#c3f2bc" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.7"/>
+    <path d="M214 344c-16-42 26-84 74-74 36 8 62 46 46 84-16 38-102 32-120-10z" fill="#3da85a"/>
+    <path d="M472 372c18-42 74-58 112-30 28 20 26 70-12 94-40 24-116-24-100-64z" fill="#2b8e49"/>
+  </g>
+  <!-- Fresh carrots with stems -->
+  <g filter="url(#itemShadow)" transform="translate(262 332) rotate(-26)">
+    <path d="M0 16c62-18 142-12 184 6-42 18-122 24-184 6-14-4-14-8 0-12z" fill="url(#carrot)"/>
+    <path d="M42 11c2 9 2 16 0 22M84 10c2 9 2 16 0 22M126 12c2 7 2 13 0 18" stroke="#b9420a" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+    <path d="M-4 18c-16-12-30-14-42-8M-4 22c-18 2-34 8-44 18M-4 20c-20-2-36-2-48 4" stroke="#2d8a47" stroke-width="4" stroke-linecap="round" fill="none"/>
+  </g>
+  <g filter="url(#itemShadow)" transform="translate(292 384) rotate(-14)">
+    <path d="M0 14c54-14 124-10 162 5-38 15-108 19-162 5-12-3-12-7 0-10z" fill="url(#carrot)"/>
+    <path d="M44 10c2 7 2 12 0 17M92 10c2 6 2 11 0 16" stroke="#b9420a" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+  </g>
+  <!-- Broccoli florets -->
+  <g filter="url(#itemShadow)" transform="translate(362 232)">
+    <path d="M30 62l12 46 24-4-8-44z" fill="#77b861"/>
+    <circle cx="18" cy="36" r="24" fill="#1e7538"/>
+    <circle cx="48" cy="24" r="27" fill="#278a44"/>
+    <circle cx="76" cy="40" r="23" fill="#1b6b33"/>
+    <circle cx="44" cy="48" r="25" fill="#2d994c"/>
+    <circle cx="38" cy="22" r="9" fill="#5ec26e" opacity="0.45"/>
+    <circle cx="64" cy="34" r="8" fill="#5ec26e" opacity="0.4"/>
+  </g>
+  <!-- Glossy vine tomatoes -->
+  <g filter="url(#itemShadow)">
+    <circle cx="310" cy="284" r="40" fill="url(#tomato)"/>
+    <ellipse cx="295" cy="268" rx="11" ry="6" transform="rotate(-28 295 268)" fill="#ffffff" opacity="0.38"/>
+    <path d="M310 245l-5 12-12-3 9 9-6 10 14-5 12 7-4-11 11-8-13 1z" fill="#227539"/>
+    <circle cx="372" cy="316" r="34" fill="url(#tomato)"/>
+    <ellipse cx="360" cy="303" rx="9" ry="5" transform="rotate(-24 360 303)" fill="#ffffff" opacity="0.36"/>
+    <path d="M372 284l-4 10-10-2 7 7-4 8 11-4 10 5-3-9 9-6-10 1z" fill="#227539"/>
+    <circle cx="264" cy="322" r="24" fill="url(#tomato)"/>
+    <ellipse cx="255" cy="313" rx="6" ry="3.5" transform="rotate(-24 255 313)" fill="#ffffff" opacity="0.35"/>
+  </g>
+  <!-- Fresh citrus / golden oranges -->
+  <g filter="url(#itemShadow)">
+    <circle cx="496" cy="288" r="44" fill="url(#citrus)"/>
+    <ellipse cx="479" cy="271" rx="13" ry="7" transform="rotate(-30 479 271)" fill="#fff6d6" opacity="0.42"/>
+    <path d="M496 244c12-16 32-18 42-6-14 14-32 16-42 6z" fill="#2c8f46"/>
+    <circle cx="446" cy="356" r="38" fill="url(#citrus)"/>
+    <ellipse cx="432" cy="341" rx="10" ry="5.5" transform="rotate(-28 432 341)" fill="#fff6d6" opacity="0.38"/>
+  </g>
+  <!-- Avocado / crisp cucumber accents -->
+  <g filter="url(#itemShadow)" transform="translate(500 342) rotate(22)">
+    <ellipse cx="34" cy="40" rx="30" ry="42" fill="url(#avocado)"/>
+    <ellipse cx="34" cy="40" rx="23" ry="34" fill="#d8e98c"/>
+    <circle cx="34" cy="49" r="14" fill="#8b5526"/>
+    <ellipse cx="30" cy="45" rx="4" ry="2.5" fill="#d4a06c" opacity="0.6"/>
+  </g>
+  <!-- Fresh herbs & morning dew sparkle dots -->
+  <g fill="#ffffff" opacity="0.72">
+    <circle cx="326" cy="272" r="3"/>
+    <circle cx="512" cy="276" r="2.8"/>
+    <circle cx="412" cy="242" r="2.5"/>
+    <circle cx="272" cy="202" r="2.5"/>
+    <circle cx="540" cy="236" r="2.5"/>
+  </g>
+  <!-- Corner botanical accents -->
+  <g transform="translate(658 108)" opacity="0.88">
+    <circle cx="26" cy="26" r="26" fill="#1d7f46" opacity="0.12"/>
+    <path d="M16 34c2-16 14-24 26-22-2 14-12 24-26 22z" fill="#1d7f46"/>
+    <path d="M16 34c8-8 16-14 24-20" stroke="#dcefe1" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

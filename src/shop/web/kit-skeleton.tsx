@@ -1,5 +1,5 @@
-// Khung xương khi tải cho website (chỉ dùng component Astryx + token của theme shop).
-// Mỗi khung mô phỏng đúng bố cục trang thật (lưới thẻ sản phẩm, trang chi tiết, danh sách) để khi dữ liệu về không bị nhảy (CLS).
+// Khung xương khi tải cho website (dùng component Astryx + token theme shop).
+// Mỗi khung mô phỏng đúng bố cục trang thật để tránh nhảy bố cục (CLS) và không flash lưới sản phẩm sai route.
 import type { ReactNode } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -8,7 +8,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Page, useMobile } from "./kit";
+import { Page, s, useMobile } from "./kit";
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const W = ["78%", "62%", "70%", "54%", "84%", "66%"];
@@ -38,7 +38,7 @@ export function SkProductCard({ i = 0 }: { i?: number }) {
   );
 }
 
-/** Lưới thẻ sản phẩm giả. `columns`: truyền đúng cấu hình Grid của trang thật. */
+/** Lưới thẻ sản phẩm giả. */
 export function SkProductGrid({ count = 8, columns, gap, label = "Đang tải sản phẩm" }: { count?: number; columns?: { minWidth: number; max?: number }; gap?: 3 | 4 | 5; label?: string }) {
   const mobile = useMobile();
   return (
@@ -63,16 +63,24 @@ function SkHead({ sub = true }: { sub?: boolean }) {
   );
 }
 
-/** Trang chủ giả: banner lớn + hàng nhóm hàng + lưới sản phẩm. */
+/** Trang chủ giả: Split Hero 2 cột + hàng nhóm hàng + lưới sản phẩm. */
 export function SkHomePage() {
   const mobile = useMobile();
   return (
     <Page gap={10}>
       <Busy label="Đang tải trang chủ" gap={10}>
-        <AspectRatio ratio={mobile ? 4 / 3 : 3}><Skeleton radius={4} /></AspectRatio>
+        <Grid columns={mobile ? 1 : 2} gap={5}>
+          <VStack gap={4} padding={4}>
+            <Skeleton width={160} height={24} radius="rounded" />
+            <Skeleton width="90%" height={40} />
+            <Skeleton width="76%" height={18} index={1} />
+            <HStack gap={3}><Skeleton width={160} height={44} radius={2} index={2} /><Skeleton width={140} height={44} radius={2} index={3} /></HStack>
+          </VStack>
+          <AspectRatio ratio={4 / 3}><Skeleton radius={4} index={2} /></AspectRatio>
+        </Grid>
         <VStack gap={4}>
           <Skeleton width={200} height={24} />
-          <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>{range(mobile ? 4 : 6).map((i) => <Skeleton key={i} height={56} radius={3} index={i} />)}</Grid>
+          <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>{range(mobile ? 4 : 6).map((i) => <Skeleton key={i} height={64} radius={3} index={i} />)}</Grid>
         </VStack>
         <VStack gap={4}>
           <Skeleton width={220} height={24} />
@@ -90,7 +98,7 @@ export function SkProductPage() {
     <Page gap={8}>
       <Busy label="Đang tải sản phẩm">
         <Skeleton width={240} height={12} />
-        <Grid columns={{ minWidth: 340, max: 2, repeat: "fit" }} gap={mobile ? 5 : 8}>
+        <Grid columns={{ minWidth: 300, max: 2, repeat: "fit" }} gap={mobile ? 5 : 8}>
           <AspectRatio ratio={1}><Skeleton radius={4} /></AspectRatio>
           <VStack gap={5}>
             <VStack gap={2}><Skeleton width="35%" height={14} /><Skeleton width="80%" height={36} index={1} /></VStack>
@@ -106,7 +114,69 @@ export function SkProductPage() {
   );
 }
 
-/** Danh sách giả (đơn hàng, giao dịch, sổ địa chỉ…): mỗi dòng một thẻ có tiêu đề + mô tả + số tiền. */
+/** Trang giỏ hàng giả: 2 cột đúng bố cục (trái danh sách mặt hàng, phải thẻ tóm tắt). */
+export function SkCartPage() {
+  const mobile = useMobile();
+  return (
+    <Page gap={6}>
+      <Busy label="Đang tải giỏ hàng" gap={6}>
+        <SkHead sub={false} />
+        <Grid columns={{ minWidth: 300, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols} align="start">
+          <VStack gap={4}>
+            <Skeleton height={72} radius={3} />
+            {range(3).map((i) => (
+              <Card key={i} padding={4}>
+                <HStack gap={4} vAlign="center">
+                  <Skeleton width={88} height={88} radius={3} index={i} />
+                  <VStack gap={2} xstyle={s.grow}>
+                    <Skeleton width={W[i]} height={18} index={i} />
+                    <Skeleton width="42%" height={14} index={i} />
+                    <HStack hAlign="between"><Skeleton width={110} height={32} radius={2} index={i} /><Skeleton width={80} height={20} index={i} /></HStack>
+                  </VStack>
+                </HStack>
+              </Card>
+            ))}
+          </VStack>
+          <Card padding={5}>
+            <VStack gap={4}>
+              <Skeleton width="50%" height={22} />
+              <Skeleton height={40} radius={2} index={1} />
+              <Skeleton height={40} radius={2} index={2} />
+              <Divider />
+              <HStack hAlign="between"><Skeleton width="38%" height={16} /><Skeleton width="28%" height={20} /></HStack>
+              <Skeleton height={46} radius={2} index={3} />
+            </VStack>
+          </Card>
+        </Grid>
+      </Busy>
+    </Page>
+  );
+}
+
+/** Trang đăng nhập / đăng ký giả (Login Split 2 cột). */
+export function SkAuthSplit() {
+  const mobile = useMobile();
+  return (
+    <Page width={1080} gap={6}>
+      <Busy label="Đang tải trang xác thực">
+        <Card padding={0}>
+          <Grid columns={mobile ? 1 : 2} gap={0}>
+            <VStack gap={4} padding={mobile ? 5 : 8}>
+              <Skeleton width={140} height={24} radius="rounded" />
+              <Skeleton width="60%" height={32} />
+              <Skeleton height={42} radius={2} index={1} />
+              <Skeleton height={42} radius={2} index={2} />
+              <Skeleton height={46} radius={2} index={3} />
+            </VStack>
+            {!mobile && <Skeleton height={520} radius={0} index={4} />}
+          </Grid>
+        </Card>
+      </Busy>
+    </Page>
+  );
+}
+
+/** Danh sách giả (đơn hàng, giao dịch, sổ địa chỉ…). */
 export function SkList({ rows = 4, label = "Đang tải" }: { rows?: number; label?: string }) {
   return (
     <Busy label={label} gap={3}>
@@ -135,7 +205,7 @@ export function SkArticle({ label = "Đang tải nội dung" }: { label?: string
   );
 }
 
-/** Trang biểu mẫu + tóm tắt giả (thanh toán, đặt sỉ, tài khoản): cột trái form, cột phải thẻ tổng tiền. */
+/** Trang biểu mẫu + tóm tắt giả (thanh toán, đặt sỉ). */
 export function SkFormPage({ label = "Đang tải" }: { label?: string }) {
   const mobile = useMobile();
   const field = (i: number) => <VStack key={i} gap={1.5}><Skeleton width={110} height={12} index={i} /><Skeleton height={40} radius={2} index={i} /></VStack>;
@@ -159,7 +229,7 @@ export function SkFormPage({ label = "Đang tải" }: { label?: string }) {
   );
 }
 
-/** Trang chung khi đang tải mã trang (Suspense): đầu trang + lưới thẻ — gần với đa số trang của shop. */
+/** Trang chung khi đang tải danh mục. */
 export function SkPage() {
   return (
     <Page gap={6}>
@@ -171,7 +241,7 @@ export function SkPage() {
   );
 }
 
-/** Trang danh sách giả (tài khoản, cổng NCC): đầu trang + các thẻ dòng. */
+/** Trang danh sách giả (tài khoản, cổng NCC). */
 export function SkListPage({ rows = 5, label = "Đang tải" }: { rows?: number; label?: string }) {
   return (
     <Page gap={6}>
@@ -184,7 +254,7 @@ export function SkListPage({ rows = 5, label = "Đang tải" }: { rows?: number;
   );
 }
 
-/** Chi tiết đơn giả (theo dõi đơn, đơn của tôi): dải trạng thái + các dòng hàng + tổng tiền. Không bọc Page. */
+/** Chi tiết đơn giả (theo dõi đơn, đơn của tôi). Không bọc Page. */
 export function SkOrder({ label = "Đang tải đơn hàng" }: { label?: string }) {
   return (
     <Busy label={label}>
