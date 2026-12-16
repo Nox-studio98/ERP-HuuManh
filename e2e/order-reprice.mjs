@@ -152,8 +152,8 @@ try {
   await page.goto(BASE + "/orders");
   await page.getByText(ordA.code, { exact: true }).first().waitFor();
   await page.getByTestId("orders-picking-btn").click();
-  await page.getByLabel(`Chọn đơn ${ordA.code}`).check();
-  await page.getByLabel(`Chọn đơn ${ordB.code}`).check();
+  await page.getByLabel(`Chọn đơn ${ordA.code}`).first().check();
+  await page.getByLabel(`Chọn đơn ${ordB.code}`).first().check();
   await page.getByTestId("orders-bulk-reprice").click();
 
   // Wizard nhảy thẳng Bước 2 (Xem trước thay đổi)
@@ -166,9 +166,9 @@ try {
   await shot(page, "01-reprice-bulk-preview-1440.png");
 
   // Bỏ tick 1 đơn rồi tick lại để kiểm tra tương tác
-  await dlg.getByTestId(`reprice-order-row-${ordA.id}`).getByRole("checkbox").click();
+  await dlg.getByTestId(`reprice-order-row-${ordA.id}`).getByRole("checkbox").first().click();
   await dlg.getByTestId("reprice-kpi-count").filter({ hasText: "1 / 2 đơn" }).waitFor();
-  await dlg.getByTestId(`reprice-order-row-${ordA.id}`).getByRole("checkbox").click();
+  await dlg.getByTestId(`reprice-order-row-${ordA.id}`).getByRole("checkbox").first().click();
   await dlg.getByTestId("reprice-kpi-count").filter({ hasText: "2 / 2 đơn" }).waitFor();
   ok("bỏ tick và tick lại hoá đơn tính lại KPI tức thì");
 
@@ -202,7 +202,7 @@ try {
     note: "Hạ giá lần 2 cho khách B",
   });
   await page.goto(BASE + `/khach-hang/${custB.id}`);
-  await page.getByRole("button", { name: "Bảng giá", exact: true }).click();
+  await page.getByRole("button", { name: "Bảng giá", exact: true }).or(page.getByRole("tab", { name: "Bảng giá", exact: true })).first().click();
   await page.getByTestId("cust-reprice-prices-btn").click();
 
   const cdlg = page.getByRole("dialog").last();
@@ -219,7 +219,7 @@ try {
   step("4. Mobile 390×844: mở Wizard từ Hồ sơ khách -> kiểm tra 0px tràn ngang");
   const { ctx: mctx, page: mp } = await openAt(390, 844, true);
   await mp.goto(BASE + `/khach-hang/${custB.id}`);
-  await mp.getByRole("button", { name: "Bảng giá", exact: true }).click();
+  await mp.getByRole("button", { name: "Bảng giá", exact: true }).or(mp.getByRole("tab", { name: "Bảng giá", exact: true })).first().click();
   await mp.getByTestId("cust-reprice-prices-btn").click();
   const mdlg = mp.getByRole("dialog").last();
   await mdlg.getByTestId("reprice-step-1").waitFor();

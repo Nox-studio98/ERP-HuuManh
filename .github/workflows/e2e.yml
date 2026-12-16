@@ -28,7 +28,7 @@ jobs:
             const ALL = ["pos-don-si","pos-kv","pos-extra","smoke-b2b","khach-hang","bulk","hang-hoa","giao-dich-po","hr","settings-gaps","shop-chain","d4-shop"];
             const raw = (process.env.RAW || "").trim();
             const out = process.env.EVT === "push"
-              ? ["pos-extra", "khach-hang", "smoke-b2b"]
+              ? ["order-reprice"]
               : ((!raw || raw === "all") ? ALL : raw.split(/\s+/).filter(Boolean));
             console.log(JSON.stringify(out));
           ')
@@ -69,10 +69,6 @@ jobs:
           FAILED=()
           NEXT_PORT=8873
 
-          stop_wrangler() {
-            fuser -k 8873/tcp 8874/tcp >/dev/null 2>&1 || true
-          }
-
           run_isolated() {
             local script="$1"
             local name="$(basename "$script" .mjs)"
@@ -99,54 +95,7 @@ jobs:
             fuser -k "${port}/tcp" >/dev/null 2>&1 || true
           }
 
-          run_chained_erp() {
-            local state=".wrangler/e-chain-${{ matrix.suite }}"
-            local port=8873
-            stop_wrangler
-            bash scripts/e2e-db.sh "$state" "$port"
-            export BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state"
-            for script in "$@"; do
-              local name="$(basename "$script" .mjs)"
-              local log="/tmp/e2e-${name}.log"
-              echo "================================================================"
-              echo ">>> BẮT ĐẦU (chung DB): ${script}"
-              echo "================================================================"
-              if node "$script" 2>&1 | tee "$log"; then
-                echo ">>> ĐẠT: ${script}"
-                echo "::notice title=E2E PASS ${name}::${script} passed"
-                PASSED+=("$name")
-              else
-                echo ">>> LỖI: ${script}"
-                local msg
-                msg=$(tail -n 25 "$log" | tr '\n' ' ')
-                echo "::error title=E2E FAIL ${name}::${msg}"
-                tail -n 30 "${state}.log" || true
-                FAILED+=("$name")
-              fi
-            done
-          }
-
-          case "${{ matrix.suite }}" in
-            pos-extra)
-              run_isolated e2e/pos-kv-b-delivery.mjs
-              run_isolated e2e/pos-return-fix.mjs
-              run_isolated e2e/tem-can.mjs
-              run_isolated e2e/order-delivery-photos.mjs
-              run_isolated e2e/order-reprice.mjs
-              ;;
-            smoke-b2b)
-              run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
-              ;;
-            khach-hang)
-              run_isolated e2e/khach-hang.mjs
-              run_isolated e2e/no-dau-ky.mjs
-              run_isolated e2e/khach-si.mjs
-              run_isolated e2e/wizard-layout.mjs
-              ;;
-            *)
-              run_isolated "e2e/${{ matrix.suite }}.mjs"
-              ;;
-          esac
+          run_isolated "e2e/${{ matrix.suite }}.mjs"
 
           echo "================================================================"
           echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"

@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
 import { Switch } from "@astryxdesign/core/Switch";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -384,8 +385,8 @@ export function RepriceByPriceListDialog({
               </HStack>
             </HStack>
             <Grid columns={{ minWidth: 200, max: 2 }} gap={3}>
-              <TextInput label="Từ ngày" type="date" value={from} onChange={setFrom} />
-              <TextInput label="Đến ngày" type="date" value={to} onChange={setTo} />
+              <DateInput label="Từ ngày" value={from as any} onChange={(v: any) => v && setFrom(String(v).slice(0, 10))} />
+              <DateInput label="Đến ngày" value={to as any} onChange={(v: any) => v && setTo(String(v).slice(0, 10))} />
             </Grid>
             {(customer.addresses?.length ?? 0) > 1 ? (
               <Selector
@@ -421,6 +422,7 @@ export function RepriceByPriceListDialog({
             <Selector
               label="Chọn bảng giá"
               placeholder="Chọn bảng giá đang áp dụng…"
+              hasClear
               value={priceListId || null}
               onChange={(v: string | null) => setPriceListId(v ?? "")}
               options={priceLists.map((pl) => ({ value: String(pl.id), label: pl.name }))}
