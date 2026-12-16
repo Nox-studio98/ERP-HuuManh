@@ -336,7 +336,7 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
   }
 
   const allOrderIds = orderRows.map((o) => o.id as number);
-  const [lockedRows, invRows, retRows, b2bRetRows, discRows, lineRows] = await Promise.all([
+  const [lockedRows, invRows, retRows, b2bRetRows, discRows, lineRows, overrideRows] = await Promise.all([
     db.prepare(`SELECT period FROM periods WHERE locked_at IS NOT NULL`).all<{ period: string }>(),
     db
       .prepare(
@@ -371,6 +371,14 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
       )
       .bind(jarr(allOrderIds))
       .all<any>(),
+    db
+      .prepare(
+        `SELECT entity_id AS oid, after_json
+           FROM audit_log
+          WHERE entity = 'order' AND action = 'order.price_override' AND entity_id ${IN_J}`,
+      )
+      .bind(jarr(allOrderIds.map(String)))
+      .all<{ oid: string; after_json: string | null }>(),
   ]);
 
   const lockedPeriods = new Set(lockedRows.results.map((r) => r.period));
@@ -385,6 +393,20 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
     const arr = linesByOrder.get(l.order_id);
     if (arr) arr.push(l);
     else linesByOrder.set(l.order_id, [l]);
+  }
+  const manualOverrideKeys = new Set<string>();
+  for (const r of overrideRows.results) {
+    if (!r.after_json) continue;
+    try {
+      const parsed = JSON.parse(r.after_json);
+      if (Array.isArray(parsed?.lines)) {
+        for (const x of parsed.lines) {
+          if (x?.productId != null && x?.newPrice != null) {
+            manualOverrideKeys.add(`${r.oid}:${x.productId}:${x.newPrice}`);
+          }
+        }
+      }
+    } catch { /* bỏ qua JSON không hợp lệ */ }
   }
 
   const skippedOrders: SkippedOrder[] = [];
@@ -505,7 +527,7 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
       const oldNet = isB2b ? oldLineTotal : oldLineTotal - oldVat;
       const oldDiscount = (ol.discount as number) ?? 0;
       const vatBp = (ol.vat_rate_bp as number) ?? 0;
-      const isManual = oldUnitPrice > 0 && ol.price_list_id == null;
+      const isManual = oldUnitPrice > 0 && (ol.price_list_id == null || manualOverrideKeys.has(`${o.id}:${ol.product_id}:${oldUnitPrice}`));
       const wasPending = oldUnitPrice === 0;
 
       let resolved = pmap.get(ol.product_id) ?? null;
