@@ -235,8 +235,7 @@ export function Page({ children, width = 1200, gap = 8 }: { children: ReactNode;
 const I18nLazy = lazy(() => import("./i18n"));
 const Extras = lazy(() => import("./shell-extras"));
 
-function ShopFooter() {
-  const mobile = useMobile();
+function ShopFooter({ padBottom = false }: { padBottom?: boolean }) {
   const site = useSite();
   const brand = brandName(site);
   const col = (title: string, links: [string, string][]) => (
@@ -250,7 +249,7 @@ function ShopFooter() {
   const tel = site?.hotline ? site.hotline.replace(/[^\d+]/g, "") : "";
   const hasContact = !!(site?.hotline || site?.zalo || site?.email || site?.address || site?.hours || social.length);
   return (
-    <Section variant="muted" padding={0} xstyle={[s.footer, mobile && s.footerMobile]}>
+    <Section variant="muted" padding={0} xstyle={[s.footer, padBottom && s.footerMobile]}>
       <Center>
         <VStack gap={6} paddingBlock={8} paddingInline={5} width="100%" maxWidth={1200} role="contentinfo">
           <Grid columns={{ minWidth: 200, max: 4 }} gap={6}>
@@ -345,6 +344,12 @@ export function ShopFrame({ children }: { children: ReactNode }) {
   const acctHref = me ? "/tai-khoan" : "/dang-nhap";
   const acctLabel = me ? "Tài khoản của tôi" : "Đăng nhập";
   const deliverLabel = `Giao đến ${district || "chưa chọn khu vực"}, bấm để đổi`;
+  // Ẩn thanh điều hướng đáy ở màn thanh toán / theo dõi đơn để tập trung đặt hàng, tránh chạm nhầm hoặc che nút.
+  const showBottomNav = mobile && path !== "/thanh-toan" && !path.startsWith("/track/");
+  useEffect(() => {
+    document.documentElement.style.scrollPaddingBottom = showBottomNav ? "80px" : "";
+    return () => { document.documentElement.style.scrollPaddingBottom = ""; };
+  }, [showBottomNav]);
   return (
     <VStack gap={0}>
       <Section variant="transparent" padding={0} paddingBlock={2} paddingInline={4} xstyle={s.band}>
@@ -389,8 +394,8 @@ export function ShopFrame({ children }: { children: ReactNode }) {
         </Center>
       </Section>
       {children}
-      <ShopFooter />
-      {mobile && <MobileBottomNav path={path} acctHref={acctHref} count={count} />}
+      <ShopFooter padBottom={showBottomNav} />
+      {showBottomNav && <MobileBottomNav path={path} acctHref={acctHref} count={count} />}
       {pickLoaded && <Suspense fallback={null}><I18nLazy><Extras open={pick} onClose={() => setPick(false)} /></I18nLazy></Suspense>}
     </VStack>
   );

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 34 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: order-reprice)"
+        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 35 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: shop-redesign)"
         required: false
         default: "all"
 
@@ -40,9 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+        with: { node-version: 22, cache: npm }
       - name: Cài dependencies + Playwright Chromium
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils psmisc
@@ -52,7 +50,7 @@ jobs:
       - name: Build ứng dụng (ERP + Shop nếu cần)
         run: |
           npm run build
-          if [[ "${{ matrix.suite }}" == "shop-chain" || "${{ matrix.suite }}" == "d4-shop" || "${{ matrix.suite }}" == "cms" || "${{ matrix.suite }}" == "shop" || "${{ matrix.suite }}" == "ncc" || "${{ matrix.suite }}" == "shop-b2b" || "${{ matrix.suite }}" == "d4" ]]; then
+          if [[ "${{ matrix.suite }}" == "shop-chain" || "${{ matrix.suite }}" == "d4-shop" || "${{ matrix.suite }}" == "cms" || "${{ matrix.suite }}" == "shop" || "${{ matrix.suite }}" == "ncc" || "${{ matrix.suite }}" == "shop-b2b" || "${{ matrix.suite }}" == "shop-redesign" || "${{ matrix.suite }}" == "d4" ]]; then
             npm run build:shop
           fi
       - name: Chạy suite ${{ matrix.suite }}
@@ -196,7 +194,7 @@ jobs:
               run_isolated e2e/online.mjs
               ;;
             shop-chain)
-              run_chained_shop e2e/smoke.mjs e2e/b2b.mjs e2e/cms.mjs e2e/shop.mjs e2e/ncc.mjs e2e/shop-b2b.mjs
+              run_chained_shop e2e/smoke.mjs e2e/b2b.mjs e2e/cms.mjs e2e/shop.mjs e2e/ncc.mjs e2e/shop-b2b.mjs e2e/shop-redesign.mjs
               ;;
             d4-shop)
               run_chained_shop e2e/d4.mjs
