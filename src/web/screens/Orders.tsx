@@ -17,6 +17,7 @@ import { BulkVoidDialog, VoidDialog } from "./ban-le/VoidDialog";
 import { PinApprovalPanel } from "./ban-le/PinApproval";
 import { OrderExtras, OrderTabsBar, type OrderTab } from "./ban-le/OrderExtras";
 import { OrderDeliveryPhotos } from "../components/OrderDeliveryPhotos";
+import { OrderPriceAdjustmentsBox, RepriceByPriceListDialog, useRepricedOrderIds } from "../components/RepriceByPriceListDialog";
 import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 import { MobileOrderView } from "./ban-le/MobileOrderView";
 import { MScreen, useMobile } from "./ban-le/mobile-kit";
@@ -38,7 +39,7 @@ function OrdersDesktop() {
   const wide = useWide();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") || q.get("noPrice") === "1" ? rangeOf("month") : rangeOf("today"); });
   const [channel, setChannel] = useState(""), [source, setSource] = useState(() => sp().get("source") ?? ""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
-  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false), [printing, setPrinting] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false), [bulkReprice, setBulkReprice] = useState(false), [repriceRev, setRepriceRev] = useState(0), [printing, setPrinting] = useState(false);
   const [q, setQ] = useState(() => sp().get("q") ?? "");
   const [sort, setSort] = useState(""), [payment, setPayment] = useState(""), [noPrice, setNoPrice] = useState(() => sp().get("noPrice") === "1"), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
@@ -56,10 +57,12 @@ function OrdersDesktop() {
   const sources = useOrderSources();
   const query = { ...(noPrice ? {} : { from: range.from, to: range.to }), channel, source, cashierId: cashier, sellerId: seller, method, q, payment, ...(noPrice ? { noPrice: "1" } : {}), sort, ...adv, ...(status === "returns" ? { kind: "return" } : { status }), limit: 50 };
   const list = usePagedList<any>("/orders", query, [range.from, range.to, channel, source, status, cashier, seller, method, q, payment, noPrice, sort, JSON.stringify(adv)]);
+  const repricedIds = useRepricedOrderIds(list.rows.map((o: any) => o.id), repriceRev);
   const sum = list.extra?.summary;
   const dirty = !!(channel || source || status || cashier || seller || method || q || payment || noPrice || Object.values(adv).some(Boolean));
   const reset = () => { setChannel(""); setSource(""); setStatus(""); setCashier(""); setSeller(""); setMethod(""); setQ(""); setPayment(""); setNoPrice(false); setSort(""); setAdv(EMPTY_ADV); setQuery({ q: undefined, noPrice: undefined }); };
   const canEdit = can("orders.edit");
+  const canReprice = can("sales.price_edit") && can("orders.edit") && can("debt.write");
   const selectable = (o: any) => o.kind === "sale";
   const toggle = (id: number) => setPicked((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const stopPicking = () => { setPicking(false); setPicked(new Set()); };
@@ -92,6 +95,7 @@ function OrdersDesktop() {
             {o.overdue && <Badge tone="danger">Quá hạn</Badge>}
             {o.einvoiceStatus === "issued" && <Badge tone="ok">HĐĐT</Badge>}
             {o.deliveryPhotoCount > 0 && <span title={`${o.deliveryPhotoCount} ảnh giao hàng`} data-testid="order-photo-badge"><Badge tone="info">Ảnh ({o.deliveryPhotoCount})</Badge></span>}
+            {repricedIds.has(o.id) && <Badge tone="info" data-testid="order-repriced-badge">Đã chỉnh giá</Badge>}
           </span>
         ) },
         { key: "tt", label: "Tổng", num: true, sort: signed, render: (o) => <span className="money">{o.kind === "return" ? "-" : ""}{money(o.total)}{o.debtOutstanding > 0 ? <span className="small" style={{ display: "block", color: "var(--warn)" }} data-testid="order-debt">nợ {money(o.debtOutstanding)}</span> : null}</span> },
@@ -152,23 +156,25 @@ function OrdersDesktop() {
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set(list.rows.filter(selectable).slice(0, 100).map((o: any) => o.id)))}>Chọn tất cả đang hiển thị</Button>
             <Button size="sm" variant="ghost" disabled={!picked.size} onClick={() => setPicked(new Set())}>Bỏ chọn</Button>
             <Button size="sm" loading={printing} disabled={!picked.size} data-testid="orders-bulk-print" onClick={printPicked}>In hoá đơn A4 ({picked.size})</Button>
+            {canReprice && <Button size="sm" variant="soft" disabled={!picked.size} data-testid="orders-bulk-reprice" onClick={() => setBulkReprice(true)}>Cập nhật theo bảng giá ({picked.size})</Button>}
             {canEdit && <Button size="sm" variant="soft" disabled={!picked.size} onClick={() => setBulkOpen(true)}>Sửa người bán / ghi chú</Button>}
             {can("pos.void") && <Button size="sm" variant="danger" disabled={!picked.size} onClick={() => setBulkVoid(true)}>Huỷ hàng loạt</Button>}
           </div>
         </div>
       )}
       <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); }} />
+      <RepriceByPriceListDialog isOpen={bulkReprice} onOpenChange={setBulkReprice} orderIds={[...picked]} onDone={() => { stopPicking(); setRepriceRev((r) => r + 1); list.reload(); }} />
       {bulkOpen && <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} />}
       {(() => {
         const table = list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>
           : (
             <DataTable loading={list.loading} skeletonRows={10} rows={list.rows} rowKey={(o) => o.id} onRowClick={(o) => (picking ? selectable(o) && toggle(o.id) : open(sel === o.id && wide ? null : o.id))} selectedKey={picking ? null : sel} rowClass={(o) => (picking && picked.has(o.id) ? "sel" : "")} emptyState={empty}
-              expandedKey={wide && !picking ? sel : null} renderExpanded={() => (sel != null ? <OrderDetail inline id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null)}
+              expandedKey={wide && !picking ? sel : null} renderExpanded={() => (sel != null ? <OrderDetail inline id={sel} onClose={() => open(null)} onChanged={() => { setRepriceRev((r) => r + 1); list.reload(); }} onOpen={open} /> : null)}
               hasMore={list.hasMore} loadingMore={list.loadingMore} onLoadMore={list.loadMore}
               footer={`Đang hiển thị ${list.rows.length}${sum ? ` / ${sum.rowsTotal}` : ""} phiếu${sum ? ` · Tổng cộng: bán ${money(sum.saleTotal)} − trả ${money(sum.returnTotal)} = ${money(sum.revenue)}` : ""}`}
               cols={cp.cols} />
           );
-        return wide ? table : <SplitLayout open={sel != null} panel={sel != null ? <OrderDetail id={sel} onClose={() => open(null)} onChanged={list.reload} onOpen={open} /> : null}>{table}</SplitLayout>;
+        return wide ? table : <SplitLayout open={sel != null} panel={sel != null ? <OrderDetail id={sel} onClose={() => open(null)} onChanged={() => { setRepriceRev((r) => r + 1); list.reload(); }} onOpen={open} /> : null}>{table}</SplitLayout>;
       })()}
       </div>
       </div>
@@ -205,6 +211,8 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   const [mode, setMode] = useState<"view" | "return" | "exchange" | "correct" | "receipt" | "meta" | "prices">("view");
   const [voidOpen, setVoidOpen] = useState(false);
   const [debtOpen, setDebtOpen] = useState(false);
+  const [repriceOne, setRepriceOne] = useState(false);
+  const [repriceRev, setRepriceRev] = useState(0);
   const [issuing, setIssuing] = useState(false);
   const [tab, setTab] = useState<OrderTab>("info");
   const d = o.data && pmap ? withShown(o.data, pmap) : o.data;
@@ -213,6 +221,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   const outstanding = Number(d?.invoice?.outstanding ?? d?.credit?.outstanding ?? 0);
   const canCollectDebt = !!(d && can("pos.sell") && d.customer && outstanding > 0);
   const canIssueInvoice = !!(d && can("invoices.issue") && d.kind === "sale" && d.status === "completed" && (d.noPriceLines ?? 0) === 0 && d.invoice?.einvoiceStatus !== "issued" && d.invoice?.einvoiceStatus !== "queued");
+  const canRepriceOne = !!(d && can("sales.price_edit") && can("orders.edit") && can("debt.write") && d.kind === "sale" && d.status === "completed" && d.invoice?.einvoiceStatus !== "issued" && d.invoice?.einvoiceStatus !== "queued");
   const issueEinvoice = async () => {
     if (!d || issuing) return;
     if (!(await confirmDialog({ title: `Xuất HĐĐT cho đơn ${d.code}?`, message: "Hệ thống sẽ lập hoá đơn thuế và xếp hàng phát hành hoá đơn điện tử cho đơn này.", confirmLabel: "Xuất HĐĐT", cancelLabel: "Để sau" }))) return;
@@ -239,6 +248,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   ) : null;
   const voidDlg = d ? <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} /> : null;
   const debtDlg = debtOpen && d?.customer ? <PosDebtSheet initialCustomer={{ id: d.customer.id, name: d.customer.name, phone: d.customer.phone }} onClose={() => { setDebtOpen(false); done(); }} /> : null;
+  const repriceDlg = d ? <RepriceByPriceListDialog isOpen={repriceOne} onOpenChange={setRepriceOne} orderIds={[d.id]} onDone={() => { setRepriceRev((r) => r + 1); done(); }} /> : null;
   if (mobile) {
     if (!d || !pmap) return <MScreen title="Đơn hàng" onBack={onClose} backLabel="Về danh sách hoá đơn"><SkeletonDetail title pairs={8} /></MScreen>;
     if (form) return <MScreen title={MODE_TITLE[mode] ?? "Đơn hàng"} subtitle={d.code} onBack={() => setMode("view")} backLabel="Quay lại hoá đơn">{form}</MScreen>;
@@ -260,6 +270,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
         }} />
         {voidDlg}
         {debtDlg}
+        {repriceDlg}
       </>
     );
   }
@@ -305,6 +316,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
             {canSetPrices && <Button data-testid="order-set-prices-btn" onClick={() => setMode("prices")}>Điền giá</Button>}
             {canCollectDebt && <Button variant="soft" data-testid="order-collect-debt-btn" onClick={() => setDebtOpen(true)}>Thu nợ</Button>}
             {canIssueInvoice && <Button variant="soft" loading={issuing} data-testid="order-issue-einvoice-btn" onClick={issueEinvoice}>Xuất HĐĐT</Button>}
+            {canRepriceOne && <Button variant="ghost" data-testid="order-reprice-btn" onClick={() => setRepriceOne(true)}>Cập nhật theo bảng giá</Button>}
             <Button variant="ghost" onClick={() => shareReceipt(d)}>Chia sẻ</Button>
             {can("pos.sell") && d.kind === "sale" && d.channel === "pos" && <Button variant="ghost" onClick={() => copyToPos(d)}>Sao chép</Button>}
             {can("orders.edit") && d.kind === "sale" && <Button variant="ghost" onClick={() => setMode("meta")}>Sửa thông tin</Button>}
@@ -313,6 +325,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
             {can("orders.edit") && can("pos.sell") && can("pos.return") && d.kind === "sale" && d.status === "completed" && d.channel === "pos" && d.correction?.role !== "replaced" && <Button variant="ghost" data-testid="order-correct-btn" onClick={() => setMode("correct")}>Sửa hoá đơn</Button>}
             {can("pos.void") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="danger" onClick={() => setVoidOpen(true)}>Huỷ đơn</Button>}
           </div>
+          {tab === "info" && d.kind === "sale" && <OrderPriceAdjustmentsBox orderId={d.id} refreshKey={repriceRev} />}
           {tab === "info" && d.kind === "sale" && (
             <OrderDeliveryPhotos
               orderId={d.id}
@@ -326,6 +339,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
       )}
       {voidDlg}
       {debtDlg}
+      {repriceDlg}
     </DetailPanel>
   );
 }
