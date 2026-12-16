@@ -17,7 +17,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { AlertTriangle, CheckCircle2, History, Printer, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, History, RefreshCw } from "lucide-react";
 import { ApiError, get, items, post } from "../api";
 import { openPdf } from "../download";
 import { fmtDateTime, money, qtyText, unitLabel } from "../format";
@@ -136,9 +136,7 @@ interface RepriceApplyResponse {
 export type RepriceByPriceListDialogProps = {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Danh sách đơn đã tick chọn ở màn Đơn hàng (nếu có sẽ tự mở thẳng Bước 2 Xem trước). */
   orderIds?: number[];
-  /** Hồ sơ khách khi mở từ chi tiết khách hàng. */
   customer?: {
     id: number;
     name: string;
@@ -146,7 +144,6 @@ export type RepriceByPriceListDialogProps = {
     groupName?: string | null;
     addresses?: { id: number; label: string }[];
   };
-  /** Khởi tạo sẵn 1 bảng giá cụ thể (khi mở từ Thiết lập giá). */
   defaultPriceListId?: number;
   onDone?: () => void;
 };
@@ -173,6 +170,23 @@ function fmtShortDay(iso: string) {
   } catch {
     return iso.slice(0, 10);
   }
+}
+
+export function useRepricedOrderIds(ids: number[], rev = 0): Set<number> {
+  const [set, setSet] = useState<Set<number>>(() => new Set());
+  const key = ids.join(",");
+  useEffect(() => {
+    if (!key) {
+      setSet(new Set());
+      return;
+    }
+    let live = true;
+    get<{ ids: number[] }>("/orders/price-adjusted-ids", { ids: key }, { silent: true })
+      .then((r) => { if (live) setSet(new Set(r.ids ?? [])); })
+      .catch(() => { /* bỏ qua nếu lỗi mạng */ });
+    return () => { live = false; };
+  }, [key, rev]);
+  return set;
 }
 
 export function RepriceByPriceListDialog({
@@ -209,7 +223,6 @@ export function RepriceByPriceListDialog({
 
   const orderIdsKey = (orderIds ?? []).join(",");
 
-  // Reset trạng thái mỗi lần mở hộp thoại
   useEffect(() => {
     if (!isOpen) return;
     setStep(hasOrderIds ? 1 : 0);
@@ -266,7 +279,6 @@ export function RepriceByPriceListDialog({
     [isOpen, hasOrderIds, customer?.id, mode, priceListId, buildPayload],
   );
 
-  // Tự động tải preview khi vào Bước 2
   useEffect(() => {
     if (isOpen && step === 1 && !result) {
       void loadPreview();
@@ -336,7 +348,7 @@ export function RepriceByPriceListDialog({
   };
 
   const handleStepChange = (next: number) => {
-    if (step === 2) return; // Đã hoàn tất, không quay lại bước trước
+    if (step === 2) return;
     if (step === 1 && next === 2) {
       void applyReprice();
       return;
@@ -460,7 +472,6 @@ export function RepriceByPriceListDialog({
         />
       ) : (
         <VStack gap={4}>
-          {/* 3 ô KPI tổng quan */}
           <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>
             <Card padding={3}>
               <VStack gap={1}>
@@ -521,7 +532,6 @@ export function RepriceByPriceListDialog({
             />
           ) : (
             <>
-              {/* 1. Bảng tóm tắt mặt hàng đổi giá (cho phép bỏ tick ngoại lệ) */}
               <VStack gap={2}>
                 <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
                   <Heading level={4}>Mặt hàng đổi giá ({preview.productsSummary.length})</Heading>
@@ -566,7 +576,6 @@ export function RepriceByPriceListDialog({
                 </Card>
               </VStack>
 
-              {/* 2. Tóm tắt công nợ theo khách hàng */}
               {preview.customersSummary.length > 0 ? (
                 <VStack gap={2}>
                   <Heading level={4}>Tổng hợp công nợ theo khách ({preview.customersSummary.length})</Heading>
@@ -601,7 +610,6 @@ export function RepriceByPriceListDialog({
                 </VStack>
               ) : null}
 
-              {/* 3. Danh sách đơn sẽ cập nhật */}
               <VStack gap={2}>
                 <Heading level={4}>Chi tiết từng hoá đơn ({preview.eligibleOrders.length})</Heading>
                 <Card padding={0}>
@@ -649,7 +657,6 @@ export function RepriceByPriceListDialog({
             </>
           )}
 
-          {/* 4. Đơn tự động bỏ qua */}
           {preview.skippedOrders.length > 0 ? (
             <Collapsible
               defaultIsOpen={preview.eligibleOrders.length === 0}
@@ -674,7 +681,6 @@ export function RepriceByPriceListDialog({
             </Collapsible>
           ) : null}
 
-          {/* 5. Lý do điều chỉnh */}
           {preview.totals.selectedOrdersCount > 0 ? (
             <TextInput
               label="Lý do điều chỉnh giá"
@@ -770,7 +776,7 @@ export function RepriceByPriceListDialog({
 }
 
 /** Khối lịch sử điều chỉnh giá hiển thị ngay trong chi tiết đơn hàng (Orders.tsx). */
-export function OrderPriceAdjustmentsBox({ orderId }: { orderId: number }) {
+export function OrderPriceAdjustmentsBox({ orderId, refreshKey = 0 }: { orderId: number; refreshKey?: number }) {
   const [list, setList] = useState<any[] | null>(null);
 
   useEffect(() => {
@@ -779,7 +785,7 @@ export function OrderPriceAdjustmentsBox({ orderId }: { orderId: number }) {
       .then((r) => { if (live) setList(r.items ?? []); })
       .catch(() => { if (live) setList([]); });
     return () => { live = false; };
-  }, [orderId]);
+  }, [orderId, refreshKey]);
 
   if (!list || list.length === 0) return null;
 

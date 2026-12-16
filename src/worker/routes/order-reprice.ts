@@ -2,6 +2,7 @@
  * Cập nhật giá đơn hàng cũ theo Bảng giá khách hàng (nhóm / giá riêng).
  *  - POST /api/v1/orders/reprice-by-pricelist/preview : tính trước thay đổi (không ghi DB)
  *  - POST /api/v1/orders/reprice-by-pricelist         : thực thi nguyên tử trong 1 db.batch()
+ *  - GET  /api/v1/orders/price-adjusted-ids           : tập orderId đã từng điều chỉnh giá (badge danh sách)
  *  - GET  /api/v1/orders/:id/price-adjustments        : lịch sử điều chỉnh giá của 1 đơn
  */
 import { Hono } from "hono";
@@ -426,7 +427,6 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
     candidateOrders.push({ o, period, inv, lines });
   }
 
-  // Tra giá theo từng khách hàng (hoặc 1 lần cho cả đợt khi chọn đích danh 1 bảng giá)
   const priceMapByKey = new Map<string, Map<number, RepriceResolved>>();
   if (b.mode === "price_list" && b.priceListId) {
     const allPids = [...new Set(candidateOrders.flatMap((x) => x.lines.map((l) => l.product_id as number)))];
@@ -464,7 +464,6 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
     }
   }
 
-  // Tóm tắt các mặt hàng có giá đổi (kể cả khi đang bị bỏ tick ở excludeProductIds để người dùng bật lại được)
   type ProdAgg = {
     productId: number;
     productName: string;
@@ -673,7 +672,6 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
     });
   }
 
-  // Gom tổng hợp theo khách hàng kèm công nợ trước → sau
   const selectedOrders = eligibleOrders.filter((o) => o.selected);
   const custIds = [...new Set(selectedOrders.map((o) => o.customerId).filter((x): x is number => x != null))];
   const debtMap = new Map<number, Awaited<ReturnType<typeof customerDebtStatus>>>();
@@ -743,7 +741,6 @@ async function buildRepricePlan(db: D1Database, input: z.infer<typeof previewBas
   for (const cs of custSumMap.values()) {
     if (cs.debtBefore != null) {
       cs.debtAfter = cs.debtBefore + cs.deltaTotal;
-      // Nếu đơn công nợ giảm vượt phần nợ còn lại → tính phần dư có tăng thêm
       const prevCredit = Math.max(0, -cs.debtBefore);
       const nextCredit = Math.max(0, -cs.debtAfter);
       const netCreditGain = Math.max(0, nextCredit - prevCredit);
@@ -828,7 +825,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
   const creditCfg = await creditSettings(db);
   const today = vnDate();
 
-  // Gom đơn đã chọn theo từng khách hàng để mỗi khách sinh 1 chứng từ DCG-... rõ ràng
   const ordersByCust = new Map<string, PlanOrder[]>();
   for (const o of selected) {
     const k = String(o.customerId ?? 0);
@@ -837,7 +833,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
     else ordersByCust.set(k, [o]);
   }
 
-  // Sinh trước toàn bộ mã chứng từ DCG và HDB (nếu phát sinh điều chỉnh độc lập / phải thu bổ sung)
   const dcgCodeByCust = new Map<string, string>();
   for (const k of ordersByCust.keys()) {
     dcgCodeByCust.set(k, await nextCode(db, "DCG"));
@@ -856,7 +851,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
     assertStmt(db, "reprice.period_open", `SELECT NOT EXISTS (SELECT 1 FROM periods WHERE period = ? AND locked_at IS NOT NULL)`, [curPeriod]),
   ];
 
-  // Ghi header order_price_adjustments cho từng khách
   const custSumByKey = new Map(plan.customersSummary.map((cs) => [String(cs.customerId ?? 0), cs]));
   for (const [k, list] of ordersByCust) {
     const dcgCode = dcgCodeByCust.get(k)!;
@@ -890,10 +884,8 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
     );
   }
 
-  // Ghi chi tiết từng đơn + đồng bộ công nợ / dư có + nhật ký audit
   for (const o of selected) {
     const dcgCode = dcgCodeByCust.get(String(o.customerId ?? 0))!;
-    // Chốt chặn trạng thái đơn, tổng đơn cũ, kỳ mở và không có trả hàng
     stmts.push(
       assertStmt(
         db,
@@ -941,7 +933,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
       db.prepare(`UPDATE orders SET subtotal = ?, discount = ?, total = ? WHERE id = ?`).bind(o.newSubtotal, o.newDiscount, o.newTotal, o.orderId),
     );
 
-    // Đồng bộ công nợ / dư có
     if (o.invoice) {
       const inv = o.invoice;
       stmts.push(
@@ -968,7 +959,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
             );
           }
         }
-        // Cập nhật dòng payment credit nếu có (không đụng cash/transfer của ca cũ)
         stmts.push(
           db
             .prepare(
@@ -978,7 +968,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
             .bind(o.deltaTotal, o.orderId),
         );
       } else {
-        // Đơn trộn tiền mặt + ghi nợ mà mức giảm lớn hơn phần ghi nợ: đưa công nợ gốc về 0, phần dư tạo adjustment giảm trỏ hoá đơn gốc
         const excessCredit = inv.paidAtSale - (inv.total + o.deltaTotal);
         const adjCode = extraInvCodeByOrder.get(o.orderId)!;
         stmts.push(
@@ -997,13 +986,11 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
         );
       }
     } else if (o.customerId != null && o.deltaTotal !== 0) {
-      // Đơn đã thanh toán ngay (tiền mặt / chuyển khoản): tuyệt đối KHÔNG sửa payments ca cũ
       stmts.push(
         assertStmt(db, `reprice.no_inv.${o.orderId}`, `SELECT NOT EXISTS (SELECT 1 FROM invoices WHERE order_id = ? AND kind = 'sale' AND status = 'open')`, [o.orderId]),
       );
       const extraCode = extraInvCodeByOrder.get(o.orderId)!;
       if (o.deltaTotal < 0) {
-        // Giảm giá → phát sinh hoá đơn adjustment độc lập (original_invoice_id IS NULL, total < 0) → cộng vào Số dư có khách
         stmts.push(
           db
             .prepare(
@@ -1026,7 +1013,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
             ),
         );
       } else {
-        // Tăng giá → phát sinh phải thu bổ sung
         const terms = creditTermsDays(o.customerTermsDays, creditCfg.defaultTermsDays);
         stmts.push(
           creditInvoiceStmt(db, {
@@ -1083,7 +1069,6 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
     throw e;
   }
 
-  // Đọc lại công nợ thực tế sau khi commit
   const adjustments = [];
   for (const [k, list] of ordersByCust) {
     const first = list[0];
@@ -1114,7 +1099,20 @@ orderRepriceRoutes.post("/orders/reprice-by-pricelist", requirePerm("sales.price
   );
 });
 
-// ===================== 3. Lịch sử điều chỉnh giá của 1 đơn =====================
+// ===================== 3. Tập đơn đã từng chỉnh giá (cho badge danh sách) =====================
+
+orderRepriceRoutes.get("/orders/price-adjusted-ids", requirePerm("orders.view"), async (c) => {
+  const raw = c.req.query("ids") ?? "";
+  const ids = [...new Set(raw.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200);
+  if (!ids.length) return c.json({ ids: [] });
+  const { results } = await c.env.DB
+    .prepare(`SELECT DISTINCT order_id FROM order_price_adjustment_items WHERE order_id ${IN_J}`)
+    .bind(jarr(ids))
+    .all<{ order_id: number }>();
+  return c.json({ ids: results.map((r) => r.order_id) });
+});
+
+// ===================== 4. Lịch sử điều chỉnh giá của 1 đơn =====================
 
 orderRepriceRoutes.get("/orders/:id/price-adjustments", requirePerm("orders.view"), async (c) => {
   const oid = Number(c.req.param("id"));
