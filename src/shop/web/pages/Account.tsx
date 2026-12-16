@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -15,11 +16,11 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Item } from "@astryxdesign/core/Item";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Dialog } from "@astryxdesign/core/Dialog";
-import { ChevronRight, Plus, MapPin, Package, Leaf, Gift, KeyRound, RotateCcw } from "lucide-react";
+import { ChevronRight, Plus, MapPin, Package, Leaf, Gift, KeyRound, RotateCcw, UserRound, Store, ShieldAlert } from "lucide-react";
 import { api, ApiError, errMsg, type Address, type Me, type OrderView } from "../lib/api";
 import { PROVINCE, useDistricts } from "../lib/geo";
 import { fmtDateTime, money, num } from "../lib/format";
-import { match, navigate, usePageMeta } from "../lib/router";
+import { RouterLink, match, navigate, usePageMeta } from "../lib/router";
 import { announce, LOGGED_FLAG, ls, useAuth } from "../lib/store";
 import { reorder } from "../lib/reorder";
 import { Crumbs, Empty, ErrorBox, Page, s, useAsync, useMobile } from "../kit";
@@ -38,7 +39,7 @@ function Orders() {
   const [err, setErr] = useState<string | null>(null);
   if (loading) return <SkList rows={4} label="Đang tải đơn hàng" />;
   if (error || !data) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data.length) return <Empty title="Bạn chưa có đơn hàng nào" actions={<Button label="Bắt đầu mua sắm" variant="primary" href="/san-pham" />}>Đơn hàng của bạn sẽ hiện ở đây.</Empty>;
+  if (!data.length) return <Card padding={6} xstyle={s.catCard}><Empty title="Bạn chưa có đơn hàng nào" actions={<Button label="Bắt đầu mua sắm" variant="primary" href="/san-pham" />}>Đơn hàng của bạn sẽ hiện ở đây.</Empty></Card>;
   const open = data.filter((o) => !["completed", "cancelled", "returned"].includes(o.status)).length;
   const paid = data.filter((o) => o.status === "completed").reduce((t, o) => t + o.total, 0);
   const doReorder = async (code: string) => {
@@ -48,14 +49,14 @@ function Orders() {
   };
   return (
     <VStack gap={4}>
-      <HStack hAlign="between" vAlign="center"><Heading level={2}>Đơn hàng của tôi</Heading><Text color="secondary">{data.length} đơn</Text></HStack>
-      <Grid columns={{ minWidth: 200, max: 3 }} gap={4}>
-        <Card padding={4}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Tổng số đơn</Text><Text type="large" weight="bold" hasTabularNumbers>{data.length}</Text></VStack></Card>
-        <Card padding={4}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Đang xử lý</Text><Text type="large" weight="bold" hasTabularNumbers>{open}</Text></VStack></Card>
-        <Card padding={4}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Đã mua (hoàn tất)</Text><Text type="large" weight="bold" hasTabularNumbers>{money(paid)}</Text></VStack></Card>
+      <HStack hAlign="between" vAlign="center"><Heading level={2}>Đơn hàng của tôi</Heading><Badge label={`${data.length} đơn`} variant="neutral" /></HStack>
+      <Grid columns={{ minWidth: 160, max: 3 }} gap={4}>
+        <Card padding={4} xstyle={s.catCard}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Tổng số đơn</Text><Text type="large" weight="bold" hasTabularNumbers>{data.length}</Text></VStack></Card>
+        <Card padding={4} xstyle={s.catCard}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Đang xử lý</Text><Text type="large" weight="bold" hasTabularNumbers>{open}</Text></VStack></Card>
+        <Card padding={4} xstyle={s.catCard}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Đã mua (hoàn tất)</Text><Text type="large" weight="bold" hasTabularNumbers>{money(paid)}</Text></VStack></Card>
       </Grid>
       {err && <Notice kind="err">{err}</Notice>}
-      <Card padding={0}>
+      <Card padding={0} xstyle={s.catCard}>
         <VStack gap={0} data-testid="orders">
           {data.map((o, i) => (
             <VStack key={o.code} gap={0}>
@@ -63,7 +64,7 @@ function Orders() {
               <Item
                 href={`/tai-khoan/don-hang/${encodeURIComponent(o.code)}`}
                 density="spacious"
-                startContent={<Card variant="green" padding={2}><Icon icon={Package} color="success" /></Card>}
+                startContent={<div {...stylex.props(s.catIconBox)}><Icon icon={Package} size="sm" color="inherit" /></div>}
                 label={<Text weight="semibold">{o.code}</Text>}
                 description={`${fmtDateTime(o.createdAt)} · ${o.lines.length} sản phẩm${mobile ? "" : ` · ${o.lines.slice(0, 3).map((l) => l.name).join(", ")}${o.lines.length > 3 ? "…" : ""}`}`}
                 endContent={
@@ -73,7 +74,9 @@ function Orders() {
                   </HStack>
                 }
               />
-              <HStack paddingInline={4} paddingBlockEnd={3} hAlign="end"><Button label={`Mua lại đơn ${o.code}`} variant="secondary" size="sm" icon={<Icon icon={RotateCcw} />} isLoading={busy === o.code} onClick={() => doReorder(o.code)}>Mua lại</Button></HStack>
+              <HStack paddingInline={4} paddingBlockEnd={3} hAlign="end">
+                <Button label={`Mua lại đơn ${o.code}`} variant="secondary" size="sm" icon={<Icon icon={RotateCcw} />} isLoading={busy === o.code} onClick={() => doReorder(o.code)}>Mua lại</Button>
+              </HStack>
             </VStack>
           ))}
         </VStack>
@@ -140,16 +143,28 @@ function Addresses() {
   };
   return (
     <VStack gap={4}>
-      <HStack hAlign="between" vAlign="center"><Heading level={2}>Sổ địa chỉ</Heading><Button label="Thêm địa chỉ" variant="primary" icon={<Icon icon={Plus} />} onClick={() => setEdit("new")} /></HStack>
+      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+        <Heading level={2}>Sổ địa chỉ</Heading>
+        <Button label="Thêm địa chỉ" variant="primary" icon={<Icon icon={Plus} />} onClick={() => setEdit("new")} />
+      </HStack>
       {err && <Notice kind="err">{err}</Notice>}
-      {data.items.length === 0 ? <Empty title="Chưa có địa chỉ nào">Lưu địa chỉ để đặt hàng nhanh hơn.</Empty> : (
-        <Grid columns={{ minWidth: 320, max: 2 }} gap={4} data-testid="addresses">
+      {data.items.length === 0 ? <Card padding={6} xstyle={s.catCard}><Empty title="Chưa có địa chỉ nào">Lưu địa chỉ để đặt hàng nhanh hơn.</Empty></Card> : (
+        <Grid columns={{ minWidth: 280, max: 2 }} gap={4} data-testid="addresses">
           {data.items.map((a) => (
-            <Card key={a.id} padding={5}>
+            <Card key={a.id} padding={5} xstyle={s.catCard}>
               <VStack gap={3}>
-                <HStack hAlign="between" vAlign="center"><HStack gap={2} vAlign="center"><Icon icon={MapPin} color="accent" /><Text weight="semibold">{a.label || a.receiverName}</Text></HStack>{a.isDefault && <Badge variant="success" label="Mặc định" />}</HStack>
-                <VStack gap={0.5}><Text weight="semibold">{a.receiverName} · <Text type="inherit" hasTabularNumbers>{a.receiverPhone}</Text></Text><Text color="secondary">{[a.addressLine, a.ward, a.district, a.province].filter(Boolean).join(", ")}</Text></VStack>
-                <HStack gap={2} wrap="wrap"><Button label="Sửa" variant="secondary" size="sm" onClick={() => setEdit(a)} /><Button label={`Xoá địa chỉ ${a.label || a.addressLine}`} variant="ghost" size="sm" onClick={() => del(a)}>Xoá</Button></HStack>
+                <HStack hAlign="between" vAlign="center">
+                  <HStack gap={2} vAlign="center"><Icon icon={MapPin} color="accent" /><Text weight="semibold">{a.label || a.receiverName}</Text></HStack>
+                  {a.isDefault && <Badge variant="success" label="Mặc định" />}
+                </HStack>
+                <VStack gap={0.5}>
+                  <Text weight="semibold">{a.receiverName} · <Text type="inherit" hasTabularNumbers>{a.receiverPhone}</Text></Text>
+                  <Text color="secondary">{[a.addressLine, a.ward, a.district, a.province].filter(Boolean).join(", ")}</Text>
+                </VStack>
+                <HStack gap={2} wrap="wrap">
+                  <Button label="Sửa" variant="secondary" size="sm" onClick={() => setEdit(a)} />
+                  <Button label={`Xoá địa chỉ ${a.label || a.addressLine}`} variant="ghost" size="sm" onClick={() => del(a)}>Xoá</Button>
+                </HStack>
               </VStack>
             </Card>
           ))}
@@ -177,15 +192,15 @@ function Points({ me }: { me: Me }) {
   return (
     <VStack gap={5}>
       <Heading level={2}>Điểm thưởng</Heading>
-      <Grid columns={{ minWidth: 260, max: 3 }} gap={4}>
+      <Grid columns={{ minWidth: 220, max: 3 }} gap={4}>
         <Card variant="green" padding={5}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Điểm hiện có</Text><Text type="display-2" weight="bold" hasTabularNumbers data-testid="points-balance">{num(me.points ?? 0)}</Text><Text type="supporting" size="sm" color="secondary">Dùng khi thanh toán</Text></VStack></Card>
-        {me.pointValueVnd ? <Card padding={5}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Giá trị quy đổi</Text><Text type="display-2" weight="bold" hasTabularNumbers>{money((me.points ?? 0) * me.pointValueVnd)}</Text><Text type="supporting" size="sm" color="secondary">1 điểm = {money(me.pointValueVnd)}</Text></VStack></Card> : null}
-        <Card padding={5}><VStack gap={2}><Text type="supporting" size="sm" color="secondary">Cách tích điểm</Text><HStack gap={2} vAlign="start"><Icon icon={Leaf} color="success" size="sm" /><Text type="supporting" size="sm">Mỗi đơn hoàn tất được cộng điểm theo giá trị đơn.</Text></HStack><HStack gap={2} vAlign="start"><Icon icon={Gift} color="success" size="sm" /><Text type="supporting" size="sm">Dùng điểm ở bước thanh toán, tối đa theo giá trị đơn.</Text></HStack></VStack></Card>
+        {me.pointValueVnd ? <Card padding={5} xstyle={s.catCard}><VStack gap={1}><Text type="supporting" size="sm" color="secondary">Giá trị quy đổi</Text><Text type="display-2" weight="bold" hasTabularNumbers>{money((me.points ?? 0) * me.pointValueVnd)}</Text><Text type="supporting" size="sm" color="secondary">1 điểm = {money(me.pointValueVnd)}</Text></VStack></Card> : null}
+        <Card padding={5} xstyle={s.catCard}><VStack gap={2}><Text type="supporting" size="sm" color="secondary">Cách tích điểm</Text><HStack gap={2} vAlign="start"><Icon icon={Leaf} color="success" size="sm" /><Text type="supporting" size="sm">Mỗi đơn hoàn tất được cộng điểm theo giá trị đơn.</Text></HStack><HStack gap={2} vAlign="start"><Icon icon={Gift} color="success" size="sm" /><Text type="supporting" size="sm">Dùng điểm ở bước thanh toán, tối đa theo giá trị đơn.</Text></HStack></VStack></Card>
       </Grid>
       <VStack gap={3}>
         <Heading level={3}>Lịch sử điểm</Heading>
         {hist.loading && !hist.data ? <SkList rows={4} label="Đang tải lịch sử điểm" /> : hist.error || !hist.data ? <ErrorBox error={hist.error} onRetry={hist.reload} /> : !hist.data.items.length ? <Text color="secondary">Chưa có giao dịch điểm nào.</Text> : (
-          <Card padding={0}>
+          <Card padding={0} xstyle={s.catCard}>
             <VStack gap={0} data-testid="points-history">
               {hist.data.items.map((r, i) => (
                 <VStack key={r.id} gap={0}>
@@ -204,7 +219,7 @@ function Points({ me }: { me: Me }) {
   );
 }
 
-/* ---------- hồ sơ ---------- */
+/* ---------- hồ sơ (Settings Panels Cards) ---------- */
 function ChangePassword() {
   const [cur, setCur] = useState("");
   const [pw, setPw] = useState("");
@@ -266,28 +281,39 @@ function Profile({ me }: { me: Me }) {
   };
   return (
     <VStack gap={5}>
-      <Heading level={2}>Thông tin cá nhân</Heading>
-      <form onSubmit={save} noValidate>
+      <Card padding={5} xstyle={s.catCard}>
         <VStack gap={4}>
-          <TextInput label="Email" description="Email đăng nhập không thể thay đổi." value={me.email} onChange={() => {}} isReadOnly />
-          <TextInput label="Họ và tên" value={name} onChange={setName} />
-          <TextInput label="Số điện thoại" type="tel" value={phone} onChange={setPhone} />
-          <CheckboxInput label="Nhận thông tin khuyến mãi qua email" value={mk} onChange={(v: boolean) => setMk(v)} />
-          {msg && <Notice kind={msg.k}>{msg.t}</Notice>}
-          <HStack gap={2} wrap="wrap"><Button type="submit" label="Lưu thay đổi" variant="primary" isLoading={busy} /><Button label="Đăng xuất" variant="secondary" onClick={logout} /></HStack>
+          <Heading level={2}>Thông tin cá nhân</Heading>
+          <form onSubmit={save} noValidate>
+            <VStack gap={4}>
+              <TextInput label="Email" description="Email đăng nhập không thể thay đổi." value={me.email} onChange={() => {}} isReadOnly />
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
+                <TextInput label="Họ và tên" value={name} onChange={setName} />
+                <TextInput label="Số điện thoại" type="tel" value={phone} onChange={setPhone} />
+              </Grid>
+              <CheckboxInput label="Nhận thông tin khuyến mãi qua email" value={mk} onChange={(v: boolean) => setMk(v)} />
+              {msg && <Notice kind={msg.k}>{msg.t}</Notice>}
+              <HStack gap={2} wrap="wrap"><Button type="submit" label="Lưu thay đổi" variant="primary" isLoading={busy} /><Button label="Đăng xuất" variant="secondary" onClick={logout} /></HStack>
+            </VStack>
+          </form>
         </VStack>
-      </form>
-      <Divider />
-      <VStack gap={3}>
-        <Heading level={3}>Mật khẩu</Heading>
-        <ChangePassword />
-      </VStack>
-      <Divider />
-      <VStack gap={3}>
-        <Heading level={3}>Xoá tài khoản</Heading>
-        <Text color="secondary">Theo Nghị định 13/2023/NĐ-CP, bạn có quyền yêu cầu xoá dữ liệu cá nhân. Tên, email, số điện thoại và địa chỉ đã lưu sẽ được ẩn danh hoá; chứng từ đơn hàng được giữ lại theo quy định kế toán.</Text>
-        <HStack><Button label="Xoá tài khoản của tôi" variant="destructive" onClick={() => { setDel(true); setPw(""); setDelErr(null); }} /></HStack>
-      </VStack>
+      </Card>
+
+      <Card padding={5} xstyle={s.catCard}>
+        <VStack gap={4}>
+          <Heading level={3}>Đổi mật khẩu</Heading>
+          <ChangePassword />
+        </VStack>
+      </Card>
+
+      <Card padding={5} xstyle={s.dangerCard}>
+        <VStack gap={3}>
+          <HStack gap={2} vAlign="center"><Icon icon={ShieldAlert} color="error" /><Heading level={3}>Xoá tài khoản</Heading></HStack>
+          <Text color="secondary">Theo Nghị định 13/2023/NĐ-CP, bạn có quyền yêu cầu xoá dữ liệu cá nhân. Tên, email, số điện thoại và địa chỉ đã lưu sẽ được ẩn danh hoá; chứng từ đơn hàng được giữ lại theo quy định kế toán.</Text>
+          <HStack><Button label="Xoá tài khoản của tôi" variant="destructive" onClick={() => { setDel(true); setPw(""); setDelErr(null); }} /></HStack>
+        </VStack>
+      </Card>
+
       <Dialog isOpen={del} onOpenChange={setDel} width={440} purpose="form">
         <form onSubmit={remove} noValidate>
           <VStack gap={4}>
@@ -304,31 +330,83 @@ function Profile({ me }: { me: Me }) {
 }
 
 export function AccountPage({ path }: { path: string }) {
+  const mobile = useMobile();
   const { me, ready } = useAuth();
   usePageMeta("Tài khoản");
   useEffect(() => { if (ready && !me) navigate(`/dang-nhap?next=${encodeURIComponent(path)}`, true); }, [ready, me, path]);
   if (!ready || !me) return <SkListPage label="Đang tải tài khoản" />;
   const m = match("/tai-khoan/don-hang/:code", path);
   const tab = path.startsWith("/tai-khoan/don-hang") ? "orders" : path.startsWith("/tai-khoan/dia-chi") ? "addr" : path.startsWith("/tai-khoan/diem") ? "points" : "profile";
+  const b2bLabel = me.kind === "b2b" && me.b2bStatus === "approved" ? "Đặt hàng sỉ" : "Mua sỉ";
+
+  const navItems = [
+    { key: "orders", label: "Đơn hàng", href: "/tai-khoan/don-hang", icon: Package },
+    { key: "addr", label: "Sổ địa chỉ", href: "/tai-khoan/dia-chi", icon: MapPin },
+    ...(me.points != null ? [{ key: "points", label: "Điểm thưởng", href: "/tai-khoan/diem", icon: Gift }] : []),
+    { key: "profile", label: "Hồ sơ", href: "/tai-khoan", icon: UserRound },
+    { key: "b2b", label: b2bLabel, href: "/si", icon: Store },
+  ];
+
+  const mainView = m ? <MyOrderPage code={m.code} /> : tab === "orders" ? <Orders /> : tab === "addr" ? <Addresses /> : tab === "points" ? <Points me={me} /> : <Profile me={me} />;
+
   return (
     <Page gap={6}>
       <Crumbs items={m ? [{ label: "Tài khoản", href: "/tai-khoan" }, { label: "Đơn hàng", href: "/tai-khoan/don-hang" }, { label: m.code }] : [{ label: "Trang chủ", href: "/" }, { label: "Tài khoản" }]} />
-      <HStack gap={4} vAlign="center">
-        <Avatar name={me.fullName} size={72} />
-        <VStack gap={0.5}>
-          <Heading level={1}>Xin chào, {me.fullName}</Heading>
-          <Text color="secondary">{me.email}{me.kind === "b2b" && me.b2bStatus === "approved" ? " · Khách sỉ" : ""}</Text>
-          {me.points != null && <Text type="supporting" size="sm" color="secondary" data-testid="points-header"><b>{num(me.points)}</b> điểm thành viên{me.pointValueVnd ? ` (1 điểm = ${money(me.pointValueVnd)})` : ""}</Text>}
+      <Card padding={mobile ? 4 : 5} xstyle={s.catCard}>
+        <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
+          <HStack gap={4} vAlign="center">
+            <Avatar name={me.fullName} size={mobile ? 56 : 68} />
+            <VStack gap={0.5}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Heading level={1}>Xin chào, {me.fullName}</Heading>
+                <Badge label={me.kind === "b2b" && me.b2bStatus === "approved" ? "Khách sỉ" : "Thành viên"} variant={me.kind === "b2b" && me.b2bStatus === "approved" ? "success" : "neutral"} />
+              </HStack>
+              <Text color="secondary">{me.email}</Text>
+            </VStack>
+          </HStack>
+          {me.points != null && (
+            <Card variant="green" padding={3}>
+              <Text type="supporting" size="sm" color="secondary" data-testid="points-header">
+                <b>{num(me.points)}</b> điểm thành viên{me.pointValueVnd ? ` (1 điểm = ${money(me.pointValueVnd)})` : ""}
+              </Text>
+            </Card>
+          )}
+        </HStack>
+      </Card>
+
+      {mobile ? (
+        <VStack gap={5}>
+          <TabList value={tab} onChange={() => {}} hasDivider>
+            <Tab value="orders" label="Đơn hàng" href="/tai-khoan/don-hang" />
+            <Tab value="addr" label="Sổ địa chỉ" href="/tai-khoan/dia-chi" />
+            {me.points != null && <Tab value="points" label="Điểm thưởng" href="/tai-khoan/diem" />}
+            <Tab value="profile" label="Hồ sơ" href="/tai-khoan" />
+            <Tab value="b2b" label={b2bLabel} href="/si" />
+          </TabList>
+          {mainView}
         </VStack>
-      </HStack>
-      <TabList value={tab} onChange={() => {}} hasDivider>
-        <Tab value="orders" label="Đơn hàng" href="/tai-khoan/don-hang" />
-        <Tab value="addr" label="Sổ địa chỉ" href="/tai-khoan/dia-chi" />
-        {me.points != null && <Tab value="points" label="Điểm thưởng" href="/tai-khoan/diem" />}
-        <Tab value="profile" label="Hồ sơ" href="/tai-khoan" />
-        <Tab value="b2b" label={me.kind === "b2b" && me.b2bStatus === "approved" ? "Đặt hàng sỉ" : "Mua sỉ"} href="/si" />
-      </TabList>
-      {m ? <MyOrderPage code={m.code} /> : tab === "orders" ? <Orders /> : tab === "addr" ? <Addresses /> : tab === "points" ? <Points me={me} /> : <Profile me={me} />}
+      ) : (
+        <Grid columns={2} gap={6} xstyle={s.accountCols} align="start">
+          <VStack gap={0} xstyle={s.sticky} role="navigation" aria-label="Điều hướng tài khoản">
+            <Card padding={2} xstyle={s.catCard}>
+              <VStack gap={1}>
+                {navItems.map((n) => (
+                  <RouterLink
+                    key={n.key}
+                    href={n.href}
+                    aria-current={tab === n.key ? "page" : undefined}
+                    {...stylex.props(s.sideNavLink, tab === n.key && s.sideNavActive)}
+                  >
+                    <Icon icon={n.icon} size="sm" color={tab === n.key ? "accent" : "secondary"} />
+                    <span>{n.label}</span>
+                  </RouterLink>
+                ))}
+              </VStack>
+            </Card>
+          </VStack>
+          <VStack gap={5}>{mainView}</VStack>
+        </Grid>
+      )}
     </Page>
   );
 }
