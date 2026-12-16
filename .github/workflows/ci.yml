@@ -27,15 +27,25 @@ jobs:
             exit 1
           }
           echo "::notice title=TSC PASS::npx tsc --noEmit passed"
-      - name: Vitest run
+      - name: Vitest order-reprice
+        run: |
+          out=$(npx vitest run test/order-reprice.test.ts 2>&1) || {
+            msg=$(printf '%s' "$out" | tail -n 25 | tr '\n' ' ')
+            echo "::error title=REPRICE TEST FAIL::${msg}"
+            printf '%s\n' "$out"
+            exit 1
+          }
+          summary=$(printf '%s' "$out" | tail -n 6 | tr '\n' ' ')
+          echo "::notice title=REPRICE TEST PASS::${summary}"
+      - name: Vitest full suite
         run: |
           out=$(npx vitest run 2>&1) || {
-            msg=$(printf '%s' "$out" | grep -E "FAIL|AssertionError|Error:|Expected|Received|at " | tail -n 30 | tr '\n' ' ')
+            msg=$(printf '%s' "$out" | grep -E "FAIL |AssertionError|Expected|Received" | tail -n 20 | tr '\n' ' ')
             echo "::error title=VITEST FAIL::${msg}"
             printf '%s\n' "$out"
             exit 1
           }
-          summary=$(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')
+          summary=$(printf '%s' "$out" | tail -n 6 | tr '\n' ' ')
           echo "::notice title=VITEST PASS::${summary}"
       - run: npm audit --audit-level=high --omit=dev
       - name: Quét secret (gitleaks)

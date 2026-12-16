@@ -289,6 +289,7 @@ describe("3. Cờ chọn lọc: excludeProductIds, excludeOrderIds, skipManualOv
     const o1 = await api("owner", "POST", `${V}/pos/orders`, {
       clientUuid: uid(),
       customerId: custAId,
+      overrideReason: "Tạo đơn chờ chốt giá Nho",
       lines: [
         { productId: 1, unit: "kg", qty: 1, unitPriceOverride: 99_000 },
         { productId: 2, unit: "kg", qty: 1, unitPriceOverride: 0 },
@@ -302,6 +303,7 @@ describe("3. Cờ chọn lọc: excludeProductIds, excludeOrderIds, skipManualOv
     const o2 = await api("owner", "POST", `${V}/pos/orders`, {
       clientUuid: uid(),
       customerId: custAId,
+      overrideReason: "Tạo đơn 2 chờ chốt giá Nho",
       lines: [{ productId: 2, unit: "kg", qty: 1, unitPriceOverride: 0 }],
       payments: [],
     });
