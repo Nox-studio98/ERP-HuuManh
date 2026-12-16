@@ -95,7 +95,7 @@ function OrdersDesktop() {
             {o.overdue && <Badge tone="danger">Quá hạn</Badge>}
             {o.einvoiceStatus === "issued" && <Badge tone="ok">HĐĐT</Badge>}
             {o.deliveryPhotoCount > 0 && <span title={`${o.deliveryPhotoCount} ảnh giao hàng`} data-testid="order-photo-badge"><Badge tone="info">Ảnh ({o.deliveryPhotoCount})</Badge></span>}
-            {repricedIds.has(o.id) && <Badge tone="info" data-testid="order-repriced-badge">Đã chỉnh giá</Badge>}
+            {repricedIds.has(o.id) && <span data-testid="order-repriced-badge"><Badge tone="info">Đã chỉnh giá</Badge></span>}
           </span>
         ) },
         { key: "tt", label: "Tổng", num: true, sort: signed, render: (o) => <span className="money">{o.kind === "return" ? "-" : ""}{money(o.total)}{o.debtOutstanding > 0 ? <span className="small" style={{ display: "block", color: "var(--warn)" }} data-testid="order-debt">nợ {money(o.debtOutstanding)}</span> : null}</span> },
