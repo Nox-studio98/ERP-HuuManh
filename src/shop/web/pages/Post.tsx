@@ -22,7 +22,7 @@ export function PostPage({ slug }: { slug: string }) {
   return (
     <Page width={860} gap={5}>
       <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Bài viết" }]} />
-      <Card padding={mobile ? 4 : 7} xstyle={s.catCard}>
+      <Card padding={mobile ? 4 : 6} xstyle={s.catCard}>
         <VStack gap={5} role="article" aria-label={data.title}>
           <VStack gap={2}>
             <Heading level={1} type="display-3">{data.title}</Heading>

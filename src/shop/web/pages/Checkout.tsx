@@ -240,7 +240,7 @@ export function CheckoutPage() {
           </div>
         </HStack>
         {!me && (
-          <Card variant="muted" padding={3.5}>
+          <Card variant="muted" padding={4}>
             <Text type="supporting" size="sm" color="secondary">
               Bạn đang đặt hàng không cần tài khoản. <Link href="/dang-nhap?next=/thanh-toan">Đăng nhập</Link> để dùng sổ địa chỉ đã lưu, tích điểm và theo dõi đơn nhanh hơn.
             </Text>

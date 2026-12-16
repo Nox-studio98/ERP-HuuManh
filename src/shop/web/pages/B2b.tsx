@@ -56,7 +56,7 @@ function LinkRequest() {
               [Truck, "Giao sớm theo tuyến cố định, chọn nhiều địa chỉ chi nhánh."],
               [FileText, "Tính thuế GTGT theo từng dòng hàng rõ ràng, xuất hoá đơn đầy đủ."],
             ].map(([I, t]: any) => (
-              <HStack key={t} gap={2.5} vAlign="start">
+              <HStack key={t} gap={3} vAlign="start">
                 <Icon icon={I} size="sm" color="success" />
                 <Text type="supporting" size="sm">{t}</Text>
               </HStack>

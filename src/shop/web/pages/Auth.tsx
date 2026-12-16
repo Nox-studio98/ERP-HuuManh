@@ -95,7 +95,7 @@ function Shell({ title, sub, children, brand, narrow }: { title: string; sub?: s
       <div {...stylex.props(s.authSplitCard)}>
         {mobile && (
           <VStack gap={2} padding={4} xstyle={s.heroSplit}>
-            <HStack gap={2.5} vAlign="center">
+            <HStack gap={3} vAlign="center">
               <img src="/logo-light-256.webp" width={36} height={36} alt="" />
               <VStack gap={0}>
                 <Text weight="bold" color="inherit">Rau Huy Hùng</Text>

@@ -112,7 +112,7 @@ export function ProductCard({ p, eager }: { p: ProductData; eager?: boolean }) {
       data-testid="product-card"
     >
       <VStack gap={compact ? 2 : 3} xstyle={s.cardBodyGrow}>
-        <VStack gap={compact ? 2 : 2.5}>
+        <VStack gap={compact ? 2 : 3}>
           <div {...stylex.props(s.imgFrame)}>
             <Img src={p.imageUrl} alt="" ratio={compact ? 1 : 5 / 4} eager={eager} />
             {(soldOut || p.sellByWeight) && (

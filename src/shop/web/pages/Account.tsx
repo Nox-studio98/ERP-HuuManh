@@ -355,7 +355,7 @@ export function AccountPage({ path }: { path: string }) {
       <Card padding={mobile ? 4 : 5} xstyle={s.catCard}>
         <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
           <HStack gap={4} vAlign="center">
-            <Avatar name={me.fullName} size={mobile ? 56 : 68} />
+            <Avatar name={me.fullName} size={mobile ? 48 : 72} />
             <VStack gap={0.5}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Heading level={1}>Xin chào, {me.fullName}</Heading>
