@@ -887,7 +887,7 @@ productRoutes.put("/suppliers/:id", requirePerm("inventory.write"), async (c) =>
       )
       .bind(b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0, b.groupId ?? null, b.kind, b.contactName ?? null, b.zalo ?? null, b.email ?? null, b.bankCode ?? null, b.bankAccount ?? null, b.bankHolder ?? null, b.note ?? null, b.earlyPayDays ?? null, b.earlyPayDiscountBp ?? null, id),
     // đổi MST khi đã có hoá đơn: lịch sử giữ trong nhật ký (edge case 16)
-    auditStmt(c, { action: "supplier.update", entity: "product", entityId: id, before: { ...cur, bankAccount: cur.bankAccount ? "***" : null }, after: { ...rest, bankAccount: rest.bankAccount ? "***" : null } }),
+    auditStmt(c, { action: "supplier.update", entity: "supplier", entityId: id, before: { ...cur, bankAccount: cur.bankAccount ? "***" : null }, after: { ...rest, bankAccount: rest.bankAccount ? "***" : null } }),
   ]);
   const row = await db.prepare(`${supplierSel} WHERE s.id = ?`).bind(id).first<any>();
   return c.json(supplierOut(row, c.get("user").role));

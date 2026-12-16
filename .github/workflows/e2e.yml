@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 32 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: no-dau-ky)"
+        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 33 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: pos-search-fast)"
         required: false
         default: "all"
 
@@ -153,6 +153,7 @@ jobs:
             pos-kv)
               run_isolated e2e/pos-kv.mjs
               run_isolated e2e/pos-kv-b.mjs
+              run_isolated e2e/pos-search-fast.mjs
               ;;
             pos-extra)
               run_isolated e2e/pos-kv-b-delivery.mjs
