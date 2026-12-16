@@ -185,7 +185,7 @@ try {
     dlg.getByRole("button", { name: /In lại 2 hoá đơn A4/ }).click(),
   ]);
   assert(printResp.status() === 200, `In lại hoá đơn A4 trả về HTTP ${printResp.status()} (PDF)`);
-  await dlg.getByRole("button", { name: "Đóng", exact: true }).click();
+  await dlg.getByRole("button", { name: "Đóng", exact: true }).last().click();
 
   // Tải lại /orders -> kiểm tra badge "Đã chỉnh giá" & khối lịch sử trong Chi tiết đơn
   await page.goto(BASE + "/orders");
@@ -202,7 +202,9 @@ try {
     note: "Hạ giá lần 2 cho khách B",
   });
   await page.goto(BASE + `/khach-hang/${custB.id}`);
-  await page.getByRole("button", { name: "Bảng giá", exact: true }).or(page.getByRole("tab", { name: "Bảng giá", exact: true })).first().click();
+  const tabPrices = page.getByRole("button", { name: "Bảng giá", exact: true }).or(page.getByRole("tab", { name: "Bảng giá", exact: true })).first();
+  await tabPrices.scrollIntoViewIfNeeded();
+  await tabPrices.click();
   await page.getByTestId("cust-reprice-prices-btn").click();
 
   const cdlg = page.getByRole("dialog").last();
@@ -219,7 +221,9 @@ try {
   step("4. Mobile 390×844: mở Wizard từ Hồ sơ khách -> kiểm tra 0px tràn ngang");
   const { ctx: mctx, page: mp } = await openAt(390, 844, true);
   await mp.goto(BASE + `/khach-hang/${custB.id}`);
-  await mp.getByRole("button", { name: "Bảng giá", exact: true }).or(mp.getByRole("tab", { name: "Bảng giá", exact: true })).first().click();
+  const mTabPrices = mp.getByRole("button", { name: "Bảng giá", exact: true }).or(mp.getByRole("tab", { name: "Bảng giá", exact: true })).first();
+  await mTabPrices.scrollIntoViewIfNeeded();
+  await mTabPrices.click();
   await mp.getByTestId("cust-reprice-prices-btn").click();
   const mdlg = mp.getByRole("dialog").last();
   await mdlg.getByTestId("reprice-step-1").waitFor();
