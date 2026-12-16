@@ -232,7 +232,13 @@ export class PosSearchIndex<T extends SearchableProduct> {
       return { items: items.slice(0, limit), query: trimmed, exact };
     }
 
-    // 2. Cú pháp gõ nhanh số lượng có dấu nhân tường minh: "ca chua x5", "cc *2.5", "bo 034 x 2"
+    // 2. Tìm trực tiếp theo toàn bộ chuỗi (ưu tiên bảo vệ tên hàng có số/ký hiệu như "Bơ 034", "Bia 333", "Khay X10")
+    const directItems = this.findRanked(trimmed, groupIdSet, limit);
+    if (directItems.length > 0) {
+      return { items: directItems, query: trimmed, exact: null };
+    }
+
+    // 3. Cú pháp gõ nhanh số lượng có dấu nhân tường minh: "ca chua x5", "cc *2.5", "bo 034 x 2"
     const mExp = EXPLICIT_QTY_RE.exec(trimmed);
     if (mExp) {
       const qty = parsePositiveQty(mExp[2], 99999);
@@ -248,12 +254,6 @@ export class PosSearchIndex<T extends SearchableProduct> {
           return { items: headItems, query: head, qty, exact: headExact };
         }
       }
-    }
-
-    // 3. Tìm trực tiếp theo toàn bộ chuỗi (ưu tiên bảo vệ tên hàng có số như "Bơ 034", "Bia 333")
-    const directItems = this.findRanked(trimmed, groupIdSet, limit);
-    if (directItems.length > 0) {
-      return { items: directItems, query: trimmed, exact: null };
     }
 
     // 4. Cú pháp gõ nhanh số lượng dạng khoảng trắng + số ở cuối: "ca chua 5", "cc 2.5", "bo 034 2"

@@ -22,6 +22,7 @@ describe("PosSearchIndex (Hash Map O(1) + Prefix Trie + chuẩn hoá tiếng Vi�
     { id: 10, sku: "DP-01", name: "Đậu Phụ Mơ", groupId: 2 },
     { id: 11, sku: "AT-01", name: "Atiso Đà Lạt", groupId: 2 },
     { id: 12, sku: "BAPCAI", name: "Bắpcải", groupId: 1 },
+    { id: 13, sku: "Rau Mồng Tơi X9", name: "Rau Mồng Tơi X9", groupId: 1 },
   ];
   const idx = new PosSearchIndex(sample);
 
@@ -108,6 +109,16 @@ describe("PosSearchIndex (Hash Map O(1) + Prefix Trie + chuẩn hoá tiếng Vi�
     expect(boExp.query).toBe("bo 034");
     expect(boExp.qty).toBe(2.5);
     expect(boExp.items[0].id).toBe(7);
+
+    // Bảo vệ tên hàng có ký hiệu 'X<số>' như "Rau Mồng Tơi X9" / "Khay X10"
+    const x9 = idx.search("mong toi x9");
+    expect(x9.qty).toBeUndefined();
+    expect(x9.items.map((x) => x.id)).toEqual([13]);
+
+    const x9Qty = idx.search("mong toi x9 x3");
+    expect(x9Qty.query).toBe("mong toi x9");
+    expect(x9Qty.qty).toBe(3);
+    expect(x9Qty.items[0].id).toBe(13);
   });
 
   it("lọc theo nhóm hàng (groupIdSet) và trả kết quả đồng nhất từ cache", () => {
