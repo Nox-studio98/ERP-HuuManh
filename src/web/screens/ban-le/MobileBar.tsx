@@ -4,7 +4,8 @@
 // Chỉ hiển thị: dữ liệu và hành động do Sell (Pos.tsx) truyền xuống. Kiểu dáng: lớp `pm-*` trong pos-desk.css.
 import type { KeyboardEvent, ReactNode } from "react";
 import { useAppShellMobile } from "@astryxdesign/core/AppShell";
-import { money, unitLabel } from "../../format";
+import { money, NUM_LOCALE, unitLabel } from "../../format";
+import { highlightRanges } from "../../lib/pos-search";
 import "../../styles/pos-desk.css";
 
 const Svg = ({ children, size = 20 }: { children: ReactNode; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
@@ -12,17 +13,22 @@ const IcMenu = () => <Svg><path d="M4 6h16M4 12h16M4 18h16" /></Svg>;
 const IcSearch = () => <Svg size={16}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Svg>;
 const IcScan = () => <Svg><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8" /></Svg>;
 
+function Hl({ text, query }: { text: string; query: string }) {
+  return <>{highlightRanges(text, query).map((p, i) => (p.hit ? <mark key={i} className="pk-hl">{p.text}</mark> : p.text))}</>;
+}
+
 export type MobileBarProps = {
   tabs: { id: string; n: number }[]; tabId: string; maxTabs: number;
   onTab: (id: string) => void; onAddTab: () => void; onCloseTab: (id: string) => void;
   q: string; setQ: (v: string) => void; onSearchKey: (e: KeyboardEvent<HTMLInputElement>) => void; onScan: () => void;
   /** gợi ý thả xuống (chỉ ở màn giỏ); null = không hiện */
-  suggest: { loading: boolean; items: any[]; priceOf: (p: any) => number; onPick: (p: any) => void } | null;
+  suggest: { loading: boolean; items: any[]; query?: string; qty?: number; priceOf: (p: any) => number; onPick: (p: any) => void } | null;
 };
 
 export function MobileBar(a: MobileBarProps) {
   const shell = useAppShellMobile();
   const many = a.tabs.length > 1;
+  const hlQuery = a.suggest?.query ?? a.q.trim();
   return (
     <div className="pm-bar">
       <div className="pm-bar-row">
@@ -46,7 +52,7 @@ export function MobileBar(a: MobileBarProps) {
       <div className="pm-bar-row">
         <label className="pm-search">
           <IcSearch />
-          <input aria-label="Tìm sản phẩm" type="search" data-pos-search placeholder="Tìm hàng hoá" value={a.q} onChange={(e) => a.setQ(e.target.value)} onKeyDown={a.onSearchKey} />
+          <input aria-label="Tìm sản phẩm" type="search" data-pos-search placeholder="Tìm hàng hoá, viết tắt, mã…" value={a.q} onChange={(e) => a.setQ(e.target.value)} onKeyDown={a.onSearchKey} />
         </label>
         <button type="button" className="pm-scan" aria-label="Quét mã" onClick={a.onScan}><IcScan /></button>
       </div>
@@ -58,7 +64,10 @@ export function MobileBar(a: MobileBarProps) {
               const pr = a.suggest!.priceOf(p);
               return (
                 <button key={p.id} type="button" className="pm-sug" aria-label={`Thêm ${p.name}`} onClick={() => a.suggest!.onPick(p)}>
-                  <span className="pm-sug-name">{p.name}</span>
+                  <span className="pm-sug-name">
+                    <Hl text={p.name} query={hlQuery} />
+                    {a.suggest!.qty != null ? <span className="pk-sug-qty">× {a.suggest!.qty.toLocaleString(NUM_LOCALE)} {unitLabel(p.baseUnit)}</span> : null}
+                  </span>
                   <span className="pm-sug-price">{pr ? `${money(pr)}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</span>
                 </button>
               );

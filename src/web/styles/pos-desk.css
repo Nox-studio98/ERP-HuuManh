@@ -42,10 +42,15 @@ body.pos-desk-on .main { padding: 0; max-width: none; margin: 0; }
 .pk-ibtn.dark { color: var(--color-text-secondary); font-size: 1.2rem; } .pk-ibtn.dark:hover { color: var(--color-text-error); }
 
 .pk-suggest { position: absolute; z-index: 40; left: 0; top: 2.625rem; width: min(35rem, 80vw); max-height: 70dvh; overflow: auto; padding: var(--spacing-1); background: var(--color-background-surface); color: var(--color-text-primary); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-element); box-shadow: var(--shadow-high); }
+.pk-sug-tip { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding: 0.3125rem 0.625rem; margin-bottom: 2px; border-radius: var(--radius-inner); background: var(--color-background-body); color: var(--color-text-secondary); font-size: .76rem; }
+.pk-sug-tip b { color: var(--color-text-accent); }
 .pk-sug { width: 100%; display: grid; grid-template-columns: 5.75rem minmax(0, 1fr) auto auto; gap: 0.625rem; align-items: center; padding: var(--spacing-2) 0.625rem; border: 0; border-radius: var(--radius-element); background: transparent; text-align: left; }
+.pk-sug.no-sku { grid-template-columns: minmax(0, 1fr) auto auto; }
 .pk-sug.on, .pk-sug:hover { background: var(--pos-soft); }
 .pk-sug-sku { color: var(--color-text-secondary); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-sug-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-sug-qty { display: inline-block; margin-left: 0.375rem; padding: 1px 0.4375rem; border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font-size: .72rem; font-weight: 700; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.pk-hl { background: var(--pos-soft); color: var(--color-text-accent); font-weight: 700; border-radius: 0.1875rem; padding: 0 1px; }
 .pk-sug-meta { color: var(--color-text-secondary); font-size: .8rem; white-space: nowrap; }
 .pk-sug-price { color: var(--color-text-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pk-sug.add { display: block; margin-top: 2px; border-top: 1px solid var(--color-border-emphasized); border-radius: 0 0 var(--radius-element) var(--radius-element); color: var(--color-text-accent); font-weight: 600; }
@@ -244,7 +249,7 @@ button.pk-uline { cursor: pointer; border: 0; border-bottom: 1px solid var(--col
   .pk-line .grand { font-size: 1.5rem; }
   .pk-qty { width: 4.25rem; }
   .pk-keys span:nth-child(n+5) { display: none; }
-  .pk-sug { grid-template-columns: 4.75rem minmax(0, 1fr) auto; } .pk-sug-meta { display: none; }
+  .pk-sug { grid-template-columns: 4.75rem minmax(0, 1fr) auto; } .pk-sug.no-sku { grid-template-columns: minmax(0, 1fr) auto; } .pk-sug-meta { display: none; }
   .pk-left { width: 28.75rem; }
   .pk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

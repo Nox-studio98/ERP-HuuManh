@@ -80,9 +80,15 @@ export async function api<T = any>(path: string, opt: Opt = {}): Promise<T> {
   return (opt.raw ? data : camelize(data)) as T;
 }
 
-/** Gọi sau mỗi lệnh ghi thành công (POST/PUT/DELETE) — dùng để xoá bộ nhớ đệm (vd. bản đồ đơn vị hàng hoá khi sửa hàng). */
+/** Gọi sau mỗi lệnh ghi thành công (POST/PUT/DELETE) — dùng để xoá bộ nhớ đệm (vd. bản đồ đơn vị hàng hoá, danh mục POS khi sửa hàng). Trả về hàm huỷ đăng ký. */
 const mutateHooks: ((path: string) => void)[] = [];
-export const onMutate = (h: (path: string) => void) => { mutateHooks.push(h); };
+export const onMutate = (h: (path: string) => void) => {
+  mutateHooks.push(h);
+  return () => {
+    const i = mutateHooks.indexOf(h);
+    if (i >= 0) mutateHooks.splice(i, 1);
+  };
+};
 export const get = <T = any>(p: string, query?: Opt["query"], o: Opt = {}) => api<T>(p, { ...o, query });
 export const post = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "POST", body });
 export const put = <T = any>(p: string, body: unknown = {}, o: Opt = {}) => api<T>(p, { ...o, method: "PUT", body });
