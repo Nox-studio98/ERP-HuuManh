@@ -198,7 +198,7 @@ export function ProductPage({ slug }: { slug: string }) {
                 {site?.hotline && <HStack gap={2} vAlign="start"><Icon icon={Phone} size="sm" color="accent" /><Text type="supporting" size="sm" color="secondary">Tư vấn: {site.hotline}</Text></HStack>}
               </Grid>
 
-              <VStack gap={2.5}>
+              <VStack gap={3}>
                 {p.description && (
                   <SpecAccordion title="Mô tả sản phẩm" defaultOpen>
                     <Content source={p.description} />

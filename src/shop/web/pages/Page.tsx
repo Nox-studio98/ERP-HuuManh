@@ -24,7 +24,7 @@ export function StaticPage({ slug }: { slug: string }) {
   const toc = tocOf(data.bodyMd);
   const others = (site?.footerPages ?? []).filter((p) => p.slug !== slug);
   const body = (
-    <Card padding={mobile ? 4 : 7} xstyle={s.catCard}>
+    <Card padding={mobile ? 4 : 6} xstyle={s.catCard}>
       <VStack gap={4} role="article" aria-label={data.title}>
         <Heading level={1} type="display-3">{data.title}</Heading>
         <Divider />

@@ -47,7 +47,7 @@ function Categories({ groups, title }: { groups: Group[]; title?: string }) {
       <SectionHead title={title ?? "Chọn theo nhóm hàng"} sub="Phân loại rõ ràng, dễ chọn rau củ tươi mỗi ngày." href="/san-pham" />
       <Grid columns={{ minWidth: mobile ? 148 : 176, max: 6 }} gap={3}>
         {groups.map((g) => (
-          <ClickableCard key={g.id} label={g.name} href={`/san-pham?groupId=${g.id}`} padding={3.5} xstyle={s.catCard}>
+          <ClickableCard key={g.id} label={g.name} href={`/san-pham?groupId=${g.id}`} padding={4} xstyle={s.catCard}>
             <HStack gap={3} vAlign="center">
               <div {...stylex.props(s.catIconBox)}>
                 <Icon icon={groupIcon(g.name)} size="sm" color="inherit" />
