@@ -18,7 +18,7 @@ import { vnDayRangeUtc } from "../lib/time";
 
 import { IN_J, jarr } from "../lib/sql-in";
 import { rankByMatch } from "../lib/search-rank";
-import { foldLike, foldLikePrefix } from "../lib/fold";
+import { buildFtsQuery, foldLike, foldLikePrefix } from "../lib/fold";
 export const productRoutes = new Hono<AppBindings>();
 
 const unitSchema = z.object({
@@ -103,7 +103,7 @@ function shape(p: any, units: any[]) {
 }
 
 /** Bộ lọc danh sách hàng hoá (dùng chung cho danh sách, tóm tắt, xuất file). Trả về điều kiện SQL + tham số đánh số. */
-export async function productFilter(c: { req: { query(k?: string): any } }, db: D1Database, nowIso = new Date().toISOString()) {
+export async function productFilter(c: { req: { query(k?: string): any } }, db: D1Database, nowIso = new Date().toISOString(), opts?: { useFts?: boolean }) {
   const binds: unknown[] = [];
   const P = (v: unknown) => `?${binds.push(v)}`;
   const q = (k: string) => (c.req.query(k) as string | undefined)?.trim() || undefined;
@@ -113,19 +113,31 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   const stockExpr = `COALESCE((SELECT SUM(l.qty_on_hand_milli - l.qty_reserved_milli) FROM lots l WHERE l.product_id = p.id AND l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > ${P(nowIso)})), 0)`;
   const soldExpr = `COALESCE((SELECT -SUM(m.qty_delta_milli) FROM stock_moves m WHERE m.product_id = p.id AND m.move_type = 'sale' AND m.at >= ${P(since)} AND m.at <= ${P(nowIso)}), 0)`;
 
+  let usedFts = false;
   const text = q("q");
   if (text) {
-    const like = `%${text.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
-    const foldedLike = foldLike(text); // tên đã bỏ dấu/hoa-thường (cột name_fold, migration 0090)
     const fields = (q("searchIn") ?? "name,sku,barcode").split(",");
-    const parts: string[] = [];
-    if (fields.includes("name")) parts.push(`p.name_fold LIKE ${P(foldedLike)} ESCAPE '\\'`);
-    if (fields.includes("sku")) parts.push(`p.sku LIKE ${P(like)} ESCAPE '\\'`);
-    if (fields.includes("barcode")) parts.push(`p.barcode = ${P(text)}`, `EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ${P(text)})`);
-    if (fields.includes("note")) parts.push(`p.description LIKE ${P(like)} ESCAPE '\\'`);
-    if (fields.includes("origin")) parts.push(`p.origin LIKE ${P(like)} ESCAPE '\\'`);
-    if (fields.includes("location")) parts.push(`EXISTS (SELECT 1 FROM lots l JOIN locations lc ON lc.id = l.location_id WHERE l.product_id = p.id AND l.qty_on_hand_milli > 0 AND (lc.name LIKE ${P(like)} ESCAPE '\\' OR lc.code LIKE ${P(like)} ESCAPE '\\'))`);
-    where.push(`(${parts.join(" OR ")})`);
+    const ftsOnly = !!opts?.useFts && fields.length > 0 && fields.every((x) => x === "name" || x === "sku" || x === "barcode");
+    const ftsExpr = ftsOnly ? buildFtsQuery(text, fields) : null;
+    if (ftsExpr) {
+      usedFts = true;
+      const ftsParts = [`p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ${P(ftsExpr)})`];
+      if (fields.includes("barcode")) {
+        ftsParts.push(`EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ${P(text)})`);
+      }
+      where.push(`(${ftsParts.join(" OR ")})`);
+    } else {
+      const like = `%${text.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+      const foldedLike = foldLike(text); // tên đã bỏ dấu/hoa-thường (cột name_fold, migration 0090)
+      const parts: string[] = [];
+      if (fields.includes("name")) parts.push(`p.name_fold LIKE ${P(foldedLike)} ESCAPE '\\'`);
+      if (fields.includes("sku")) parts.push(`p.sku LIKE ${P(like)} ESCAPE '\\'`);
+      if (fields.includes("barcode")) parts.push(`p.barcode = ${P(text)}`, `EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ${P(text)})`);
+      if (fields.includes("note")) parts.push(`p.description LIKE ${P(like)} ESCAPE '\\'`);
+      if (fields.includes("origin")) parts.push(`p.origin LIKE ${P(like)} ESCAPE '\\'`);
+      if (fields.includes("location")) parts.push(`EXISTS (SELECT 1 FROM lots l JOIN locations lc ON lc.id = l.location_id WHERE l.product_id = p.id AND l.qty_on_hand_milli > 0 AND (lc.name LIKE ${P(like)} ESCAPE '\\' OR lc.code LIKE ${P(like)} ESCAPE '\\'))`);
+      where.push(`(${parts.join(" OR ")})`);
+    }
   }
   const groupId = Number(q("groupId")) || null;
   if (groupId) {
@@ -168,7 +180,7 @@ export async function productFilter(c: { req: { query(k?: string): any } }, db: 
   const ids = (rawIds ?? "").split(",").map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 100);
   if (rawIds != null && !ids.length) where.push("0");
   if (ids.length) where.push(`p.id IN (SELECT value FROM json_each(${P(jarr(ids))}))`);
-  return { where, binds, P, window, nowIso };
+  return { where, binds, P, window, nowIso, usedFts };
 }
 
 /** Số ứng viên tối đa lấy ra để xếp theo độ khớp (ưu tiên tên bắt đầu bằng từ khoá, tên ngắn). */
@@ -178,15 +190,25 @@ productRoutes.get("/products", requirePerm("inventory.view"), async (c) => {
   const db = c.env.DB;
   const u = c.get("user");
   const { limit, cursor } = pageParams(c);
-  const f = await productFilter(c, db);
   // sort=relevance (ô gợi ý tìm hàng): xếp theo độ khớp tên/mã thay vì theo id, chỉ trả một trang (không phân trang)
   const text = (c.req.query("q") as string | undefined)?.trim();
   const relevance = !!text && c.req.query("sort") === "relevance";
-  if (!relevance) f.where.push(`p.id > ${f.P(cursor)}`);
-  const { results } = await db
-    .prepare(`SELECT p.* FROM products p WHERE ${f.where.join(" AND ")} ORDER BY ${relevance ? `p.name_fold LIKE ${f.P(foldLikePrefix(text!))} ESCAPE '\\' DESC, length(p.name), ` : ""}p.id LIMIT ${f.P(relevance ? RELEVANCE_POOL : limit + 1)}`)
-    .bind(...f.binds)
-    .all<any>();
+  const runQuery = async (flt: Awaited<ReturnType<typeof productFilter>>) => {
+    const w = [...flt.where];
+    const b = [...flt.binds];
+    const P = (v: unknown) => `?${b.push(v)}`;
+    if (!relevance) w.push(`p.id > ${P(cursor)}`);
+    const order = relevance ? `p.name_fold LIKE ${P(foldLikePrefix(text!))} ESCAPE '\\' DESC, length(p.name), ` : "";
+    const lim = P(relevance ? RELEVANCE_POOL : limit + 1);
+    return (await db.prepare(`SELECT p.* FROM products p WHERE ${w.join(" AND ")} ORDER BY ${order}p.id LIMIT ${lim}`).bind(...b).all<any>()).results;
+  };
+  let f = await productFilter(c, db, undefined, { useFts: true });
+  let results = await runQuery(f);
+  if (f.usedFts && results.length === 0) {
+    // Fallback sang LIKE khi từ khoá nằm giữa từ không dấu cách (vd "cải" trong "Bắpcải") hoặc giữa chuỗi mã vạch
+    f = await productFilter(c, db, f.nowIso, { useFts: false });
+    results = await runQuery(f);
+  }
   const rows = relevance ? rankByMatch(text!, results).slice(0, limit) : results.slice(0, limit);
   const unitMap = await loadUnits(db, rows.map((r) => r.id));
   const cover = await coverFor(db, rows.map((r) => r.id), f.window, f.nowIso);
@@ -242,6 +264,87 @@ productRoutes.get("/products/units", requirePerm("inventory.view"), async (c) =>
     after = results[results.length - 1].id;
   }
   return c.json({ items: out });
+});
+
+/**
+ * Danh mục hàng hoá gọn nhẹ cho bộ tìm kiếm tức thì trong RAM tại màn Bán hàng (POS).
+ * Bỏ qua truy vấn tốc độ bán 14 ngày (`stock_moves`) và giá vốn (`costMaps`): chỉ trả các trường POS cần,
+ * phân trang theo cursor (tối đa 1000 dòng/trang), tôn trọng quyền `prices.view_sell` và KHÔNG trả giá vốn.
+ * Phải đăng ký trước /products/:id.
+ */
+const posCatalogQuery = z.object({
+  cursor: z.string().regex(/^\d+$/).optional(),
+  limit: z.string().regex(/^\d+$/).optional(),
+  active: z.enum(["0", "1"]).optional(),
+}).strict();
+productRoutes.get("/products/pos-catalog", requirePerm("inventory.view"), async (c) => {
+  const db = c.env.DB;
+  const u = c.get("user");
+  const rawQ = posCatalogQuery.parse(c.req.query());
+  const cursor = rawQ.cursor != null ? Number(rawQ.cursor) : 0;
+  const limit = rawQ.limit != null ? Number(rawQ.limit) : 500;
+  const active = rawQ.active ?? "1";
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+    throw new AppError(422, "validation_error", "Tham số phân trang không hợp lệ");
+  }
+  const nowIso = new Date().toISOString();
+  const { results } = await db
+    .prepare(
+      `SELECT id, sku, barcode, name, group_id, base_unit, sell_by_weight, active, vat_rate_bp, kind, images_json, version, updated_at
+         FROM products
+        WHERE merged_into IS NULL AND active = ?1 AND id > ?2
+        ORDER BY id LIMIT ?3`,
+    )
+    .bind(Number(active), cursor, limit + 1)
+    .all<any>();
+  const rows = results.slice(0, limit);
+  const ids = rows.map((r) => r.id);
+  const [unitMap, stockRes, posPrice, defaultVatBp] = await Promise.all([
+    loadUnits(db, ids),
+    ids.length
+      ? db
+          .prepare(
+            `SELECT product_id, SUM(qty_on_hand_milli - qty_reserved_milli) AS q
+               FROM lots
+              WHERE product_id ${IN_J} AND status = 'active' AND (qty_on_hand_milli > 0 OR is_deficit = 1)
+                AND (expires_at IS NULL OR expires_at > ?)
+              GROUP BY product_id`,
+          )
+          .bind(jarr(ids), nowIso)
+          .all<{ product_id: number; q: number }>()
+      : Promise.resolve({ results: [] as { product_id: number; q: number }[] }),
+    can(u.role, "prices.view_sell") && ids.length ? resolvePricesFor(db, { productIds: ids, channel: "pos" }) : Promise.resolve(null),
+    getSettingInt(db, "product.default_vat_bp", 500),
+  ]);
+  const stockMap = new Map(stockRes.results.map((r) => [r.product_id, r.q]));
+  const items = rows.map((p) => {
+    let firstImage: string | null = null;
+    try { firstImage = (JSON.parse(p.images_json ?? "[]") as string[])[0] ?? null; } catch { /* ảnh hỏng → coi như chưa có */ }
+    const item: any = {
+      id: p.id,
+      sku: p.sku,
+      barcode: p.barcode,
+      name: p.name,
+      groupId: p.group_id,
+      baseUnit: p.base_unit,
+      sellByWeight: !!p.sell_by_weight,
+      active: !!p.active,
+      vatRateBp: p.vat_rate_bp ?? null,
+      kind: (p.kind ?? "goods") as "goods" | "service",
+      version: p.version,
+      updatedAt: p.updated_at,
+      units: unitMap.get(p.id) ?? [],
+      availableMilli: stockMap.get(p.id) ?? 0,
+      imageUrl: imageUrl(firstImage),
+    };
+    if (posPrice) item.price = posPrice.get(p.id)?.unitPrice ?? null;
+    return item;
+  });
+  return c.json({
+    items,
+    nextCursor: results.length > limit ? rows[rows.length - 1].id : null,
+    defaultVatBp,
+  });
 });
 
 /** Tra cứu theo mã quét. Luôn ghi scan_events (M2-16). Phải đăng ký trước /products/:id. */
@@ -784,7 +887,7 @@ productRoutes.put("/suppliers/:id", requirePerm("inventory.write"), async (c) =>
       )
       .bind(b.name, b.phone ?? null, b.address ?? null, b.taxCode ?? null, b.paymentTermsDays, b.active ? 1 : 0, b.groupId ?? null, b.kind, b.contactName ?? null, b.zalo ?? null, b.email ?? null, b.bankCode ?? null, b.bankAccount ?? null, b.bankHolder ?? null, b.note ?? null, b.earlyPayDays ?? null, b.earlyPayDiscountBp ?? null, id),
     // đổi MST khi đã có hoá đơn: lịch sử giữ trong nhật ký (edge case 16)
-    auditStmt(c, { action: "supplier.update", entity: "supplier", entityId: id, before: { ...cur, bankAccount: cur.bankAccount ? "***" : null }, after: { ...rest, bankAccount: rest.bankAccount ? "***" : null } }),
+    auditStmt(c, { action: "supplier.update", entity: "product", entityId: id, before: { ...cur, bankAccount: cur.bankAccount ? "***" : null }, after: { ...rest, bankAccount: rest.bankAccount ? "***" : null } }),
   ]);
   const row = await db.prepare(`${supplierSel} WHERE s.id = ?`).bind(id).first<any>();
   return c.json(supplierOut(row, c.get("user").role));
