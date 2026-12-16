@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" role="img" aria-label="Khay rau củ quả sỉ giao nhà hàng Rau Huy Hùng">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#123a23"/>
+      <stop offset="55%" stop-color="#1b5935"/>
+      <stop offset="100%" stop-color="#0f311d"/>
+    </linearGradient>
+    <linearGradient id="woodTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e1b67e"/>
+      <stop offset="100%" stop-color="#bd8443"/>
+    </linearGradient>
+    <linearGradient id="woodFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c48a48"/>
+      <stop offset="100%" stop-color="#8b5924"/>
+    </linearGradient>
+    <radialGradient id="redPep" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ff694f"/>
+      <stop offset="100%" stop-color="#b81e18"/>
+    </radialGradient>
+    <radialGradient id="goldPep" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffe066"/>
+      <stop offset="100%" stop-color="#d4880c"/>
+    </radialGradient>
+    <linearGradient id="greenL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#69ce72"/>
+      <stop offset="100%" stop-color="#1e7b3c"/>
+    </linearGradient>
+    <filter id="sh" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#071a0e" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect width="800" height="540" fill="url(#bg)"/>
+  <circle cx="670" cy="88" r="210" fill="#f2b705" opacity="0.09"/>
+  <circle cx="130" cy="460" r="190" fill="#69ce72" opacity="0.08"/>
+  <!-- Back crate (left) -->
+  <g filter="url(#sh)" transform="translate(80 96)">
+    <!-- Produce overflowing back crate -->
+    <g>
+      <circle cx="90" cy="64" r="46" fill="#228141"/>
+      <circle cx="146" cy="52" r="52" fill="url(#greenL)"/>
+      <circle cx="212" cy="64" r="48" fill="#1d7438"/>
+      <circle cx="268" cy="76" r="42" fill="url(#greenL)"/>
+      <circle cx="122" cy="84" r="32" fill="url(#goldPep)"/>
+      <circle cx="184" cy="82" r="34" fill="url(#redPep)"/>
+      <circle cx="242" cy="88" r="28" fill="url(#redPep)"/>
+    </g>
+    <!-- Crate slats -->
+    <rect x="20" y="88" width="292" height="172" rx="10" fill="url(#woodFront)"/>
+    <rect x="20" y="88" width="292" height="22" rx="6" fill="url(#woodTop)"/>
+    <rect x="20" y="138" width="292" height="28" rx="4" fill="#a87033"/>
+    <rect x="20" y="192" width="292" height="28" rx="4" fill="#9c652a"/>
+    <rect x="128" y="138" width="76" height="22" rx="8" fill="#5e3a16" opacity="0.65"/>
+  </g>
+  <!-- Front main crate (right-center) -->
+  <g filter="url(#sh)" transform="translate(274 176)">
+    <!-- Abundant restaurant harvest produce -->
+    <g>
+      <!-- Leafy greens -->
+      <path d="M36 96c-22-48 22-96 76-82 32-32 96-30 124 8 44-24 108 4 114 58 26 22 24 62-8 82H46c-22-16-24-46-10-66z" fill="url(#greenL)"/>
+      <!-- Broccoli cluster -->
+      <circle cx="94" cy="72" r="28" fill="#1b6e35"/>
+      <circle cx="124" cy="58" r="30" fill="#278f46"/>
+      <circle cx="152" cy="76" r="26" fill="#1c7538"/>
+      <!-- Tomatoes & peppers -->
+      <circle cx="204" cy="76" r="34" fill="url(#redPep)"/>
+      <ellipse cx="192" cy="64" rx="9" ry="5" transform="rotate(-26 192 64)" fill="#ffffff" opacity="0.36"/>
+      <circle cx="268" cy="72" r="36" fill="url(#goldPep)"/>
+      <ellipse cx="255" cy="59" rx="10" ry="5.5" transform="rotate(-26 255 59)" fill="#ffffff" opacity="0.38"/>
+      <circle cx="326" cy="84" r="32" fill="url(#redPep)"/>
+      <ellipse cx="315" cy="73" rx="8" ry="4.5" transform="rotate(-24 315 73)" fill="#ffffff" opacity="0.36"/>
+      <!-- Carrots sticking out -->
+      <path d="M294 96l96-32-12 24-84 18z" fill="#f38624"/>
+      <path d="M308 104l86-22-10 20-76 12z" fill="#e26e15"/>
+    </g>
+    <!-- Front wooden crate -->
+    <rect x="20" y="96" width="388" height="206" rx="12" fill="url(#woodFront)"/>
+    <rect x="20" y="96" width="388" height="26" rx="6" fill="url(#woodTop)"/>
+    <rect x="20" y="152" width="388" height="34" rx="4" fill="#ab7334"/>
+    <rect x="20" y="214" width="388" height="34" rx="4" fill="#996329"/>
+    <rect x="166" y="158" width="96" height="22" rx="10" fill="#523111" opacity="0.72"/>
+    <!-- Brand tag on crate -->
+    <rect x="52" y="220" width="94" height="24" rx="6" fill="#fbf8f1" opacity="0.92"/>
+    <rect x="64" y="228" width="46" height="8" rx="4" fill="#1d7f46"/>
+    <circle cx="130" cy="232" r="5" fill="#f2b705"/>
+  </g>
+</svg>

@@ -1,10 +1,11 @@
 import { VStack } from "@astryxdesign/core/VStack";
-import { Heading } from "@astryxdesign/core/Text";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Link } from "@astryxdesign/core/Link";
+import { Divider } from "@astryxdesign/core/Divider";
 import { api } from "../lib/api";
 import { Content, tocOf } from "../lib/content";
-import { Grid } from "@astryxdesign/core/Grid";
-import { Text } from "@astryxdesign/core/Text";
-import { Link } from "@astryxdesign/core/Link";
 import { useSite } from "../lib/site";
 import { usePageMeta } from "../lib/router";
 import { Crumbs, ErrorBox, Page, s, useAsync, useMobile } from "../kit";
@@ -23,19 +24,37 @@ export function StaticPage({ slug }: { slug: string }) {
   const toc = tocOf(data.bodyMd);
   const others = (site?.footerPages ?? []).filter((p) => p.slug !== slug);
   const body = (
-    <VStack gap={4} role="article" aria-label={data.title}>
-      <Heading level={1}>{data.title}</Heading>
-      <Content source={data.bodyMd.replace(/^#\s+.*\n?/, "")} />
-    </VStack>
+    <Card padding={mobile ? 4 : 6} xstyle={s.catCard}>
+      <VStack gap={4} role="article" aria-label={data.title}>
+        <Heading level={1} type="display-3">{data.title}</Heading>
+        <Divider />
+        <Content source={data.bodyMd.replace(/^#\s+.*\n?/, "")} />
+      </VStack>
+    </Card>
   );
   return (
-    <Page width={1000} gap={5}>
+    <Page width={1040} gap={5}>
       <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: data.title }]} />
       {mobile ? body : (
-        <Grid columns={2} gap={8} xstyle={s.tocCols} align="start">
-          <VStack gap={3} xstyle={s.sticky} role="complementary" aria-label="Mục lục">
-            {toc.length > 0 && <><Text type="label" weight="semibold">Trong trang này</Text>{toc.map((t) => <Link key={t.id} href={`#${t.id}`} color="secondary" isStandalone>{t.text}</Link>)}</>}
-            {others.length > 0 && <><Text type="label" weight="semibold">Chính sách khác</Text>{others.map((p) => <Link key={p.slug} href={`/trang/${p.slug}`} color="secondary" isStandalone>{p.title}</Link>)}</>}
+        <Grid columns={2} gap={6} xstyle={s.tocCols} align="start">
+          <VStack gap={0} xstyle={s.sticky} role="complementary" aria-label="Mục lục">
+            <Card padding={4} xstyle={s.catCard}>
+              <VStack gap={3}>
+                {toc.length > 0 && (
+                  <VStack gap={2}>
+                    <Text type="label" weight="semibold">Trong trang này</Text>
+                    {toc.map((t) => <Link key={t.id} href={`#${t.id}`} color="secondary" isStandalone>{t.text}</Link>)}
+                  </VStack>
+                )}
+                {toc.length > 0 && others.length > 0 && <Divider />}
+                {others.length > 0 && (
+                  <VStack gap={2}>
+                    <Text type="label" weight="semibold">Chính sách khác</Text>
+                    {others.map((p) => <Link key={p.slug} href={`/trang/${p.slug}`} color="secondary" isStandalone>{p.title}</Link>)}
+                  </VStack>
+                )}
+              </VStack>
+            </Card>
           </VStack>
           {body}
         </Grid>

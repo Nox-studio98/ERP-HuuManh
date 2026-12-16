@@ -8,7 +8,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Item } from "@astryxdesign/core/Item";
 import { Carousel } from "@astryxdesign/core/Carousel";
-import { Plus, RotateCcw } from "lucide-react";
+import { Plus, RotateCcw, ArrowRight } from "lucide-react";
 import { api, type Card as ProductData, type Home as HomeData, type OrderView } from "../lib/api";
 import { fmtDate, money, num, unitName } from "../lib/format";
 import { reorder } from "../lib/reorder";
@@ -20,15 +20,22 @@ function BannerSlide({ b, first, wide = false }: { b: HomeData["banners"][number
   return (
     <ClickableCard label={b.title} href={b.linkUrl ?? undefined} padding={0} xstyle={wide ? s.slideWide : s.slide}>
       <VStack gap={0}>
-        {b.imageUrl ? <Img src={b.imageUrl} alt="" ratio={mobile ? 16 / 9 : wide ? 4 : 3} eager={first} /> : null}
-        <VStack gap={2} padding={5}><Heading level={2}>{b.title}</Heading>{b.linkUrl && <Text color="accent" weight="semibold">Mua ngay</Text>}</VStack>
+        {b.imageUrl ? <Img src={b.imageUrl} alt="" ratio={mobile ? 16 / 9 : wide ? 3.5 : 2.6} eager={first} /> : null}
+        <HStack gap={3} padding={4} hAlign="between" vAlign="center" wrap="wrap">
+          <Heading level={3}>{b.title}</Heading>
+          {b.linkUrl && (
+            <HStack gap={1} vAlign="center">
+              <Text color="accent" weight="semibold">Mua ngay</Text>
+              <Icon icon={ArrowRight} size="sm" color="accent" />
+            </HStack>
+          )}
+        </HStack>
       </VStack>
     </ClickableCard>
   );
 }
 
 export function BannerCarousel({ banners }: { banners: HomeData["banners"] }) {
-  // Một banner: trải đủ bề ngang, không để thẻ hẹp lẻ loi bên trái.
   if (banners.length === 1) return <BannerSlide b={banners[0]} first wide />;
   return (
     <Carousel aria-label="Ưu đãi nổi bật" gap={4} hasSnap>
@@ -62,7 +69,7 @@ export function ReorderBlock({ title }: { title?: string }) {
   return (
     <VStack gap={4}>
       <SectionHead title={title ?? "Mua lại nhanh"} sub={`Theo đơn gần nhất của bạn, ${fmtDate(order.createdAt)}`} />
-      <Card padding={0}>
+      <Card padding={0} xstyle={s.catCard}>
         <VStack gap={0}>
           {order.lines.slice(0, 4).map((l) => (
             <Item
@@ -80,4 +87,3 @@ export function ReorderBlock({ title }: { title?: string }) {
     </VStack>
   );
 }
-

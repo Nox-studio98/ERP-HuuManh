@@ -1,13 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Card } from "@astryxdesign/core/Card";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Search, SlidersHorizontal, X } from "lucide-react";
-import { api, type Card, type Home } from "../lib/api";
+import { api, type Card as ProductData, type Home } from "../lib/api";
 import { money } from "../lib/format";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { useSite } from "../lib/site";
@@ -34,7 +36,7 @@ const PRICES = [
 type Pf = { origins: string[]; price: number | null; pmin: string; pmax: string };
 const NO_PF: Pf = { origins: [], price: null, pmin: "", pmax: "" };
 
-function applyPf(items: Card[], f: Pf, inStock: boolean) {
+function applyPf(items: ProductData[], f: Pf, inStock: boolean) {
   const lo = f.price != null ? PRICES[f.price].min : f.pmin ? Number(f.pmin.replace(/\D/g, "")) : 0;
   const hi = f.price != null ? PRICES[f.price].max : f.pmax ? Number(f.pmax.replace(/\D/g, "")) : Infinity;
   return items.filter((p) => (!inStock || p.inStock) && (!f.origins.length || f.origins.includes(p.origin ?? "Khác")) && p.price >= lo && p.price < (hi || Infinity));
@@ -55,7 +57,7 @@ export function Catalog() {
   const gName = chipGroups.find((g) => String(g.id) === groupId)?.name ?? groups.data?.find((g) => String(g.id) === groupId)?.name;
   usePageMeta(q ? `Tìm “${q}”` : gName ?? "Tất cả rau củ quả", q ? `Kết quả tìm kiếm “${q}” tại cửa hàng` : `Mua ${gName ?? "rau củ quả"} tươi, giao tận nhà tại TP. Hà Nội.`);
 
-  const [items, setItems] = useState<Card[]>([]);
+  const [items, setItems] = useState<ProductData[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [state, setState] = useState<{ loading: boolean; error: unknown; more: boolean }>({ loading: true, error: null, more: false });
   const url = (cursor?: string) => {
@@ -70,7 +72,7 @@ export function Catalog() {
   useEffect(() => {
     let live = true;
     setState({ loading: true, error: null, more: false });
-    api<{ items: Card[]; nextCursor: string | null }>(url()).then(
+    api<{ items: ProductData[]; nextCursor: string | null }>(url()).then(
       (r) => { if (live) { setItems(r.items); setNext(r.nextCursor); setState({ loading: false, error: null, more: false }); } },
       (e) => live && setState({ loading: false, error: e, more: false }),
     );
@@ -82,7 +84,7 @@ export function Catalog() {
     if (!next) return;
     setState((x) => ({ ...x, more: true }));
     try {
-      const r = await api<{ items: Card[]; nextCursor: string | null }>(url(next));
+      const r = await api<{ items: ProductData[]; nextCursor: string | null }>(url(next));
       setItems((a) => [...a, ...r.items]);
       setNext(r.nextCursor);
       setState((x) => ({ ...x, more: false }));
@@ -106,7 +108,12 @@ export function Catalog() {
     <Button key={label} label={extra ? `${label} (${extra})` : label} size="sm" variant={on ? "primary" : "secondary"} aria-pressed={on} onClick={onClick} />
   );
   const filters = (
-    <VStack gap={5}>
+    <VStack gap={4}>
+      <HStack hAlign="between" vAlign="center">
+        <Text weight="semibold">Bộ lọc tìm kiếm</Text>
+        {nFilters > 0 && <Button label="Xoá hết" variant="ghost" size="sm" onClick={clearAll} />}
+      </HStack>
+      <Divider />
       <VStack gap={2} role="group" aria-label="Nhóm hàng">
         <Text type="label" weight="semibold">Nhóm hàng</Text>
         <HStack gap={2} wrap="wrap">
@@ -128,9 +135,19 @@ export function Catalog() {
       <Divider />
       <VStack gap={2} role="group" aria-label="Giá mỗi đơn vị">
         <Text type="label" weight="semibold">Giá mỗi đơn vị</Text>
-        <HStack gap={2} wrap="wrap">
-          {PRICES.map((r, i) => chip(r.t, pf.price === i, () => setPf((f) => ({ ...f, price: f.price === i ? null : i, pmin: "", pmax: "" }))))}
-        </HStack>
+        <Grid columns={2} gap={2}>
+          {PRICES.map((r, i) => (
+            <Button
+              key={r.t}
+              label={r.t}
+              size="sm"
+              width="100%"
+              variant={pf.price === i ? "primary" : "secondary"}
+              aria-pressed={pf.price === i}
+              onClick={() => setPf((f) => ({ ...f, price: f.price === i ? null : i, pmin: "", pmax: "" }))}
+            />
+          ))}
+        </Grid>
         <HStack gap={2} vAlign="center">
           <Field label="Giá thấp nhất" placeholder="Từ" inputMode="numeric" value={pf.pmin} onChange={(v) => setPf((f) => ({ ...f, pmin: v.replace(/\D/g, ""), price: null }))} />
           <Text color="secondary">–</Text>
@@ -143,37 +160,53 @@ export function Catalog() {
   );
 
   const toolbar = (
-    <VStack gap={3}>
-      <HStack gap={3} vAlign="end" wrap="wrap">
-        <Field label="Tìm trong cửa hàng" type="search" placeholder="Tìm rau, củ, quả…" startIcon={<Icon icon={Search} />} value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} autoFocus={!!qs.get("tim")} width={mobile ? "100%" : 360} enterKeyHint="search" />
-        {mobile && <Button label={`Bộ lọc${nFilters ? ` (${nFilters})` : ""}`} icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} />}
-        <HStack gap={1} wrap="wrap" role="group" aria-label="Sắp xếp">{SORTS.map((o) => <Button key={o.value} label={o.label} size="sm" variant={sort === o.value ? "secondary" : "ghost"} aria-pressed={sort === o.value} onClick={() => set("sort", o.value === "popular" ? "" : o.value)} />)}</HStack>
-      </HStack>
-      {nFilters > 0 && (
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="supporting" size="sm" color="secondary">Đang lọc:</Text>
-          {groupId && gName && <Button label={`Bỏ lọc nhóm ${gName}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => set("groupId", "")}>{gName}</Button>}
-          {pf.origins.map((o) => <Button key={o} label={`Bỏ lọc ${o}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, origins: f.origins.filter((x) => x !== o) }))}>{o}</Button>)}
-          {hasPrice && <Button label="Bỏ lọc giá" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, price: null, pmin: "", pmax: "" }))}>{`Giá: ${pf.price != null ? PRICES[pf.price].t : `${pf.pmin ? money(Number(pf.pmin)) : "…"} – ${pf.pmax ? money(Number(pf.pmax)) : "…"}`}`}</Button>}
-          {inStock && <Button label="Bỏ lọc còn hàng" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setInStock(false)}>Còn hàng</Button>}
-          <Button label="Xoá bộ lọc" variant="ghost" size="sm" onClick={clearAll} />
+    <Card padding={mobile ? 3 : 4} xstyle={s.filterPanel}>
+      <VStack gap={3}>
+        <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+          <Field label="Tìm trong cửa hàng" type="search" placeholder="Tìm rau, củ, quả…" startIcon={<Icon icon={Search} />} value={term} onChange={setTerm} onEnter={() => set("q", term.trim())} autoFocus={!!qs.get("tim")} width={mobile ? "100%" : 320} enterKeyHint="search" />
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            {mobile && <Button label={`Bộ lọc${nFilters ? ` (${nFilters})` : ""}`} variant="secondary" icon={<Icon icon={SlidersHorizontal} />} onClick={() => setSheet(true)} />}
+            <HStack gap={1} wrap="wrap" role="group" aria-label="Sắp xếp">
+              {SORTS.map((o) => <Button key={o.value} label={o.label} size="sm" variant={sort === o.value ? "primary" : "ghost"} aria-pressed={sort === o.value} onClick={() => set("sort", o.value === "popular" ? "" : o.value)} />)}
+            </HStack>
+          </HStack>
         </HStack>
-      )}
-    </VStack>
+        {chipGroups.length > 0 && (
+          <div {...stylex.props(s.chipScroll)} role="group" aria-label="Chọn nhanh nhóm hàng">
+            <Button label="Tất cả" size="sm" variant={!groupId ? "primary" : "secondary"} xstyle={s.nowrap} aria-pressed={!groupId} onClick={() => set("groupId", "")} />
+            {chipGroups.map((g) => (
+              <Button key={g.id} label={g.name} size="sm" variant={String(g.id) === groupId ? "primary" : "secondary"} xstyle={s.nowrap} aria-pressed={String(g.id) === groupId} onClick={() => set("groupId", String(g.id))} />
+            ))}
+          </div>
+        )}
+        {nFilters > 0 && (
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Text type="supporting" size="sm" color="secondary">Đang lọc:</Text>
+            {groupId && gName && <Button label={`Bỏ lọc nhóm ${gName}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => set("groupId", "")}>{gName}</Button>}
+            {pf.origins.map((o) => <Button key={o} label={`Bỏ lọc ${o}`} size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, origins: f.origins.filter((x) => x !== o) }))}>{o}</Button>)}
+            {hasPrice && <Button label="Bỏ lọc giá" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setPf((f) => ({ ...f, price: null, pmin: "", pmax: "" }))}>{`Giá: ${pf.price != null ? PRICES[pf.price].t : `${pf.pmin ? money(Number(pf.pmin)) : "…"} – ${pf.pmax ? money(Number(pf.pmax)) : "…"}`}`}</Button>}
+            {inStock && <Button label="Bỏ lọc còn hàng" size="sm" variant="secondary" icon={<Icon icon={X} />} onClick={() => setInStock(false)}>Còn hàng</Button>}
+            <Button label="Xoá bộ lọc" variant="ghost" size="sm" onClick={clearAll} />
+          </HStack>
+        )}
+      </VStack>
+    </Card>
   );
 
   const grid = (
     <VStack gap={5}>
       {toolbar}
       {state.loading ? <SkProductGrid count={6} columns={{ minWidth: mobile ? 150 : 230, max: 3 }} /> : state.error && !items.length ? <ErrorBox error={state.error} onRetry={() => setTick((t) => t + 1)} /> : shown.length === 0 ? (
-        <Empty title={q ? `Không tìm thấy “${q}”` : "Chưa có sản phẩm phù hợp"} actions={<Button label="Xem tất cả" href="/san-pham" onClick={clearAll} />}>Thử từ khoá khác, bỏ bớt bộ lọc hoặc xem tất cả sản phẩm.</Empty>
+        <Card padding={6} xstyle={s.filterPanel}>
+          <Empty title={q ? `Không tìm thấy “${q}”` : "Chưa có sản phẩm phù hợp"} actions={<Button label="Xem tất cả" variant="primary" href="/san-pham" onClick={clearAll} />}>Thử từ khoá khác, bỏ bớt bộ lọc hoặc xem tất cả sản phẩm.</Empty>
+        </Card>
       ) : (
         <>
           <Grid columns={{ minWidth: mobile ? 150 : 230, max: 3 }} gap={mobile ? 3 : 5}>
             {shown.map((p, i) => <ProductCard key={p.id} p={p} eager={i < 4} />)}
           </Grid>
           {!!state.error && <Notice kind="err">Chưa tải thêm được, vui lòng thử lại.</Notice>}
-          {next && <HStack hAlign="center"><Button label="Xem thêm" variant="secondary" isLoading={state.more} onClick={more} /></HStack>}
+          {next && <HStack hAlign="center"><Button label="Xem thêm sản phẩm" variant="secondary" isLoading={state.more} onClick={more} /></HStack>}
         </>
       )}
     </VStack>
@@ -189,7 +222,12 @@ export function Catalog() {
         </VStack>
       </VStack>
       {mobile ? grid : (
-        <Grid columns={2} gap={8} xstyle={s.filterCols} align="start"><VStack gap={0} aria-label="Bộ lọc" role="complementary">{filters}</VStack>{grid}</Grid>
+        <Grid columns={2} gap={6} xstyle={s.filterCols} align="start">
+          <VStack gap={0} xstyle={s.sticky} aria-label="Bộ lọc" role="complementary">
+            <Card padding={5} xstyle={s.filterPanel}>{filters}</Card>
+          </VStack>
+          {grid}
+        </Grid>
       )}
       {sheet && <Suspense fallback={null}><FilterSheet onClose={() => setSheet(false)} onClear={clearAll} count={shown.length}>{filters}</FilterSheet></Suspense>}
     </Page>

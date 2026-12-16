@@ -6,7 +6,7 @@ import { match, useLocation, usePageMeta } from "./lib/router";
 import { AuthContext, LOGGED_FLAG, ls, useLive } from "./lib/store";
 import { Empty, Page, ShopFrame } from "./kit";
 import { Home } from "./pages/Home";
-import { SkListPage, SkPage } from "./kit-skeleton";
+import { SkArticle, SkAuthSplit, SkCartPage, SkFormPage, SkListPage, SkOrder, SkPage, SkProductPage } from "./kit-skeleton";
 const Catalog = lazy(() => import("./pages/Catalog").then((m) => ({ default: m.Catalog })));
 const ProductPage = lazy(() => import("./pages/Product").then((m) => ({ default: m.ProductPage })));
 const CartPage = lazy(() => import("./pages/Cart").then((m) => ({ default: m.CartPage })));
@@ -40,6 +40,17 @@ function NotFound() {
   return <Page><Empty title="Không tìm thấy trang" actions={<Button label="Về trang chủ" variant="primary" href="/" />}>Đường dẫn này không tồn tại hoặc đã được di chuyển.</Empty></Page>;
 }
 
+function fallbackFor(path: string): ReactNode {
+  if (path === "/gio-hang") return <SkCartPage />;
+  if (path === "/thanh-toan" || path === "/si") return <SkFormPage />;
+  if (path === "/dang-nhap" || path === "/dang-ky") return <SkAuthSplit />;
+  if (path.startsWith("/san-pham/")) return <SkProductPage />;
+  if (path.startsWith("/track/")) return <Page width={1100}><SkOrder /></Page>;
+  if (path.startsWith("/tai-khoan")) return <SkListPage label="Đang tải tài khoản" />;
+  if (path.startsWith("/bai-viet/") || path.startsWith("/trang/")) return <SkArticle />;
+  return <SkPage />;
+}
+
 function Routes(): ReactNode {
   const loc = useLocation();
   const path = cleanPath(loc);
@@ -47,7 +58,7 @@ function Routes(): ReactNode {
   // Catalog, sản phẩm, bài viết, trang tĩnh không cần nhãn dịch của Astryx: bỏ qua I18n cho nhẹ.
   const light = path === "/san-pham" || path.startsWith("/san-pham/") || path.startsWith("/bai-viet/") || path.startsWith("/trang/");
   const routes = <OtherRoutes path={path} />;
-  return <Suspense fallback={<SkPage />}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
+  return <Suspense fallback={fallbackFor(path)}>{light ? routes : <I18n>{routes}</I18n>}</Suspense>;
 }
 
 function OtherRoutes({ path }: { path: string }): ReactNode {

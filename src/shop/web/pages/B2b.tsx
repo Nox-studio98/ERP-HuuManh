@@ -1,32 +1,35 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Card } from "@astryxdesign/core/Card";
 import { Divider } from "@astryxdesign/core/Divider";
-import { Link } from "@astryxdesign/core/Link";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Table } from "@astryxdesign/core/Table";
 import { DateInput } from "@astryxdesign/core/DateInput";
-import { Store, Search } from "lucide-react";
+import { Store, Search, Truck, FileText, CheckCircle2, ArrowRight } from "lucide-react";
 import { api, ApiError, errMsg, type Card as ProductData, type OrderView } from "../lib/api";
 import { money, parseDec, todayVN, unitName, uuid } from "../lib/format";
 import { usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
-import { Empty, ErrorBox, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
+import { Crumbs, Empty, ErrorBox, MoneyRow, Page, s, useAsync, useMobile } from "../kit";
 import { Notice } from "../kit-more";
 import { SkFormPage, SkList } from "../kit-skeleton";
 
 interface Credit { balance: number; overdueAmount: number; overdue: boolean }
 interface B2bAddr { id: number; label: string | null; address: string; isDefault: boolean }
 
+/** Astryx Two-column Form cho đăng ký liên kết khách sỉ. */
 function LinkRequest() {
+  const mobile = useMobile();
   const { refresh } = useAuth();
   const [f, setF] = useState({ companyName: "", taxCode: "", note: "" });
   const [err, setErr] = useState<string | null>(null);
@@ -41,21 +44,42 @@ function LinkRequest() {
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={submit} noValidate>
-      <Card padding={5}>
+    <Grid columns={mobile ? 1 : 2} gap={6} xstyle={mobile ? undefined : s.b2bFormCols} align="start">
+      <Card padding={5} variant="green">
         <VStack gap={4}>
-          <VStack gap={1}>
-            <Heading level={2}>Đăng ký tài khoản mua sỉ</Heading>
-            <Text color="secondary">Dành cho nhà hàng, quán ăn, cửa hàng. Gửi thông tin để cửa hàng liên kết tài khoản với hồ sơ khách sỉ và áp bảng giá sỉ.</Text>
+          <Badge label="Quyền lợi đối tác sỉ" variant="success" icon={<Icon icon={Store} size="xsm" />} />
+          <Heading level={2}>Đặt sỉ nhanh gọn mỗi sáng</Heading>
+          <Text color="secondary">Dành cho nhà hàng, quán ăn, bếp tập thể và cửa hàng thực phẩm sạch tại TP. Hà Nội.</Text>
+          <VStack gap={3}>
+            {[
+              [CheckCircle2, "Áp dụng bảng giá sỉ riêng theo nhóm khách hàng."],
+              [Truck, "Giao sớm theo tuyến cố định, chọn nhiều địa chỉ chi nhánh."],
+              [FileText, "Tính thuế GTGT theo từng dòng hàng rõ ràng, xuất hoá đơn đầy đủ."],
+            ].map(([I, t]: any) => (
+              <HStack key={t} gap={3} vAlign="start">
+                <Icon icon={I} size="sm" color="success" />
+                <Text type="supporting" size="sm">{t}</Text>
+              </HStack>
+            ))}
           </VStack>
-          <TextInput label="Tên công ty / cửa hàng" autoComplete="organization" value={f.companyName} onChange={(v) => setF({ ...f, companyName: v })} />
-          <TextInput label="Mã số thuế" inputMode="numeric" value={f.taxCode} onChange={(v) => setF({ ...f, taxCode: v })} />
-          <TextArea label="Ghi chú (không bắt buộc)" rows={2} maxLength={500} value={f.note} onChange={(v) => setF({ ...f, note: v })} />
-          {err && <Notice kind="err">{err}</Notice>}
-          <Button type="submit" label="Gửi yêu cầu" variant="primary" size="lg" width="100%" isLoading={busy} />
         </VStack>
       </Card>
-    </form>
+      <form onSubmit={submit} noValidate>
+        <Card padding={6} elevation="low" xstyle={s.catCard}>
+          <VStack gap={4}>
+            <VStack gap={1}>
+              <Heading level={2}>Đăng ký tài khoản mua sỉ</Heading>
+              <Text color="secondary">Gửi thông tin đơn vị để cửa hàng liên kết hồ sơ khách sỉ và mở bảng giá sỉ.</Text>
+            </VStack>
+            <TextInput label="Tên công ty / cửa hàng" autoComplete="organization" value={f.companyName} onChange={(v) => setF({ ...f, companyName: v })} />
+            <TextInput label="Mã số thuế" inputMode="numeric" value={f.taxCode} onChange={(v) => setF({ ...f, taxCode: v })} />
+            <TextArea label="Ghi chú (không bắt buộc)" rows={2} maxLength={500} value={f.note} onChange={(v) => setF({ ...f, note: v })} placeholder="Ví dụ: khung giờ nhận hàng, mặt hàng nhập thường xuyên…" />
+            {err && <Notice kind="err">{err}</Notice>}
+            <Button type="submit" label="Gửi yêu cầu" variant="primary" size="lg" width="100%" isLoading={busy} />
+          </VStack>
+        </Card>
+      </form>
+    </Grid>
   );
 }
 
@@ -70,7 +94,7 @@ function QuickOrder() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 300);
   const cat = useAsync(() => api<{ items: ProductData[]; nextCursor: string | null; creditStatus: Credit }>(`/b2b/catalog${dq ? `?q=${encodeURIComponent(dq)}` : ""}`), [dq]);
-  // Nhớ mọi mặt hàng đã thấy: số lượng đã gõ giữ nguyên khi đổi từ khoá tìm (đơn = mọi hàng có số lượng, không chỉ hàng đang hiện)
+  // Nhớ mọi mặt hàng đã thấy: số lượng đã gõ giữ nguyên khi đổi từ khoá tìm
   const seen = useRef(new Map<number, ProductData>());
   for (const c of cat.data?.items ?? []) seen.current.set(c.id, c);
   const [onlyEntered, setOnlyEntered] = useState(false);
@@ -91,11 +115,10 @@ function QuickOrder() {
     return out;
   }, [cat.data, qty]);
   const rows = onlyEntered ? lines.map((l) => l.c) : cat.data?.items ?? [];
-  // Thuế GTGT theo dòng (cùng công thức máy chủ: làm tròn từng dòng); -1 = không chịu thuế
   const taxed = lines.map((l) => { const amt = Math.round(l.c.price * l.qty); const bp = l.c.vatRateBp ?? 0; return { amt, bp, vat: bp > 0 ? Math.round((amt * bp) / 10000) : 0 }; });
-  const subtotal = taxed.reduce((s, l) => s + l.amt, 0);
-  const vatTotal = taxed.reduce((s, l) => s + l.vat, 0);
-  const vatRows = [...new Set(taxed.filter((l) => l.bp > 0).map((l) => l.bp))].sort((a, b) => a - b).map((bp) => ({ bp, vat: taxed.filter((l) => l.bp === bp).reduce((s, l) => s + l.vat, 0) }));
+  const subtotal = taxed.reduce((sum, l) => sum + l.amt, 0);
+  const vatTotal = taxed.reduce((sum, l) => sum + l.vat, 0);
+  const vatRows = [...new Set(taxed.filter((l) => l.bp > 0).map((l) => l.bp))].sort((a, b) => a - b).map((bp) => ({ bp, vat: taxed.filter((l) => l.bp === bp).reduce((sum, l) => sum + l.vat, 0) }));
   const total = subtotal + vatTotal;
   const credit = cat.data?.creditStatus;
 
@@ -119,27 +142,43 @@ function QuickOrder() {
   const mobile = useMobile();
   return (
     <VStack gap={5}>
-      {credit && (
-        <Card variant={credit.overdue ? "orange" : "green"} padding={5} data-testid="credit">
-          <VStack gap={3}>
-            <Heading level={2}>Công nợ của bạn</Heading>
-            <Grid columns={{ minWidth: 180, max: 4 }} gap={4}>
-              <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Dư nợ hiện tại</Text><Text weight="bold" hasTabularNumbers>{money(credit.balance)}</Text></VStack>
-              {credit.overdue && <VStack gap={0}><Text type="supporting" size="sm" color="secondary">Quá hạn</Text><Text weight="bold" hasTabularNumbers xstyle={s.errorText}>{money(credit.overdueAmount)}</Text></VStack>}
-            </Grid>
-            {credit.overdue && <Text type="supporting" size="sm" xstyle={s.errorText}>Bạn có công nợ quá hạn — vui lòng thanh toán sớm.</Text>}
+      <Grid columns={{ minWidth: 200, max: 3 }} gap={4}>
+        {credit && (
+          <Card variant={credit.overdue ? "orange" : "green"} padding={4} data-testid="credit">
+            <VStack gap={1}>
+              <Text type="supporting" size="sm" color="secondary">Dư nợ hiện tại</Text>
+              <Text type="large" weight="bold" hasTabularNumbers>{money(credit.balance)}</Text>
+              {credit.overdue && <Text type="supporting" size="xsm" xstyle={s.errorText}>Quá hạn {money(credit.overdueAmount)} — vui lòng thanh toán sớm</Text>}
+            </VStack>
+          </Card>
+        )}
+        <Card padding={4} xstyle={s.catCard}>
+          <VStack gap={1}>
+            <Text type="supporting" size="sm" color="secondary">Mặt hàng đang chọn</Text>
+            <Text type="large" weight="bold" hasTabularNumbers>{lines.length} mặt hàng</Text>
           </VStack>
         </Card>
-      )}
+        <Card padding={4} xstyle={s.catCard}>
+          <VStack gap={1}>
+            <Text type="supporting" size="sm" color="secondary">Tổng đơn tạm tính</Text>
+            <Text type="large" weight="bold" hasTabularNumbers>{money(total)}</Text>
+          </VStack>
+        </Card>
+      </Grid>
+
       {done && <Notice kind="ok" title={`Đã tạo đơn ${done.code}`}>{`Tổng thanh toán ${money(done.total)}${done.vatByLine ? ` = tiền hàng ${money(done.subtotal)} + thuế GTGT ${money(done.vatAmount ?? 0)}` : ""}. Xem đơn trong mục Tài khoản › Đơn hàng.`}</Notice>}
+
       <form onSubmit={submit} noValidate>
         <VStack gap={5}>
-          <HStack gap={4} vAlign="center" wrap="wrap">
-            <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 360} />
-            <Switch label={`Chỉ hiện dòng đã nhập (${lines.length})`} value={onlyEntered} onChange={setOnlyEntered} />
-          </HStack>
+          <Card padding={4} xstyle={s.catCard}>
+            <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
+              <TextInput label="Tìm hàng" isLabelHidden type="search" placeholder="Tìm mặt hàng trong bảng giá sỉ…" startIcon={<Icon icon={Search} />} value={q} onChange={setQ} hasClear width={mobile ? "100%" : 380} />
+              <Switch label={`Chỉ hiện dòng đã nhập (${lines.length})`} value={onlyEntered} onChange={setOnlyEntered} />
+            </HStack>
+          </Card>
+
           {!onlyEntered && cat.loading && !cat.data ? <SkList rows={6} label="Đang tải bảng hàng" /> : !onlyEntered && cat.error ? <ErrorBox error={cat.error} onRetry={cat.reload} /> : rows.length === 0 ? <Empty title={onlyEntered ? "Chưa nhập số lượng mặt hàng nào" : "Không có mặt hàng phù hợp"} /> : (
-            <Card padding={0}>
+            <Card padding={0} xstyle={s.catCard}>
               <Table
                 data={rows as any} idKey="id" density="balanced"
                 columns={[
@@ -151,28 +190,35 @@ function QuickOrder() {
               />
             </Card>
           )}
-          <Card padding={5}>
-            <VStack gap={4}>
-              <Grid columns={{ minWidth: 240, max: 2 }} gap={4}>
+
+          <Card padding={5} elevation="low" xstyle={s.catCard}>
+            <Grid columns={mobile ? 1 : 2} gap={6} align="start">
+              <VStack gap={4}>
+                <Heading level={3}>Thông tin giao đơn sỉ</Heading>
                 <Selector label="Địa chỉ giao hàng" placeholder="Chọn địa chỉ…" value={addr === "" ? undefined : String(addr)} onChange={(v) => setAddr(v ? Number(v) : "")} options={(addrs.data?.items ?? []).map((a) => ({ value: String(a.id), label: `${a.label ? `${a.label} — ` : ""}${a.address}` }))} />
                 <DateInput label="Ngày giao" value={date as any} min={todayVN(0) as any} onChange={(v) => v && setDate(v)} />
-              </Grid>
-              <TextInput label="Ghi chú" value={note} onChange={setNote} />
-              {addrs.data && addrs.data.items.length === 0 && <Notice kind="warn">Hồ sơ của bạn chưa có địa chỉ giao hàng. Vui lòng liên hệ cửa hàng để bổ sung.</Notice>}
-              {err && <Notice kind="err">{err.msg}</Notice>}
-              {lines.length > 0 && (
-                <VStack gap={2} data-testid="b2b-totals">
-                  <MoneyRow label="Tổng tiền hàng" value={money(subtotal)} valueTestId="b2b-subtotal" />
-                  {vatRows.map((v) => <MoneyRow key={v.bp} label={`Thuế GTGT ${v.bp / 100}%`} value={money(v.vat)} />)}
-                  <Divider />
-                  <MoneyRow label="Tổng thanh toán" value={money(total)} strong valueTestId="b2b-total" />
-                </VStack>
-              )}
-              <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
-                <Text>{lines.length} mặt hàng · <b>{money(total)}</b>{vatTotal > 0 && <Text type="inherit" color="secondary"> đã gồm thuế</Text>}</Text>
-                <Button type="submit" label={busy ? "Đang gửi…" : "Đặt hàng sỉ"} variant="primary" size="lg" isLoading={busy} />
-              </HStack>
-            </VStack>
+                <TextInput label="Ghi chú" placeholder="Ghi chú giờ nhận hàng, quy cách đóng gói…" value={note} onChange={setNote} />
+                {addrs.data && addrs.data.items.length === 0 && <Notice kind="warn">Hồ sơ của bạn chưa có địa chỉ giao hàng. Vui lòng liên hệ cửa hàng để bổ sung.</Notice>}
+              </VStack>
+              <VStack gap={4}>
+                <Heading level={3}>Tổng kết đơn hàng</Heading>
+                {lines.length > 0 ? (
+                  <VStack gap={2} data-testid="b2b-totals">
+                    <MoneyRow label="Tổng tiền hàng" value={money(subtotal)} valueTestId="b2b-subtotal" />
+                    {vatRows.map((v) => <MoneyRow key={v.bp} label={`Thuế GTGT ${v.bp / 100}%`} value={money(v.vat)} />)}
+                    <Divider />
+                    <MoneyRow label="Tổng thanh toán" value={money(total)} strong valueTestId="b2b-total" />
+                  </VStack>
+                ) : (
+                  <Text color="secondary">Nhập số lượng ở bảng trên để xem tổng tiền hàng và thuế GTGT.</Text>
+                )}
+                {err && <Notice kind="err">{err.msg}</Notice>}
+                <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                  <Text type="supporting" size="sm" color="secondary">{lines.length} mặt hàng · <b>{money(total)}</b>{vatTotal > 0 ? " đã gồm thuế" : ""}</Text>
+                  <Button type="submit" label={busy ? "Đang gửi…" : "Đặt hàng sỉ"} variant="primary" size="lg" width={mobile ? "100%" : undefined} isLoading={busy} />
+                </HStack>
+              </VStack>
+            </Grid>
           </Card>
         </VStack>
       </form>
@@ -182,19 +228,32 @@ function QuickOrder() {
 
 export function B2bPage() {
   usePageMeta("Mua sỉ", "Đặt hàng sỉ rau củ quả cho nhà hàng, quán ăn, cửa hàng — giá sỉ, giao đúng ngày, công nợ cho khách được duyệt.");
+  const mobile = useMobile();
   const { me, ready } = useAuth();
   if (!ready) return <SkFormPage label="Đang tải trang đặt sỉ" />;
   return (
-    <Page width={1000} gap={6}>
-      <Heading level={1}>Mua sỉ</Heading>
+    <Page width={1080} gap={6}>
+      <VStack gap={2}>
+        <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Mua sỉ" }]} />
+        <Heading level={1}>Mua sỉ</Heading>
+      </VStack>
       {!me ? (
-        <Card padding={6}>
-          <VStack gap={4}>
-            <HStack gap={3} vAlign="center"><Icon icon={Store} color="accent" /><Text type="large">Giá sỉ, công nợ và đặt nhanh theo bảng dành cho nhà hàng, quán ăn, cửa hàng.</Text></HStack>
-            <Text color="secondary">Đăng nhập (hoặc tạo tài khoản) để gửi yêu cầu liên kết khách sỉ.</Text>
-            <HStack gap={3} wrap="wrap"><Button label="Đăng nhập" variant="primary" href="/dang-nhap?next=/si" /><Button label="Tạo tài khoản" variant="secondary" href="/dang-ky?next=/si" /></HStack>
-          </VStack>
-        </Card>
+        <div {...stylex.props(s.b2bDarkBand)}>
+          <Grid columns={mobile ? 1 : 2} gap={0} xstyle={mobile ? undefined : s.b2bCols} align="center">
+            <VStack gap={4} padding={mobile ? 5 : 8}>
+              <HStack><Badge variant="warning" label="Cổng đặt hàng sỉ B2B" icon={<Icon icon={Store} size="xsm" />} /></HStack>
+              <Heading level={2} type="display-3" color="inherit">Nguồn rau củ sỉ ổn định mỗi sáng cho nhà hàng, quán ăn</Heading>
+              <Text color="inherit" xstyle={s.onAccentSoft}>Đăng nhập hoặc tạo tài khoản để gửi yêu cầu liên kết khách sỉ, xem bảng giá sỉ riêng và đặt nhanh theo bảng.</Text>
+              <HStack gap={3} wrap="wrap">
+                <Button label="Đăng nhập" size="lg" xstyle={s.goldFill} href="/dang-nhap?next=/si" endContent={<Icon icon={ArrowRight} color="inherit" />} />
+                <Button label="Tạo tài khoản" variant="secondary" size="lg" xstyle={s.surface} href="/dang-ky?next=/si" />
+              </HStack>
+            </VStack>
+            <div {...stylex.props(s.heroVisual)}>
+              <img src="/b2b-crate.svg" alt="Khay rau củ quả sỉ giao nhà hàng Rau Huy Hùng" {...stylex.props(s.fill)} />
+            </div>
+          </Grid>
+        </div>
       ) : me.kind === "b2b" && me.b2bStatus === "approved" ? <QuickOrder /> : me.b2bStatus === "pending" ? (
         <Notice kind="info">Yêu cầu liên kết khách sỉ của bạn đang chờ cửa hàng duyệt. Chúng tôi sẽ liên hệ khi có kết quả.</Notice>
       ) : (

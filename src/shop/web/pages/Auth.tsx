@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -10,7 +11,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Link } from "@astryxdesign/core/Link";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
-import { Scale, Truck, RotateCcw, Gift } from "lucide-react";
+import { Scale, Truck, RotateCcw, Gift, Leaf } from "lucide-react";
 import { api, errMsg, type Me } from "../lib/api";
 import { navigate, useQuery, usePageMeta } from "../lib/router";
 import { announce, useAuth } from "../lib/store";
@@ -18,43 +19,96 @@ import { useTurnstile } from "../lib/turnstile";
 import { Loading, Page, s, useMobile } from "../kit";
 import { Notice } from "../kit-more";
 
-function BrandPanel() {
+/**
+ * Astryx Login Split — giao diện xác thực khách hàng bán lẻ (tách biệt hoàn toàn với Login Card của ERP):
+ * 50/50 Split với form thoáng bên trái và không gian hình ảnh nông sản tươi + hộp quyền lợi glassmorphism bên phải.
+ */
+function SplitVisualPanel() {
   return (
-    <Card padding={8} xstyle={s.hero}>
-      <VStack gap={6}>
-        <img src="/logo-light-256.webp" width={72} height={72} alt="" />
-        <VStack gap={2}>
-          <Heading level={2} type="display-3" color="inherit">Rau củ quả tươi, cân đúng ký</Heading>
-          <Text color="inherit" xstyle={s.onAccentSoft}>Tài khoản giúp bạn theo dõi đơn, lưu địa chỉ giao hàng và tích điểm cho mỗi đơn.</Text>
-        </VStack>
-        <VStack gap={3}>
-          {[[Scale, "Theo dõi đơn từng bước, cân thực tế rõ ràng"], [Truck, "Lưu địa chỉ, mua lại nhanh"], [RotateCcw, "Đổi trả nếu không hài lòng"], [Gift, "Tích điểm thành viên, dùng giảm cho đơn sau"]].map(([I, t]: any) => (
-            <HStack key={t} gap={3} vAlign="center"><Icon icon={I} color="inherit" /><Text color="inherit">{t}</Text></HStack>
-          ))}
-        </VStack>
+    <div {...stylex.props(s.authPhotoPane)}>
+      <img src="/hero-produce.svg" alt="" aria-hidden="true" {...stylex.props(s.authPhotoImg)} />
+      <div {...stylex.props(s.authPhotoScrim)} aria-hidden="true" />
+      <VStack gap={4} padding={8} xstyle={s.authPhotoBody}>
+        <HStack gap={3} vAlign="center">
+          <img src="/logo-light-256.webp" width={52} height={52} alt="" />
+          <VStack gap={0}>
+            <Text weight="bold" color="inherit">Rau Huy Hùng</Text>
+            <Text type="supporting" size="sm" color="inherit" xstyle={s.onAccentSoft}>Nông sản tươi mỗi sáng tại Hà Nội</Text>
+          </VStack>
+        </HStack>
       </VStack>
-    </Card>
+      <VStack gap={5} padding={8} xstyle={s.authPhotoBody}>
+        <VStack gap={2}>
+          <Heading level={2} type="display-3" color="inherit" textWrap="balance">
+            Rau củ quả tươi mỗi sáng, cân đúng ký từng đơn
+          </Heading>
+          <Text color="inherit" xstyle={s.onAccentSoft}>
+            Tài khoản thành viên giúp bạn đặt lại rau quen trong vài giây, lưu nhiều địa chỉ giao và tích điểm đổi ưu đãi.
+          </Text>
+        </VStack>
+        <div {...stylex.props(s.authGlassBox)}>
+          <VStack gap={3}>
+            {[
+              [Scale, "Theo dõi tiến trình & khối lượng cân thực tế rõ ràng"],
+              [Truck, "Lưu sổ địa chỉ nhà riêng, văn phòng — mua lại 1 chạm"],
+              [Gift, "Tích điểm thành viên tự động cho mỗi đơn hoàn tất"],
+              [RotateCcw, "Hỗ trợ đổi trả trong ngày nếu rau quả không tươi"],
+            ].map(([I, t]: any) => (
+              <HStack key={t} gap={3} vAlign="start">
+                <Icon icon={I} size="sm" color="inherit" />
+                <Text type="supporting" size="sm" color="inherit">{t}</Text>
+              </HStack>
+            ))}
+          </VStack>
+        </div>
+      </VStack>
+    </div>
   );
 }
 
 function Shell({ title, sub, children, brand, narrow }: { title: string; sub?: string; children: ReactNode; brand?: boolean; narrow?: boolean }) {
   const mobile = useMobile();
   const form = (
-    <VStack gap={5}>
-      <VStack gap={1}>
-        <Heading level={1}>{title}</Heading>
+    <VStack gap={5} padding={brand ? (mobile ? 5 : 8) : 6}>
+      <VStack gap={2}>
+        <HStack>
+          <span {...stylex.props(s.authPill)}>
+            <Icon icon={Leaf} size="xsm" color="inherit" />
+            <span>Khách hàng Rau Huy Hùng</span>
+          </span>
+        </HStack>
+        <Heading level={1} type="display-3">{title}</Heading>
         {sub && <Text color="secondary">{sub}</Text>}
       </VStack>
       {children}
     </VStack>
   );
-  if (!brand) return <Page width={narrow ? 520 : 560} gap={6}>{form}</Page>;
+  if (!brand) {
+    return (
+      <Page width={narrow ? 500 : 540} gap={6}>
+        <Card padding={0} elevation="low" xstyle={s.authSplitCard}>{form}</Card>
+      </Page>
+    );
+  }
   return (
-    <Page width={1100} gap={6}>
-      <Grid columns={{ minWidth: 340, max: 2 }} gap={mobile ? 5 : 8} align="center">
-        {form}
-        {!mobile && <BrandPanel />}
-      </Grid>
+    <Page width={1080} gap={6}>
+      <div {...stylex.props(s.authSplitCard)}>
+        {mobile && (
+          <VStack gap={2} padding={4} xstyle={s.heroSplit}>
+            <HStack gap={3} vAlign="center">
+              <img src="/logo-light-256.webp" width={36} height={36} alt="" />
+              <VStack gap={0}>
+                <Text weight="bold" color="inherit">Rau Huy Hùng</Text>
+                <Text type="supporting" size="xsm" color="inherit" xstyle={s.onAccentSoft}>Rau củ quả tươi mỗi sáng · Cân đúng ký</Text>
+              </VStack>
+            </HStack>
+          </VStack>
+        )}
+        <Grid columns={mobile ? 1 : 2} gap={0} xstyle={mobile ? undefined : s.authSplitCols}>
+          {form}
+          {!mobile && <SplitVisualPanel />}
+        </Grid>
+      </div>
     </Page>
   );
 }
@@ -86,7 +140,7 @@ export function LoginPage() {
     } catch (x) { setErr(errMsg(x)); ts.reset(); } finally { setBusy(false); }
   };
   return (
-    <Shell title="Đăng nhập" sub="Chào mừng bạn quay lại. Xem đơn hàng, lưu địa chỉ và mua lại nhanh hơn." brand>
+    <Shell title="Đăng nhập" sub="Chào mừng bạn quay lại. Xem đơn hàng, sổ địa chỉ và mua lại rau củ nhanh hơn." brand>
       <form onSubmit={submit} noValidate>
         <VStack gap={4}>
           <TextInput label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} onEnter={() => submit()} />
@@ -100,7 +154,7 @@ export function LoginPage() {
       <Divider />
       <VStack gap={2}>
         <Text color="secondary">Chưa có tài khoản? <Link href={`/dang-ky${nextQ(next)}`}>Đăng ký</Link></Text>
-        <Text color="secondary">Bạn là nhà hàng, đại lý? <Link href="/si">Mua sỉ</Link></Text>
+        <Text color="secondary">Bạn là nhà hàng, quán ăn, đại lý? <Link href="/si">Mua sỉ</Link></Text>
       </VStack>
     </Shell>
   );
@@ -142,7 +196,7 @@ export function RegisterPage() {
       </Shell>
     );
   return (
-    <Shell title="Tạo tài khoản" sub="Miễn phí, chỉ mất một phút. Bạn có thể đặt hàng ngay sau đó." brand>
+    <Shell title="Tạo tài khoản" sub="Miễn phí, chỉ mất một phút để lưu địa chỉ và tích điểm mỗi đơn." brand>
       <form onSubmit={submit} noValidate>
         <VStack gap={4}>
           <TextInput label="Họ và tên" autoComplete="name" value={f.fullName} onChange={set("fullName")} status={st("fullName")} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -8,7 +9,6 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Card } from "@astryxdesign/core/Card";
 import { Link } from "@astryxdesign/core/Link";
 import { Divider } from "@astryxdesign/core/Divider";
-import { Badge } from "@astryxdesign/core/Badge";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -18,7 +18,7 @@ import { Slider } from "@astryxdesign/core/Slider";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { Item } from "@astryxdesign/core/Item";
-import { Scale, Lock } from "lucide-react";
+import { Scale, Lock, CheckCircle2, ChevronRight, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import { api, ApiError, type Address, type OrderView } from "../lib/api";
 import { PROVINCE, useDistricts } from "../lib/geo";
 import { dayMonth, money, num, todayVN, unitName, uuid, weekdayOf } from "../lib/format";
@@ -39,11 +39,17 @@ const PAY = [
 
 interface PriceChange { productId: number; oldPrice: number; newPrice: number }
 
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Step({ n, title, sub, children }: { n: number; title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <Card padding={5}>
+    <Card padding={5} xstyle={s.catCard}>
       <VStack gap={4}>
-        <HStack gap={3} vAlign="center"><Badge label={String(n)} variant="info" /><Heading level={2}>{title}</Heading></HStack>
+        <HStack gap={3} vAlign="center">
+          <span {...stylex.props(s.stepCircle)} aria-hidden="true">{n}</span>
+          <VStack gap={0}>
+            <Heading level={2}>{title}</Heading>
+            {sub && <Text type="supporting" size="sm" color="secondary">{sub}</Text>}
+          </VStack>
+        </HStack>
         {children}
       </VStack>
     </Card>
@@ -67,6 +73,7 @@ export function CheckoutPage() {
   const [slotKey, setSlotKey] = useState<{ date: string; id: number } | null>(null);
   const [date, setDate] = useState("");
   const [pay, setPay] = useState("cod");
+  const [showItems, setShowItems] = useState(true);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [formErr, setFormErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,7 +112,6 @@ export function CheckoutPage() {
     }
   }, [dates, dl.slots, date]);
   const daySlots = dl.slots.filter((x) => x.date === date);
-  // bỏ chọn khung nếu không còn khả dụng
   useEffect(() => {
     if (slotKey && dl.slots.length && !dl.slots.some((x) => x.date === slotKey.date && x.id === slotKey.id && x.available)) setSlotKey(null);
   }, [dl.slots, slotKey]);
@@ -116,7 +122,6 @@ export function CheckoutPage() {
   const { quote, loading: ql, error: qerr } = useQuote(cart, { district: saved ? undefined : district, addressId: saved?.id ?? null, slotDate: slotKey?.date, slotId: slotKey?.id, voucherCode: vc.code || undefined, redeemPoints: canRedeem && redeem > 0 ? redeem : undefined });
   const pointsMax = quote?.pointsMax ?? me?.points ?? 0;
   const redeemEff = canRedeem ? Math.min(redeem, pointsMax) : 0;
-  // Giỏ/mã đổi làm trần điểm giảm: kéo số điểm dùng xuống; báo giá bị từ chối vì điểm → bỏ đổi điểm
   useEffect(() => { if (redeem > pointsMax && quote?.pointsMax != null) setRedeem(pointsMax); }, [redeem, pointsMax, quote?.pointsMax]);
   useEffect(() => { if (redeem > 0 && qerr && (qerr.code === "redeem_too_high" || qerr.code === "points_insufficient")) setRedeem(0); }, [qerr, redeem]);
   const subtotal = quote?.subtotal ?? cartSubtotalEst(cart);
@@ -176,7 +181,7 @@ export function CheckoutPage() {
       cartActions.clear();
       voucherStore.set("");
       uid.current = null;
-      if (me) void refresh(); // số dư điểm đã đổi
+      if (me) void refresh();
       navigate(`/track/${o.trackingToken}?placed=1`);
     } catch (err) {
       const a = err as ApiError;
@@ -222,13 +227,30 @@ export function CheckoutPage() {
     <Page gap={6}>
       <VStack gap={3}>
         <Crumbs items={[{ label: "Trang chủ", href: "/" }, { label: "Giỏ hàng", href: "/gio-hang" }, { label: "Thanh toán" }]} />
-        <Heading level={1}>Thanh toán</Heading>
-        {!me && <Text color="secondary">Bạn đang đặt hàng không cần tài khoản. <Link href="/dang-nhap?next=/thanh-toan">Đăng nhập</Link> để dùng sổ địa chỉ và xem lịch sử đơn.</Text>}
+        <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+          <Heading level={1}>Thanh toán</Heading>
+          <div {...stylex.props(s.checkoutStepBar)}>
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <HStack gap={1} vAlign="center"><Icon icon={CheckCircle2} size="sm" color="success" /><Text type="supporting" size="sm" color="accent" weight="semibold">Giỏ hàng</Text></HStack>
+              <Icon icon={ChevronRight} size="xsm" color="secondary" />
+              <Text type="supporting" size="sm" weight="bold">Thanh toán</Text>
+              <Icon icon={ChevronRight} size="xsm" color="secondary" />
+              <Text type="supporting" size="sm" color="secondary">Hoàn tất</Text>
+            </HStack>
+          </div>
+        </HStack>
+        {!me && (
+          <Card variant="muted" padding={4}>
+            <Text type="supporting" size="sm" color="secondary">
+              Bạn đang đặt hàng không cần tài khoản. <Link href="/dang-nhap?next=/thanh-toan">Đăng nhập</Link> để dùng sổ địa chỉ đã lưu, tích điểm và theo dõi đơn nhanh hơn.
+            </Text>
+          </Card>
+        )}
       </VStack>
       <form onSubmit={submit} noValidate>
-        <Grid columns={{ minWidth: 340, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols}>
+        <Grid columns={{ minWidth: mobile ? 280 : 340, max: 2 }} gap={mobile ? 5 : 8} xstyle={mobile ? undefined : s.cartCols} align="start">
           <VStack gap={5}>
-            <Step n={1} title="Địa chỉ giao hàng">
+            <Step n={1} title="Địa chỉ giao hàng" sub="Cửa hàng liên hệ số điện thoại này trước khi giao.">
               {addrs.length > 0 && (
                 <RadioList label="Địa chỉ đã lưu" isLabelHidden value={String(addrId)} onChange={(v) => setAddrId(v === "new" ? "new" : Number(v))}>
                   {addrs.map((a) => (
@@ -238,7 +260,7 @@ export function CheckoutPage() {
                 </RadioList>
               )}
               {!saved && (
-                <Grid columns={{ minWidth: 240, max: 2 }} gap={4}>
+                <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
                   <TextInput label="Họ tên người nhận" autoComplete="name" value={f.receiverName} onChange={set("receiverName")} status={err("receiverName")} />
                   <TextInput label="Số điện thoại" type="tel" inputMode="tel" autoComplete="tel" value={f.receiverPhone} onChange={set("receiverPhone")} status={err("receiverPhone")} />
                   <TextInput label="Số nhà, tên đường" autoComplete="street-address" value={f.addressLine} onChange={set("addressLine")} status={err("addressLine")} />
@@ -251,8 +273,8 @@ export function CheckoutPage() {
               {district && !dl.loading && !dl.zone && <Notice kind="err">Chưa hỗ trợ giao hàng tới {district}. Vui lòng chọn khu vực khác.</Notice>}
             </Step>
 
-            <Step n={2} title="Ngày và giờ giao">
-              {!district ? <Text color="secondary">Chọn quận/huyện để xem các khung giờ giao.</Text> : dl.loading && !dl.slots.length ? <SkList rows={2} label="Đang tải khung giờ giao" /> : (
+            <Step n={2} title="Ngày và giờ giao" sub="Chọn khung giờ thuận tiện để nhận rau tươi tại nhà.">
+              {!district ? <Text color="secondary">Chọn quận/huyện ở Bước 1 để xem các khung giờ giao.</Text> : dl.loading && !dl.slots.length ? <SkList rows={2} label="Đang tải khung giờ giao" /> : (
                 <VStack gap={4}>
                   <ToggleButtonGroup label="Chọn ngày giao" value={date} onChange={(v) => v && setDate(v)}>
                     {dates.map((d) => {
@@ -271,7 +293,7 @@ export function CheckoutPage() {
               {errs.slot && <Text type="supporting" size="sm" xstyle={s.errorText} id="slot-e" role="alert">{errs.slot}</Text>}
             </Step>
 
-            <Step n={3} title="Thanh toán">
+            <Step n={3} title="Thanh toán" sub="Chọn tiền mặt khi nhận hàng hoặc chuyển khoản VietQR tự động.">
               <RadioList label="Hình thức thanh toán" isLabelHidden value={pay} onChange={setPay}>
                 {PAY.map((o) => <RadioListItem key={o.v} value={o.v} label={o.t} description={o.d} />)}
               </RadioList>
@@ -280,19 +302,32 @@ export function CheckoutPage() {
           </VStack>
 
           <VStack gap={0} xstyle={mobile ? undefined : s.sticky}>
-            <Card padding={5} elevation="low">
+            <Card padding={5} elevation="low" xstyle={s.catCard}>
               <VStack gap={4} role="complementary" aria-label="Đơn hàng của bạn">
-                <Heading level={3}>Đơn hàng của bạn ({cart.length})</Heading>
-                <VStack gap={0}>
-                  {cart.map((c) => {
-                    const l = quote?.lines.find((x) => x.productId === c.productId);
-                    return (
-                      <Item key={`${c.productId}-${c.unit}`} label={c.name} description={`${num(c.qtyMilli / 1000)} ${unitName(c.unit)} × ${money(unitPriceOf(c))}`}
-                        startContent={<VStack width={48}><Img src={c.imageUrl} alt="" ratio={1} /></VStack>}
-                        endContent={<Text weight="semibold" hasTabularNumbers>{money(l?.lineTotal ?? Math.round((unitPriceOf(c) * c.qtyMilli) / 1000))}</Text>} />
-                    );
-                  })}
-                </VStack>
+                <HStack hAlign="between" vAlign="center">
+                  <Heading level={3}>Đơn hàng của bạn ({cart.length})</Heading>
+                  <Button
+                    label={showItems ? "Thu gọn danh sách món" : "Xem danh sách món"}
+                    variant="ghost"
+                    size="sm"
+                    icon={<Icon icon={showItems ? ChevronUp : ChevronDown} size="sm" />}
+                    onClick={() => setShowItems((v) => !v)}
+                  >
+                    {showItems ? "Thu gọn" : "Chi tiết"}
+                  </Button>
+                </HStack>
+                {showItems && (
+                  <VStack gap={0}>
+                    {cart.map((c) => {
+                      const l = quote?.lines.find((x) => x.productId === c.productId);
+                      return (
+                        <Item key={`${c.productId}-${c.unit}`} label={c.name} description={`${num(c.qtyMilli / 1000)} ${unitName(c.unit)} × ${money(unitPriceOf(c))}`}
+                          startContent={<VStack width={48}><Img src={c.imageUrl} alt="" ratio={1} /></VStack>}
+                          endContent={<Text weight="semibold" hasTabularNumbers>{money(l?.lineTotal ?? Math.round((unitPriceOf(c) * c.qtyMilli) / 1000))}</Text>} />
+                      );
+                    })}
+                  </VStack>
+                )}
                 <Divider />
                 <VoucherBox code={vc.code} onChange={vc.set} quote={quote} loading={ql} idSuffix="-co" />
                 {canRedeem && (me!.points ?? 0) > 0 && (
@@ -321,6 +356,10 @@ export function CheckoutPage() {
                 {formErr && <Notice kind="err">{formErr}</Notice>}
                 <Text type="supporting" size="sm" color="secondary">Bằng việc đặt hàng, bạn đồng ý để {brand} liên hệ giao hàng theo thông tin trên{privacy && <> và <Link href={`/trang/${privacy.slug}`}>{privacy.title.toLowerCase()}</Link></>}.</Text>
                 <Button type="submit" label={busy ? "Đang đặt hàng…" : `Đặt hàng · ${money(total)}`} variant="primary" size="lg" width="100%" isLoading={busy} isDisabled={!me && !ts.ready} icon={<Icon icon={Lock} />} />
+                <HStack gap={2} vAlign="center" hAlign="center">
+                  <Icon icon={ShieldCheck} size="sm" color="success" />
+                  <Text type="supporting" size="xsm" color="secondary">Thông tin giao hàng được bảo mật theo NĐ 13</Text>
+                </HStack>
               </VStack>
             </Card>
           </VStack>

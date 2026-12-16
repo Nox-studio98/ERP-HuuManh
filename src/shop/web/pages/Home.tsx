@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -8,14 +9,16 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
-import { ArrowRight, Carrot, Citrus, Leaf, Salad, Sprout, Apple, Truck, Scale, Clock, RotateCcw, Store, Plus, PackageCheck } from "lucide-react";
-import { api, type Card as ProductData, type Home as HomeData, type HomeBlock, type OrderView } from "../lib/api";
-import { fmtDate, money, num, unitName } from "../lib/format";
+import {
+  ArrowRight, Carrot, Citrus, Leaf, Salad, Sprout, Apple, Truck, Scale, Clock, RotateCcw, Store,
+  PackageCheck, Sparkles, CheckCircle2,
+} from "lucide-react";
+import { api, type Card as ProductData, type Home as HomeData, type HomeBlock } from "../lib/api";
+import { fmtDate } from "../lib/format";
 import { usePageMeta } from "../lib/router";
-import { reorder } from "../lib/reorder";
 import { useSite } from "../lib/site";
 import { useAuth } from "../lib/store";
-import { ErrorBox, Img, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
+import { Empty, ErrorBox, Img, Page, ProductCard, SectionHead, s, useAsync, useMobile } from "../kit";
 import { SkHomePage } from "../kit-skeleton";
 
 type Group = { id: number; name: string };
@@ -30,23 +33,26 @@ function groupIcon(name: string) {
   if (/trái cây|cam|táo|nho/.test(n)) return n.includes("cam") ? Citrus : Apple;
   return Leaf;
 }
-const TONES = ["green", "orange", "teal", "yellow", "purple", "red", "pink"] as const;
 
 const I18nLazy = lazy(() => import("../i18n"));
 const BannerCarousel = lazy(() => import("./HomeExtras").then((m) => ({ default: m.BannerCarousel })));
 const ReorderBlock = lazy(() => import("./HomeExtras").then((m) => ({ default: m.ReorderBlock })));
 
+/** Danh mục đồng bộ xanh-kem (thay 7 màu pastel loang lổ trước đó). */
 function Categories({ groups, title }: { groups: Group[]; title?: string }) {
+  const mobile = useMobile();
   if (!groups.length) return null;
   return (
     <VStack gap={4}>
-      <SectionHead title={title ?? "Chọn theo nhóm"} href="/san-pham" />
-      <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>
-        {groups.map((g, i) => (
-          <ClickableCard key={g.id} label={g.name} href={`/san-pham?groupId=${g.id}`} variant={TONES[i % TONES.length]} padding={4}>
+      <SectionHead title={title ?? "Chọn theo nhóm hàng"} sub="Phân loại rõ ràng, dễ chọn rau củ tươi mỗi ngày." href="/san-pham" />
+      <Grid columns={{ minWidth: mobile ? 148 : 176, max: 6 }} gap={3}>
+        {groups.map((g) => (
+          <ClickableCard key={g.id} label={g.name} href={`/san-pham?groupId=${g.id}`} padding={4} xstyle={s.catCard}>
             <HStack gap={3} vAlign="center">
-              <Icon icon={groupIcon(g.name)} color="secondary" xstyle={s.midIcon} />
-              <Text weight="semibold">{g.name}</Text>
+              <div {...stylex.props(s.catIconBox)}>
+                <Icon icon={groupIcon(g.name)} size="sm" color="inherit" />
+              </div>
+              <Text weight="semibold" maxLines={2}>{g.name}</Text>
             </HStack>
           </ClickableCard>
         ))}
@@ -55,33 +61,64 @@ function Categories({ groups, title }: { groups: Group[]; title?: string }) {
   );
 }
 
-function DefaultHero({ tagline }: { tagline: string }) {
+/** Astryx Side Gallery Hero: 2 cột cân xứng có hình rau củ tươi & thông điệp ngắn gọn, không lặp chữ. */
+function SplitHero({ tagline }: { tagline: string }) {
+  const mobile = useMobile();
+  const lead = tagline && !/rau củ quả tươi/i.test(tagline) ? tagline : "Rau củ quả tươi, chọn kỹ từng ký";
   return (
-    <Card padding={6} xstyle={s.hero}>
-      <VStack gap={5}>
-        <HStack><Badge variant="warning" label="Giao trong ngày tại Hà Nội" icon={<Icon icon={Truck} size="xsm" />} /></HStack>
-        <VStack gap={3}>
-          <Heading level={1} type="display-2" color="inherit" textWrap="balance">{tagline || "Rau củ quả tươi"}, chọn kỹ từng ký</Heading>
-          <Text type="large" color="inherit" xstyle={s.onAccentSoft} textWrap="pretty">Rau về mỗi sáng, cân đúng theo yêu cầu, giao đúng khung giờ bạn chọn.</Text>
+    <div {...stylex.props(s.heroSplit)}>
+      <Grid columns={mobile ? 1 : 2} gap={0} xstyle={mobile ? undefined : s.heroCols}>
+        <VStack gap={5} padding={mobile ? 5 : 8} vAlign="center">
+          <HStack>
+            <span {...stylex.props(s.heroKicker)}>
+              <Icon icon={Sparkles} size="xsm" color="inherit" />
+              <span>Giao trong ngày tại Hà Nội</span>
+            </span>
+          </HStack>
+          <VStack gap={3}>
+            <Heading level={1} type={mobile ? "display-3" : "display-2"} color="inherit" textWrap="balance">
+              {lead}
+            </Heading>
+            <Text type="large" color="inherit" xstyle={s.onAccentSoft} textWrap="pretty">
+              Nhập mới từ vườn mỗi sáng sớm, chốt giá theo cân thực tế và giao tận cửa đúng khung giờ bạn chọn.
+            </Text>
+          </VStack>
+          <HStack gap={3} wrap="wrap">
+            <Button label="Mua rau củ quả" size="lg" xstyle={s.goldFill} href="/san-pham" endContent={<Icon icon={ArrowRight} color="inherit" />} />
+            <Button label="Mua sỉ nhà hàng" size="lg" variant="secondary" xstyle={s.surface} href="/si" />
+          </HStack>
+          <Grid columns={{ minWidth: 130, max: 3 }} gap={2}>
+            {[[Clock, "Về mỗi sáng"], [Scale, "Cân đúng ký"], [Truck, "Chọn giờ giao"]].map(([I, t]: any) => (
+              <div key={t} {...stylex.props(s.heroTrustChip)}>
+                <HStack gap={2} vAlign="center">
+                  <Icon icon={I} size="sm" color="inherit" />
+                  <Text type="supporting" size="sm" color="inherit" weight="medium">{t}</Text>
+                </HStack>
+              </div>
+            ))}
+          </Grid>
         </VStack>
-        <HStack gap={3} wrap="wrap">
-          <Button label="Mua rau củ quả" size="lg" xstyle={s.goldFill} href="/san-pham" endContent={<Icon icon={ArrowRight} color="inherit" />} />
-          <Button label="Mua sỉ cho nhà hàng" size="lg" variant="secondary" xstyle={s.surface} href="/si" />
-        </HStack>
-        <Grid columns={{ minWidth: 150, max: 3 }} gap={4}>
-          {[[Clock, "Rau về mỗi sáng"], [Scale, "Cân đúng ký"], [Truck, "Chọn khung giờ giao"]].map(([I, t]: any) => (
-            <HStack key={t} gap={2} vAlign="center"><Icon icon={I} size="sm" color="inherit" /><Text type="supporting" size="sm" color="inherit">{t}</Text></HStack>
-          ))}
-        </Grid>
-      </VStack>
-    </Card>
+        <div {...stylex.props(s.heroVisual)}>
+          <img src="/hero-produce.svg" alt="Rổ rau củ quả tươi Rau Huy Hùng" {...stylex.props(s.fill)} />
+          <div {...stylex.props(s.heroFloatPill)}>
+            <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+              <HStack gap={2} vAlign="center">
+                <Icon icon={CheckCircle2} size="sm" color="inherit" />
+                <Text type="supporting" size="sm" color="inherit" weight="semibold">Kiểm chọn từng mớ trước khi giao</Text>
+              </HStack>
+              <Badge label="Đổi trả trong ngày" variant="warning" />
+            </HStack>
+          </div>
+        </div>
+      </Grid>
+    </div>
   );
 }
 
 function BannerBlock({ banners, tagline }: { banners: HomeData["banners"]; tagline: string }) {
   return (
-    <VStack gap={4}>
-      <DefaultHero tagline={tagline} />
+    <VStack gap={5}>
+      <SplitHero tagline={tagline} />
       {banners.length > 0 && <Suspense fallback={null}><I18nLazy><BannerCarousel banners={banners} /></I18nLazy></Suspense>}
     </VStack>
   );
@@ -104,15 +141,19 @@ const PROMISE_ICONS = [Truck, Scale, Leaf, RotateCcw, PackageCheck];
 function Promises({ items }: { items: { title: string; desc: string }[] }) {
   if (!items.length) return null;
   return (
-    <Grid columns={{ minWidth: 240, max: 4 }} gap={5}>
+    <Grid columns={{ minWidth: 230, max: 4 }} gap={4}>
       {items.map((x, i) => (
-        <HStack key={i} gap={3} align="start">
-          <Card variant="green" padding={2}><Icon icon={PROMISE_ICONS[i % PROMISE_ICONS.length]} color="success" /></Card>
-          <VStack gap={0.5}>
-            <Text weight="semibold">{x.title}</Text>
-            <Text type="supporting" size="sm" color="secondary">{x.desc}</Text>
-          </VStack>
-        </HStack>
+        <Card key={i} padding={4} xstyle={s.catCard}>
+          <HStack gap={3} align="start">
+            <div {...stylex.props(s.catIconBox)}>
+              <Icon icon={PROMISE_ICONS[i % PROMISE_ICONS.length]} size="sm" color="inherit" />
+            </div>
+            <VStack gap={0.5}>
+              <Text weight="semibold">{x.title}</Text>
+              <Text type="supporting" size="sm" color="secondary">{x.desc}</Text>
+            </VStack>
+          </HStack>
+        </Card>
       ))}
     </Grid>
   );
@@ -122,14 +163,14 @@ function Posts({ posts, title }: { posts: HomeData["posts"]; title?: string }) {
   if (!posts.length) return null;
   return (
     <VStack gap={4}>
-      <SectionHead title={title ?? "Góc rau củ quả"} sub="Mẹo chọn, bảo quản và chế biến." />
+      <SectionHead title={title ?? "Góc rau củ quả"} sub="Mẹo chọn rau tươi, bảo quản lâu và gợi ý món ngon." />
       <Grid columns={{ minWidth: 260, max: 3 }} gap={5}>
         {posts.map((p) => (
           <ClickableCard key={p.slug} label={p.title} href={`/bai-viet/${encodeURIComponent(p.slug)}`} padding={3}>
             <VStack gap={3}>
               <Img src={p.coverUrl} alt="" ratio={16 / 9} />
               <VStack gap={1}>
-                <Heading level={3}>{p.title}</Heading>
+                <Heading level={3} maxLines={2}>{p.title}</Heading>
                 {p.excerpt && <Text type="supporting" size="sm" color="secondary" maxLines={3}>{p.excerpt}</Text>}
                 {p.publishedAt && <Text type="supporting" size="xsm" color="secondary">{fmtDate(p.publishedAt)}</Text>}
               </VStack>
@@ -142,16 +183,25 @@ function Posts({ posts, title }: { posts: HomeData["posts"]; title?: string }) {
 }
 
 function B2bBand() {
+  const mobile = useMobile();
   return (
-    <Card variant="green" padding={6}>
-      <Grid columns={{ minWidth: 320, max: 2 }} gap={6} align="center">
-        <VStack gap={2}>
-          <Heading level={2}>Mua sỉ cho nhà hàng, quán, cửa hàng</Heading>
-          <Text color="secondary">Bảng giá sỉ, đặt nhanh theo bảng, công nợ cho khách được duyệt.</Text>
+    <div {...stylex.props(s.b2bDarkBand)}>
+      <Grid columns={mobile ? 1 : 2} gap={0} xstyle={mobile ? undefined : s.b2bCols} align="center">
+        <VStack gap={4} padding={mobile ? 5 : 8}>
+          <HStack><Badge variant="warning" label="Kênh sỉ B2B" icon={<Icon icon={Store} size="xsm" />} /></HStack>
+          <VStack gap={2}>
+            <Heading level={2} type="display-3" color="inherit">Mua sỉ cho nhà hàng, quán ăn, bếp tập thể</Heading>
+            <Text color="inherit" xstyle={s.onAccentSoft}>Bảng giá sỉ riêng theo nhóm khách, đặt nhanh hàng chục mặt hàng trong 1 bảng, giao sớm trước giờ mở bếp và xuất hóa đơn rõ ràng.</Text>
+          </VStack>
+          <HStack gap={3} wrap="wrap">
+            <Button label="Xem trang mua sỉ" size="lg" xstyle={s.goldFill} href="/si" endContent={<Icon icon={ArrowRight} color="inherit" />} />
+          </HStack>
         </VStack>
-        <HStack gap={3} hAlign="end" wrap="wrap"><Button label="Xem trang mua sỉ" variant="primary" size="lg" href="/si" icon={<Icon icon={Store} />} /></HStack>
+        <div {...stylex.props(s.heroVisual)}>
+          <img src="/b2b-crate.svg" alt="Khay rau củ sỉ giao nhà hàng Rau Huy Hùng" {...stylex.props(s.fill)} />
+        </div>
       </Grid>
-    </Card>
+    </div>
   );
 }
 
@@ -173,6 +223,7 @@ export function Home() {
   const blocks = data.blocks ?? legacyBlocks(data);
   const cat = blocks.find((b) => b.key === "categories");
   const groups: Group[] = site?.menu.length ? site.menu.map((m) => ({ id: m.groupId, name: m.label })) : (cat?.data.groups ?? []);
+  const hasAnyProducts = blocks.some((b) => (b.key === "featured" || b.key === "deals") && (b.data?.products?.length ?? 0) > 0);
   return (
     <Page gap={10}>
       {blocks.map((b) => {
@@ -187,8 +238,22 @@ export function Home() {
           default: return null;
         }
       })}
+      {!hasAnyProducts && (
+        <Card padding={6} xstyle={s.catCard}>
+          <Empty
+            title="Cửa hàng đang cập nhật thực đơn rau củ hôm nay"
+            actions={
+              <HStack gap={3} wrap="wrap" hAlign="center">
+                <Button label="Xem tất cả sản phẩm" variant="primary" href="/san-pham" />
+                <Button label="Đặt sỉ nhà hàng" variant="secondary" href="/si" />
+              </HStack>
+            }
+          >
+            Rau củ quả tươi được nhập mới mỗi sáng. Bạn có thể xem danh mục hoặc liên hệ mua sỉ ngay.
+          </Empty>
+        </Card>
+      )}
       <B2bBand />
-      {blocks.every((b) => b.key !== "featured" && b.key !== "deals") && <Text color="secondary">Sản phẩm đang được cập nhật.</Text>}
     </Page>
   );
 }
