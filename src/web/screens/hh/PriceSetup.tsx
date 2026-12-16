@@ -30,7 +30,7 @@ import { toast } from "../../components/toast";
 import { downloadFile } from "../../download";
 import { unitLabel } from "../../format";
 import { useCan } from "../../store";
-import { useSearch } from "../../router";
+import { navigate, useSearch } from "../../router";
 import { Dot, Num, nf, useNarrow, vnd, type Group } from "./kit";
 import { groupOptions } from "./ProductForm";
 import { PriceListDialog, type PriceList } from "./PriceListDialog";
@@ -68,6 +68,7 @@ function PriceInput({ r, value, label, onCommit, readOnly, minBp }: { r: Row; va
 export default function PriceSetup() {
   const can = useCan();
   const canWrite = can("prices.setup"), canCost = can("prices.view_cost"), canApprove = can("prices.approve");
+  const canReprice = can("sales.price_edit") && can("orders.edit") && can("debt.write");
   const narrow = useNarrow();
   const ids = new URLSearchParams(useSearch()).get("ids");
   const [sel, setSel] = useState<string[]>(readSel);
@@ -278,6 +279,7 @@ export default function PriceSetup() {
       <StackItem size="fill"><TextInput label="Tìm theo mã, tên hàng" isLabelHidden startIcon={Search} placeholder="Tìm theo mã, tên hàng" value={q} onChange={setQ} hasClear /></StackItem>
       {!narrow ? (<>
         {canWrite ? <Button variant="primary" label="Bảng giá" icon={<Icon icon={Plus} />} onClick={() => setDlg({ pl: null })} /> : null}
+        {canReprice ? <Button variant="secondary" label="Áp cho đơn cũ" data-testid="price-setup-reprice-link" onClick={() => navigate("/orders")} /> : null}
         {canWrite ? <Button label="Nhập file" icon={<Icon icon={Upload} />} onClick={() => setImp(true)} /> : null}
         <Button label="Xuất file" icon={<Icon icon={Download} />} onClick={exportXlsx} />
         <Popover label="Chọn cột hiển thị" placement="below" alignment="end" content={
@@ -288,6 +290,7 @@ export default function PriceSetup() {
         </Popover>
       </>) : (
         <DropdownMenu button={{ label: "Thao tác", variant: "secondary", isIconOnly: true, icon: <Icon icon={MoreVertical} /> }} hasChevron={false} alignment="end">
+          {canReprice ? <DropdownMenuItem label="Áp bảng giá cho đơn cũ" onClick={() => navigate("/orders")} /> : null}
           {canWrite ? <DropdownMenuItem label="Nhập file Excel" onClick={() => setImp(true)} /> : null}
           <DropdownMenuItem label="Xuất file Excel" onClick={exportXlsx} />
         </DropdownMenu>

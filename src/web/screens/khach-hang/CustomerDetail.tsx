@@ -34,6 +34,7 @@ import { PhanTich } from "./analysis";
 import { ThuTienDialog, DieuChinhDialog, DieuChinhDiemDialog, QrDialog, SuaKhachDialog, HanMucDialog, LyDoDialog, XoaKhachDialog, SoDuDauKyDialog, HoanTienDialog, type OpeningDebtEntry } from "./dialogs";
 import { ChiNhanhDialog, LienHeDialog, GiaRiengDialog } from "./si-dialogs";
 import { TemplateList } from "../donsi/order/TemplateManager";
+import { RepriceByPriceListDialog } from "../../components/RepriceByPriceListDialog";
 
 const KIND: Record<string, string> = { earn: "Tích điểm", redeem: "Đổi điểm", reverse: "Hoàn / thu hồi", adjust: "Điều chỉnh", expire: "Hết hạn" };
 const GENDER: Record<string, string> = { male: "Nam", female: "Nữ", other: "Khác" };
@@ -239,6 +240,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const [openEdit, setOpenEdit] = useState<OpeningDebtEntry | null>(null);
   const [openDel, setOpenDel] = useState<OpeningDebtEntry | null>(null);
   const [adjPreset, setAdjPreset] = useState<{ type?: string; amount?: number } | null>(null);
+  const [priceJustSaved, setPriceJustSaved] = useState(false);
   const prices = useLoad(async () => (tab === "prices" && c?.priceListId ? items<any>(await get("/prices", { priceListId: c.priceListId }, { silent: true })) : []), [id, tab, c?.priceListId]);
   useEffect(() => { setTab(TAB_ALIAS[initialTab] ?? initialTab); }, [initialTab]);
   const dense = inPanel || compact;
@@ -252,6 +254,7 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
   const availCredit = d?.invoiceCredit ?? 0;
   const odSig = (c.openingDebts?.entries ?? []).map((e: OpeningDebtEntry) => `${e.kind}:${e.id}:${e.amount}:${e.issueDate}:${e.dueDate ?? ""}:${e.editable}`).join("|");
   const anon = !!c.anonymized;
+  const canReprice = can("sales.price_edit") && can("orders.edit") && can("debt.write") && !anon;
   const branches: any[] = c.addresses ?? [];
   const activeBranches = branches.filter((b) => b.active).length;
   const orders: any[] = x.orders ?? [];
@@ -408,8 +411,20 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
           </MetadataList>
           <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
             <Text type="supporting">Giá riêng ưu tiên hơn bảng giá nhóm khi lên đơn sỉ; mặt hàng không có giá riêng dùng bảng giá nhóm. Bán tại quầy dùng bảng giá nhóm.</Text>
-            {can("b2b.approve") && !anon ? <Button label="Đặt giá riêng" size="sm" icon={<Icon icon={Plus} />} onClick={() => open("price")} /> : null}
+            <HStack gap={2} wrap="wrap">
+              {canReprice ? <Button label="Cập nhật giá đơn cũ" size="sm" variant="secondary" data-testid="cust-reprice-prices-btn" onClick={() => open("reprice")} /> : null}
+              {can("b2b.approve") && !anon ? <Button label="Đặt giá riêng" size="sm" icon={<Icon icon={Plus} />} onClick={() => open("price")} /> : null}
+            </HStack>
           </HStack>
+          {priceJustSaved && canReprice ? (
+            <Banner
+              status="info"
+              collapsible={false}
+              title="Đã lưu giá riêng mới"
+              description="Bạn có thể áp ngay bảng giá vừa cập nhật cho các hoá đơn cũ của khách."
+              endContent={<Button size="sm" variant="primary" label="Cập nhật giá đơn cũ" onClick={() => { setPriceJustSaved(false); open("reprice"); }} />}
+            />
+          ) : null}
           {prices.loading ? <LoadingRows rows={3} /> : (prices.data ?? []).length === 0 ? <EmptyState isCompact title="Chưa có giá riêng" description="Khách dùng bảng giá theo nhóm." /> : (
             <Table density="compact" idKey="id" data={prices.data ?? []} columns={[
               { key: "n", header: "Mặt hàng", renderCell: (p: any) => <Text weight="medium">{p.productName}</Text> },
@@ -468,7 +483,10 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" justify="between" vAlign="center">
             <Text type="supporting">100 đơn gần nhất, mọi kênh.</Text>
-            {dense ? null : <Button label="Xuất file" size="sm" icon={<Icon icon={FileText} />} onClick={() => downloadFile("/customers/export", { q: c.code, cols: "code,name,spend,orders,lastPurchase" }, "khach-hang.xlsx")} />}
+            <HStack gap={2} wrap="wrap">
+              {canReprice && orders.length > 0 ? <Button label="Cập nhật giá đơn cũ" size="sm" variant="secondary" data-testid="cust-reprice-orders-btn" onClick={() => open("reprice")} /> : null}
+              {dense ? null : <Button label="Xuất file" size="sm" icon={<Icon icon={FileText} />} onClick={() => downloadFile("/customers/export", { q: c.code, cols: "code,name,spend,orders,lastPurchase" }, "khach-hang.xlsx")} />}
+            </HStack>
           </HStack>
           {orders.length === 0 ? <EmptyState isCompact title="Chưa có đơn nào" description="Đơn đầu tiên của khách sẽ hiện ở đây." /> : <Table<any> data={orders} columns={orderCols} idKey="id" density="compact" hasHover />}
         </VStack>
@@ -505,7 +523,8 @@ export function CustomerDetail({ id, inPanel = false, initialTab = "info", onClo
       <DieuChinhDialog isOpen={dlg === "adj"} onOpenChange={(o) => { if (!o) { setDlg(null); setAdjPreset(null); } }} c={c} defaultType={adjPreset?.type} defaultAmount={adjPreset?.amount} onDone={reload} />
       <QrDialog isOpen={dlg === "qr"} onOpenChange={(o) => setDlg(o ? "qr" : null)} c={c} branches={brInfo} invoiceIds={preset} onDone={reload} onManual={() => open("thu", preset)} />
       <DieuChinhDiemDialog isOpen={dlg === "diem"} onOpenChange={(o) => setDlg(o ? "diem" : null)} c={{ ...c, points: c.points ?? 0 }} onDone={reload} />
-      <GiaRiengDialog isOpen={dlg === "price"} onOpenChange={(o) => setDlg(o ? "price" : null)} d={c} onDone={reload} />
+      <GiaRiengDialog isOpen={dlg === "price"} onOpenChange={(o) => setDlg(o ? "price" : null)} d={c} onDone={() => { setPriceJustSaved(true); reload(); }} />
+      <RepriceByPriceListDialog isOpen={dlg === "reprice"} onOpenChange={(o) => setDlg(o ? "reprice" : null)} customer={{ id: c.id, name: c.name, code: c.code, groupName: c.groupName, addresses: branches.filter((b) => b.active).map((b) => ({ id: b.id, label: b.label })) }} onDone={reload} />
       <XoaKhachDialog key={`x${c.version}`} isOpen={dlg === "xoa"} onOpenChange={(o) => setDlg(o ? "xoa" : null)} c={c} onChanged={reload} onDeleted={() => { onChanged?.(); if (inPanel) onClose?.(); else navigate("/khach-hang"); }} />
       <LyDoDialog isOpen={dlg === "active"} onOpenChange={(o) => setDlg(o ? "active" : null)} title={c.active ? "Ngừng hoạt động" : "Kích hoạt lại khách"} subtitle={`${c.name} · ${c.code}`} confirm={c.active ? "Ngừng hoạt động" : "Kích hoạt"} minLen={0}
         onSubmit={async () => {

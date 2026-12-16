@@ -4,9 +4,11 @@ import { vnDate } from "../lib/time";
  * Mô hình công nợ (nguồn sự thật cho M4/M5/báo cáo):
  *  - Hoá đơn bán `invoices` kind='sale'|'replacement' là khoản phải thu. Hoá đơn kind='adjustment' (tổng âm hoặc dương)
  *    trỏ original_invoice_id và cộng vào khoản gốc — không phải dòng nợ riêng.
+ *  - Hoá đơn kind='adjustment' không trỏ original_invoice_id (original_invoice_id IS NULL, total < 0):
+ *    dư có phát sinh khi giảm giá hồi tố cho đơn đã thanh toán ngay (tiền mặt/CK) mà không sửa ca cũ.
  *  - Còn nợ của 1 hoá đơn = total + Σ total các hoá đơn điều chỉnh của nó − Σ debt_allocations.amount
  *    (chỉ allocations của payment/adjustment còn status 'posted' — phiếu đã đảo không còn tác dụng).
- *  - Số dư khách = Σ còn nợ DƯƠNG các hoá đơn open − tiền đã trả chưa gạch (EC-24) − số dư có do trả hàng sau thanh toán (hoá đơn còn nợ ÂM, EC-25).
+ *  - Số dư khách = Σ còn nợ DƯƠNG các hoá đơn open − tiền đã trả chưa gạch (EC-24) − số dư có (hoá đơn còn nợ ÂM, điều chỉnh giảm độc lập, dư có đầu kỳ).
  *    Âm = "Khách dư có": cấn vào hoá đơn mở khác (debt_adjustments 'return_credit') hoặc hoàn tiền (debt_payments direction='out' cho khách).
  *  - Phải trả NCC: tương tự với supplier_bills (không có hoá đơn điều chỉnh; điều chỉnh bằng debt_adjustments).
  * Tất cả là SQL thuần để dùng được trong báo cáo.
@@ -27,8 +29,9 @@ export const BILL_OUTSTANDING_SQL = `(b.total - COALESCE((SELECT SUM(x.amount) F
               WHERE x.bill_id = b.id AND (xp.status = 'posted' OR xd.status = 'posted')), 0))`;
 
 /**
- * Số dư có khả dụng của khách (A-01, EC-25 + số dư có đầu kỳ):
- *  = Σ max(0, −còn nợ) các hoá đơn mở (trả hàng sau thanh toán)
+ * Số dư có khả dụng của khách (A-01, EC-25 + số dư có đầu kỳ + giảm giá hồi tố đơn đã thanh toán):
+ *  = Σ max(0, −còn nợ) các hoá đơn mở (trả hàng / giảm giá sau thanh toán)
+ *  + Σ (−total) các hoá đơn adjustment độc lập (original_invoice_id IS NULL, total < 0)
  *  + Σ số dư có đầu kỳ chưa gạch (`debt_adjustments` type = 'opening_balance', status = 'posted')
  *  − Σ cấn vào hoá đơn khác (`debt_adjustments` type = 'return_credit')
  *  − Σ đã hoàn tiền (`debt_payments` direction = 'out' cho khách).
@@ -37,11 +40,12 @@ export const BILL_OUTSTANDING_SQL = `(b.total - COALESCE((SELECT SUM(x.amount) F
 export function customerCreditSql(customerId: number) {
   const sql = `MAX(0,
     COALESCE((SELECT SUM(-os) FROM (SELECT ${INVOICE_OUTSTANDING_SQL} AS os FROM invoices i WHERE i.customer_id = ? AND i.status = 'open' AND i.kind IN ('sale','replacement')) WHERE os < 0), 0)
+    + COALESCE((SELECT SUM(-a.total) FROM invoices a WHERE a.customer_id = ? AND a.status = 'open' AND a.kind = 'adjustment' AND a.original_invoice_id IS NULL AND a.total < 0), 0)
     + COALESCE((SELECT SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0))
                   FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.partner_id = ? AND d.type = 'opening_balance' AND d.status = 'posted'), 0)
     - COALESCE((SELECT SUM(d.amount) FROM debt_adjustments d WHERE d.partner_type = 'customer' AND d.partner_id = ? AND d.type = 'return_credit' AND d.status = 'posted'), 0)
     - COALESCE((SELECT SUM(p.amount) FROM debt_payments p WHERE p.partner_type = 'customer' AND p.partner_id = ? AND p.direction = 'out' AND p.status = 'posted'), 0))`;
-  return { sql, binds: [customerId, customerId, customerId, customerId] };
+  return { sql, binds: [customerId, customerId, customerId, customerId, customerId] };
 }
 
 export async function customerInvoiceCredit(db: D1Database, customerId: number): Promise<number> {
@@ -54,7 +58,7 @@ export interface PartnerDebtStatus {
   balance: number;          // còn nợ ròng (đã trừ tiền trả trước chưa gạch và số dư có do trả hàng); âm = khách đang có số dư có
   outstanding: number;      // Σ còn nợ các hoá đơn (chỉ phần dương)
   unapplied: number;        // tiền đã thu/chi + điều chỉnh chưa gạch vào hoá đơn
-  invoiceCredit: number;    // số dư có từ hoá đơn do trả hàng sau thanh toán (chưa cấn / chưa hoàn)
+  invoiceCredit: number;    // số dư có từ hoá đơn do trả hàng / điều chỉnh giá sau thanh toán (chưa cấn / chưa hoàn)
   credit: number;           // "Khách dư có" = max(0, −balance)
   overdueAmount: number;
   overdueCount: number;
@@ -72,6 +76,7 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
        SELECT
          COALESCE((SELECT SUM(os) FROM inv WHERE os > 0), 0) AS outstanding,
          COALESCE((SELECT SUM(-os) FROM inv WHERE os < 0), 0) AS neg_credit,
+         COALESCE((SELECT SUM(-a.total) FROM invoices a WHERE a.customer_id = ?1 AND a.status = 'open' AND a.kind = 'adjustment' AND a.original_invoice_id IS NULL AND a.total < 0), 0) AS standalone_adj_credit,
          COALESCE((SELECT SUM(d.amount - COALESCE((SELECT SUM(x.amount) FROM debt_allocations x WHERE x.adjustment_id = d.id), 0))
                      FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.type='opening_balance' AND d.status='posted'), 0) AS opening_credit,
          COALESCE((SELECT SUM(d.amount) FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.type='return_credit' AND d.status='posted'), 0) AS used_credit,
@@ -87,10 +92,10 @@ export async function customerDebtStatus(db: D1Database, customerId: number, tod
                      FROM debt_adjustments d WHERE d.partner_type='customer' AND d.partner_id=?1 AND d.status='posted' AND d.type <> 'opening_balance'), 0) AS unapplied_adj`,
     )
     .bind(customerId, today)
-    .first<{ outstanding: number; neg_credit: number; opening_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number }>();
+    .first<{ outstanding: number; neg_credit: number; standalone_adj_credit: number; opening_credit: number; used_credit: number; refunded: number; overdue_amount: number; overdue_count: number; oldest_due: string | null; unapplied_pay: number; unapplied_adj: number }>();
   const outstanding = r?.outstanding ?? 0;
   const unapplied = (r?.unapplied_pay ?? 0) + (r?.unapplied_adj ?? 0);
-  const invoiceCredit = Math.max(0, (r?.neg_credit ?? 0) + (r?.opening_credit ?? 0) - (r?.used_credit ?? 0) - (r?.refunded ?? 0));
+  const invoiceCredit = Math.max(0, (r?.neg_credit ?? 0) + (r?.standalone_adj_credit ?? 0) + (r?.opening_credit ?? 0) - (r?.used_credit ?? 0) - (r?.refunded ?? 0));
   const balance = outstanding - unapplied - invoiceCredit;
   const oldestOverdueDays = r?.oldest_due ? Math.round((Date.parse(today) - Date.parse(r.oldest_due)) / 86400_000) : 0;
   return {

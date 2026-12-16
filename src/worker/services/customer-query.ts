@@ -8,7 +8,7 @@ import { IN_J, jarr } from "../lib/sql-in";
 /**
  * Truy vấn tổng hợp cho danh sách khách (một điểm vào /customers):
  *  - DEBT_CTE: công nợ MỌI khách trong MỘT truy vấn nhóm (thay cho N+1 `customerDebtStatus` từng dòng). Công thức giống hệt
- *    `customerDebtStatus` (test so khớp): balance = outstanding − tiền/điều chỉnh chưa gạch − số dư có do trả hàng.
+ *    `customerDebtStatus` (test so khớp): balance = outstanding − tiền/điều chỉnh chưa gạch − số dư có (trả hàng / giảm giá hồi tố / dư có đầu kỳ).
  *    Bind ?1 = hôm nay (YYYY-MM-DD giờ VN).
  *  - SPEND/LAST/ORDERS_N: "Tổng bán" thống nhất cho cả hai loại = đơn hoàn tất trừ phiếu trả (có thuế) — chốt KH8 của phiên đối chiếu.
  */
@@ -25,6 +25,9 @@ WITH inv AS (
          MIN(CASE WHEN os > 0 THEN issue_date END) AS oldest_issue,
          MIN(CASE WHEN os > 0 AND due_date < ?1 THEN due_date END) AS oldest_due
     FROM inv GROUP BY cid
+), adjcr AS (
+  SELECT customer_id AS cid, SUM(-total) AS amt
+    FROM invoices WHERE status = 'open' AND kind = 'adjustment' AND original_invoice_id IS NULL AND total < 0 AND customer_id IS NOT NULL GROUP BY customer_id
 ), payin AS (
   SELECT partner_id AS cid, SUM(amount) AS amt FROM debt_payments WHERE partner_type = 'customer' AND direction = 'in' AND status = 'posted' GROUP BY partner_id
 ), payalloc AS (
@@ -48,13 +51,13 @@ WITH inv AS (
          COALESCE(g.outstanding, 0)
            - (COALESCE(pi.amt, 0) - COALESCE(pa.amt, 0))
            - (COALESCE(aa.amt, 0) - COALESCE(al.amt, 0))
-           - MAX(0, COALESCE(g.neg_credit, 0) + COALESCE(oc.amt, 0) - COALESCE(uc.amt, 0) - COALESCE(rf.amt, 0)) AS balance,
+           - MAX(0, COALESCE(g.neg_credit, 0) + COALESCE(ac.amt, 0) + COALESCE(oc.amt, 0) - COALESCE(uc.amt, 0) - COALESCE(rf.amt, 0)) AS balance,
          COALESCE(g.overdue_amount, 0) AS overdue_amount,
          COALESCE(g.overdue_count, 0) AS overdue_count,
          g.oldest_issue AS oldest_issue,
          g.oldest_due AS oldest_due
     FROM customers cu
-    LEFT JOIN invg g ON g.cid = cu.id LEFT JOIN payin pi ON pi.cid = cu.id LEFT JOIN payalloc pa ON pa.cid = cu.id
+    LEFT JOIN invg g ON g.cid = cu.id LEFT JOIN adjcr ac ON ac.cid = cu.id LEFT JOIN payin pi ON pi.cid = cu.id LEFT JOIN payalloc pa ON pa.cid = cu.id
     LEFT JOIN adjall aa ON aa.cid = cu.id LEFT JOIN adjalloc al ON al.cid = cu.id LEFT JOIN opencr oc ON oc.cid = cu.id
     LEFT JOIN usedcr uc ON uc.cid = cu.id LEFT JOIN refunded rf ON rf.cid = cu.id
 )`;
@@ -159,4 +162,3 @@ export const SORTS: Record<string, string> = {
   id_desc: "cu.id DESC", name: "cu.name COLLATE NOCASE ASC, cu.id DESC", code: "cu.code ASC", spend_desc: "COALESCE(sp.spend, 0) DESC, cu.id DESC",
   debt_desc: "COALESCE(d.balance, 0) DESC, cu.id DESC", last_desc: "sp.last_at DESC, cu.id DESC",
 };
-
