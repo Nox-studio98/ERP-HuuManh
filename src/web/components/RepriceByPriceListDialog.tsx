@@ -17,7 +17,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { AlertTriangle, CheckCircle2, History, RefreshCw } from "lucide-react";
+import { CheckCircle2, History, RefreshCw } from "lucide-react";
 import { ApiError, get, items, post } from "../api";
 import { openPdf } from "../download";
 import { fmtDateTime, money, qtyText, unitLabel } from "../format";
@@ -364,372 +364,375 @@ export function RepriceByPriceListDialog({
   }, [hasOrderIds, orderIds, customer]);
 
   const step1Content = (
-    <VStack gap={4} data-testid="reprice-step-1">
-      {hasOrderIds ? (
-        <Banner
-          status="info"
-          collapsible={false}
-          title={`Đã chọn ${orderIds!.length} hoá đơn từ danh sách`}
-          description="Mỗi hoá đơn sẽ tự động áp theo bảng giá riêng hoặc bảng giá nhóm đang gán cho từng khách hàng tương ứng."
-        />
-      ) : customer ? (
-        <VStack gap={3}>
-          <HStack gap={2} wrap="wrap" vAlign="center" justify="between">
-            <Heading level={4}>Khoảng thời gian hoá đơn</Heading>
-            <HStack gap={1} wrap="wrap">
-              <Button size="sm" variant="ghost" label="Hôm nay" onClick={() => { setFrom(todayYmd(0)); setTo(todayYmd(0)); }} />
-              <Button size="sm" variant="ghost" label="7 ngày" onClick={() => { setFrom(todayYmd(-6)); setTo(todayYmd(0)); }} />
-              <Button size="sm" variant="ghost" label="30 ngày" onClick={() => { setFrom(todayYmd(-29)); setTo(todayYmd(0)); }} />
+    <div data-testid="reprice-step-1">
+      <VStack gap={4}>
+        {hasOrderIds ? (
+          <Banner
+            status="info"
+            collapsible={false}
+            title={`Đã chọn ${orderIds!.length} hoá đơn từ danh sách`}
+            description="Mỗi hoá đơn sẽ tự động áp theo bảng giá riêng hoặc bảng giá nhóm đang gán cho từng khách hàng tương ứng."
+          />
+        ) : customer ? (
+          <VStack gap={3}>
+            <HStack gap={2} wrap="wrap" vAlign="center" justify="between">
+              <Heading level={4}>Khoảng thời gian hoá đơn</Heading>
+              <HStack gap={1} wrap="wrap">
+                <Button size="sm" variant="ghost" label="Hôm nay" onClick={() => { setFrom(todayYmd(0)); setTo(todayYmd(0)); }} />
+                <Button size="sm" variant="ghost" label="7 ngày" onClick={() => { setFrom(todayYmd(-6)); setTo(todayYmd(0)); }} />
+                <Button size="sm" variant="ghost" label="30 ngày" onClick={() => { setFrom(todayYmd(-29)); setTo(todayYmd(0)); }} />
+              </HStack>
             </HStack>
-          </HStack>
-          <Grid columns={{ minWidth: 200, max: 2 }} gap={3}>
-            <TextInput label="Từ ngày" type="date" value={from} onChange={setFrom} />
-            <TextInput label="Đến ngày" type="date" value={to} onChange={setTo} />
-          </Grid>
-          {(customer.addresses?.length ?? 0) > 1 ? (
+            <Grid columns={{ minWidth: 200, max: 2 }} gap={3}>
+              <TextInput label="Từ ngày" type="date" value={from} onChange={setFrom} />
+              <TextInput label="Đến ngày" type="date" value={to} onChange={setTo} />
+            </Grid>
+            {(customer.addresses?.length ?? 0) > 1 ? (
+              <Selector
+                label="Lọc theo chi nhánh"
+                placeholder="Tất cả chi nhánh"
+                hasClear
+                value={addressId || null}
+                onChange={(v: string | null) => setAddressId(v ?? "")}
+                options={(customer.addresses ?? []).map((a) => ({ value: String(a.id), label: a.label }))}
+              />
+            ) : null}
+          </VStack>
+        ) : null}
+
+        <Divider />
+
+        <VStack gap={3}>
+          <Heading level={4}>Nguồn bảng giá áp dụng</Heading>
+          <RadioList label="Nguồn bảng giá" isLabelHidden value={mode} onChange={(v: string) => setMode(v as "customer_auto" | "price_list")}>
+            <RadioListItem
+              value="customer_auto"
+              label="Tự động theo bảng giá gán cho khách (Khuyên dùng)"
+              description="Ưu tiên Bảng giá riêng của khách → Bảng giá nhóm khách hàng. Món không có trong bảng giữ nguyên giá cũ."
+            />
+            <RadioListItem
+              value="price_list"
+              label="Chọn đích danh 1 bảng giá cụ thể"
+              description="Áp giá của bảng giá được chọn cho toàn bộ các đơn trong phạm vi."
+            />
+          </RadioList>
+
+          {mode === "price_list" ? (
             <Selector
-              label="Lọc theo chi nhánh"
-              placeholder="Tất cả chi nhánh"
-              hasClear
-              value={addressId || undefined}
-              onChange={(v) => setAddressId(v ?? "")}
-              options={(customer.addresses ?? []).map((a) => ({ value: String(a.id), label: a.label }))}
+              label="Chọn bảng giá"
+              placeholder="Chọn bảng giá đang áp dụng…"
+              value={priceListId || null}
+              onChange={(v: string | null) => setPriceListId(v ?? "")}
+              options={priceLists.map((pl) => ({ value: String(pl.id), label: pl.name }))}
             />
           ) : null}
         </VStack>
-      ) : null}
 
-      <Divider />
+        <Divider />
 
-      <VStack gap={3}>
-        <Heading level={4}>Nguồn bảng giá áp dụng</Heading>
-        <RadioList label="Nguồn bảng giá" isLabelHidden value={mode} onChange={(v) => setMode(v as "customer_auto" | "price_list")}>
-          <RadioListItem
-            value="customer_auto"
-            label="Tự động theo bảng giá gán cho khách (Khuyên dùng)"
-            description="Ưu tiên Bảng giá riêng của khách → Bảng giá nhóm khách hàng. Món không có trong bảng giữ nguyên giá cũ."
-          />
-          <RadioListItem
-            value="price_list"
-            label="Chọn đích danh 1 bảng giá cụ thể"
-            description="Áp giá của bảng giá được chọn cho toàn bộ các đơn trong phạm vi."
-          />
-        </RadioList>
-
-        {mode === "price_list" ? (
-          <Selector
-            label="Chọn bảng giá"
-            placeholder="Chọn bảng giá đang áp dụng…"
-            value={priceListId || undefined}
-            onChange={(v) => setPriceListId(v ?? "")}
-            options={priceLists.map((pl) => ({ value: String(pl.id), label: pl.name }))}
-          />
-        ) : null}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Heading level={4}>Tuỳ chọn bảo vệ giá trên đơn cũ</Heading>
-        <Switch
-          label="Bao gồm dòng chờ giá (0đ)"
-          description="Tự động điền giá mới cho các dòng đang để 0đ nếu bảng giá hiện đã có giá."
-          value={includePendingZero}
-          onChange={setIncludePendingZero}
-        />
-        <Switch
-          label="Bỏ qua các dòng đã sửa giá tay"
-          description="Giữ nguyên giá các dòng đơn từng được nhập giá tay ngoài bảng giá."
-          value={skipManualOverrides}
-          onChange={setSkipManualOverrides}
-        />
-        {mode === "customer_auto" ? (
+        <VStack gap={2}>
+          <Heading level={4}>Tuỳ chọn bảo vệ giá trên đơn cũ</Heading>
           <Switch
-            label="Áp cả Giá chung nếu không có trong bảng giá khách"
-            description="Mặc định tắt để tránh ghi đè giá cũ bằng giá bán lẻ niêm yết."
-            value={includeBaseFallback}
-            onChange={setIncludeBaseFallback}
+            label="Bao gồm dòng chờ giá (0đ)"
+            description="Tự động điền giá mới cho các dòng đang để 0đ nếu bảng giá hiện đã có giá."
+            value={includePendingZero}
+            onChange={setIncludePendingZero}
           />
-        ) : null}
+          <Switch
+            label="Bỏ qua các dòng đã sửa giá tay"
+            description="Giữ nguyên giá các dòng đơn từng được nhập giá tay ngoài bảng giá."
+            value={skipManualOverrides}
+            onChange={setSkipManualOverrides}
+          />
+          {mode === "customer_auto" ? (
+            <Switch
+              label="Áp cả Giá chung nếu không có trong bảng giá khách"
+              description="Mặc định tắt để tránh ghi đè giá cũ bằng giá bán lẻ niêm yết."
+              value={includeBaseFallback}
+              onChange={setIncludeBaseFallback}
+            />
+          ) : null}
+        </VStack>
       </VStack>
-    </VStack>
+    </div>
   );
 
   const step2Content = (
-    <VStack gap={4} data-testid="reprice-step-2">
-      {loading && !preview ? (
-        <VStack gap={3}>
-          <Skeleton height={68} index={0} />
-          <Skeleton height={120} index={1} />
-          <Skeleton height={140} index={2} />
-        </VStack>
-      ) : !preview ? (
-        <EmptyState
-          isCompact
-          title="Chưa tải được dữ liệu xem trước"
-          description={errMsg ?? "Vui lòng kiểm tra lại phạm vi hoặc thử tải lại."}
-          actions={<Button label="Thử lại" variant="secondary" icon={<Icon icon={RefreshCw} />} onClick={() => void loadPreview()} />}
-        />
-      ) : (
-        <VStack gap={4}>
-          <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>
-            <Card padding={3}>
-              <VStack gap={1}>
-                <Text type="supporting" size="sm" color="secondary">Đơn sẽ cập nhật</Text>
-                <Text type="large" weight="bold" hasTabularNumbers data-testid="reprice-kpi-count">
-                  {preview.totals.selectedOrdersCount} / {preview.totals.ordersCount} đơn
-                </Text>
-                {preview.totals.skippedOrdersCount > 0 ? (
-                  <Text type="supporting" size="xsm" color="secondary">{preview.totals.skippedOrdersCount} đơn bỏ qua</Text>
-                ) : null}
-              </VStack>
-            </Card>
-            <Card padding={3}>
-              <VStack gap={1}>
-                <Text type="supporting" size="sm" color="secondary">Chênh lệch tổng tiền</Text>
-                <Text
-                  type="large"
-                  weight="bold"
-                  hasTabularNumbers
-                  color={preview.totals.deltaTotal < 0 ? "accent" : preview.totals.deltaTotal > 0 ? "warning" : "primary"}
-                  data-testid="reprice-kpi-delta"
-                >
-                  {signedMoney(preview.totals.deltaTotal)}
-                </Text>
-                <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                  {money(preview.totals.oldTotal)} → {money(preview.totals.newTotal)}
-                </Text>
-              </VStack>
-            </Card>
-            <Card padding={3}>
-              <VStack gap={1}>
-                <Text type="supporting" size="sm" color="secondary">Tác động công nợ / dư có</Text>
-                {preview.totals.creditCreated > 0 ? (
-                  <Text type="large" weight="bold" hasTabularNumbers color="accent">
-                    Dư có +{money(preview.totals.creditCreated)}
+    <div data-testid="reprice-step-2">
+      <VStack gap={4}>
+        {loading && !preview ? (
+          <VStack gap={3}>
+            <Skeleton height={68} index={0} />
+            <Skeleton height={120} index={1} />
+            <Skeleton height={140} index={2} />
+          </VStack>
+        ) : !preview ? (
+          <EmptyState
+            isCompact
+            title="Chưa tải được dữ liệu xem trước"
+            description={errMsg ?? "Vui lòng kiểm tra lại phạm vi hoặc thử tải lại."}
+            actions={<Button label="Thử lại" variant="secondary" icon={<Icon icon={RefreshCw} />} onClick={() => void loadPreview()} />}
+          />
+        ) : (
+          <VStack gap={4}>
+            <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>
+              <Card padding={3}>
+                <VStack gap={1}>
+                  <Text type="supporting" size="sm" color="secondary">Đơn sẽ cập nhật</Text>
+                  <span data-testid="reprice-kpi-count">
+                    <Text type="large" weight="bold" hasTabularNumbers>
+                      {preview.totals.selectedOrdersCount} / {preview.totals.ordersCount} đơn
+                    </Text>
+                  </span>
+                  {preview.totals.skippedOrdersCount > 0 ? (
+                    <Text type="supporting" size="xsm" color="secondary">{preview.totals.skippedOrdersCount} đơn bỏ qua</Text>
+                  ) : null}
+                </VStack>
+              </Card>
+              <Card padding={3}>
+                <VStack gap={1}>
+                  <Text type="supporting" size="sm" color="secondary">Chênh lệch tổng tiền</Text>
+                  <span data-testid="reprice-kpi-delta">
+                    <Text type="large" weight="bold" hasTabularNumbers>
+                      {signedMoney(preview.totals.deltaTotal)}
+                    </Text>
+                  </span>
+                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
+                    {money(preview.totals.oldTotal)} → {money(preview.totals.newTotal)}
                   </Text>
-                ) : preview.totals.extraReceivable > 0 ? (
-                  <Text type="large" weight="bold" hasTabularNumbers color="warning">
-                    Phải thu +{money(preview.totals.extraReceivable)}
+                </VStack>
+              </Card>
+              <Card padding={3}>
+                <VStack gap={1}>
+                  <Text type="supporting" size="sm" color="secondary">Tác động công nợ / dư có</Text>
+                  {preview.totals.creditCreated > 0 ? (
+                    <Text type="large" weight="bold" hasTabularNumbers>
+                      Dư có +{money(preview.totals.creditCreated)}
+                    </Text>
+                  ) : preview.totals.extraReceivable > 0 ? (
+                    <Text type="large" weight="bold" hasTabularNumbers>
+                      Phải thu +{money(preview.totals.extraReceivable)}
+                    </Text>
+                  ) : (
+                    <Text type="large" weight="bold" hasTabularNumbers>
+                      {signedMoney(preview.totals.deltaTotal)}
+                    </Text>
+                  )}
+                  <Text type="supporting" size="xsm" color="secondary">
+                    {preview.customersSummary.length} khách hàng bị ảnh hưởng
                   </Text>
-                ) : (
-                  <Text type="large" weight="bold" hasTabularNumbers>
-                    {signedMoney(preview.totals.deltaTotal)}
-                  </Text>
-                )}
-                <Text type="supporting" size="xsm" color="secondary">
-                  {preview.customersSummary.length} khách hàng bị ảnh hưởng
-                </Text>
-              </VStack>
-            </Card>
-          </Grid>
+                </VStack>
+              </Card>
+            </Grid>
 
-          {preview.productsSummary.length === 0 ? (
-            <EmptyState
-              isCompact
-              title="Không có mặt hàng nào thay đổi giá"
-              description="Giá trên các hoá đơn đã khớp với bảng giá hiện tại, hoặc các đơn đều thuộc diện tự động bỏ qua."
-            />
-          ) : (
-            <>
-              <VStack gap={2}>
-                <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-                  <Heading level={4}>Mặt hàng đổi giá ({preview.productsSummary.length})</Heading>
-                  <Text type="supporting" size="sm" color="secondary">Bỏ tick nếu muốn giữ giá cũ cho món đó</Text>
-                </HStack>
-                <Card padding={0}>
-                  <VStack gap={0}>
-                    {preview.productsSummary.map((p, idx) => (
-                      <VStack key={p.productId} gap={0}>
-                        {idx > 0 ? <Divider /> : null}
-                        <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
-                          <HStack gap={2} vAlign="center">
-                            <CheckboxInput
-                              label={p.productName}
-                              value={!p.excluded}
-                              onChange={(checked: boolean) => toggleProduct(p.productId, checked)}
-                            />
-                            <HStack gap={1} wrap="wrap">
-                              {p.hasPendingZero ? <Badge label="Chờ giá 0đ" variant="info" /> : null}
-                              {p.hasManualOverride ? <Badge label="Sửa tay" variant="warning" /> : null}
-                              {p.hasBelowCost ? <Badge label="Dưới giá vốn" variant="error" icon={<Icon icon={AlertTriangle} size="xsm" />} /> : null}
-                            </HStack>
-                          </HStack>
-                          <HStack gap={3} vAlign="center" wrap="wrap">
-                            <VStack gap={0} align="end">
-                              <Text size="sm" weight="semibold" hasTabularNumbers>
-                                {priceRangeText(p.oldPrices)} → {priceRangeText(p.newPrices)} / {unitLabel(p.baseUnit)}
-                              </Text>
-                              <Text type="supporting" size="xsm" color="secondary">
-                                {p.priceListNames.join(", ") || "Bảng giá"} · {p.ordersCount} đơn · {qtyText(p.totalQtyMilli, p.baseUnit)}
-                              </Text>
-                            </VStack>
-                            <Badge
-                              label={signedMoney(p.potentialDelta)}
-                              variant={p.excluded ? "neutral" : p.potentialDelta < 0 ? "success" : "warning"}
-                            />
-                          </HStack>
-                        </HStack>
-                      </VStack>
-                    ))}
-                  </VStack>
-                </Card>
-              </VStack>
-
-              {preview.customersSummary.length > 0 ? (
+            {preview.productsSummary.length === 0 ? (
+              <EmptyState
+                isCompact
+                title="Không có mặt hàng nào thay đổi giá"
+                description="Giá trên các hoá đơn đã khớp với bảng giá hiện tại, hoặc các đơn đều thuộc diện tự động bỏ qua."
+              />
+            ) : (
+              <>
                 <VStack gap={2}>
-                  <Heading level={4}>Tổng hợp công nợ theo khách ({preview.customersSummary.length})</Heading>
+                  <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
+                    <Heading level={4}>Mặt hàng đổi giá ({preview.productsSummary.length})</Heading>
+                    <Text type="supporting" size="sm" color="secondary">Bỏ tick nếu muốn giữ giá cũ cho món đó</Text>
+                  </HStack>
                   <Card padding={0}>
                     <VStack gap={0}>
-                      {preview.customersSummary.map((cs, idx) => (
-                        <VStack key={String(cs.customerId ?? idx)} gap={0}>
+                      {preview.productsSummary.map((p, idx) => (
+                        <VStack key={p.productId} gap={0}>
                           {idx > 0 ? <Divider /> : null}
                           <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
-                            <VStack gap={0}>
-                              <HStack gap={2} vAlign="center" wrap="wrap">
-                                <Text weight="semibold">{cs.customerName}</Text>
-                                {cs.customerGroupName ? <Badge label={cs.customerGroupName} variant="neutral" /> : null}
-                                <Text type="supporting" size="sm" color="secondary">{cs.ordersCount} đơn</Text>
+                            <HStack gap={2} vAlign="center" wrap="wrap">
+                              <CheckboxInput
+                                label={p.productName}
+                                value={!p.excluded}
+                                onChange={(checked: boolean) => toggleProduct(p.productId, checked)}
+                              />
+                              <HStack gap={1} wrap="wrap">
+                                {p.hasPendingZero ? <Badge label="Chờ giá 0đ" variant="info" /> : null}
+                                {p.hasManualOverride ? <Badge label="Sửa tay" variant="warning" /> : null}
+                                {p.hasBelowCost ? <Badge label="Dưới giá vốn" variant="error" /> : null}
                               </HStack>
-                              {cs.debtBefore != null && cs.debtAfter != null ? (
-                                <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                                  Công nợ: {money(cs.debtBefore)} → <b>{money(cs.debtAfter)}</b>
-                                  {cs.creditCreated > 0 ? ` · Phát sinh dư có ${money(cs.creditCreated)}` : ""}
-                                  {cs.extraReceivable > 0 ? ` · Phải thu thêm ${money(cs.extraReceivable)}` : ""}
+                            </HStack>
+                            <HStack gap={3} vAlign="center" wrap="wrap">
+                              <VStack gap={0} hAlign="end">
+                                <Text size="sm" weight="semibold" hasTabularNumbers>
+                                  {priceRangeText(p.oldPrices)} → {priceRangeText(p.newPrices)} / {unitLabel(p.baseUnit)}
                                 </Text>
-                              ) : null}
-                            </VStack>
-                            <Text weight="bold" hasTabularNumbers color={cs.deltaTotal < 0 ? "accent" : "warning"}>
-                              {signedMoney(cs.deltaTotal)}
-                            </Text>
+                                <Text type="supporting" size="xsm" color="secondary">
+                                  {p.priceListNames.join(", ") || "Bảng giá"} · {p.ordersCount} đơn · {qtyText(p.totalQtyMilli, p.baseUnit)}
+                                </Text>
+                              </VStack>
+                              <Badge
+                                label={signedMoney(p.potentialDelta)}
+                                variant={p.excluded ? "neutral" : p.potentialDelta < 0 ? "success" : "warning"}
+                              />
+                            </HStack>
                           </HStack>
                         </VStack>
                       ))}
                     </VStack>
                   </Card>
                 </VStack>
-              ) : null}
 
-              <VStack gap={2}>
-                <Heading level={4}>Chi tiết từng hoá đơn ({preview.eligibleOrders.length})</Heading>
-                <Card padding={0}>
-                  <VStack gap={0}>
-                    {preview.eligibleOrders.map((o, idx) => (
-                      <VStack key={o.orderId} gap={0}>
-                        {idx > 0 ? <Divider /> : null}
-                        <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap" data-testid={`reprice-order-row-${o.orderId}`}>
-                          <HStack gap={2} vAlign="start">
-                            <CheckboxInput
-                              label={o.code}
-                              value={o.selected}
-                              isDisabled={o.changedLinesCount === 0}
-                              onChange={(checked: boolean) => toggleOrder(o.orderId, checked)}
-                            />
-                            <VStack gap={0}>
-                              <HStack gap={1} vAlign="center" wrap="wrap">
-                                <Text type="supporting" size="sm" color="secondary">{fmtShortDay(o.createdAt)}</Text>
-                                {o.customerName ? <Text size="sm">· {o.customerName}</Text> : null}
-                                {o.addressLabel ? <Text type="supporting" size="sm" color="secondary">({o.addressLabel})</Text> : null}
-                                <Badge label={o.paymentKind === "credit" ? "Công nợ" : "Đã thu tiền"} variant={o.paymentKind === "credit" ? "info" : "neutral"} />
-                              </HStack>
-                              <Text type="supporting" size="xsm" color="secondary">
-                                {o.lines
-                                  .filter((l) => l.changed)
-                                  .map((l) => `${l.productName}: ${money(l.oldUnitPrice)} → ${money(l.newUnitPrice)}`)
-                                  .join(" · ") || "Đã bỏ chọn toàn bộ mặt hàng đổi giá"}
+                {preview.customersSummary.length > 0 ? (
+                  <VStack gap={2}>
+                    <Heading level={4}>Tổng hợp công nợ theo khách ({preview.customersSummary.length})</Heading>
+                    <Card padding={0}>
+                      <VStack gap={0}>
+                        {preview.customersSummary.map((cs, idx) => (
+                          <VStack key={String(cs.customerId ?? idx)} gap={0}>
+                            {idx > 0 ? <Divider /> : null}
+                            <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
+                              <VStack gap={0}>
+                                <HStack gap={2} vAlign="center" wrap="wrap">
+                                  <Text weight="semibold">{cs.customerName}</Text>
+                                  {cs.customerGroupName ? <Badge label={cs.customerGroupName} variant="neutral" /> : null}
+                                  <Text type="supporting" size="sm" color="secondary">{cs.ordersCount} đơn</Text>
+                                </HStack>
+                                {cs.debtBefore != null && cs.debtAfter != null ? (
+                                  <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
+                                    Công nợ: {money(cs.debtBefore)} → <b>{money(cs.debtAfter)}</b>
+                                    {cs.creditCreated > 0 ? ` · Phát sinh dư có ${money(cs.creditCreated)}` : ""}
+                                    {cs.extraReceivable > 0 ? ` · Phải thu thêm ${money(cs.extraReceivable)}` : ""}
+                                  </Text>
+                                ) : null}
+                              </VStack>
+                              <Badge label={signedMoney(cs.deltaTotal)} variant={cs.deltaTotal < 0 ? "success" : "warning"} />
+                            </HStack>
+                          </VStack>
+                        ))}
+                      </VStack>
+                    </Card>
+                  </VStack>
+                ) : null}
+
+                <VStack gap={2}>
+                  <Heading level={4}>Chi tiết từng hoá đơn ({preview.eligibleOrders.length})</Heading>
+                  <Card padding={0}>
+                    <VStack gap={0}>
+                      {preview.eligibleOrders.map((o, idx) => (
+                        <div key={o.orderId} data-testid={`reprice-order-row-${o.orderId}`}>
+                          {idx > 0 ? <Divider /> : null}
+                          <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
+                            <HStack gap={2} vAlign="start">
+                              <CheckboxInput
+                                label={o.code}
+                                value={o.selected}
+                                isDisabled={o.changedLinesCount === 0}
+                                onChange={(checked: boolean) => toggleOrder(o.orderId, checked)}
+                              />
+                              <VStack gap={0}>
+                                <HStack gap={1} vAlign="center" wrap="wrap">
+                                  <Text type="supporting" size="sm" color="secondary">{fmtShortDay(o.createdAt)}</Text>
+                                  {o.customerName ? <Text size="sm">· {o.customerName}</Text> : null}
+                                  {o.addressLabel ? <Text type="supporting" size="sm" color="secondary">({o.addressLabel})</Text> : null}
+                                  <Badge label={o.paymentKind === "credit" ? "Công nợ" : "Đã thu tiền"} variant={o.paymentKind === "credit" ? "info" : "neutral"} />
+                                </HStack>
+                                <Text type="supporting" size="xsm" color="secondary">
+                                  {o.lines
+                                    .filter((l) => l.changed)
+                                    .map((l) => `${l.productName}: ${money(l.oldUnitPrice)} → ${money(l.newUnitPrice)}`)
+                                    .join(" · ") || "Đã bỏ chọn toàn bộ mặt hàng đổi giá"}
+                                </Text>
+                              </VStack>
+                            </HStack>
+                            <VStack gap={0} hAlign="end">
+                              <Text weight="semibold" hasTabularNumbers>
+                                {money(o.oldTotal)} → {money(o.newTotal)}
+                              </Text>
+                              <Text type="supporting" size="sm" weight="semibold" hasTabularNumbers color="secondary">
+                                {signedMoney(o.deltaTotal)}
                               </Text>
                             </VStack>
                           </HStack>
-                          <VStack gap={0} align="end">
-                            <Text weight="semibold" hasTabularNumbers>
-                              {money(o.oldTotal)} → {money(o.newTotal)}
-                            </Text>
-                            <Text type="supporting" size="sm" weight="semibold" hasTabularNumbers color={o.deltaTotal < 0 ? "accent" : o.deltaTotal > 0 ? "warning" : "secondary"}>
-                              {signedMoney(o.deltaTotal)}
-                            </Text>
+                        </div>
+                      ))}
+                    </VStack>
+                  </Card>
+                </VStack>
+              </>
+            )}
+
+            {preview.skippedOrders.length > 0 ? (
+              <Collapsible
+                defaultIsOpen={preview.eligibleOrders.length === 0}
+                trigger={<Text weight="semibold" size="sm">Đơn tự động bỏ qua ({preview.skippedOrders.length})</Text>}
+              >
+                <Card padding={0}>
+                  <VStack gap={0}>
+                    {preview.skippedOrders.map((s, idx) => (
+                      <VStack key={s.orderId} gap={0}>
+                        {idx > 0 ? <Divider /> : null}
+                        <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
+                          <VStack gap={0}>
+                            <Text weight="semibold" size="sm">{s.code}{s.customerName ? ` · ${s.customerName}` : ""}</Text>
+                            <Text type="supporting" size="xsm" color="secondary">{s.reason}</Text>
                           </VStack>
+                          <Text type="supporting" size="sm" hasTabularNumbers>{money(s.total)}</Text>
                         </HStack>
                       </VStack>
                     ))}
                   </VStack>
                 </Card>
-              </VStack>
-            </>
-          )}
+              </Collapsible>
+            ) : null}
 
-          {preview.skippedOrders.length > 0 ? (
-            <Collapsible
-              defaultIsOpen={preview.eligibleOrders.length === 0}
-              trigger={<Text weight="semibold" size="sm">Đơn tự động bỏ qua ({preview.skippedOrders.length})</Text>}
-            >
-              <Card padding={0}>
-                <VStack gap={0}>
-                  {preview.skippedOrders.map((s, idx) => (
-                    <VStack key={s.orderId} gap={0}>
-                      {idx > 0 ? <Divider /> : null}
-                      <HStack gap={3} vAlign="center" justify="between" padding={3} wrap="wrap">
-                        <VStack gap={0}>
-                          <Text weight="semibold" size="sm">{s.code}{s.customerName ? ` · ${s.customerName}` : ""}</Text>
-                          <Text type="supporting" size="xsm" color="secondary">{s.reason}</Text>
-                        </VStack>
-                        <Text type="supporting" size="sm" hasTabularNumbers>{money(s.total)}</Text>
-                      </HStack>
-                    </VStack>
-                  ))}
-                </VStack>
-              </Card>
-            </Collapsible>
-          ) : null}
-
-          {preview.totals.selectedOrdersCount > 0 ? (
-            <TextInput
-              label="Lý do điều chỉnh giá"
-              isRequired
-              value={reason}
-              onChange={setReason}
-              placeholder="Ví dụ: Áp lại bảng giá mới thoả thuận với khách"
-              data-testid="reprice-reason-input"
-            />
-          ) : null}
-        </VStack>
-      )}
-    </VStack>
+            {preview.totals.selectedOrdersCount > 0 ? (
+              <div data-testid="reprice-reason-input">
+                <TextInput
+                  label="Lý do điều chỉnh giá"
+                  isRequired
+                  value={reason}
+                  onChange={setReason}
+                  placeholder="Ví dụ: Áp lại bảng giá mới thoả thuận với khách"
+                />
+              </div>
+            ) : null}
+          </VStack>
+        )}
+      </VStack>
+    </div>
   );
 
   const step3Content = result ? (
-    <VStack gap={4} data-testid="reprice-step-3">
-      <Banner
-        status="success"
-        collapsible={false}
-        title={`Đã cập nhật giá thành công cho ${result.updatedOrderIds.length} hoá đơn`}
-        description="Toàn bộ hoá đơn, công nợ và báo cáo đã được đồng bộ tự động. Bạn có thể in lại bộ hoá đơn A4 với giá mới ngay bên dưới."
-      />
-      <Card padding={0}>
-        <VStack gap={0}>
-          {result.adjustments.map((a, idx) => (
-            <VStack key={a.code} gap={0}>
-              {idx > 0 ? <Divider /> : null}
-              <HStack gap={3} vAlign="center" justify="between" padding={4} wrap="wrap">
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Icon icon={CheckCircle2} color="success" size="sm" />
-                    <Text weight="bold" data-testid="reprice-dcg-code">{a.code}</Text>
-                    <Text weight="semibold">{a.customerName}</Text>
-                    <Badge label={`${a.ordersCount} đơn`} variant="neutral" />
-                  </HStack>
-                  <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                    Tổng cũ {money(a.oldTotal)} → Tổng mới <b>{money(a.newTotal)}</b>
-                    {a.debtAfter != null ? ` · Công nợ hiện tại: ${money(a.debtAfter)}` : ""}
-                    {a.creditCreated > 0 ? ` · Dư có mới: ${money(a.creditCreated)}` : ""}
-                  </Text>
-                </VStack>
-                <Badge label={signedMoney(a.deltaTotal)} variant={a.deltaTotal < 0 ? "success" : "warning"} />
-              </HStack>
-            </VStack>
-          ))}
-        </VStack>
-      </Card>
-    </VStack>
+    <div data-testid="reprice-step-3">
+      <VStack gap={4}>
+        <Banner
+          status="success"
+          collapsible={false}
+          title={`Đã cập nhật giá thành công cho ${result.updatedOrderIds.length} hoá đơn`}
+          description="Toàn bộ hoá đơn, công nợ và báo cáo đã được đồng bộ tự động. Bạn có thể in lại bộ hoá đơn A4 với giá mới ngay bên dưới."
+        />
+        <Card padding={0}>
+          <VStack gap={0}>
+            {result.adjustments.map((a, idx) => (
+              <VStack key={a.code} gap={0}>
+                {idx > 0 ? <Divider /> : null}
+                <HStack gap={3} vAlign="center" justify="between" padding={4} wrap="wrap">
+                  <VStack gap={1}>
+                    <HStack gap={2} vAlign="center" wrap="wrap">
+                      <Icon icon={CheckCircle2} color="success" size="sm" />
+                      <span data-testid="reprice-dcg-code"><Text weight="bold">{a.code}</Text></span>
+                      <Text weight="semibold">{a.customerName}</Text>
+                      <Badge label={`${a.ordersCount} đơn`} variant="neutral" />
+                    </HStack>
+                    <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
+                      Tổng cũ {money(a.oldTotal)} → Tổng mới <b>{money(a.newTotal)}</b>
+                      {a.debtAfter != null ? ` · Công nợ hiện tại: ${money(a.debtAfter)}` : ""}
+                      {a.creditCreated > 0 ? ` · Dư có mới: ${money(a.creditCreated)}` : ""}
+                    </Text>
+                  </VStack>
+                  <Badge label={signedMoney(a.deltaTotal)} variant={a.deltaTotal < 0 ? "success" : "warning"} />
+                </HStack>
+              </VStack>
+            ))}
+          </VStack>
+        </Card>
+      </VStack>
+    </div>
   ) : null;
 
   const steps: WizardStep[] = [
@@ -790,40 +793,42 @@ export function OrderPriceAdjustmentsBox({ orderId, refreshKey = 0 }: { orderId:
   if (!list || list.length === 0) return null;
 
   return (
-    <Card padding={4} data-testid="order-price-adjustments-box">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={History} size="sm" color="accent" />
-          <Heading level={4}>Lịch sử cập nhật giá ({list.length} đợt)</Heading>
-        </HStack>
-        {list.map((g, gi) => (
-          <VStack key={g.code} gap={2}>
-            {gi > 0 ? <Divider /> : null}
-            <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Badge label={g.code} variant="info" />
-                <Text type="supporting" size="sm" color="secondary">
-                  {fmtDateTime(g.createdAt)}{g.createdByName ? ` · ${g.createdByName}` : ""}
-                </Text>
-              </HStack>
-              <Text type="supporting" size="sm" color="secondary">Lý do: {g.reason}</Text>
-            </HStack>
-            <VStack gap={1}>
-              {(g.items ?? []).map((it: any) => (
-                <HStack key={it.id} justify="between" vAlign="center" wrap="wrap" gap={2}>
-                  <Text size="sm">
-                    <b>{it.productName}</b> ({qtyText(it.qtyMilli, it.baseUnit)})
-                    {it.priceListName ? <Text type="supporting" size="xsm" color="secondary"> · {it.priceListName}</Text> : null}
-                  </Text>
-                  <Text size="sm" weight="semibold" hasTabularNumbers>
-                    {money(it.oldUnitPrice)} → {money(it.newUnitPrice)}
+    <div data-testid="order-price-adjustments-box">
+      <Card padding={4}>
+        <VStack gap={3}>
+          <HStack gap={2} vAlign="center">
+            <Icon icon={History} size="sm" />
+            <Heading level={4}>Lịch sử cập nhật giá ({list.length} đợt)</Heading>
+          </HStack>
+          {list.map((g, gi) => (
+            <VStack key={g.code} gap={2}>
+              {gi > 0 ? <Divider /> : null}
+              <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <Badge label={g.code} variant="info" />
+                  <Text type="supporting" size="sm" color="secondary">
+                    {fmtDateTime(g.createdAt)}{g.createdByName ? ` · ${g.createdByName}` : ""}
                   </Text>
                 </HStack>
-              ))}
+                <Text type="supporting" size="sm" color="secondary">Lý do: {g.reason}</Text>
+              </HStack>
+              <VStack gap={1}>
+                {(g.items ?? []).map((it: any) => (
+                  <HStack key={it.id} justify="between" vAlign="center" wrap="wrap" gap={2}>
+                    <Text size="sm">
+                      <b>{it.productName}</b> ({qtyText(it.qtyMilli, it.baseUnit)})
+                      {it.priceListName ? <Text type="supporting" size="xsm" color="secondary"> · {it.priceListName}</Text> : null}
+                    </Text>
+                    <Text size="sm" weight="semibold" hasTabularNumbers>
+                      {money(it.oldUnitPrice)} → {money(it.newUnitPrice)}
+                    </Text>
+                  </HStack>
+                ))}
+              </VStack>
             </VStack>
-          </VStack>
-        ))}
-      </VStack>
-    </Card>
+          ))}
+        </VStack>
+      </Card>
+    </div>
   );
 }

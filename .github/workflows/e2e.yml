@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 33 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: pos-search-fast)"
+        description: "Nhóm suite (cách nhau dấu cách, mặc định chạy TOÀN BỘ 34 bộ E2E): all | pos-don-si pos-kv pos-extra smoke-b2b khach-hang bulk hang-hoa giao-dich-po hr settings-gaps shop-chain d4-shop | hoặc tên từng file (vd: order-reprice)"
         required: false
         default: "all"
 
@@ -160,6 +160,7 @@ jobs:
               run_isolated e2e/pos-return-fix.mjs
               run_isolated e2e/tem-can.mjs
               run_isolated e2e/order-delivery-photos.mjs
+              run_isolated e2e/order-reprice.mjs
               ;;
             smoke-b2b|smoke-in)
               run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
