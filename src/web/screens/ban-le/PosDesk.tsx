@@ -3,6 +3,8 @@
 // Nghiệp vụ (tiền, kho, KM, điểm, ghi nợ, QR, PIN) KHÔNG nằm ở đây: dùng lại useCheckout + dữ liệu của Sell (Pos.tsx).
 // Co giãn theo bề rộng khung chứa (container query): sidebar mở/thu → màn tự gọn lại.
 import { TAX_TYPE_LABEL, vatRateText, type TaxType } from "../../../worker/lib/customer-vat";
+import { foldText } from "../../../worker/lib/fold";
+import { highlightRanges, type ExactCodeMatch } from "../../lib/pos-search";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -64,7 +66,10 @@ export type DeskApi = {
   /** Dải chi nhánh (hiện khi khách có ≥ 2 chi nhánh) */ branchStrip?: ReactNode;
   /** Lưới hàng × chi nhánh (khi bật "Dạng lưới" trên dải chi nhánh) */ branchMatrix?: MatrixApi | null;
   /** Chốt nhiều chi nhánh trong 1 thao tác (khi ≥ 2 chi nhánh có hàng) */ batch?: BatchPayApi | null;
-  q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product) => void; onScanCode: (code: string) => void;
+  q: string; setQ: (v: string) => void; products: Product[]; productsLoading: boolean; onAddProduct: (p: Product, unit?: string, qty?: number) => void; onScanCode: (code: string) => void;
+  /** Từ khoá thực tế sau khi tách số lượng gõ nhanh (dùng tô đậm phần khớp) */ searchQuery?: string;
+  /** Số lượng gõ nhanh nếu phát hiện (vd "ca chua 5" → 5, "cc 2.5" → 2.5) */ searchQty?: number;
+  /** Khớp chính xác O(1) theo mã vạch / SKU từ PosSearchIndex */ searchExact?: ExactCodeMatch<Product> | null;
   canNewProduct: boolean; onNewProduct: () => void; canReturn: boolean; onQuickReturn: () => void; onDebt: () => void; onSettings: () => void; onCashMove: () => void; onShiftClose: () => void; onOrders: () => void; onScan: () => void;
   queueCount: number; onSync: () => void;
   groups: { id: number; name: string }[]; groupId: number; setGroupId: (n: number) => void;
@@ -117,14 +122,20 @@ function useClock() {
 
 const weightOf = (l: Line, f: (p: Product, u: string) => number) => (f(l.product, l.unit) * l.qty) / 1000; // khối lượng quy ra đơn vị chính
 
+function Hl({ text, query }: { text: string; query: string }) {
+  const parts = useMemo(() => highlightRanges(text, query), [text, query]);
+  return <>{parts.map((p, i) => (p.hit ? <mark key={i} className="pk-hl">{p.text}</mark> : p.text))}</>;
+}
+
 /* ============================================================== thanh trên */
 function SearchBox({ a }: { a: DeskApi }) {
   const [open, setOpen] = useState(false), [hi, setHi] = useState(0);
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
   const v = a.q.trim();
+  const hlQuery = a.searchQuery ?? v;
   const list = useMemo(() => a.products.slice(0, 8), [a.products]);
   useEffect(() => setHi(0), [a.q, list.length]);
-  const pick = (p: Product) => { a.onAddProduct(p); a.setQ(""); setOpen(false); };
+  const pick = (p: Product, unit?: string, qty?: number) => { a.onAddProduct(p, unit, qty); a.setQ(""); setOpen(false); };
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") { setOpen(false); return; }
     // ↓/↑ chọn hàng trong gợi ý (quay vòng); lần ↓ đầu khi gợi ý đang đóng chỉ mở lại danh sách
@@ -133,33 +144,51 @@ function SearchBox({ a }: { a: DeskApi }) {
     if (e.key !== "Enter" || !v) return;
     e.preventDefault();
     if (/^2\d{12}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; } // tem cân EAN-13
+    if (a.searchExact) { pick(a.searchExact.product, a.searchExact.unit, a.searchQty); return; }
+    // Stale-guard: khi đang tải lần đầu hoặc fallback máy chủ chưa về đúng từ khoá, không chọn nhầm dòng cũ
+    if (a.productsLoading && !list.length) {
+      if (/^\d{8,14}$/.test(v)) { a.setQ(""); a.onScanCode(v); }
+      return;
+    }
     const exact = a.products.find((p) => p.sku?.toLowerCase() === v.toLowerCase() || p.barcode === v || p.units?.some((u: Unit) => u.barcode === v));
-    // Gõ/quét mã vạch vào ô tìm rồi Enter mà danh sách chưa có hàng khớp đúng mã (mã vạch đơn vị quy đổi, kết quả tìm chưa về):
+    // Gõ/quét mã vạch vào ô tìm rồi Enter mà danh sách chưa có hàng khớp đúng mã (mã vạch đơn vị quy đổi, mã lô…):
     // tra mã ở máy chủ như máy quét, không chọn nhầm dòng gợi ý đầu tiên
     if (!exact && /^\d{8,14}$/.test(v)) { a.setQ(""); a.onScanCode(v); return; }
     const p = exact ?? (a.products.length === 1 ? a.products[0] : list[Math.min(hi, list.length - 1)]);
-    if (p) pick(p);
+    if (p) pick(p, undefined, a.searchQty);
   };
   return (
     <div className="pk-search" ref={ref}>
       <label className="pk-searchbox"><IcSearch />
-        <input data-pos-search aria-label="Tìm sản phẩm" autoComplete="off" placeholder="Tìm hàng hoá (F3) – mã, tên, mã vạch" value={a.q}
+        <input data-pos-search aria-label="Tìm sản phẩm" autoComplete="off" placeholder="Tìm hàng (F3) – tên, viết tắt, mã · “tên 5” nhập SL" value={a.q}
           onChange={(e) => { a.setQ(e.target.value); setOpen(true); }} onFocus={() => v && setOpen(true)} onKeyDown={onKey} />
       </label>
       {open && v && (
         <div className="pk-suggest" aria-label="Gợi ý hàng hoá" onMouseDown={(e) => e.preventDefault()}>
           {a.productsLoading && !list.length ? <div className="pk-suggest-empty">Đang tìm…</div> : null}
           {!a.productsLoading && !list.length ? <div className="pk-suggest-empty">Không thấy hàng “{v}”.</div> : null}
-          {list.map((p, i) => (
-            <button key={p.id} type="button" aria-current={i === hi} className={"pk-sug" + (i === hi ? " on" : "")} aria-label={`Thêm ${p.name}`} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}>
-              <span className="pk-sug-sku">{p.sku}</span>
-              <span className="pk-sug-name">{p.name}</span>
-              <StockMeta p={p} className="pk-sug-meta" />
-              <b className="pk-sug-price">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</b>
-            </button>
-          ))}
+          {a.searchQty != null && list.length > 0 && (
+            <div className="pk-sug-tip" data-testid="pos-quick-qty-hint">
+              <span>Nhập nhanh: <b>Enter</b> thêm <b>× {a.searchQty.toLocaleString(NUM_LOCALE)}</b></span>
+              <span>Giữ con trỏ ô tìm</span>
+            </div>
+          )}
+          {list.map((p, i) => {
+            const dupSku = !p.sku || foldText(p.sku) === foldText(p.name);
+            return (
+              <button key={p.id} type="button" aria-current={i === hi} className={"pk-sug" + (i === hi ? " on" : "") + (dupSku ? " no-sku" : "")} aria-label={`Thêm ${p.name}`} onMouseEnter={() => setHi(i)} onClick={() => pick(p, undefined, a.searchQty)}>
+                {!dupSku && <span className="pk-sug-sku"><Hl text={p.sku} query={hlQuery} /></span>}
+                <span className="pk-sug-name">
+                  <Hl text={p.name} query={hlQuery} />
+                  {a.searchQty != null ? <span className="pk-sug-qty">× {a.searchQty.toLocaleString(NUM_LOCALE)} {unitLabel(p.baseUnit)}</span> : null}
+                </span>
+                <StockMeta p={p} className="pk-sug-meta" />
+                <b className="pk-sug-price">{a.priceOf(p) ? `${money(a.priceOf(p))}/${unitLabel(p.baseUnit)}` : "Chưa có giá"}</b>
+              </button>
+            );
+          })}
           {a.canNewProduct && (
-            <button type="button" className="pk-sug add" data-testid="pos-quick-product" onClick={() => { setOpen(false); a.onNewProduct(); }}>+ Thêm mới hàng hoá{v ? ` “${v}”` : ""}</button>
+            <button type="button" className="pk-sug add" data-testid="pos-quick-product" onClick={() => { setOpen(false); a.onNewProduct(); }}>+ Thêm mới hàng hoá{hlQuery ? ` “${hlQuery}”` : ""}</button>
           )}
         </div>
       )}
@@ -487,7 +516,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
         <div className="pk-line"><label htmlFor="pk-disc">Giảm giá (F8)</label>
           <MoneyRawInput id="pk-disc" data-pos-discount className="pk-uline" aria-label="Giảm giá cả đơn (₫)" placeholder="0" value={a.discount} onValue={a.onDiscount} /></div>
         {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
-        {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
+        {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>)}
         {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
         <div className="pk-line" data-testid="pos-vat"><span>Thuế GTGT{a.vatLock ? ` ${vatRateText(a.vatLock.bp)}` : ""}</span><b className="num">{a.vat.total ? vnd(a.vat.total) : "0"}</b></div>
         {a.vatLock ? <div className="pk-line sub" data-testid="pos-vat-why"><span className="pk-dim">{vatLockWhy(a.vatLock)}</span></div> : null}

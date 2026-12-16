@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { vatRateText, type TaxType } from "../../worker/lib/customer-vat";
-import { ApiError, get, items, post } from "../api";
+import { ApiError, get, items, onMutate, post } from "../api";
+import { PosSearchIndex } from "../lib/pos-search";
 import { openPdf } from "../download";
 import { Banner, Button, DecInput, EmptyState, Input, MoneyInput, Select, Sheet, TextArea, useAsync, useDebounced } from "../components/ui";
 import { Scanner } from "../components/Scanner";
@@ -90,6 +91,21 @@ function loadTabs(): { tabs: Cart[]; active: string } {
 const MODAL_OPEN = ".sheet-back, dialog[open]";
 let saved = loadTabs();
 const VIEW_KEY = "hm_pos_view";
+const POS_CATALOG_PAGE = 1000;
+const POS_CATALOG_MAX_PAGES = 3; // tối đa 3.000 mặt hàng nạp 1 lần vào RAM; vượt ngưỡng tự rơi về tìm kiếm máy chủ có stale-guard
+async function loadPosCatalog(): Promise<{ items: Product[]; truncated: boolean }> {
+  const out: Product[] = [];
+  let cursor = 0;
+  for (let page = 0; page < POS_CATALOG_MAX_PAGES; page++) {
+    const r = await get("/products/pos-catalog", { active: 1, limit: POS_CATALOG_PAGE, ...(cursor ? { cursor } : {}) }, { silent: true });
+    noteDefaultVat(r);
+    const chunk = items<Product>(r);
+    out.push(...chunk);
+    if (!r?.nextCursor || chunk.length === 0) return { items: out, truncated: false };
+    cursor = Number(r.nextCursor);
+  }
+  return { items: out, truncated: true };
+}
 /** Chưa mở ca: vẫn bán được ngay (ghi nợ, chuyển khoản, QR, 0đ chờ giá); chỉ bắt buộc mở ca khi thu tiền mặt vào két. */
 const NO_SHIFT = { id: 0, openedAt: null };
 const loadView = (): PosMode => { try { const v = localStorage.getItem(VIEW_KEY); return v === "grid" ? "grid" : "list"; } catch { return "list"; } };
@@ -217,8 +233,44 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [groupId, setGroupId] = useState(0);
-  const groups = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string }>(r)).catch(() => [] as { id: number; name: string }[]), []);
-  const prods = useAsync(() => get("/products", { sort: "relevance", q: dq, limit: 60, active: 1, ...(groupId ? { groupId } : {}) }).then((r) => { noteDefaultVat(r); return items<Product>(r); }), [dq, groupId]);
+  const groups = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<{ id: number; name: string; parentId?: number | null }>(r)).catch(() => [] as { id: number; name: string; parentId?: number | null }[]), []);
+  // Tải danh mục gọn nhẹ 1 lần vào RAM (Map O(1) + Prefix Trie O(L)) → gõ tìm tức thì 0ms, không nháy kết quả cũ 1s
+  const catalog = useAsync(loadPosCatalog, []);
+  const reloadCatalogRef = useRef(catalog.reload);
+  reloadCatalogRef.current = catalog.reload;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = onMutate((path) => {
+      if (!/^\/(products|prices|orders|pos\/orders|stock-docs|inventory|returns|imports)/.test(path)) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; reloadCatalogRef.current(); }, 350);
+    });
+    return () => { off(); if (timer) clearTimeout(timer); };
+  }, []);
+  const localReady = !!catalog.data && !catalog.data.truncated;
+  const useServerFallback = !!catalog.data?.truncated || !!catalog.err;
+  const serverQ = useServerFallback ? dq.trim() : "";
+  const serverGroup = useServerFallback ? groupId : 0;
+  const serverProds = useAsync(async () => {
+    if (!useServerFallback) return null;
+    const r = await get("/products", { sort: "relevance", q: serverQ, limit: 60, active: 1, ...(serverGroup ? { groupId: serverGroup } : {}) });
+    noteDefaultVat(r);
+    return { query: serverQ, groupId: serverGroup, items: items<Product>(r) };
+  }, [useServerFallback, serverQ, serverGroup]);
+  const allowedGroups = useMemo(() => {
+    if (!groupId) return undefined;
+    const set = new Set<number>([groupId]);
+    for (const g of groups.data ?? []) if (g.parentId === groupId) set.add(g.id);
+    return set;
+  }, [groupId, groups.data]);
+  const searchIndex = useMemo(() => new PosSearchIndex(catalog.data?.items ?? []), [catalog.data]);
+  const localResult = useMemo(() => {
+    if (!localReady) return null;
+    return searchIndex.search(q, { groupIdSet: allowedGroups, limit: q.trim() ? 60 : 5000 });
+  }, [localReady, searchIndex, q, allowedGroups]);
+  const serverStale = useServerFallback && (serverProds.loading || serverProds.data?.query !== q.trim() || serverProds.data?.groupId !== groupId);
+  const posProducts = localReady ? (localResult?.items ?? []) : serverStale ? [] : (serverProds.data?.items ?? []);
+  const posProductsLoading = localReady ? false : (catalog.loading || serverStale);
   const [view, setView] = useState<"products" | "cart">("products");
   const [scan, setScan] = useState(false);
   const [quickKey, setQuickKey] = useState<string | null>(null);
@@ -843,7 +895,7 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
       {checkout && !mobile && pview === "grid" && <CheckoutDialog {...checkoutProps} />}
       {delivery && <PosDeliverySheet lines={activeLines.map((l) => ({ productId: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, discount: l.discount }))} customer={customer} orderDiscount={discount} onClose={() => setDelivery(false)} onDone={() => { setDelivery(false); reset(); }} />}
       {chargeSheet && <ChargesSheet charges={charges} onChange={setCharges} onClose={() => setChargeSheet(false)} />}
-      <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={q} initialTab="hang" onCustomer={() => {}} onProduct={() => { prods.reload(); setQ(""); }} />
+      <QuickAddDialog isOpen={quickAdd} setOpen={setQuickAdd} seed={localResult?.query ?? q} initialTab="hang" onCustomer={() => {}} onProduct={() => { catalog.reload(); if (useServerFallback) serverProds.reload(); setQ(""); }} />
       {debtSheet && <PosDebtSheet onClose={() => setDebtSheet(false)} />}
       {quickReturn && <PosQuickReturnSheet customer={customer ? { id: customer.id, name: customer.name } : null} onClose={() => setQuickReturn(false)} onDone={() => setQuickReturn(false)} />}
       <QuickAddDialog isOpen={quickCust} setOpen={setQuickCust} initialTab="khach" onCustomer={(c) => { setCustomer(c); setQuickCust(false); }} onProduct={() => {}} />
@@ -918,7 +970,9 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
       onTab: (id) => setActiveId(id), onAddTab: addTab, onCloseTab: closeTab,
       mode: pview, onMode: chooseView,
       tools: toolsEl, branchStrip: branchStripEl, branchMatrix, batch: batchApi,
-      q, setQ, products: prods.data ?? [], productsLoading: prods.loading, onAddProduct: (p) => add(p), onScanCode: (code) => { void hw.current(code); },
+      q, setQ, products: posProducts, productsLoading: posProductsLoading,
+      searchQuery: localResult?.query ?? q.trim(), searchQty: localResult?.qty, searchExact: localResult?.exact ?? null,
+      onAddProduct: (p, unit, qty) => add(p, unit, qty), onScanCode: (code) => { void hw.current(code); },
       canNewProduct: can("products.write"), onNewProduct: () => setQuickAdd(true), canReturn: can("pos.return"), onQuickReturn: () => setQuickReturn(true), onDebt: () => setDebtSheet(true), onSettings: () => setSettings(true),
       onCashMove: () => setMoveOpen(true), onShiftClose: () => navigate("/shift-close"), onOrders: () => navigate("/orders"), onScan: () => setScan(true),
       queueCount: queue.length, onSync: () => syncQueue(true),
@@ -943,8 +997,20 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
       <MobileBar tabs={tabs.map((t) => ({ id: t.id, n: t.lines.length + Object.values(t.si?.byBranch ?? {}).reduce((x, b) => x + b.lines.length, 0) }))} tabId={tab.id} maxTabs={MAX_TABS}
         onTab={(id) => { setActiveId(id); setView("products"); }} onAddTab={addTab} onCloseTab={closeTab}
         q={q} setQ={setQ} onScan={() => setScan(true)}
-        onSearchKey={(e) => { const v = q.trim(); if (e.key === "Enter" && /^2\d{12}$/.test(v)) { e.preventDefault(); setQ(""); void hw.current(v); } }}
-        suggest={view === "cart" && dq.trim() && q.trim() ? { loading: prods.loading, items: prods.data ?? [], priceOf, onPick: (p) => { add(p); setQ(""); } } : null} />
+        onSearchKey={(e) => {
+          const v = q.trim();
+          if (e.key !== "Enter" || !v) return;
+          e.preventDefault();
+          if (/^2\d{12}$/.test(v)) { setQ(""); void hw.current(v); return; }
+          if (localResult?.exact) { add(localResult.exact.product, localResult.exact.unit, localResult.qty); setQ(""); return; }
+          if (posProductsLoading && !posProducts.length) {
+            if (/^\d{8,14}$/.test(v)) { setQ(""); void hw.current(v); }
+            return;
+          }
+          if (/^\d{8,14}$/.test(v)) { setQ(""); void hw.current(v); return; }
+          if (posProducts.length > 0) { add(posProducts[0], undefined, localResult?.qty); setQ(""); }
+        }}
+        suggest={view === "cart" && q.trim() ? { loading: posProductsLoading, items: posProducts, query: localResult?.query ?? q.trim(), qty: localResult?.qty, priceOf, onPick: (p) => { add(p, undefined, localResult?.qty); setQ(""); } } : null} />
       <div className="pos-products stack">
         <div className="pm-acts" role="group" aria-label="Thao tác quầy">
           {can("products.write") && <Button variant="soft" size="sm" data-testid="pos-quick-product" title="Thêm hàng mới ngay tại quầy" onClick={() => setQuickAdd(true)}>Hàng mới</Button>}
@@ -976,12 +1042,15 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
           </div>
         </div>
         {queue.length > 0 && <div className="banner">Có {queue.length} đơn chờ đồng bộ. <Button size="sm" variant="ghost" onClick={() => syncQueue(true)}>Đồng bộ ngay</Button></div>}
-        {prods.loading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !prods.data?.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
+        {posProductsLoading ? <SkeletonTiles count={12} className={"pgrid" + (pview === "grid" ? " photos" : "")} height={pview === "grid" ? 160 : 64} label="Đang tải sản phẩm" /> : !posProducts.length ? <EmptyState title="Không có sản phẩm" hint="Thử từ khoá khác hoặc quét mã." /> : (
           <>
             <div className={"pgrid" + (pview === "grid" ? " photos" : "")} data-testid={pview === "grid" ? "pos-photo-grid" : undefined}>
-              {prods.data.map((p) => (
+              {posProducts.map((p) => (
                 <button key={p.id} className={"ptile" + (pview === "grid" ? " photo" : "") + (multi && picked.has(p.id) ? " picked" : "")} aria-pressed={multi ? picked.has(p.id) : undefined}
-                  onClick={() => (multi ? setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; }) : add(p))} aria-label={`${multi ? (picked.has(p.id) ? "Bỏ chọn" : "Chọn") : "Thêm"} ${p.name}`}>
+                  onClick={() => {
+                    if (multi) setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; });
+                    else { add(p, undefined, localResult?.qty); if (localResult?.qty != null) setQ(""); }
+                  }} aria-label={`${multi ? (picked.has(p.id) ? "Bỏ chọn" : "Chọn") : "Thêm"} ${p.name}`}>
                   {pview === "grid" && <ProductThumb p={p} />}
                   <span className="n">{p.name}</span>
                   <span className="small muted">{p.sellByWeight ? "Bán theo cân" : "Bán theo " + unitLabel(p.baseUnit)}{p.kind === "service" ? " · dịch vụ" : p.availableMilli != null ? ` · tồn ${qtyText(p.availableMilli, p.baseUnit)}` : ""}</span>
