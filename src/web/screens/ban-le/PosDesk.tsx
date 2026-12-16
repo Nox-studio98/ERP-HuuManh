@@ -516,7 +516,7 @@ export function PosPanel({ a }: { a: DeskApi }) {
         <div className="pk-line"><label htmlFor="pk-disc">Giảm giá (F8)</label>
           <MoneyRawInput id="pk-disc" data-pos-discount className="pk-uline" aria-label="Giảm giá cả đơn (₫)" placeholder="0" value={a.discount} onValue={a.onDiscount} /></div>
         {promoOnly.map((d, i) => <div key={i} className="pk-line sub" data-testid="pos-discount"><span><span className="pk-km">KM</span> {d.description}</span><span className="num acc">−{vnd(d.amount)}</span></div>)}
-        {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>)}
+        {voucherDiscount && <div className="pk-line sub" data-testid="pos-discount"><span>{voucherDiscount.description || `Voucher ${voucher}`}</span><span className="num acc">−{vnd(voucherDiscount.amount)}</span></div>}
         {(prev?.pointsAmount ?? 0) > 0 && <div className="pk-line sub" data-testid="pos-discount"><span>Đổi {prev!.pointsRedeemed} điểm</span><span className="num acc">−{vnd(prev!.pointsAmount)}</span></div>}
         <div className="pk-line" data-testid="pos-vat"><span>Thuế GTGT{a.vatLock ? ` ${vatRateText(a.vatLock.bp)}` : ""}</span><b className="num">{a.vat.total ? vnd(a.vat.total) : "0"}</b></div>
         {a.vatLock ? <div className="pk-line sub" data-testid="pos-vat-why"><span className="pk-dim">{vatLockWhy(a.vatLock)}</span></div> : null}
