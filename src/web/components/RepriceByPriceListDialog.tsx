@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Card } from "@astryxdesign/core/Card";
@@ -198,10 +198,11 @@ export function RepriceByPriceListDialog({
   defaultPriceListId,
   onDone,
 }: RepriceByPriceListDialogProps) {
-  const hasOrderIds = !!(orderIds && orderIds.length > 0);
-  const startStep = hasOrderIds ? 1 : 0;
+  const wasOpenRef = useRef(false);
+  const [lockedOrderIds, setLockedOrderIds] = useState<number[] | undefined>(() => (orderIds?.length ? [...orderIds] : undefined));
+  const hasOrderIds = !!(lockedOrderIds && lockedOrderIds.length > 0);
 
-  const [step, setStep] = useState(startStep);
+  const [step, setStep] = useState(() => (orderIds?.length ? 1 : 0));
   const [from, setFrom] = useState(() => todayYmd(-7));
   const [to, setTo] = useState(() => todayYmd(0));
   const [addressId, setAddressId] = useState<string>("");
@@ -222,11 +223,17 @@ export function RepriceByPriceListDialog({
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [result, setResult] = useState<RepriceApplyResponse | null>(null);
 
-  const orderIdsKey = (orderIds ?? []).join(",");
-
+  // Chỉ khởi tạo / chụp danh sách đơn lúc HỘP THOẠI VỪA MỞ — tránh bị reset Bước 3 khi màn cha bỏ chọn hàng loạt trong onDone().
   useEffect(() => {
-    if (!isOpen) return;
-    setStep(hasOrderIds ? 1 : 0);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    const snap = orderIds && orderIds.length > 0 ? [...orderIds] : undefined;
+    setLockedOrderIds(snap);
+    setStep(snap ? 1 : 0);
     setFrom(todayYmd(-7));
     setTo(todayYmd(0));
     setAddressId("");
@@ -244,11 +251,11 @@ export function RepriceByPriceListDialog({
     get("/price-lists", undefined, { silent: true })
       .then((r) => setPriceLists(items<PriceListOpt>(r).filter((p) => p.active)))
       .catch(() => setPriceLists([]));
-  }, [isOpen, hasOrderIds, orderIdsKey, customer?.id, defaultPriceListId]);
+  }, [isOpen, orderIds, defaultPriceListId]);
 
   const buildPayload = useCallback(
     (overrides?: { excludeProductIds?: number[]; excludeOrderIds?: number[] }) => ({
-      ...(hasOrderIds ? { orderIds } : { customerId: customer?.id, from: from || undefined, to: to || undefined, addressId: addressId ? Number(addressId) : undefined }),
+      ...(hasOrderIds ? { orderIds: lockedOrderIds } : { customerId: customer?.id, from: from || undefined, to: to || undefined, addressId: addressId ? Number(addressId) : undefined }),
       mode,
       ...(mode === "price_list" && priceListId ? { priceListId: Number(priceListId) } : {}),
       includeBaseFallback,
@@ -257,7 +264,7 @@ export function RepriceByPriceListDialog({
       excludeProductIds: overrides?.excludeProductIds ?? excludeProductIds,
       excludeOrderIds: overrides?.excludeOrderIds ?? excludeOrderIds,
     }),
-    [hasOrderIds, orderIds, customer?.id, from, to, addressId, mode, priceListId, includeBaseFallback, includePendingZero, skipManualOverrides, excludeProductIds, excludeOrderIds],
+    [hasOrderIds, lockedOrderIds, customer?.id, from, to, addressId, mode, priceListId, includeBaseFallback, includePendingZero, skipManualOverrides, excludeProductIds, excludeOrderIds],
   );
 
   const loadPreview = useCallback(
@@ -359,10 +366,10 @@ export function RepriceByPriceListDialog({
   };
 
   const subtitle = useMemo(() => {
-    if (hasOrderIds) return `Áp lại giá mới theo bảng giá cho ${orderIds!.length} đơn đã chọn`;
+    if (hasOrderIds) return `Áp lại giá mới theo bảng giá cho ${lockedOrderIds!.length} đơn đã chọn`;
     if (customer) return `${customer.name}${customer.groupName ? ` · Nhóm ${customer.groupName}` : ""}`;
     return "Áp lại giá từ bảng giá khách hàng cho các đơn cũ";
-  }, [hasOrderIds, orderIds, customer]);
+  }, [hasOrderIds, lockedOrderIds, customer]);
 
   const step1Content = (
     <div data-testid="reprice-step-1">
@@ -371,7 +378,7 @@ export function RepriceByPriceListDialog({
           <Banner
             status="info"
             collapsible={false}
-            title={`Đã chọn ${orderIds!.length} hoá đơn từ danh sách`}
+            title={`Đã chọn ${lockedOrderIds!.length} hoá đơn từ danh sách`}
             description="Mỗi hoá đơn sẽ tự động áp theo bảng giá riêng hoặc bảng giá nhóm đang gán cho từng khách hàng tương ứng."
           />
         ) : customer ? (
