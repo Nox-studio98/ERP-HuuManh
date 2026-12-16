@@ -1,6 +1,8 @@
 name: E2E Playwright
 
 on:
+  push:
+    branches: ["ci/e2e-*"]
   workflow_dispatch:
     inputs:
       suites:
@@ -20,11 +22,14 @@ jobs:
       - id: set
         env:
           RAW: ${{ inputs.suites }}
+          EVT: ${{ github.event_name }}
         run: |
           JSON=$(node -e '
             const ALL = ["pos-don-si","pos-kv","pos-extra","smoke-b2b","khach-hang","bulk","hang-hoa","giao-dich-po","hr","settings-gaps","shop-chain","d4-shop"];
             const raw = (process.env.RAW || "").trim();
-            const out = (!raw || raw === "all") ? ALL : raw.split(/\s+/).filter(Boolean);
+            const out = process.env.EVT === "push"
+              ? ["pos-kv", "pos-don-si"]
+              : (!raw || raw === "all") ? ALL : raw.split(/\s+/).filter(Boolean);
             console.log(JSON.stringify(out));
           ')
           echo "suites=$JSON" >> "$GITHUB_OUTPUT"
@@ -76,17 +81,22 @@ jobs:
             local script="$1"
             local name="$(basename "$script" .mjs)"
             local state=".wrangler/e-${name}"
+            local log="/tmp/e2e-${name}.log"
             local port=$NEXT_PORT
             NEXT_PORT=$((NEXT_PORT + 2))
             echo "================================================================"
             echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state}, cổng: ${port})"
             echo "================================================================"
             bash scripts/e2e-db.sh "$state" "$port"
-            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
+            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script" 2>&1 | tee "$log"; then
               echo ">>> ĐẠT: ${script}"
+              echo "::notice title=E2E PASS ${name}::${script} passed"
               PASSED+=("$name")
             else
               echo ">>> LỖI: ${script}"
+              local tail_err
+              tail_err=$(tail -n 25 "$log" | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-900)
+              echo "::error title=E2E FAIL ${name}::${tail_err}"
               echo "--- wrangler tail (${state}.log) ---"
               tail -n 40 "${state}.log" || true
               FAILED+=("$name")
