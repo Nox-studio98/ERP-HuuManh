@@ -1,0 +1,123 @@
+name: Verify Orders Today Workflow (CI + E2E)
+
+on:
+  push:
+    branches: [ci/e2e-orders-today-2]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --legacy-peer-deps
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: Vitest unit & API tests
+        run: npx vitest run
+      - name: Production Vite + Worker build
+        run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [orders-today, pos-orders, smoke-b2b, online-kv]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Install deps + Playwright Chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils psmisc
+          npm ci --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps playwright
+          npx playwright install chromium --with-deps
+      - name: Build ERP
+        run: npm run build
+      - name: Run suite ${{ matrix.suite }}
+        env:
+          AI_MOCK: "1"
+          SHOTS: "0"
+        run: |
+          set -uo pipefail
+          printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
+          trap 'fuser -k 8873/tcp 8875/tcp 8877/tcp 8879/tcp >/dev/null 2>&1 || true' EXIT
+
+          PASSED=()
+          FAILED=()
+          NEXT_PORT=8873
+
+          run_isolated() {
+            local script="$1"
+            local name="$(basename "$script" .mjs)"
+            local state=".wrangler/e-${name}"
+            local port=$NEXT_PORT
+            NEXT_PORT=$((NEXT_PORT + 2))
+            echo "================================================================"
+            echo ">>> START: ${script} (state=${state}, port=${port})"
+            echo "================================================================"
+            bash scripts/e2e-db.sh "$state" "$port"
+            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
+              echo ">>> PASS: ${script}"
+              PASSED+=("$name")
+            else
+              echo ">>> FAIL: ${script}"
+              echo "--- wrangler tail (${state}.log) ---"
+              tail -n 60 "${state}.log" || true
+              FAILED+=("$name")
+            fi
+            fuser -k "${port}/tcp" >/dev/null 2>&1 || true
+          }
+
+          run_chained_erp() {
+            local state=".wrangler/e-chain-${{ matrix.suite }}"
+            local port=8873
+            fuser -k 8873/tcp >/dev/null 2>&1 || true
+            bash scripts/e2e-db.sh "$state" "$port"
+            export BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state"
+            for script in "$@"; do
+              local name="$(basename "$script" .mjs)"
+              echo "================================================================"
+              echo ">>> START (chained): ${script}"
+              echo "================================================================"
+              if node "$script"; then
+                echo ">>> PASS: ${script}"
+                PASSED+=("$name")
+              else
+                echo ">>> FAIL: ${script}"
+                tail -n 60 "${state}.log" || true
+                FAILED+=("$name")
+              fi
+            done
+          }
+
+          case "${{ matrix.suite }}" in
+            orders-today)
+              run_isolated e2e/orders-today.mjs
+              run_isolated e2e/sidebar.mjs
+              ;;
+            pos-orders)
+              run_isolated e2e/pos-don-si.mjs
+              run_isolated e2e/order-reprice.mjs
+              run_isolated e2e/order-delivery-photos.mjs
+              ;;
+            smoke-b2b)
+              run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
+              ;;
+            online-kv)
+              run_isolated e2e/online.mjs
+              run_isolated e2e/pos-kv.mjs
+              ;;
+          esac
+
+          echo "================================================================"
+          echo "SUMMARY [${{ matrix.suite }}]: PASSED=(${PASSED[*]:-none}) FAILED=(${FAILED[*]:-none})"
+          echo "================================================================"
+          [ ${#FAILED[@]} -eq 0 ]
