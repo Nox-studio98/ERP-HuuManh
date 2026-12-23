@@ -48,6 +48,14 @@ const shot = async (page, name) => {
   await page.screenshot({ path: join(DIR, name) });
 };
 const toastOk = (page, re) => page.locator(".toast").filter({ hasText: re }).first().waitFor();
+const submitCorrection = async (page, formEl) => {
+  const [resp] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/correct") && r.request().method() === "POST"),
+    formEl.getByTestId("oc-submit").click(),
+  ]);
+  assert(resp.status() === 201 || resp.status() === 200, `POST /correct trả ${resp.status()}`);
+  await formEl.waitFor({ state: "detached" });
+};
 const hdr = { "X-Requested-With": "hm-erp", "Content-Type": "application/json" };
 const camel = (v) => Array.isArray(v) ? v.map(camel) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), camel(x)])) : v;
 const apiGet = async (ctx, p) => { const r = await ctx.request.get(BASE + "/api/v1" + p, { headers: hdr }); if (!r.ok()) throw new Error(`GET ${p} ${r.status()}`); return camel(await r.json()); };
@@ -126,8 +134,7 @@ try {
   await form.getByText("Khách trả thêm").waitFor();
   await form.getByLabel("Khách đưa (₫)").fill(String(diff32).replace(/\B(?=(\d{3})+(?!\d))/g, "."));
   await shot(o.page, "order-correction-1440.png");
-  await form.getByTestId("oc-submit").click();
-  await toastOk(o.page, /Đã sửa hoá đơn/);
+  await submitCorrection(o.page, form);
   const after = await apiGet(o.ctx, "/orders/" + ord.id);
   assert(after.correction?.role === "replaced", "đơn cũ liên kết tới đơn thay thế");
   const sale = await apiGet(o.ctx, "/orders/" + after.correction.linkedId);
@@ -136,7 +143,7 @@ try {
   await o.page.getByText("Đơn này thay thế đơn đã sửa").waitFor();
   await shot(o.page, "order-correction-ket-qua-1440.png");
 
-  // ============================================================ Sửa hoá đơn Chờ giá (0đ) & Ghi nợ (1kg → 1.2kg) (PC 1440)
+  // ============================================================ Sửa hoá đơn Chờ giá (0đ) & Ghi nợ (1kg → 1.2kg → 1.5kg) (PC 1440)
   step("[PC 1440] Sửa hoá đơn Chờ giá (0đ) & đơn Ghi nợ nhà hàng: 1kg → 1.2kg giữ 0đ, chốt giá + Ghi nợ, rồi sửa tiếp SL 1.2kg → 1.5kg trên đơn đã Ghi nợ");
   const groups = (await apiGet(o.ctx, "/customer-groups")).items;
   const grp = groups.find((g) => g.code !== "le") ?? groups[0];
@@ -162,8 +169,7 @@ try {
   await zForm.getByLabel(/^Số lượng/).first().fill("1.2");
   await zForm.getByTestId("oc-reason").fill("Đặt 1kg giao thực tế 1.2kg");
   assert(!(await zForm.getByTestId("oc-submit").isDisabled()), "đơn Chờ giá (0đ): đổi 1kg → 1.2kg giữ 0đ mở khoá nút Xác nhận");
-  await zForm.getByTestId("oc-submit").click();
-  await toastOk(o.page, /Đã sửa hoá đơn/);
+  await submitCorrection(o.page, zForm);
   const zAfter1 = await apiGet(o.ctx, "/orders/" + zOrdId);
   const zSale1Id = zAfter1.correction.linkedId;
   const zSale1 = await apiGet(o.ctx, "/orders/" + zSale1Id);
@@ -177,8 +183,7 @@ try {
   await zForm2.getByLabel("Giá / đơn vị chính (₫)").first().fill("100000");
   await zForm2.getByTestId("oc-reason").fill("Chốt giá cho nhà hàng");
   assert((await zForm2.getByTestId("oc-method").inputValue()) === "credit", "đơn 0đ của khách mặc định chọn Ghi nợ (công nợ)");
-  await zForm2.getByTestId("oc-submit").click();
-  await toastOk(o.page, /Đã sửa hoá đơn/);
+  await submitCorrection(o.page, zForm2);
   const zAfter2 = await apiGet(o.ctx, "/orders/" + zSale1Id);
   const zSale2Id = zAfter2.correction.linkedId;
   const zSale2 = await apiGet(o.ctx, "/orders/" + zSale2Id);
@@ -193,8 +198,7 @@ try {
   await zForm3.getByTestId("oc-reason").fill("Cập nhật lại số lượng thực giao 1.5kg");
   assert((await zForm3.getByTestId("oc-method").inputValue()) === "credit", "đơn đã Ghi nợ mặc định giữ Ghi nợ (công nợ)");
   assert(!(await zForm3.getByTestId("oc-submit").isDisabled()), "đơn đã Ghi nợ: đổi SL 1.2 → 1.5kg mở khoá nút Xác nhận");
-  await zForm3.getByTestId("oc-submit").click();
-  await toastOk(o.page, /Đã sửa hoá đơn/);
+  await submitCorrection(o.page, zForm3);
   const zAfter3 = await apiGet(o.ctx, "/orders/" + zSale2Id);
   const zSale3 = await apiGet(o.ctx, "/orders/" + zAfter3.correction.linkedId);
   assert(zSale3.total === 150000 && zSale3.credit?.outstanding === 150000, `đơn Ghi nợ sau sửa SL đúng 150,000đ (got ${zSale3.total}, debt=${zSale3.credit?.outstanding})`);
@@ -228,8 +232,7 @@ try {
   await mf.getByText("Hoàn lại khách").waitFor();
   await noOverflow(m.page, "form Sửa hoá đơn");
   await shot(m.page, "order-correction-390.png");
-  await mf.getByTestId("oc-submit").click();
-  await toastOk(m.page, /Đã sửa hoá đơn/);
+  await submitCorrection(m.page, mf);
   const after2 = await apiGet(o.ctx, "/orders/" + ord2.id);
   const sale2 = await apiGet(o.ctx, "/orders/" + after2.correction.linkedId);
   assert(sale2.total === withVat(price), `đơn sau khi sửa còn 1kg (${withVat(price)} gồm VAT 5%)`);
