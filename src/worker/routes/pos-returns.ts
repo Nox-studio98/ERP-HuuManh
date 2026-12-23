@@ -4,13 +4,13 @@
  * Trả hàng nhanh: phiếu `orders(kind='return')` KHÔNG có original_order_id, kênh pos; hoàn theo GIÁ BÁN HIỆN HÀNH (chỉ được sửa giảm),
  *   bắt buộc lý do, thu ngân cần quản lý duyệt (phiếu một lần, gắn đúng hàng + số tiền), hoàn tiền từ két ca đang mở / quỹ khác.
  * Sửa hoá đơn: không sửa chứng từ cũ — MỘT batch lập phiếu trả toàn bộ đơn cũ (nhập lại đúng lô) + đơn bán mới đã sửa, chuyển các khoản
- *   đã thanh toán sang đơn mới (không ra tiền), chênh lệch thu thêm / hoàn qua két ca đang mở.
+ *   đã thanh toán sang đơn mới (không ra tiền), chênh lệch thu thêm / hoàn qua két ca đang mở hoặc điều chỉnh công nợ ghi nợ tự động.
  */
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../env";
 import { can, requirePerm } from "../lib/rbac";
-import { AppError, conflict, notFound } from "../lib/errors";
+import { AppError, conflict, forbidden, notFound } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
 import { nextCode, PREFIX } from "../lib/codes";
 import { lineAmount } from "../lib/money";
@@ -24,7 +24,8 @@ import { assertPeriodOpen } from "../services/period";
 import { retireStaleDraft } from "../services/online-ops";
 import { promoStatements, type PromoPlan } from "../services/promo-checkout";
 import { chargeStmts, type ResolvedCharge } from "../services/order-charges";
-import { creditInvoiceOf } from "../services/pos-credit";
+import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditSettings, creditTermsDays } from "../services/pos-credit";
 import { parseBody } from "../services/http";
 import {
   fundFor, getOrderFull, insertReturnLines, isCheckFail, MAX_QTY, MAX_VND, METHODS, openShiftOf, prepareReturnLines, returnApprovalReasons,
@@ -256,13 +257,14 @@ const correctSchema = z.object({
         unit: z.string().min(1).max(20),
         qty: z.number().positive().max(MAX_QTY),
         originalLineId: z.number().int().positive().optional(), // dòng của đơn cũ: giữ giá (và giảm giá theo tỷ lệ) của dòng đó
-        unitPrice: z.number().int().min(0).max(MAX_VND).optional(), // chỉ được GIẢM so với giá cơ sở của dòng
+        unitPrice: z.number().int().min(0).max(MAX_VND).optional(), // chỉ được GIẢM so với giá cơ sở (>0); dòng chờ giá (0đ) có thể giữ 0đ hoặc điền giá mới (cần sales.price_edit)
       }),
     )
     .min(1)
     .max(200),
-  refundMethod: z.enum(METHODS).default("cash"), // hình thức hoàn phần chênh khi đơn mới rẻ hơn
+  refundMethod: z.enum(METHODS).default("cash"), // hình thức hoàn phần chênh khi đơn mới nhỏ hơn tiền đã thu trực tiếp
   payments: z.array(z.object({ method: z.enum(METHODS), amount: z.number().int().positive().max(MAX_VND), ref: z.string().max(100).optional() })).max(10).default([]), // khách trả thêm
+  credit: z.boolean().optional(), // ghi nợ phần chưa thanh toán trên đơn mới (cần đơn có gắn khách hàng)
   approvalId: z.number().int().positive().optional(),
 });
 
@@ -292,7 +294,6 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   if (orig.channel !== "pos" || orig.source || orig.pos_shift_id) throw conflict("not_correctable", "Chỉ sửa hoá đơn bán tại quầy POS (đơn giao hàng/online/sỉ có luồng riêng)");
   if (await db.prepare(`SELECT 1 AS x FROM orders WHERE original_order_id = ? AND kind = 'return' AND status = 'completed' LIMIT 1`).bind(origId).first())
     throw conflict("not_correctable", "Đơn đã có phiếu trả hàng hoặc đã được sửa — không sửa tiếp được");
-  if (await creditInvoiceOf(db, origId)) throw conflict("credit_order_no_correct", "Đơn có ghi nợ không sửa được — dùng Trả hàng (trừ vào nợ) rồi bán đơn mới");
   if (await db.prepare(`SELECT 1 AS x FROM order_discounts WHERE order_id = ? LIMIT 1`).bind(origId).first())
     throw conflict("promo_order_no_correct", "Đơn có khuyến mãi / voucher / điểm đổi không sửa được — dùng Trả hàng rồi bán đơn mới");
   if (await db.prepare(`SELECT 1 AS x FROM order_deposits WHERE order_id = ? LIMIT 1`).bind(origId).first())
@@ -302,8 +303,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   await assertPeriodOpen(db, origWhen, "sửa hoá đơn");
   await assertPeriodOpen(db, new Date(), "sửa hoá đơn");
   const shift = await openShiftOf(db, user.id);
-  if (!shift) throw conflict("no_open_shift", "Cần mở ca để sửa hoá đơn (tiền chênh lệch đi qua két của ca)");
-  const storeId = shift.store_id as number;
+  const storeId = shift ? (shift.store_id as number) : (orig.store_id as number);
 
   // 1) Phiếu trả toàn bộ đơn cũ (đúng lô gốc), kèm hoàn thu khác để đơn mới tự mang lại
   const origLines = (await db.prepare(`SELECT ol.*, p.base_unit FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`).bind(origId).all<any>()).results;
@@ -317,9 +317,12 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   const carriedCharges: ResolvedCharge[] = oldCharges.map((x) => ({ chargeTypeId: x.charge_type_id, name: x.name, amount: x.amount }));
   const chargesTotal = carriedCharges.reduce((s, x) => s + x.amount, 0);
 
-  // 2) Đơn bán mới: dòng giữ nguyên → giữ giá cũ (+ giảm giá theo tỷ lệ); dòng mới → giá hiện hành; chỉ được sửa GIẢM
+  // 2) Đơn bán mới: dòng giữ nguyên → giữ giá cũ (+ giảm giá theo tỷ lệ); dòng mới → giá hiện hành;
+  //    dòng đã có giá (>0) chỉ được sửa GIẢM; dòng chờ giá (0đ) hoặc hàng mới chưa có giá cho giữ 0đ hoặc điền giá mới (cần sales.price_edit).
   // Thuế GTGT: khi bật pos.vat_by_customer áp mức khoá theo loại khách như bán mới; tắt thì giữ mức thuế dòng cũ (dòng thêm mới 0%).
-  const customer = orig.customer_id ? await db.prepare(`SELECT id, customer_group_id FROM customers WHERE id = ?`).bind(orig.customer_id).first<any>() : null;
+  const customer = orig.customer_id
+    ? await db.prepare(`SELECT id, customer_group_id, name, tax_code, billing_address, email, payment_terms_days FROM customers WHERE id = ?`).bind(orig.customer_id).first<any>()
+    : null;
   const vatLock = await posVatLockBp(db, orig.customer_id ?? null);
   type Item = { productId: number; unit: string; qtyMilli: number; unitPrice: number; priceListId: number | null; discount: number; lineTotal: number; vatRateBp: number; vatAmount: number };
   const items: Item[] = [];
@@ -339,12 +342,23 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
       keptDiscount = Math.round((ol.discount * qtyMilli) / ol.qty_milli);
       origVatBp = Number(ol.vat_rate_bp ?? 0);
     } else {
-      const cur = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id });
-      basePrice = cur.unitPrice;
-      priceListId = cur.priceListId;
+      try {
+        const cur = await resolvePrice(db, l.productId, { channel: "pos", customerGroupId: customer?.customer_group_id, customerId: customer?.id });
+        basePrice = cur.unitPrice;
+        priceListId = cur.priceListId;
+      } catch (e) {
+        if (e instanceof AppError && e.code === "no_price" && l.unitPrice != null) {
+          basePrice = 0;
+          priceListId = null;
+        } else throw e;
+      }
     }
-    if (l.unitPrice != null && l.unitPrice > basePrice)
+    if (basePrice === 0) {
+      if (l.unitPrice != null && l.unitPrice > 0 && !can(user.role, "sales.price_edit"))
+        throw forbidden("price_edit_forbidden", "Điền giá cho dòng chờ giá cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)");
+    } else if (l.unitPrice != null && l.unitPrice > basePrice) {
       throw new AppError(422, "price_above_current", "Giá không được cao hơn giá hiện hành (hoặc giá cũ của dòng giữ nguyên)", { productId: l.productId, base: basePrice, requested: l.unitPrice });
+    }
     const price = l.unitPrice ?? basePrice;
     const gross = lineAmount(price, qtyMilli);
     const discount = Math.min(keptDiscount, gross);
@@ -358,41 +372,103 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   const vatTotal = items.reduce((s, i) => s + i.vatAmount, 0);
   const newTotal = goodsTotal + vatTotal + chargesTotal;
 
-  // 3) Dòng tiền: các khoản đã thanh toán chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua ca đang mở
+  // 3) Dòng tiền & công nợ:
+  //    - Các khoản đã thu trực tiếp (tiền mặt/CK/QR/thẻ) chuyển sang đơn mới;
+  //    - Nếu đơn cũ đang ghi nợ (chưa phát hành HĐĐT và chưa có phiếu thu công nợ gạch vào hoá đơn):
+  //      lập phiếu điều chỉnh giảm hết nợ hoá đơn cũ, và ghi nợ/thu lại đúng tổng mới trên đơn thay thế.
   const oldPays = (await db.prepare(`SELECT method, amount, fund_id FROM payments WHERE order_id = ? AND status = 'confirmed' AND amount > 0 ORDER BY id`).bind(origId).all<any>()).results;
-  if (oldPays.some((p) => !(METHODS as readonly string[]).includes(p.method))) throw conflict("not_correctable", "Đơn có hình thức thanh toán không sửa tự động được (COD/công nợ)");
-  const oldPaid = oldPays.reduce((s, p) => s + p.amount, 0);
-  if (oldPaid !== orig.total) throw conflict("not_correctable", "Đơn chưa thu đủ hoặc có điều chỉnh tiền — không sửa tự động được");
-  const carryTotal = Math.min(newTotal, oldPaid);
+  if (oldPays.some((p) => p.method !== "credit" && !(METHODS as readonly string[]).includes(p.method)))
+    throw conflict("not_correctable", "Đơn có hình thức thanh toán không sửa tự động được (COD/sàn)");
+  const oldCashPays = oldPays.filter((p) => p.method !== "credit");
+  const oldCashPaid = oldCashPays.reduce((s, p) => s + p.amount, 0);
+  const oldCreditPaid = oldPays.filter((p) => p.method === "credit").reduce((s, p) => s + p.amount, 0);
+
+  const credInv = await creditInvoiceOf(db, origId);
+  let reverseCreditInv: { id: number; code: string; due_date: string; amount: number } | null = null;
+  if (credInv) {
+    if (!customer) throw conflict("credit_order_no_correct", "Đơn ghi nợ thiếu thông tin khách hàng — không sửa tự động được");
+    if (credInv.einvoice_status === "issued" || credInv.einvoice_status === "queued")
+      throw conflict("credit_order_no_correct", "Hoá đơn đã phát hành HĐĐT — không sửa tự động được, hãy lập chứng từ điều chỉnh");
+    const hasAlloc = await db
+      .prepare(
+        `SELECT 1 AS x FROM debt_allocations x
+           LEFT JOIN debt_payments xp ON xp.id = x.payment_id
+           LEFT JOIN debt_adjustments xd ON xd.id = x.adjustment_id
+          WHERE x.invoice_id = ? AND (xp.status = 'posted' OR xd.status = 'posted') LIMIT 1`,
+      )
+      .bind(credInv.id)
+      .first();
+    if (hasAlloc) throw conflict("credit_order_no_correct", "Hoá đơn ghi nợ đã có phiếu thu / cấn trừ công nợ — hãy dùng Trả hàng rồi lập đơn mới");
+    if (oldCreditPaid <= 0 || credInv.os !== oldCreditPaid)
+      throw conflict("credit_order_no_correct", "Hoá đơn ghi nợ đã có điều chỉnh công nợ — hãy dùng Trả hàng rồi lập đơn mới");
+    reverseCreditInv = { id: credInv.id, code: credInv.code, due_date: credInv.due_date, amount: oldCreditPaid };
+  } else if (oldCreditPaid > 0) {
+    throw conflict("credit_order_no_correct", "Không tìm thấy hoá đơn ghi nợ gốc — không sửa tự động được");
+  }
+  if (oldCashPaid + oldCreditPaid !== orig.total)
+    throw conflict("not_correctable", "Đơn chưa thu đủ hoặc có điều chỉnh tiền — không sửa tự động được");
+
+  const carryTotal = Math.min(newTotal, oldCashPaid);
   let left = carryTotal;
   const carries: { method: Method; fund_id: number | null; amount: number }[] = [];
-  for (const p of oldPays) {
+  for (const p of oldCashPays) {
     const take = Math.min(p.amount, left);
     if (take > 0) carries.push({ method: p.method, fund_id: p.fund_id, amount: take });
     left -= take;
   }
-  const refundAmount = oldPaid - carryTotal; // đơn mới rẻ hơn: hoàn khách
-  const extraDue = newTotal - oldPaid; // đơn mới đắt hơn: khách trả thêm
+  const refundAmount = oldCashPaid - carryTotal; // đơn mới nhỏ hơn phần đã thu trực tiếp: hoàn khách
+  const extraDue = newTotal - carryTotal; // phần cần thu thêm hoặc ghi nợ mới trên đơn thay thế
   let recorded: { method: Method; amount: number; ref?: string }[] = [];
   let change = 0;
+  let creditAmount = 0;
   if (extraDue > 0) {
     const paid = body.payments.reduce((s, p) => s + p.amount, 0);
-    if (paid < extraDue) throw new AppError(422, "payment_mismatch", "Khách chưa trả đủ phần chênh lệch", { extraDue, paid });
-    const cashTotal = body.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
-    change = paid - extraDue;
-    if (change > cashTotal) throw new AppError(422, "payment_mismatch", "Thanh toán vượt phần chênh lệch (chỉ tiền mặt được thối lại)", { extraDue, paid });
-    recorded = body.payments.map((p) => ({ ...p }));
-    let toCut = change;
-    for (let i = recorded.length - 1; i >= 0 && toCut > 0; i--) {
-      if (recorded[i].method !== "cash") continue;
-      const cut = Math.min(recorded[i].amount, toCut);
-      recorded[i].amount -= cut;
-      toCut -= cut;
+    if (body.credit) {
+      if (!customer) throw new AppError(422, "customer_required", "Ghi nợ phần chênh lệch cần đơn hàng có gắn khách hàng");
+      const creditCfg = await creditSettings(db);
+      if (!creditCfg.enabled) throw conflict("credit_disabled", "Chưa bật bán nợ tại quầy (Cài đặt → Công nợ)");
+      if (paid > extraDue) throw new AppError(422, "payment_mismatch", "Số tiền thanh toán vượt phần chênh lệch cần thu", { extraDue, paid });
+      creditAmount = extraDue - paid;
+      recorded = body.payments.map((p) => ({ ...p }));
+    } else {
+      if (paid < extraDue) throw new AppError(422, "payment_mismatch", "Khách chưa trả đủ phần chênh lệch", { extraDue, paid });
+      const cashTotal = body.payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
+      change = paid - extraDue;
+      if (change > cashTotal) throw new AppError(422, "payment_mismatch", "Thanh toán vượt phần chênh lệch (chỉ tiền mặt được thối lại)", { extraDue, paid });
+      recorded = body.payments.map((p) => ({ ...p }));
+      let toCut = change;
+      for (let i = recorded.length - 1; i >= 0 && toCut > 0; i--) {
+        if (recorded[i].method !== "cash") continue;
+        const cut = Math.min(recorded[i].amount, toCut);
+        recorded[i].amount -= cut;
+        toCut -= cut;
+      }
     }
-  } else if (body.payments.length) throw new AppError(422, "payment_not_needed", "Không có phần chênh lệch khách phải trả, không nhập thanh toán", { extraDue });
+  } else if (body.payments.length || (body.credit && !reverseCreditInv)) {
+    throw new AppError(422, "payment_not_needed", "Không có phần chênh lệch khách phải trả, không nhập thanh toán", { extraDue });
+  }
+  // Ca bán hàng chỉ bắt buộc khi có dòng tiền mặt thu thêm / hoàn từ két
+  const needsCashDrawer =
+    (extraDue > 0 && recorded.some((p) => p.method === "cash" && p.amount > 0)) ||
+    (refundAmount > 0 && body.refundMethod === "cash");
+  if (needsCashDrawer && !shift) throw conflict("no_open_shift", "Cần mở ca để sửa hoá đơn có thu/hoàn tiền mặt (tiền chênh lệch đi qua két của ca)");
+
   const payFunds = new Map<string, number>();
-  for (const p of recorded) if (!payFunds.has(p.method)) payFunds.set(p.method, await fundFor(db, storeId, p.method, shift));
+  for (const p of recorded) if (p.amount > 0 && !payFunds.has(p.method)) payFunds.set(p.method, await fundFor(db, storeId, p.method, shift));
   const refundFund = refundAmount > 0 ? await fundFor(db, storeId, body.refundMethod, shift) : null;
+
+  const reverseAdjCode = reverseCreditInv ? await nextCode(db, "HDB") : null;
+  let creditInvCode: string | null = null;
+  let creditTerms = 7;
+  let origAddrText: string | null = null;
+  if (creditAmount > 0 && customer) {
+    const creditCfg = await creditSettings(db);
+    creditTerms = creditTermsDays(customer.payment_terms_days, creditCfg.defaultTermsDays);
+    creditInvCode = await nextCode(db, "HDB");
+    if (orig.address_id) {
+      origAddrText = (await db.prepare(`SELECT address FROM customer_addresses WHERE id = ?`).bind(orig.address_id).first<{ address: string | null }>())?.address ?? null;
+    }
+  }
 
   // 4) Quyền + ngưỡng duyệt như Trả hàng (đơn ca khác đã chốt / giá trị ≥ ngưỡng). Quản lý/chủ (approvals.decide) tự làm.
   let approvalUsed: number | null = null;
@@ -429,29 +505,30 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
       splitAlloc(alloc, idxs.map((i) => items[i].qtyMilli)).forEach((a, k) => (lineAllocs[idxs[k]] = a));
     }
     const costs = lineAllocs.map((a) => allocationCost(a));
-    if (items.some((it, i) => it.lineTotal < costs[i]) && !can(user.role, "approvals.decide"))
+    // Bỏ qua dòng chờ giá (unitPrice = 0) khi kiểm tra bán dưới giá vốn
+    if (items.some((it, i) => it.unitPrice > 0 && it.lineTotal < costs[i]) && !can(user.role, "approvals.decide"))
       throw new AppError(422, "correct_below_cost", "Giá dòng mới thấp hơn giá vốn — nhờ quản lý thực hiện");
     return { lineAllocs, productAllocs, costs };
   };
   let p = await plan();
 
-  // 6) Hai chứng từ nháp (trả + bán mới), rồi MỘT batch hoàn tất
+  // 6) Hai chứng từ nháp (trả + bán mới), rồi MỘT batch hoàn tất (giữ nguyên address_id & source_code của đơn gốc)
   const retCode = await nextCode(db, PREFIX.return);
   const saleCode = await nextCode(db, PREFIX.order);
   const retNote = `Sửa hoá đơn ${orig.code}: ${body.reason}`.slice(0, 500);
   const retRes = await db
     .prepare(`INSERT INTO orders(code, channel, kind, original_order_id, store_id, shift_id, customer_id, status, note, created_by) VALUES (?,?,'return',?,?,?,?,'draft',?,?)`)
-    .bind(retCode, "pos", origId, orig.store_id, shift.id, orig.customer_id, retNote, user.id)
+    .bind(retCode, "pos", origId, orig.store_id, shift?.id ?? null, orig.customer_id, retNote, user.id)
     .run();
   const retId = retRes.meta.last_row_id as number;
   let saleId: number;
   try {
     const r = await db
       .prepare(
-        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, status, note, created_by, seller_id, corrected_from_order_id)
-         VALUES (?,?,?,?,?,?,?,'draft',?,?,?,?)`,
+        `INSERT INTO orders(code, client_uuid, channel, kind, store_id, shift_id, customer_id, address_id, status, note, created_by, seller_id, source_code, corrected_from_order_id)
+         VALUES (?,?,?,?,?,?,?,?,'draft',?,?,?,?,?)`,
       )
-      .bind(saleCode, body.clientUuid, "pos", "sale", storeId, shift.id, orig.customer_id, orig.note ?? null, user.id, orig.seller_id ?? orig.created_by ?? null, origId)
+      .bind(saleCode, body.clientUuid, "pos", "sale", storeId, shift?.id ?? null, orig.customer_id, orig.address_id ?? null, orig.note ?? null, user.id, orig.seller_id ?? orig.created_by ?? null, orig.source_code ?? null, origId)
       .run();
     saleId = r.meta.last_row_id as number;
   } catch (e) {
@@ -478,7 +555,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     }
     const saleCost = p.costs.reduce((s, x) => s + x, 0);
     const stmts: D1PreparedStatement[] = [
-      assertStmt(db, "order.correct.shift", `SELECT status = 'open' FROM shifts WHERE id = ?`, [shift.id]),
+      ...(shift ? [assertStmt(db, "order.correct.shift", `SELECT status = 'open' FROM shifts WHERE id = ?`, [shift.id])] : []),
       assertStmt(db, "order.correct.period", `SELECT NOT EXISTS (SELECT 1 FROM periods WHERE period IN (?,?) AND locked_at IS NOT NULL)`, [vnPeriod(new Date(origWhen)), vnPeriod(new Date())]),
       onceStmt(db, "order.correct", origId),
       ...(approvalUsed ? [onceStmt(db, "order.correct.approval", approvalUsed)] : []),
@@ -494,33 +571,79 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
       for (const a of p.lineAllocs[i]) stmts.push(db.prepare(`INSERT INTO order_line_lots(order_line_id, lot_id, qty_milli, unit_cost) VALUES (?,?,?,?)`).bind(saleLineIds[i], a.lotId, a.qtyMilli, a.unitCost));
     });
     for (const [pid, alloc] of p.productAllocs) stmts.push(...moveStatements(db, pid, alloc, -1, "sale", "order", saleId, user.id));
-    // Tiền: phiếu trả đảo đúng các khoản đã thu (phần chuyển sang đơn mới giữ nguyên hình thức/quỹ) + phần hoàn khách; đơn mới nhận phần chuyển + phần thu thêm
+    // Tiền & công nợ: phiếu trả đảo đúng các khoản đã thu + điều chỉnh giảm hết nợ cũ; đơn mới nhận phần chuyển + thu thêm / ghi nợ mới
     const pay = (orderId: number, method: string, amount: number, fund: number | null, ref: string | null) =>
       db.prepare(`INSERT INTO payments(order_id, method, amount, fund_id, ref, status) VALUES (?,?,?,?,?, 'confirmed')`).bind(orderId, method, amount, fund, ref);
     for (const cr of carries) {
       stmts.push(pay(retId, cr.method, -cr.amount, cr.fund_id, `correct:${saleCode}`), pay(saleId, cr.method, cr.amount, cr.fund_id, `correct:${retCode}`));
     }
     if (refundAmount > 0) stmts.push(pay(retId, body.refundMethod, -refundAmount, refundFund, `correct-refund:${saleCode}`));
+    if (reverseCreditInv && reverseAdjCode && customer) {
+      stmts.push(
+        assertStmt(
+          db,
+          "order.correct.credit_os",
+          `SELECT (${INVOICE_OUTSTANDING_SQL}) = ? FROM invoices i WHERE i.id = ? AND i.status = 'open'`,
+          [reverseCreditInv.amount, reverseCreditInv.id],
+        ),
+        assertStmt(
+          db,
+          "order.correct.credit_no_alloc",
+          `SELECT NOT EXISTS (SELECT 1 FROM debt_allocations x LEFT JOIN debt_payments xp ON xp.id = x.payment_id LEFT JOIN debt_adjustments xd ON xd.id = x.adjustment_id WHERE x.invoice_id = ? AND (xp.status = 'posted' OR xd.status = 'posted'))`,
+          [reverseCreditInv.id],
+        ),
+        pay(retId, "credit", -reverseCreditInv.amount, null, `correct:${saleCode}`),
+        creditAdjustmentStmt(db, {
+          code: reverseAdjCode,
+          original: { id: reverseCreditInv.id, due_date: reverseCreditInv.due_date },
+          orderId: retId,
+          customerId: customer.id,
+          customerName: customer.name,
+          amount: reverseCreditInv.amount,
+          userId: user.id,
+          note: `Sửa hoá đơn ${orig.code} → ${saleCode}`,
+        }),
+      );
+    }
     for (const r of recorded) if (r.amount > 0) stmts.push(pay(saleId, r.method, r.amount, payFunds.get(r.method)!, r.ref ?? null));
+    if (creditAmount > 0 && customer && creditInvCode) {
+      stmts.push(
+        pay(saleId, "credit", creditAmount, null, null),
+        creditInvoiceStmt(db, {
+          code: creditInvCode,
+          orderId: saleId,
+          customerId: customer.id,
+          customerName: customer.name,
+          amount: creditAmount,
+          termsDays: creditTerms,
+          userId: user.id,
+          addressId: orig.address_id ?? null,
+          buyerTaxCode: customer.tax_code ?? null,
+          buyerAddress: customer.billing_address ?? origAddrText ?? null,
+          buyerEmail: customer.email ?? null,
+          note: `Sửa hoá đơn ${orig.code}`,
+        }),
+      );
+    }
     stmts.push(...chargeStmts(db, saleId, carriedCharges));
     stmts.push(...(await promoStatements(db, { sql: "?", bind: saleId }, { plan: emptyPlan, customerId: orig.customer_id, payableTotal: goodsTotal, userId: user.id })));
     stmts.push(
       db
         .prepare(`UPDATE orders SET status='completed', subtotal=?, total=?, cost_total=?, paid_total=?, charges_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='draft'`)
-        .bind(goodsReturn, returnTotal, returnCost, returnTotal, chargesRefund, retId),
+        .bind(goodsReturn, returnTotal, returnCost, returnTotal - (reverseCreditInv?.amount ?? 0), chargesRefund, retId),
       db
         .prepare(`UPDATE orders SET status='completed', subtotal=?, discount=?, total=?, cost_total=?, paid_total=?, charges_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='draft'`)
-        .bind(subtotal, subtotal - goodsTotal, newTotal, saleCost, newTotal, chargesTotal, saleId),
+        .bind(subtotal, subtotal - goodsTotal, newTotal, saleCost, newTotal - creditAmount, chargesTotal, saleId),
       ...(approvalUsed ? [db.prepare(`UPDATE approvals SET ref_type='order', ref_id=? WHERE id=? AND ref_id IS NULL`).bind(String(saleId), approvalUsed)] : []),
       auditStmt(c, {
         action: "order.return", entity: "order", entityId: retId,
-        after: { code: retCode, originalOrderId: origId, total: returnTotal, correctionOrderId: saleId, approvalId: approvalUsed, lines: prepared.map((x) => ({ orderLineId: x.orig.id, qtyMilli: x.qtyMilli, restock: true })) },
+        after: { code: retCode, originalOrderId: origId, total: returnTotal, correctionOrderId: saleId, approvalId: approvalUsed, reverseCreditCode: reverseAdjCode, lines: prepared.map((x) => ({ orderLineId: x.orig.id, qtyMilli: x.qtyMilli, restock: true })) },
         reason: retNote,
       }),
       auditStmt(c, {
         action: "order.correct", entity: "order", entityId: saleId,
         before: { orderId: origId, code: orig.code, total: orig.total },
-        after: { code: saleCode, originalOrderId: origId, returnOrderId: retId, oldTotal: orig.total, newTotal, refundAmount, extraDue: Math.max(0, extraDue), change, refundMethod: body.refundMethod, approvalId: approvalUsed, shiftId: shift.id },
+        after: { code: saleCode, originalOrderId: origId, returnOrderId: retId, oldTotal: orig.total, newTotal, refundAmount, extraDue: Math.max(0, extraDue), reversedCredit: reverseCreditInv?.amount ?? 0, creditAmount, creditInvoiceCode: creditInvCode, change, refundMethod: body.refundMethod, approvalId: approvalUsed, shiftId: shift?.id ?? null },
         reason: body.reason,
       }),
     );
@@ -539,12 +662,20 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     await cancelDrafts();
     const msg = String((e as Error)?.message ?? "");
     if (/state_changed/.test(msg)) {
-      if (!(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first())) throw conflict("shift_closed", "Ca bán hàng vừa được chốt — mở ca mới để sửa hoá đơn");
+      if (shift && !(await db.prepare(`SELECT 1 AS x FROM shifts WHERE id = ? AND status = 'open'`).bind(shift.id).first())) throw conflict("shift_closed", "Ca bán hàng vừa được chốt — mở ca mới để sửa hoá đơn");
       throw conflict("state_changed", "Đơn vừa được trả/sửa bởi thao tác khác, hoặc kỳ vừa khoá — tải lại và thử lại");
     }
     if (/UNIQUE constraint failed: once_keys/.test(msg)) throw conflict("already_done", "Đơn này (hoặc phiếu duyệt) đã được xử lý");
     if (isCheckFail(e)) throw conflict("insufficient_stock", "Không đủ tồn khả dụng (tồn vừa thay đổi), vui lòng thử lại");
     throw e;
   }
-  return done(saleId, 201, { oldTotal: orig.total, newTotal, refundAmount, extraDue: Math.max(0, extraDue), change });
+  return done(saleId, 201, {
+    oldTotal: orig.total,
+    newTotal,
+    refundAmount,
+    extraDue: Math.max(0, extraDue),
+    change,
+    ...(reverseCreditInv ? { reversedCreditAmount: reverseCreditInv.amount, reversedCreditCode: reverseAdjCode } : {}),
+    ...(creditAmount > 0 ? { creditAmount, creditInvoiceCode: creditInvCode } : {}),
+  });
 });

@@ -380,15 +380,22 @@ export async function getOrderFull(c: Ctx, orderId: number) {
     : o.kind === "return"
       ? await db.prepare(`SELECT id, code FROM orders WHERE exchange_return_order_id = ?`).bind(orderId).first<{ id: number; code: string }>()
       : null;
-  // Sửa hoá đơn: đơn mới ↔ đơn cũ đã được thay thế
-  const corrOf = o.corrected_from_order_id
+  // Sửa hoá đơn: ưu tiên kiểm tra đơn đã bị thay thế bởi đơn mới hơn chưa (hỗ trợ sửa nhiều lần A → B → C),
+  // rồi mới liên kết về đơn cũ mà đơn này thay thế.
+  const replacedBy = o.kind === "sale"
+    ? await db.prepare(`SELECT id, code FROM orders WHERE corrected_from_order_id = ? AND status <> 'cancelled' ORDER BY id DESC LIMIT 1`).bind(orderId).first<{ id: number; code: string }>()
+    : null;
+  const replacedFrom = o.corrected_from_order_id
     ? await db.prepare(`SELECT id, code FROM orders WHERE id = ?`).bind(o.corrected_from_order_id).first<{ id: number; code: string }>()
-    : o.kind === "sale"
-      ? await db.prepare(`SELECT id, code FROM orders WHERE corrected_from_order_id = ? AND status <> 'cancelled'`).bind(orderId).first<{ id: number; code: string }>()
+    : null;
+  const correction = replacedBy
+    ? { role: "replaced" as const, linkedId: replacedBy.id, linkedCode: replacedBy.code, ...(replacedFrom ? { fromId: replacedFrom.id, fromCode: replacedFrom.code } : {}) }
+    : replacedFrom
+      ? { role: "replacement" as const, linkedId: replacedFrom.id, linkedCode: replacedFrom.code }
       : null;
   return {
     ...rest,
-    correction: corrOf ? { role: o.corrected_from_order_id ? "replacement" : "replaced", linkedId: corrOf.id, linkedCode: corrOf.code } : null,
+    correction,
     // C2-01: SĐT / địa chỉ người nhận che như danh sách khi thiếu customers.view_pii
     receiver_phone: maskPhone(receiver_phone, role),
     ship_address: pii || !ship_address ? ship_address : "***",
