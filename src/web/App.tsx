@@ -78,7 +78,7 @@ const G = { buy: "Giao dịch", sales: "Bán hàng", cust: "Đối tác", stock:
 const GROUP_ORDER = ["", G.sales, G.cust, G.stock, G.buy, G.online, G.fin, G.report, G.hr, G.admin];
 const NAV: Nav[] = [
   { path: "/dashboard", label: "Tổng quan", pri: 5, perms: ["reports.view"], icon: <LayoutDashboard size={20} />, el: <Dashboard /> },
-  // Nhóm "Bán hàng" (gộp 1 luồng 13/12/2026): một màn Bán hàng 1 bước (/pos) + một màn Hoá đơn (/orders).
+  // Nhóm "Bán hàng" (gộp 1 luồng 13/12/2026): một màn Bán hàng 1 bước (/pos) + một màn Hoá đơn (/orders, gồm tab Quản lý đơn hàng & Công việc hôm nay).
   // /b2b-orders và /deliveries ẩn khỏi sidebar nhưng vẫn giữ route để tra cứu dữ liệu đơn sỉ cũ và /b2b-orders/bulk.
   { path: "/pos", label: "Bán hàng", group: G.sales, pri: 1, perms: ["pos.sell", "b2b.write"], icon: <ShoppingCart size={20} />, el: <Pos /> },
   { path: "/orders", label: "Hoá đơn", group: G.sales, pri: 3, perms: ["orders.view"], icon: <ReceiptText size={20} />, el: <Orders /> },
@@ -156,6 +156,7 @@ export function SyncBadge() {
  *  Trên PC (≥1024px) thanh tab của mọi bộ nằm trong thanh trên cạnh tiêu đề; điện thoại / máy tính bảng hẹp để dưới thanh trên. */
 type TabSet = { label: string; group: string; icon: ReactNode; tabs: { path: string; label: string; short?: string; perms?: string[] }[] };
 const SETS: TabSet[] = [
+  { label: "Hoá đơn", group: G.sales, icon: <ReceiptText size={20} />, tabs: [{ path: "/orders", label: "Quản lý đơn hàng", short: "Tất cả đơn" }, { path: "/orders?view=today", label: "Công việc hôm nay", short: "Hôm nay" }] },
   { label: "Ca bán hàng", group: G.sales, icon: <History size={20} />, tabs: [{ path: "/shift-history", label: "Lịch sử ca" }, { path: "/shift-close", label: "Chốt ca" }] },
   { label: "Khách hàng", group: G.cust, icon: <UsersIc size={20} />, tabs: [{ path: "/khach-hang", label: "Khách hàng" }, { path: "/shop-accounts", label: "Tài khoản website" }] },
   { label: "Đặt hàng NCC", group: G.buy, icon: <ClipboardList size={20} />, tabs: [{ path: "/purchasing", label: "Gợi ý đặt hàng", short: "Gợi ý" }, { path: "/purchase-orders", label: "Đơn đặt NCC", short: "Đơn đặt" }, { path: "/ncc-inbox", label: "Từ nhà cung cấp", short: "Từ NCC" }] },
