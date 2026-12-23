@@ -287,6 +287,8 @@ describe("Sửa hoá đơn đã lập", () => {
 
     // 3) Sửa tiếp ĐƠN ĐÃ GHI NỢ: tăng 1.2kg → 1.5kg (37.500đ) — tự xoá nợ hoá đơn cũ, ghi nợ mới đúng 37.500đ
     const sale2 = rCredit.body.sale;
+    const sale1After = (await api("owner", "GET", `${V}/orders/${sale1.id}`)).body;
+    expect(sale1After.correction).toMatchObject({ role: "replaced", linkedId: sale2.id, fromId: origId });
     const rCreditUp = await fix("owner", sale2, {
       reason: "Khách lấy thêm, thực giao 1.5kg",
       lines: [{ productId: 980, unit: "kg", qty: 1.5, originalLineId: sale2.lines[0].id }],
