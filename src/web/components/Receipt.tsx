@@ -1,8 +1,8 @@
 import { useRef } from "react";
-import { fmtDate, fmtDateTime, money, qtyText, unitLabel } from "../format";
+import { fmtDate, fmtDateTime, fmtDay, money, qtyText, unitLabel } from "../format";
 import { vatRateText, vatSummary } from "../../worker/lib/customer-vat";
 import { Button } from "./ui";
-import { A4Foot, A4Head, A4Lines, A4Sheet, Party, Signatures, TotTable, Words, printPaper, usePrintProfile, type TotRow } from "./print-kit";
+import { A4Foot, A4Head, A4Lines, A4Sheet, DocInfoBar, Party, Signatures, TotTable, Words, printPaper, usePrintProfile, type TotRow } from "./print-kit";
 import { toast } from "./toast";
 
 export type ReceiptOrder = any;
@@ -26,9 +26,12 @@ export function receiptText(o: ReceiptOrder, names?: Record<number, string>) {
 }
 
 /**
- * Hoá đơn bán lẻ / phiếu trả hàng khổ A4 kiểu A (12/12/2026: bỏ giấy nhiệt 80/58mm; 13/12/2026: gọn theo góp ý khách) —
- * đầu phiếu, tiêu đề + mã phiếu & ngày bên dưới, khách hàng, bảng hàng kẻ ô, bảng tổng, bằng chữ, ký tên, chân phiếu.
- * Trên màn hình hiện như tờ A4 thu nhỏ; nút "In hoá đơn" in đúng tờ này.
+ * Hoá đơn bán hàng / phiếu trả hàng khổ A4 kiểu A (mẫu mới theo feedback khách hàng):
+ *   1. Thông tin cửa hàng
+ *   2. Tiêu đề + Mã phiếu ngay dưới tiêu đề
+ *   3. Khung Thông tin khách hàng
+ *   4. Thanh Thông tin phiếu (Mã phiếu · Ngày giao · Tổng số mặt hàng · Tổng số lượng)
+ *   5. Bảng hàng hoá kẻ ô + dòng TỔNG CỘNG + bảng tổng tiền + bằng chữ + chữ ký + chân phiếu (ẩn thời gian in).
  */
 export function Receipt({ order, names }: { order: ReceiptOrder; names?: Record<number, string>; change?: number }) {
   const o = order;
@@ -37,7 +40,7 @@ export function Receipt({ order, names }: { order: ReceiptOrder; names?: Record<
   const isReturn = o.kind === "return";
   const lines: any[] = o.lines ?? [];
   const hasVat = lines.some((l) => (l.vatAmount ?? 0) > 0 && (l.vatRateBp ?? 0) > 0);
-  // một dòng thuế cho cả đơn, ghi thuế suất theo loại khách ("Thuế GTGT 5%" / "Thuế GTGT KKKNT"), 12/12/2026
+  // một dòng thuế cho cả đơn, ghi thuế suất theo loại khách ("Thuế GTGT 5%" / "Thuế GTGT KKKNT")
   const vs = vatSummary(lines);
   const promos: { description: string; amount: number }[] = Array.isArray(o.discounts) ? o.discounts : [];
   const share = async () => {
@@ -47,15 +50,36 @@ export function Receipt({ order, names }: { order: ReceiptOrder; names?: Record<
       else { await navigator.clipboard.writeText(text); toast("Đã sao chép nội dung hoá đơn", "ok"); }
     } catch { /* người dùng huỷ */ }
   };
-  const customer = o.customer?.name ?? o.customerName ?? "Khách lẻ";
+
+  const customer = o.customer?.name ?? o.customerName ?? o.receiverName ?? "Khách lẻ";
+  const phone = o.customer?.phone ?? o.customerPhone ?? o.receiverPhone ?? null;
+  const branch = o.address?.label ?? null;
+  const address = o.address?.address ?? o.shipAddress ?? o.customer?.billingAddress ?? null;
+  const deliveryDate = o.deliveryDate
+    ? `${fmtDay(o.deliveryDate)}${o.deliveryWindow ? ` · ${o.deliveryWindow}` : ""}`
+    : fmtDate(o.completedAt ?? o.createdAt);
+
+  const qtyTotalMilli = lines.reduce((sum: number, l: any) => sum + Number(l.qtyShown ?? l.qtyMilli ?? 0), 0);
+  const qtyTotalText = lines.length ? qtyText(qtyTotalMilli) : "—";
+  const grossSum = lines.reduce((sum: number, l: any) => sum + lineGross(l), 0);
+
+  const partyItems = [
+    { label: "Khách hàng", value: customer, bold: true, wide: !phone && !branch },
+    ...(phone ? [{ label: "Điện thoại", value: phone }] : []),
+    ...(branch ? [{ label: "Chi nhánh", value: branch }] : []),
+    ...(address ? [{ label: "Địa chỉ", value: address, wide: true }] : []),
+    ...(o.note ? [{ label: "Ghi chú", value: o.note, wide: true }] : []),
+  ];
+
   const totals: TotRow[] = [
-    ...(o.subtotal != null ? [{ label: "Tiền hàng", amount: o.subtotal }] : []),
+    ...(o.subtotal != null ? [{ label: "Cộng tiền hàng", amount: o.subtotal }] : []),
     ...(o.discount ? [{ label: "Giảm giá", amount: o.discount, sign: "-" as const }] : []),
     ...promos.map((d) => ({ label: `trong đó: ${d.description}`, amount: d.amount, sign: "-" as const, sub: true })),
     ...(vs ? [{ label: vs.label, amount: vs.amount, sign: "+" as const, testid: "receipt-vat" }] : []),
     ...(o.charges ?? []).map((c: any) => ({ label: c.name, amount: c.amount, sign: "+" as const, testid: "receipt-charge" })),
     { label: isReturn ? "TỔNG TIỀN TRẢ" : "TỔNG CỘNG", amount: o.total ?? 0, strong: true, testid: "receipt-total" },
   ];
+
   return (
     <div className="stack">
       <div className="row">
@@ -63,25 +87,40 @@ export function Receipt({ order, names }: { order: ReceiptOrder; names?: Record<
         <Button className="grow" variant="soft" onClick={share}>Chia sẻ</Button>
       </div>
       <A4Sheet elRef={ref} label="Hoá đơn" testid="receipt">
-        <A4Head p={p} title={isReturn ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"}
-          sub={[<>Mã phiếu: <b data-testid="receipt-code">{o.code}</b> · Ngày: {fmtDateTime(o.completedAt ?? o.createdAt)}</>]} />
-        <Party items={[{ label: "Khách hàng", value: customer, bold: true, wide: true }]} />
-        <A4Lines rowTestId="receipt-line" vat={hasVat} lines={lines.map((l) => ({
-          name: lineName(l, names),
-          note: l.note ? `Ghi chú: ${l.note}` : null,
-          unit: l.unit ? unitLabel(l.unit) : "",
-          qty: qtyText(l.qtyShown ?? l.qtyMilli),
-          price: l.priceShown ?? l.unitPrice,
-          amount: lineGross(l),
-          vat: (l.vatAmount ?? 0) > 0 && (l.vatRateBp ?? 0) > 0 ? vatRateText(l.vatRateBp) : hasVat ? "—" : null,
-        }))} />
+        <A4Head p={p} title={isReturn ? "PHIẾU TRẢ HÀNG" : "HOÁ ĐƠN BÁN HÀNG"} code={o.code} codeTestId="receipt-code" />
+        <Party boxed heading="Thông tin khách hàng" items={partyItems} />
+        <DocInfoBar items={[
+          { label: "Mã phiếu", value: o.code ?? "—" },
+          { label: "Ngày giao", value: deliveryDate },
+          { label: "Tổng số mặt hàng", value: String(lines.length), center: true },
+          { label: "Tổng số lượng", value: qtyTotalText, center: true },
+        ]} />
+        <A4Lines
+          rowTestId="receipt-line"
+          vat={hasVat}
+          showNoteCol
+          lines={lines.map((l) => ({
+            name: lineName(l, names),
+            note: l.note ?? null,
+            unit: l.unit ? unitLabel(l.unit) : "",
+            qty: qtyText(l.qtyShown ?? l.qtyMilli),
+            price: l.priceShown ?? l.unitPrice,
+            amount: lineGross(l),
+            vat: (l.vatAmount ?? 0) > 0 && (l.vatRateBp ?? 0) > 0 ? vatRateText(l.vatRateBp) : hasVat ? "—" : null,
+          }))}
+          totalRow={{
+            label: lines.length ? `TỔNG CỘNG (${lines.length} mặt hàng)` : "TỔNG CỘNG",
+            qty: qtyTotalText,
+            amount: o.subtotal ?? grossSum,
+          }}
+        />
         <div className="pk-pay">
           <div />
           <TotTable rows={totals} />
         </div>
         {vs?.note ? <div className="pk-vatnote" data-testid="receipt-total-note">{vs.note}</div> : null}
         {o.total ? <Words amount={Math.abs(o.total)} label="Số tiền bằng chữ" /> : null}
-        <Signatures p={p} labels={isReturn ? ["Khách hàng", "Người lập phiếu"] : ["Người mua hàng", "Người bán hàng"]} />
+        <Signatures p={p} labels={isReturn ? ["Người lập phiếu", "Khách hàng"] : ["Người bán hàng", "Người mua hàng"]} />
         <A4Foot p={p} />
       </A4Sheet>
     </div>

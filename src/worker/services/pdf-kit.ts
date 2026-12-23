@@ -5,12 +5,12 @@ import { amountInWords } from "../lib/doc-so";
 import { loadLogo, printProfile, type PrintProfile } from "./print-profile";
 
 /**
- * Khung PDF chung cho mọi chứng từ A4 (mẫu in 11/12/2026, "Kiểu A: đen trắng kẻ ô").
- *  - Đầu phiếu: logo (nếu có) + tên cửa hàng, tên hộ KD · MST, địa chỉ, điện thoại; bên phải số/ngày chứng từ; kẻ đậm dưới.
- *  - Tiêu đề in hoa giữa trang, dòng phụ dưới tiêu đề.
- *  - Khối thông tin đối tác 2 cột, bảng kẻ ô đủ viền (lặp tiêu đề cột khi sang trang), khối QR + số tài khoản bên trái,
- *    bảng tổng tiền bên phải, dòng "Bằng chữ", ô ký tên.
- *  - Chân mỗi trang: dòng chân phiếu tuỳ chỉnh (Cài đặt → In ấn) + giờ in + Trang x/y (đánh số riêng từng chứng từ).
+ * Khung PDF chung cho mọi chứng từ A4 ("Kiểu A: đen trắng kẻ ô").
+ *  - Đầu phiếu: logo (nếu có) + thông tin cửa hàng (tên, hộ KD · MST, địa chỉ, điện thoại, khẩu hiệu); kẻ đậm dưới.
+ *  - Tiêu đề in hoa giữa trang, dòng "Mã phiếu: ..." ngay dưới tiêu đề (hoá đơn / phiếu giao), dòng phụ nếu có.
+ *  - Khung thông tin khách hàng (`partyBox`), thanh thông tin phiếu 4 ô (`docInfo`), bảng kẻ ô đủ viền (lặp tiêu đề cột khi sang trang + dòng TỔNG CỘNG gộp ô),
+ *    khối QR + số tài khoản bên trái, bảng tổng tiền bên phải, dòng "Bằng chữ", ô ký tên.
+ *  - Chân mỗi trang: dòng chân phiếu tuỳ chỉnh (Cài đặt → In ấn) + Trang x/y khi > 1 trang (ẩn thời gian in theo góp ý khách).
  * Chỉ dùng đen/xám để in máy laser đen trắng rõ nét.
  */
 
@@ -20,12 +20,15 @@ export interface Col { header: string; w: number; align?: Align }
 /** Một dòng bảng: mảng ô, hoặc dòng tiêu đề nhóm trải hết bề ngang. */
 export type Row = string[] | { group: string };
 export interface QrBox { payload?: string; lines: string[] }
+export interface PartyItem { label: string; value: string; wide?: boolean; bold?: boolean }
+export interface DocInfoItem { label: string; value: string; center?: boolean; weight?: number }
+export interface TableMergedTotal { mergeCols: number; label: string; cells: string[] }
 
 const INK = rgb(0, 0, 0);
 const GRAY = rgb(0.33, 0.33, 0.33);
 const RULE = rgb(0.55, 0.55, 0.55);
 const HEAD_BG = rgb(0.9, 0.9, 0.9);
-const GROUP_BG = rgb(0.96, 0.96, 0.96);
+const GROUP_BG = rgb(0.95, 0.95, 0.95);
 
 /** Font BeVietnamPro thiếu vài ký hiệu (→, ≤, ≥, −...): đổi sang ký tự thường để không bị ô trống. */
 export const cleanText = (s: string) => s.replaceAll("→", "-").replaceAll("≤", "<=").replaceAll("≥", ">=").replaceAll("−", "-").replaceAll("÷", "/").replaceAll("\t", " ");
@@ -62,14 +65,18 @@ const vnNow = () => {
 
 export interface DocHead {
   title: string;
+  /** Mã phiếu căn giữa ngay dưới tiêu đề (vd. "HD-20261120-19110"). */
+  codeLine?: string;
   /** Dòng nhỏ dưới tiêu đề (vd. "Bản thể hiện nội bộ..."). */
   subtitle?: string[];
-  /** Cột phải của đầu phiếu: "Số: HD-...", "Ngày: ...". Dòng đầu in đậm. */
+  /** Cột phải của đầu phiếu (để rỗng [] với hoá đơn & phiếu giao theo mẫu mới). */
   meta: string[];
   /** Dòng đầu các trang sau (vd. "Hoá đơn bán hàng HD-0001"). */
   short: string;
   /** In dòng chân phiếu tuỳ chỉnh (chỉ chứng từ gửi khách: hoá đơn, báo giá, phiếu giao, bảng kê). Mặc định có. */
   footerNote?: boolean;
+  /** Ẩn thời gian in "In lúc ..." ở chân trang (mặc định true theo góp ý khách hàng). */
+  hidePrintTime?: boolean;
 }
 
 /** Tài nguyên dùng chung khi dựng nhiều chứng từ trong một file. */
@@ -134,30 +141,49 @@ export class PdfWriter {
       x += w + 10;
       logoBottom = top - h;
     }
-    const rightW = this.CW * 0.34;
-    const leftW = this.W - this.M - rightW - 12 - x;
+    const hasMeta = this.head.meta.length > 0;
+    const rightW = hasMeta ? this.CW * 0.34 : 0;
+    const leftW = hasMeta ? this.W - this.M - rightW - 12 - x : this.W - this.M - x;
     let ly = top - 12;
     for (const l of wrapText(p.name.toUpperCase(), bold, 13, leftW)) { this.text(l, x, ly, bold, 13); ly -= 15; }
     ly -= 1;
-    const info = [
-      p.legalName || p.taxCode ? [p.legalName, p.taxCode ? `MST: ${p.taxCode}` : null].filter(Boolean).join(" · ") : null,
-      p.address ? `Địa chỉ: ${p.address}` : null,
-      p.phone ? `Điện thoại: ${p.phone}` : null,
-    ].filter((v): v is string => !!v);
-    for (const t of info) for (const l of wrapText(t, regular, 8.5, leftW)) { this.text(l, x, ly, regular, 8.5); ly -= 11; }
-    let ry = top - 11;
-    this.head.meta.forEach((t, i) => {
-      for (const l of wrapText(t, i === 0 ? bold : regular, i === 0 ? 10 : 9, rightW)) {
-        this.rtext(l, this.W - this.M, ry, i === 0 ? bold : regular, i === 0 ? 10 : 9);
-        ry -= i === 0 ? 13 : 12;
+    const info: { text: string; muted?: boolean }[] = [
+      ...(p.legalName || p.taxCode ? [{ text: [p.legalName, p.taxCode ? `MST: ${p.taxCode}` : null].filter(Boolean).join(" · ") }] : []),
+      ...(p.address ? [{ text: `Địa chỉ: ${p.address}` }] : []),
+      ...(p.phone ? [{ text: `Số điện thoại: ${p.phone}` }] : []),
+      ...(p.tagline ? [{ text: p.tagline, muted: true }] : []),
+    ];
+    for (const row of info) {
+      for (const l of wrapText(row.text, regular, 8.5, leftW)) {
+        this.text(l, x, ly, regular, 8.5, row.muted ? GRAY : INK);
+        ly -= 11;
       }
-    });
-    const hb = Math.min(ly + 4, ry + 4, logoBottom - 4);
+    }
+    let ry = top - 11;
+    if (hasMeta) {
+      this.head.meta.forEach((t, i) => {
+        for (const l of wrapText(t, i === 0 ? bold : regular, i === 0 ? 10 : 9, rightW)) {
+          this.rtext(l, this.W - this.M, ry, i === 0 ? bold : regular, i === 0 ? 10 : 9);
+          ry -= i === 0 ? 13 : 12;
+        }
+      });
+    }
+    const hb = Math.min(ly + 4, hasMeta ? ry + 4 : top, logoBottom - 4);
     this.hline(hb, this.M, this.W - this.M, 1.4);
-    this.y = hb - 26;
-    for (const l of wrapText(this.head.title.toUpperCase(), bold, 16, this.CW)) { this.ctext(l, this.W / 2, this.y, bold, 16); this.y -= 19; }
-    for (const s of this.head.subtitle ?? []) for (const l of wrapText(s, regular, 9, this.CW)) { this.ctext(l, this.W / 2, this.y, regular, 9, GRAY); this.y -= 12; }
-    this.y -= 8;
+    this.y = hb - 24;
+    for (const l of wrapText(this.head.title.toUpperCase(), bold, 16, this.CW)) { this.ctext(l, this.W / 2, this.y, bold, 16); this.y -= 18; }
+    if (this.head.codeLine) {
+      const prefix = "Mã phiếu: ";
+      const val = cleanText(this.head.codeLine);
+      const pw = regular.widthOfTextAtSize(prefix, 10);
+      const vw = bold.widthOfTextAtSize(val, 10);
+      const sx = this.W / 2 - (pw + vw) / 2;
+      this.text(prefix, sx, this.y, regular, 10, INK);
+      this.text(val, sx + pw, this.y, bold, 10, INK);
+      this.y -= 13;
+    }
+    for (const s of this.head.subtitle ?? []) for (const l of wrapText(s, regular, 8.5, this.CW)) { this.ctext(l, this.W / 2, this.y, regular, 8.5, GRAY); this.y -= 11.5; }
+    this.y -= 6;
   }
 
   /** Trang tiếp theo: dòng đầu gọn (tên cửa hàng · tên chứng từ). */
@@ -168,7 +194,7 @@ export class PdfWriter {
     this.text(this.kit.profile.name.toUpperCase(), this.M, top - 9, bold, 9);
     this.rtext(`${this.head.short} (tiếp theo)`, this.W - this.M, top - 9, regular, 9);
     this.hline(top - 14, this.M, this.W - this.M, 0.8);
-    this.y = top - 30;
+    this.y = top - 28;
   }
 
   /** Còn đủ `h` điểm phía trên chân trang không; không đủ thì sang trang. Trả true nếu đã sang trang. */
@@ -206,8 +232,8 @@ export class PdfWriter {
     this.y -= 14;
   }
 
-  /** Thông tin đối tác dạng "Nhãn: giá trị", xếp 2 cột; mục `wide` chiếm cả dòng. Giá trị mục đầu in đậm. */
-  party(items: { label: string; value: string; wide?: boolean; bold?: boolean }[]) {
+  /** Thông tin đối tác dạng "Nhãn: giá trị", xếp 2 cột; mục `wide` chiếm cả dòng. */
+  party(items: PartyItem[]) {
     const size = 9.5, lh = 13;
     const colW = this.CW / 2;
     let i = 0;
@@ -233,8 +259,121 @@ export class PdfWriter {
     this.y -= 4;
   }
 
-  /** Bảng kẻ ô đủ viền. Tiêu đề cột nền xám, lặp lại khi sang trang. `total`: các dòng tổng in đậm cuối bảng. */
-  table(cols: Col[], rows: Row[], o: { total?: string[][]; size?: number; empty?: string } = {}) {
+  /** Khung thông tin khách hàng có viền rõ (mẫu mới: tiêu đề nhỏ, 2 cột thông tin, tuỳ chọn dòng lưu ý in đậm cuối khung). */
+  partyBox(items: PartyItem[], heading = "Thông tin khách hàng", warn?: string | null) {
+    if (!items.length && !warn) return;
+    const padX = 8, padY = 6, size = 9, lh = 12.5;
+    const innerW = this.CW - 2 * padX;
+    const colW = innerW / 2;
+    type CellLayout = { it: PartyItem; lead: string; lw: number; lines: string[] };
+    const rows: { cells: CellLayout[]; maxLines: number }[] = [];
+    let i = 0;
+    while (i < items.length) {
+      const a = items[i];
+      const pair = !a.wide && items[i + 1] && !items[i + 1].wide ? [a, items[i + 1]] : [a];
+      const w = pair.length === 2 ? colW - 8 : innerW;
+      const cells = pair.map((it) => {
+        const lead = it.label + ": ";
+        const lw = this.f.regular.widthOfTextAtSize(lead, size);
+        return { it, lead, lw, lines: wrapText(it.value, it.bold ? this.f.bold : this.f.regular, size, Math.max(40, w - lw)) };
+      });
+      rows.push({ cells, maxLines: Math.max(1, ...cells.map((c) => c.lines.length)) });
+      i += pair.length;
+    }
+    const warnLines = warn ? wrapText(warn, this.f.bold, 8.5, innerW) : [];
+
+    // Tính vị trí từ trên xuống để viền bao khít chính xác
+    let relY = padY;
+    const headBase = heading ? relY + 7 : 0;
+    const headRule = heading ? headBase + 4 : 0;
+    if (heading) relY = headRule + 3;
+    const rowTops: number[] = [];
+    for (const r of rows) {
+      const base = relY + size;
+      rowTops.push(base);
+      relY = base + (r.maxLines - 1) * lh + 4;
+    }
+    const warnRule = warnLines.length ? relY + 1 : 0;
+    const warnBase = warnLines.length ? warnRule + 11 : 0;
+    if (warnLines.length) relY = warnBase + (warnLines.length - 1) * 11.5 + 3;
+    const boxH = relY + padY - 1;
+
+    this.ensure(boxH + 4);
+    const top = this.y;
+    this.page.drawRectangle({ x: this.M, y: top - boxH, width: this.CW, height: boxH, borderColor: INK, borderWidth: 0.6 });
+    if (heading) {
+      this.text(heading.toUpperCase(), this.M + padX, top - headBase, this.f.bold, 7.5, GRAY);
+      this.page.drawLine({
+        start: { x: this.M + padX, y: top - headRule },
+        end: { x: this.W - this.M - padX, y: top - headRule },
+        thickness: 0.4,
+        color: RULE,
+        dashArray: [2, 2],
+      });
+    }
+    rows.forEach((r, idx) => {
+      const baseY = top - rowTops[idx];
+      r.cells.forEach((c, k) => {
+        const x = this.M + padX + k * colW;
+        this.text(c.lead, x, baseY, this.f.regular, size, GRAY);
+        const f = c.it.bold ? this.f.bold : this.f.regular;
+        c.lines.forEach((l, j) => this.text(l, x + c.lw, baseY - j * lh, f, size, INK));
+      });
+    });
+    if (warnLines.length) {
+      this.page.drawLine({
+        start: { x: this.M + padX, y: top - warnRule },
+        end: { x: this.W - this.M - padX, y: top - warnRule },
+        thickness: 0.35,
+        color: RULE,
+        dashArray: [1.5, 2],
+      });
+      warnLines.forEach((l, j) => this.text(l, this.M + padX, top - warnBase - j * 11.5, this.f.bold, 8.5, INK));
+    }
+    this.y = top - boxH - 6;
+  }
+
+  /** Thanh thông tin phiếu nằm ngang (mẫu mới: Mã phiếu · Ngày giao · Tổng số mặt hàng · Tổng số lượng). */
+  docInfo(items: DocInfoItem[]) {
+    if (!items.length) return;
+    const padX = 6, padY = 4.5, lbSize = 6.8, valSize = 9.2;
+    const defaultWeights = items.length === 4 ? [1.35, 1.1, 0.85, 0.85] : items.map(() => 1);
+    const weights = items.map((it, idx) => it.weight ?? defaultWeights[idx] ?? 1);
+    const wSum = weights.reduce((a, b) => a + b, 0);
+    const cw = weights.map((w) => (w / wSum) * this.CW);
+    const cx: number[] = [];
+    cw.reduce((x, w, i) => ((cx[i] = x), x + w), this.M);
+
+    const layouts = items.map((it, i) => {
+      const maxW = Math.max(20, cw[i] - 2 * padX);
+      const lbLines = wrapText(it.label.toUpperCase(), this.f.regular, lbSize, maxW);
+      const valLines = wrapText(it.value || "—", this.f.bold, valSize, maxW);
+      const h = padY + lbLines.length * 8.5 + 3 + valLines.length * 11.5 + padY - 1;
+      return { it, lbLines, valLines, h };
+    });
+    const boxH = Math.max(...layouts.map((l) => l.h));
+    this.ensure(boxH + 4);
+    const top = this.y;
+    layouts.forEach((l, i) => {
+      this.page.drawRectangle({ x: cx[i], y: top - boxH, width: cw[i], height: boxH, borderColor: INK, borderWidth: 0.6, color: GROUP_BG });
+      let y = top - padY - lbSize + 1;
+      for (const line of l.lbLines) {
+        if (l.it.center) this.ctext(line, cx[i] + cw[i] / 2, y, this.f.regular, lbSize, GRAY);
+        else this.text(line, cx[i] + padX, y, this.f.regular, lbSize, GRAY);
+        y -= 8.5;
+      }
+      y -= 3.5;
+      for (const line of l.valLines) {
+        if (l.it.center) this.ctext(line, cx[i] + cw[i] / 2, y, this.f.bold, valSize, INK);
+        else this.text(line, cx[i] + padX, y, this.f.bold, valSize, INK);
+        y -= 11.5;
+      }
+    });
+    this.y = top - boxH - 7;
+  }
+
+  /** Bảng kẻ ô đủ viền. Tiêu đề cột nền xám, lặp lại khi sang trang. `total` / `totalRow`: dòng tổng in đậm cuối bảng. */
+  table(cols: Col[], rows: Row[], o: { total?: string[][]; totalRow?: TableMergedTotal; size?: number; empty?: string } = {}) {
     const size = o.size ?? 9;
     const lh = size + 3, pad = 4;
     const sum = cols.reduce((a, c) => a + c.w, 0);
@@ -258,7 +397,7 @@ export class PdfWriter {
       this.y = top - h;
     };
     header();
-    const drawRow = (r: Row, font: PDFFont) => {
+    const drawRow = (r: Row, font: PDFFont, fill?: ReturnType<typeof rgb>) => {
       if (!Array.isArray(r)) {
         const lines = wrapText(r.group, this.f.bold, size, this.CW - 2 * pad);
         const h = lines.length * lh + 2 * pad - 1;
@@ -272,7 +411,7 @@ export class PdfWriter {
       const h = Math.max(1, ...cells.map((x) => x.length)) * lh + 2 * pad - 1;
       if (this.ensure(h)) header();
       const top = this.y;
-      cols.forEach((_, i) => box(cx[i], top, cw[i], h));
+      cols.forEach((_, i) => box(cx[i], top, cw[i], h, fill));
       cells.forEach((ls, i) => ls.forEach((l, k) => cellText(l, i, top - pad - size + 1 - k * lh, font, cols[i].align ?? "left")));
       this.y = top - h;
     };
@@ -282,7 +421,24 @@ export class PdfWriter {
       drawRow(cols.map((_, i) => (i === wide ? o.empty ?? "Không có dữ liệu." : "")), this.f.regular);
     }
     for (const r of rows) drawRow(r, this.f.regular);
-    for (const t of o.total ?? []) drawRow(t, this.f.bold);
+    for (const t of o.total ?? []) drawRow(t, this.f.bold, GROUP_BG);
+    if (o.totalRow) {
+      const m = Math.max(1, Math.min(o.totalRow.mergeCols, cols.length));
+      const mergeW = cw.slice(0, m).reduce((a, b) => a + b, 0);
+      const labelLines = wrapText(o.totalRow.label, this.f.bold, size, mergeW - 2 * pad);
+      const restCells = cols.slice(m).map((_, idx) => wrapText(o.totalRow!.cells[idx] ?? "", this.f.bold, size, cw[m + idx] - 2 * pad));
+      const h = Math.max(1, labelLines.length, ...restCells.map((x) => x.length)) * lh + 2 * pad - 1;
+      if (this.ensure(h)) header();
+      const top = this.y;
+      box(cx[0], top, mergeW, h, GROUP_BG);
+      labelLines.forEach((l, k) => this.ctext(l, cx[0] + mergeW / 2, top - pad - size + 1 - k * lh, this.f.bold, size));
+      restCells.forEach((ls, idx) => {
+        const colIdx = m + idx;
+        box(cx[colIdx], top, cw[colIdx], h, GROUP_BG);
+        ls.forEach((l, k) => cellText(l, colIdx, top - pad - size + 1 - k * lh, this.f.bold, cols[colIdx].align ?? "left"));
+      });
+      this.y = top - h;
+    }
     this.y -= 8;
   }
 
@@ -384,18 +540,23 @@ export class PdfWriter {
     this.y -= 76;
   }
 
-  /** Chân trang cho mọi trang của chứng từ này: dòng chân phiếu + giờ in + Trang x/y. */
+  /** Chân trang cho mọi trang của chứng từ này: dòng chân phiếu + Trang x/y (ẩn giờ in theo góp ý khách). */
   finish() {
     const pages = this.kit.pdf.getPages().slice(this.first);
-    const stamp = `In lúc ${vnNow()}`;
+    const showTime = this.head.hidePrintTime === false;
+    const stamp = showTime ? `In lúc ${vnNow()}` : "";
     const note = this.head.footerNote === false ? "" : this.kit.profile.footer ?? "";
     pages.forEach((p, i) => {
+      const pageLabel = pages.length > 1
+        ? (i < pages.length - 1 ? `Còn tiếp trang sau · Trang ${i + 1}/${pages.length}` : `Trang ${i + 1}/${pages.length}`)
+        : (showTime ? "Trang 1/1" : "");
+      const right = [stamp, pageLabel].filter(Boolean).join(" · ");
+      if (!note && !right) return;
       p.drawLine({ start: { x: this.M, y: 36 }, end: { x: this.W - this.M, y: 36 }, thickness: 0.4, color: RULE });
-      const right = `${stamp} · Trang ${i + 1}/${pages.length}`;
-      const rw = this.f.regular.widthOfTextAtSize(right, 7.5);
-      p.drawText(right, { x: this.W - this.M - rw, y: 25, size: 7.5, font: this.f.regular, color: GRAY });
+      const rw = right ? this.f.regular.widthOfTextAtSize(right, 7.5) : 0;
+      if (right) p.drawText(right, { x: this.W - this.M - rw, y: 25, size: 7.5, font: this.f.regular, color: GRAY });
       if (note) {
-        const [l] = wrapText(note, this.f.regular, 7.5, this.CW - rw - 16);
+        const [l] = wrapText(note, this.f.regular, 7.5, this.CW - rw - (rw ? 16 : 0));
         p.drawText(l, { x: this.M, y: 25, size: 7.5, font: this.f.regular, color: GRAY });
       }
     });

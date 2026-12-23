@@ -7,7 +7,7 @@ import { PosDebtSheet } from "../components/PosDebtSheet";
 import { confirmDialog } from "../components/confirm";
 import { toast } from "../components/toast";
 import { CHANNELS, METHODS, ORDER_STATUS, fmtDateTime, fmtTime, money, qtyText, unitLabel, withShown } from "../format";
-import { navigate, setQuery, useSearchChange } from "../router";
+import { navigate, setQuery, useSearch, useSearchChange } from "../router";
 import { useUnitMap } from "../units";
 import { useCan } from "../store";
 import { downloadFile, openPdf } from "../download";
@@ -22,15 +22,20 @@ import { AdvancedSearch, EMPTY_ADV, type Adv } from "./ban-le/AdvancedSearch";
 import { MobileOrderView } from "./ban-le/MobileOrderView";
 import { MScreen, useMobile } from "./ban-le/mobile-kit";
 import { SkeletonDetail, SkeletonField, SkeletonRows } from "../components/skeleton";
+import { AggregateProductsDialog } from "./orders/AggregateProductsDialog";
 
 const tone = (s: string) => (s === "completed" ? "ok" : s === "cancelled" || s === "returned" ? "danger" : "info") as any;
 const STATUS_OPTS = [...Object.entries(ORDER_STATUS).filter(([k]) => k !== "draft").map(([v, label]) => ({ v, label })), { v: "returns", label: "Phiếu trả hàng" }];
 const sp = () => new URLSearchParams(location.search);
 
 const MobileOrders = lazy(() => import("./ban-le/MobileOrders")); // điện thoại (P4): chỉ tải khi cần
-/** ≤ 768px: danh sách + chi tiết là màn riêng (P4/P5); rộng hơn: giữ màn máy tính. Cùng API, bộ lọc và hành động. */
+const TodayOrders = lazy(() => import("./orders/TodayOrders")); // Công việc hôm nay (?view=today)
+/** `?view=today`: bảng tác nghiệp 4 bước + Tổng hợp sản phẩm; mặc định: Quản lý đơn hàng (máy tính / điện thoại). */
 export default function Orders() {
+  const search = useSearch();
+  const isToday = new URLSearchParams(search).get("view") === "today";
   const mobile = useMobile();
+  if (isToday) return <Suspense fallback={<SkeletonRows rows={8} height={56} />}><TodayOrders /></Suspense>;
   return mobile ? <Suspense fallback={<SkeletonRows rows={8} height={64} />}><MobileOrders /></Suspense> : <OrdersDesktop />;
 }
 
@@ -39,7 +44,7 @@ function OrdersDesktop() {
   const wide = useWide();
   const [range, setRange] = useState<DateRange>(() => { const q = sp(); return q.get("q") || q.get("open") || q.get("noPrice") === "1" ? rangeOf("month") : rangeOf("today"); });
   const [channel, setChannel] = useState(""), [source, setSource] = useState(() => sp().get("source") ?? ""), [status, setStatus] = useState(""), [cashier, setCashier] = useState(""), [method, setMethod] = useState(""), [seller, setSeller] = useState("");
-  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false), [bulkReprice, setBulkReprice] = useState(false), [repriceRev, setRepriceRev] = useState(0), [printing, setPrinting] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Set<number>>(new Set()), [bulkOpen, setBulkOpen] = useState(false), [bulkVoid, setBulkVoid] = useState(false), [bulkReprice, setBulkReprice] = useState(false), [bulkAgg, setBulkAgg] = useState(false), [repriceRev, setRepriceRev] = useState(0), [printing, setPrinting] = useState(false);
   const [q, setQ] = useState(() => sp().get("q") ?? "");
   const [sort, setSort] = useState(""), [payment, setPayment] = useState(""), [noPrice, setNoPrice] = useState(() => sp().get("noPrice") === "1"), [adv, setAdv] = useState<Adv>(EMPTY_ADV), [advOpen, setAdvOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(() => Number(sp().get("open")) || null);
@@ -155,6 +160,7 @@ function OrdersDesktop() {
           <div className="row wrap">
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set(list.rows.filter(selectable).slice(0, 100).map((o: any) => o.id)))}>Chọn tất cả đang hiển thị</Button>
             <Button size="sm" variant="ghost" disabled={!picked.size} onClick={() => setPicked(new Set())}>Bỏ chọn</Button>
+            <Button size="sm" variant="soft" disabled={!picked.size} data-testid="orders-bulk-aggregate" onClick={() => setBulkAgg(true)}>Tổng hợp sản phẩm ({picked.size})</Button>
             <Button size="sm" loading={printing} disabled={!picked.size} data-testid="orders-bulk-print" onClick={printPicked}>In hoá đơn A4 ({picked.size})</Button>
             {canReprice && <Button size="sm" variant="soft" disabled={!picked.size} data-testid="orders-bulk-reprice" onClick={() => setBulkReprice(true)}>Cập nhật theo bảng giá ({picked.size})</Button>}
             {canEdit && <Button size="sm" variant="soft" disabled={!picked.size} onClick={() => setBulkOpen(true)}>Sửa người bán / ghi chú</Button>}
@@ -164,6 +170,7 @@ function OrdersDesktop() {
       )}
       <BulkVoidDialog ids={[...picked]} isOpen={bulkVoid} setOpen={setBulkVoid} onDone={() => { list.reload(); }} />
       <RepriceByPriceListDialog isOpen={bulkReprice} onOpenChange={setBulkReprice} orderIds={[...picked]} onDone={() => { stopPicking(); setRepriceRev((r) => r + 1); list.reload(); }} />
+      <AggregateProductsDialog open={bulkAgg} onClose={() => setBulkAgg(false)} query={{ orderIds: [...picked] }} subtitle={`Tổng hợp từ ${picked.size} đơn đã chọn`} />
       {bulkOpen && <MetaSheet ids={[...picked]} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); stopPicking(); list.reload(); }} />}
       {(() => {
         const table = list.error ? <Banner tone="danger">Không tải được danh sách đơn. <Button size="sm" variant="ghost" onClick={list.reload}>Tải lại</Button></Banner>

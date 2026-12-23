@@ -10,6 +10,7 @@ import { priceSetupRoutes } from "./price-setup";
 import { posRoutes } from "./pos";
 import { orderDeliveryPhotoRoutes } from "./order-delivery-photos";
 import { orderRepriceRoutes } from "./order-reprice";
+import { orderWorkQueueRoutes } from "./order-workqueue";
 import { posUnifiedRoutes } from "./pos-unified";
 import { posCreditRoutes } from "./pos-credit";
 import { posBanLeRoutes } from "./pos-ban-le";
@@ -81,6 +82,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", priceSetupRoutes);
   v1.route("/", posUnifiedRoutes); // trước posRoutes: /pos/orders/batch, /orders/print đứng trước /orders/:id
   v1.route("/", orderRepriceRoutes); // trước posRoutes: /orders/reprice-by-pricelist/* đứng trước /orders/:id
+  v1.route("/", orderWorkQueueRoutes); // trước posRoutes: /orders/work-queue, /orders/aggregate-products đứng trước /orders/:id
   v1.route("/", posRoutes);
   v1.route("/", orderDeliveryPhotoRoutes);
   v1.route("/", posCreditRoutes);
