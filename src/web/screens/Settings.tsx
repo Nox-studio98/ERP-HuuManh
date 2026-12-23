@@ -549,7 +549,7 @@ function PrintLogo({ canWrite }: { canWrite: boolean }) {
       </div>
       <div className="set-print-r" aria-label="Xem trước đầu phiếu">
         <div className="pk-doc pk-headpv" data-testid="print-head-preview">
-          <A4Head p={p} title="HOÁ ĐƠN BÁN HÀNG" meta={["Số: HD000123", "Ngày: 12/12/2026"]} />
+          <A4Head p={p} title="HOÁ ĐƠN BÁN HÀNG" code="HD000123" />
           {logo ? null : <div className="pk-sub">(chưa có logo)</div>}
           <A4Foot p={p} />
         </div>

@@ -2,9 +2,9 @@ import type { Env } from "../env";
 import { bankByBin } from "../lib/vn-banks";
 
 /**
- * Thông tin đầu/chân phiếu dùng chung cho MỌI mẫu in (PDF máy chủ + bản in trình duyệt), mẫu in 11/12/2026.
+ * Thông tin đầu/chân phiếu dùng chung cho MỌI mẫu in (PDF máy chủ + bản in trình duyệt), mẫu in A4 kiểu A.
  * - Tên, địa chỉ: cửa hàng đang hoạt động trong danh mục `stores`; trống thì lấy shop.name / shop.address.
- * - Tên hộ KD, MST, hotline: shop.legal_name, shop.tax_code, shop.hotline.
+ * - Tên hộ KD, MST, hotline, khẩu hiệu: shop.legal_name, shop.tax_code, shop.hotline, shop.tagline.
  * - Số tài khoản: payment.bank_*; chỉ in khi bật print.show_bank (chứng từ còn nợ).
  * - Logo: R2 khoá `print/logo` (PNG hoặc JPEG), tải lên ở Cài đặt → In ấn.
  */
@@ -18,6 +18,7 @@ export interface PrintProfile {
   taxCode: string | null;
   address: string | null;
   phone: string | null;
+  tagline: string | null;
   footer: string | null;
   showSignatures: boolean;
   /** null khi chưa nhập số tài khoản hoặc tắt print.show_bank. */
@@ -25,7 +26,11 @@ export interface PrintProfile {
   hasLogo: boolean;
 }
 
-const KEYS = ["shop.name", "shop.address", "shop.hotline", "shop.legal_name", "shop.tax_code", "print.footer_note", "print.show_bank", "print.show_signatures", "payment.bank_bin", "payment.bank_account", "payment.bank_account_name"];
+const KEYS = [
+  "shop.name", "shop.address", "shop.hotline", "shop.tagline", "shop.legal_name", "shop.tax_code",
+  "print.footer_note", "print.show_bank", "print.show_signatures",
+  "payment.bank_bin", "payment.bank_account", "payment.bank_account_name",
+];
 
 export async function printProfile(env: Env): Promise<PrintProfile> {
   const [store, rows, logo] = await Promise.all([
@@ -43,6 +48,7 @@ export async function printProfile(env: Env): Promise<PrintProfile> {
     taxCode: g("shop.tax_code"),
     address: store?.address?.trim() || g("shop.address"),
     phone: g("shop.hotline"),
+    tagline: g("shop.tagline"),
     // khoá chưa có (DB cũ) → dòng mặc định; chủ để trống → không in
     footer: m.has("print.footer_note") ? g("print.footer_note") : "Cảm ơn quý khách, hẹn gặp lại!",
     showSignatures: g("print.show_signatures") !== "0",

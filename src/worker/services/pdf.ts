@@ -10,7 +10,7 @@ import { PdfWriter, bankLines, openKit, wrapText, type Col, type PdfKit, type Ro
 import { printProfile, type PrintProfile } from "./print-profile";
 
 /**
- * PDF A4 (báo giá / hoá đơn nội bộ). Font Unicode tiếng Việt lấy từ R2 (không commit font vào repo):
+ * PDF A4 (báo giá / hoá đơn / phiếu giao hàng). Font Unicode tiếng Việt lấy từ R2 (không commit font vào repo):
  *   fonts/BeVietnamPro-Regular.ttf, fonts/BeVietnamPro-Bold.ttf  (OFL — tải từ Google Fonts rồi `wrangler r2 object put`).
  * Thiếu font → 501 pdf_font_missing.
  */
@@ -36,12 +36,22 @@ export const fmtVnd = (n: number) => {
   const s = String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return (n < 0 ? "-" : "") + s;
 };
-const fmtQty = (milli: number) => {
+export const fmtQty = (milli: number) => {
   const neg = milli < 0 ? "-" : "";
   const m = Math.abs(Math.round(milli));
   const frac = String(m % 1000).padStart(3, "0").replace(/0+$/, "");
   return neg + fmtVnd(Math.floor(m / 1000)) + (frac ? "." + frac : "");
 };
+/** Cộng tổng số lượng (theo đơn vị hiển thị của từng dòng, kể cả khi trộn kg / quả / mớ). */
+export function sumQtyMilli(lines: { qtyMilli: number | null }[]): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const l of lines) {
+    if (l.qtyMilli != null) { sum += l.qtyMilli; count++; }
+  }
+  return count > 0 ? sum : null;
+}
+
 /**
  * Ghi chú dưới ô tổng: số tổng đã gồm thuế GTGT của cả đơn. Không có tiền thuế (> 0) thì không ghi.
  * Mẫu in theo dòng của đơn dùng `vatRows` (có thuế suất theo loại khách, 12/12/2026).
@@ -57,8 +67,18 @@ export function vatRows(lines: { vat_rate_bp: number | null; vat_amount: number 
 }
 export const fmtDate = (ymd: string) => (/^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : ymd);
 
+const fmtDateVn = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return fmtDate(iso);
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return fmtDate(iso);
+  const d = new Date(ms + 7 * 3600_000).toISOString();
+  return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+};
+
 interface DocLine {
   name: string;
+  note?: string | null;
   unit: string;
   qtyMilli: number | null;
   unitPrice: number;
@@ -71,9 +91,9 @@ interface DocLine {
 interface DocData {
   title: string;
   code: string;
-  /** Cột phải đầu phiếu, dưới "Số: ..." (ngày lập, hạn thanh toán...). */
+  /** Cột phải đầu phiếu (chỉ dùng cho báo giá; hoá đơn & phiếu giao để rỗng theo mẫu mới). */
   meta: string[];
-  /** Dòng nhỏ dưới tiêu đề. */
+  /** Dòng nhỏ dưới tiêu đề / mã phiếu. */
   subtitle?: string[];
   /** Thông tin khách / nơi giao, xếp 2 cột. */
   party: { label: string; value: string; wide?: boolean; bold?: boolean }[];
@@ -84,16 +104,20 @@ interface DocData {
   note?: string | null;
   /** Mã VietQR (chuỗi EMVCo) + các dòng chú thích; in cạnh bảng tổng khi còn nợ. */
   qr?: { payload?: string; lines: string[] } | null;
-  /** Ghi chú in riêng của chi nhánh giao (in nổi bật dưới phần khách hàng). */
+  /** Ghi chú in riêng của chi nhánh giao (in nổi bật cuối khung khách hàng). */
   printNote?: string | null;
-  /** Phiếu giao không in giá: bảng chỉ có STT | Tên hàng | ĐVT | Số lượng, không có phần tổng tiền. */
+  /** Phiếu giao không in giá: bảng chỉ có STT | Tên hàng | ĐVT | Số lượng | Ghi chú, không có phần tổng tiền. */
   noPrice?: boolean;
   /** Ô ký tên cuối chứng từ. */
   signatures?: string[];
   /** Ghi chú dưới ô tổng (đã gồm thuế GTGT x%); null = không có thuế. */
   vatNote?: string | null;
-  /** Mẫu in gọn (PR #118, 13/12/2026): không in cột phải "Số: ..." ở đầu phiếu — mã phiếu + ngày nằm ngay dưới tiêu đề. */
-  compactHead?: boolean;
+  /** Mẫu mới (23/12/2026): đầu phiếu chỉ thông tin cửa hàng, mã phiếu ngay dưới tiêu đề, khung khách hàng, thanh thông tin phiếu 4 ô, bảng có cột Ghi chú + dòng TỔNG CỘNG. */
+  showDocInfo?: boolean;
+  /** Ngày giao (hiển thị trong ô Ngày giao của thanh Thông tin phiếu). */
+  deliveryDate?: string | null;
+  /** Tổng tiền hàng hiển thị trên dòng TỔNG CỘNG cuối bảng. */
+  subtotalAmount?: number | null;
 }
 
 export async function shopHeader(env: Env) {
@@ -127,16 +151,42 @@ async function renderMany(env: Env, title: string, docs: DocData[]): Promise<Uin
 
 /** Vẽ một chứng từ (hoá đơn, báo giá, phiếu giao) theo khung kiểu A, bắt đầu từ một trang mới. */
 function drawDoc(kit: PdfKit, d: DocData): void {
-  const w = new PdfWriter(kit, { title: d.title, subtitle: d.subtitle, meta: d.compactHead ? d.meta : [`Số: ${d.code}`, ...d.meta], short: `${d.title} ${d.code}` });
-  if (d.party.length) w.party(d.party);
-  if (d.printNote) { w.para(d.printNote, { bold: true }); w.gap(2); }
-  w.gap(2);
+  const qtyTotalMilli = sumQtyMilli(d.lines);
+  const qtyTotalText = qtyTotalMilli != null ? fmtQty(qtyTotalMilli) : "";
+  const w = new PdfWriter(kit, {
+    title: d.title,
+    ...(d.showDocInfo ? { codeLine: d.code } : {}),
+    subtitle: d.subtitle,
+    meta: d.showDocInfo ? [] : [`Số: ${d.code}`, ...d.meta],
+    short: `${d.title} ${d.code}`,
+  });
+
+  if (d.showDocInfo) {
+    w.partyBox(d.party, "Thông tin khách hàng", d.printNote);
+    w.docInfo([
+      { label: "Mã phiếu", value: d.code },
+      { label: "Ngày giao", value: d.deliveryDate || "—" },
+      { label: "Tổng số mặt hàng", value: String(d.lines.length), center: true },
+      { label: "Tổng số lượng", value: qtyTotalText || "—", center: true },
+    ]);
+  } else {
+    if (d.party.length) w.party(d.party);
+    if (d.printNote) { w.para(d.printNote, { bold: true }); w.gap(2); }
+    w.gap(2);
+  }
+
   const hasVat = d.lines.some((l) => l.vat != null);
+  const showNoteCol = !!d.showDocInfo;
   const cols: Col[] = d.noPrice
-    ? [{ header: "STT", w: 30, align: "center" }, { header: "Tên hàng", w: 300, align: "left" }, { header: "ĐVT", w: 60, align: "center" }, { header: "Số lượng", w: 80, align: "right" }, { header: "Ghi chú", w: 90 }]
+    ? [{ header: "STT", w: 28, align: "center" }, { header: "Tên hàng", w: 270, align: "left" }, { header: "ĐVT", w: 50, align: "center" }, { header: "Số lượng", w: 72, align: "right" }, { header: "Ghi chú", w: 103 }]
     : hasVat
-      ? [{ header: "STT", w: 28, align: "center" }, { header: "Tên hàng", w: 170, align: "left" }, { header: "ĐVT", w: 40, align: "center" }, { header: "SL", w: 52, align: "right" }, { header: "Đơn giá", w: 72, align: "right" }, { header: "Thuế", w: 40, align: "center" }, { header: "Thành tiền", w: 90, align: "right" }]
-      : [{ header: "STT", w: 28, align: "center" }, { header: "Tên hàng", w: 205, align: "left" }, { header: "ĐVT", w: 45, align: "center" }, { header: "SL", w: 58, align: "right" }, { header: "Đơn giá", w: 78, align: "right" }, { header: "Thành tiền", w: 96, align: "right" }];
+      ? showNoteCol
+        ? [{ header: "STT", w: 24, align: "center" }, { header: "Tên hàng", w: 155, align: "left" }, { header: "ĐVT", w: 36, align: "center" }, { header: "SL", w: 46, align: "right" }, { header: "Đơn giá", w: 66, align: "right" }, { header: "Thuế", w: 38, align: "center" }, { header: "Thành tiền", w: 78, align: "right" }, { header: "Ghi chú", w: 80 }]
+        : [{ header: "STT", w: 28, align: "center" }, { header: "Tên hàng", w: 170, align: "left" }, { header: "ĐVT", w: 40, align: "center" }, { header: "SL", w: 52, align: "right" }, { header: "Đơn giá", w: 72, align: "right" }, { header: "Thuế", w: 40, align: "center" }, { header: "Thành tiền", w: 90, align: "right" }]
+      : showNoteCol
+        ? [{ header: "STT", w: 26, align: "center" }, { header: "Tên hàng", w: 185, align: "left" }, { header: "ĐVT", w: 42, align: "center" }, { header: "Số lượng", w: 54, align: "right" }, { header: "Đơn giá", w: 70, align: "right" }, { header: "Thành tiền", w: 82, align: "right" }, { header: "Ghi chú", w: 64 }]
+        : [{ header: "STT", w: 28, align: "center" }, { header: "Tên hàng", w: 205, align: "left" }, { header: "ĐVT", w: 45, align: "center" }, { header: "SL", w: 58, align: "right" }, { header: "Đơn giá", w: 78, align: "right" }, { header: "Thành tiền", w: 96, align: "right" }];
+
   // Chỉ in tiêu đề nhóm khi có từ 2 nhóm trở lên và mỗi nhóm nằm liền nhau (không lặp tiêu đề)
   const grp = d.lines.map((l) => l.group ?? "");
   const runs = grp.filter((g, i) => i === 0 || g !== grp[i - 1]).length;
@@ -145,18 +195,39 @@ function drawDoc(kit: PdfKit, d: DocData): void {
   d.lines.forEach((l, i) => {
     if (showGroups && (i === 0 || grp[i] !== grp[i - 1])) rows.push({ group: grp[i] || "Khác" });
     const qty = l.qtyMilli == null ? "-" : fmtQty(l.qtyMilli);
-    if (d.noPrice) rows.push([String(i + 1), l.name, l.unit, qty, ""]);
-    else rows.push([String(i + 1), l.name, l.unit, qty, fmtVnd(l.unitPrice), ...(hasVat ? [l.vat ?? ""] : []), l.amount == null ? "-" : fmtVnd(l.amount)]);
+    const note = l.note ?? "";
+    if (d.noPrice) rows.push([String(i + 1), l.name, l.unit, qty, note]);
+    else rows.push([
+      String(i + 1),
+      showNoteCol ? l.name : l.name + (note ? ` (${note})` : ""),
+      l.unit,
+      qty,
+      fmtVnd(l.unitPrice),
+      ...(hasVat ? [l.vat ?? ""] : []),
+      l.amount == null ? "-" : fmtVnd(l.amount),
+      ...(showNoteCol ? [note] : []),
+    ]);
   });
-  const qtyTotal = d.lines.every((l) => l.qtyMilli != null) && new Set(d.lines.map((l) => l.unit)).size === 1 && d.lines.length > 1
-    ? fmtQty(d.lines.reduce((a, l) => a + (l.qtyMilli ?? 0), 0)) : "";
-  w.table(cols, rows, { empty: "Không có dòng hàng (xem ghi chú).", ...(d.noPrice ? { total: [["", `Cộng: ${d.lines.length} mặt hàng`, "", qtyTotal, ""]] } : {}) });
+
+  const subtotalVal = d.subtotalAmount ?? (d.lines.every((l) => l.amount != null) ? d.lines.reduce((a, l) => a + (l.amount ?? 0), 0) : null);
+  const totalLabel = d.lines.length ? `TỔNG CỘNG (${d.lines.length} mặt hàng)` : "TỔNG CỘNG";
+  const totalRow = d.showDocInfo || d.noPrice
+    ? {
+        mergeCols: 3,
+        label: totalLabel,
+        cells: d.noPrice
+          ? [qtyTotalText, ""]
+          : [qtyTotalText, "", ...(hasVat ? [""] : []), subtotalVal != null ? fmtVnd(subtotalVal) : "", ...(showNoteCol ? [""] : [])],
+      }
+    : undefined;
+
+  w.table(cols, rows, { empty: "Không có dòng hàng (xem ghi chú).", ...(totalRow ? { totalRow } : {}) });
   if (!d.noPrice && d.totals.length) {
     w.payBlock(d.totals.map(([l, v]) => [l, fmtVnd(v)]), d.qr, d.vatNote ?? undefined);
     const grand = d.words !== undefined ? d.words : d.totals[d.totals.length - 1][1];
     if (grand != null) w.words(grand);
   } else if (d.qr) w.payBlock([], d.qr);
-  if (d.note) w.para(d.note, { label: "Ghi chú:" });
+  if (d.note && !d.showDocInfo) w.para(d.note, { label: "Ghi chú:" });
   if (d.signatures?.length) w.signatures(d.signatures);
   w.finish();
 }
@@ -180,7 +251,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
     const unitPrice = Math.round((l.unit_price * f) / 1000);
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
     lines.push({
-      name: l.product_name + (l.note ? ` (${l.note})` : ""), group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
+      name: l.product_name, note: l.note ?? null, group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
       ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }
@@ -259,12 +330,26 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
   if (!ids.length) return [];
   const invs = (
     await env.DB
-      .prepare(`SELECT i.*, c.name AS customer_name, c.code AS customer_code, ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id) WHERE i.id ${IN_J}`)
+      .prepare(
+        `SELECT i.*, c.name AS customer_name, c.code AS customer_code, c.phone AS customer_phone,
+                o.delivery_date, o.delivery_window,
+                ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address
+           FROM invoices i
+           LEFT JOIN customers c ON c.id = i.customer_id
+           LEFT JOIN orders o ON o.id = i.order_id
+           LEFT JOIN customer_addresses ad ON ad.id = COALESCE(i.address_id, o.address_id)
+          WHERE i.id ${IN_J}`,
+      )
       .bind(jarr(ids))
       .all<any>()
   ).results;
   const byId = new Map(invs.map((r) => [r.id as number, r]));
-  const allLines = (await env.DB.prepare(`SELECT * FROM invoice_lines WHERE invoice_id ${IN_J} ORDER BY invoice_id, id`).bind(jarr(ids)).all<any>()).results;
+  const allLines = (
+    await env.DB
+      .prepare(`SELECT il.*, ol.note AS line_note FROM invoice_lines il LEFT JOIN order_lines ol ON ol.id = il.order_line_id WHERE il.invoice_id ${IN_J} ORDER BY il.invoice_id, il.id`)
+      .bind(jarr(ids))
+      .all<any>()
+  ).results;
   const factor = await loadFactors(env, allLines.map((l) => l.product_id));
   const cfg = await sepayConfig(env.DB);
   const qrOn = cfg.enabled && cfg.flow.b2b && !!cfg.bank.account;
@@ -277,7 +362,12 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
     const lines: DocLine[] = results.map((l) => {
       const f = factor(l.product_id, l.unit);
       return {
-        name: l.description, unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.amount,
+        name: l.description,
+        note: l.line_note ?? null,
+        unit: l.unit,
+        qtyMilli: Math.round((l.qty_milli * 1000) / f),
+        unitPrice: Math.round((l.unit_price * f) / 1000),
+        amount: l.amount,
         ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
       };
     });
@@ -286,27 +376,37 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
     const buyer = i.buyer_name ?? i.customer_name;
     const qr = await invoiceQrBox(env, prof, i, qrOn);
     const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
-    const branch = i.branch_label ? `${i.print_title ? i.print_title + " — " : i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}${i.branch_address ? " — " + i.branch_address : ""}` : null;
+    const branch = i.branch_label ? `${i.print_title ? i.print_title + " — " : i.branch_code ? i.branch_code + " — " : ""}${i.branch_label}` : null;
+    const addr = i.branch_address || i.buyer_address || null;
+    const deliveryDate = i.delivery_date
+      ? `${fmtDate(i.delivery_date)}${i.delivery_window ? ` · ${i.delivery_window}` : ""}`
+      : fmtDate(i.issue_date);
     docs.push({
       title: kindLabel,
       code: i.code,
-      meta: [`Ngày lập: ${fmtDate(i.issue_date)}`, ...(i.due_date ? [`Hạn thanh toán: ${fmtDate(i.due_date)}`] : [])],
+      showDocInfo: true,
+      deliveryDate,
+      subtotalAmount: i.subtotal,
+      meta: [],
       subtitle: i.einvoice_no
         ? [`Hoá đơn điện tử: ${i.einvoice_series ?? ""} ${i.einvoice_no}${i.einvoice_lookup_code ? ` · Mã tra cứu: ${i.einvoice_lookup_code}` : ""}`]
         : ["(Bản thể hiện nội bộ, không thay thế hoá đơn điện tử)"],
       party: [
-        { label: "Khách hàng", value: buyer ?? "Khách lẻ", bold: true, wide: !i.buyer_tax_code },
+        { label: "Khách hàng", value: buyer ?? "Khách lẻ", bold: true, wide: !i.customer_phone && !i.buyer_tax_code },
+        ...(i.customer_phone ? [{ label: "Điện thoại", value: i.customer_phone }] : []),
         ...(i.buyer_tax_code ? [{ label: "MST", value: i.buyer_tax_code }] : []),
-        ...(i.buyer_address ? [{ label: "Địa chỉ", value: i.buyer_address, wide: true }] : []),
-        ...(branch ? [{ label: "Giao tại", value: branch, wide: true }] : []),
+        ...(branch ? [{ label: "Chi nhánh", value: branch, wide: !i.due_date }] : []),
+        ...(i.due_date ? [{ label: "Hạn thanh toán", value: fmtDate(i.due_date) }] : []),
+        ...(addr ? [{ label: "Địa chỉ", value: addr, wide: true }] : []),
+        ...(i.note ? [{ label: "Ghi chú", value: i.note, wide: true }] : []),
       ],
       printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
       lines,
       totals: [["Cộng tiền hàng", i.subtotal], ...iv.rows, ["Tổng thanh toán", i.total]],
       vatNote: iv.note,
-      note: i.note,
+      note: null,
       qr,
-      signatures: ["Người mua hàng", "Người giao hàng", "Người bán hàng"],
+      signatures: ["Người bán hàng", "Người giao hàng", "Người mua hàng"],
     });
   }
   return docs;
@@ -370,7 +470,14 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
       .filter((l) => l.order_id === o.id)
       .map((l) => {
         const f = factor(l.product_id, l.unit);
-        return { name: l.product_name + (l.note ? ` (${l.note})` : ""), unit: l.unit, qtyMilli: Math.round((l.qty_milli * 1000) / f), unitPrice: Math.round((l.unit_price * f) / 1000), amount: l.line_total };
+        return {
+          name: l.product_name,
+          note: l.note ?? null,
+          unit: l.unit,
+          qtyMilli: Math.round((l.qty_milli * 1000) / f),
+          unitPrice: Math.round((l.unit_price * f) / 1000),
+          amount: l.line_total,
+        };
       });
     const totals: [string, number][] = [["Cộng tiền hàng", o.subtotal]];
     if (o.discount) totals.push(["Giảm giá", -o.discount]);
@@ -378,25 +485,32 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
     const ov = vatRows(lines.filter((l) => l.order_id === o.id));
     totals.push(...ov.rows);
     if (o.shipping_fee) totals.push(["Phí giao hàng", o.shipping_fee]);
-    totals.push(["Tổng cộng", o.total]);
+    totals.push(["TỔNG CỘNG", o.total]);
     const branch = [o.print_title || o.branch_code, o.branch_label].filter(Boolean).join(" — ");
+    const combinedNote = [o.delivery_note, o.note].filter(Boolean).join(" · ");
+    const deliveryDate = o.delivery_date
+      ? `${fmtDate(o.delivery_date)}${o.delivery_window ? ` · ${o.delivery_window}` : ""}`
+      : "—";
     return {
       title: "Phiếu giao hàng",
       code: o.code,
-      meta: [`Ngày giao: ${o.delivery_date ? fmtDate(o.delivery_date) : "—"}`, ...(o.delivery_window ? [`Khung giờ: ${o.delivery_window}`] : [])],
+      showDocInfo: true,
+      deliveryDate,
+      subtotalAmount: o.subtotal,
+      meta: [],
       subtitle: opt.withPrice ? [] : ["(Bản không in giá)"],
       party: [
         { label: "Khách hàng", value: `${o.customer_name ?? "Khách lẻ"}${o.customer_code ? ` (${o.customer_code})` : ""}`, bold: true, wide: !branch },
         ...(branch ? [{ label: "Chi nhánh", value: branch }] : []),
         ...(o.branch_address ? [{ label: "Địa chỉ giao", value: o.branch_address, wide: true }] : []),
         ...(o.receiver_name ? [{ label: "Người nhận", value: `${o.receiver_name}${o.receiver_phone ? ` · ${o.receiver_phone}` : ""}`, wide: true }] : o.customer_phone ? [{ label: "Điện thoại", value: o.customer_phone, wide: true }] : []),
-        ...(o.delivery_note ? [{ label: "Ghi chú giao", value: o.delivery_note, wide: true }] : []),
+        ...(combinedNote ? [{ label: "Ghi chú", value: combinedNote, wide: true }] : []),
       ],
       printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
       lines: dl,
       totals: opt.withPrice ? totals : [],
       vatNote: ov.note,
-      note: o.note,
+      note: null,
       noPrice: !opt.withPrice,
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],
     };
@@ -404,16 +518,8 @@ export async function renderDeliveryNotesPdf(env: Env, orderIds: number[], opt: 
   return { bytes: await renderMany(env, `Phiếu giao hàng (${docs.length})`, docs), count: docs.length, skipped: want.length - docs.length };
 }
 
-const fmtDateTimeVn = (iso: string | null | undefined) => {
-  if (!iso) return "—";
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return fmtDate(iso);
-  const d = new Date(ms + 7 * 3600_000).toISOString();
-  return `${d.slice(11, 16)} ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
-};
-
 /**
- * In hàng loạt hoá đơn bán hàng / phiếu trả hàng từ danh sách đơn (luồng 1 bước, mẫu in gọn PR #118):
+ * In hàng loạt hoá đơn bán hàng / phiếu trả hàng từ danh sách đơn:
  * một PDF, mỗi đơn bắt đầu ở trang mới, sắp theo khách rồi chi nhánh. Không bao giờ in giá vốn.
  */
 export async function renderOrdersPdf(env: Env, orderIds: number[]): Promise<{ bytes: Uint8Array; count: number; skipped: number }> {
@@ -421,8 +527,10 @@ export async function renderOrdersPdf(env: Env, orderIds: number[]): Promise<{ b
   const orders = (
     await env.DB
       .prepare(
-        `SELECT o.id, o.code, o.channel, o.kind, o.status, o.subtotal, o.discount, o.total, o.note, o.created_at, o.completed_at,
+        `SELECT o.id, o.code, o.channel, o.kind, o.status, o.subtotal, o.discount, o.total, o.note,
+                o.created_at, o.completed_at, o.delivery_date, o.delivery_window, o.ship_address, o.receiver_phone,
                 COALESCE(cu.name, o.receiver_name) AS customer_name,
+                cu.phone AS customer_phone, cu.billing_address, cu.tax_code AS customer_tax_code,
                 ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address, ad.print_note
            FROM orders o LEFT JOIN customers cu ON cu.id = o.customer_id LEFT JOIN customer_addresses ad ON ad.id = o.address_id
           WHERE o.id ${IN_J} AND o.status NOT IN ('draft','cancelled')
@@ -460,7 +568,8 @@ export async function renderOrdersPdf(env: Env, orderIds: number[]): Promise<{ b
       // POS lưu line_total đã gồm thuế cộng thêm và sau giảm giá; B2B lưu line_total trước thuế
       const gross = o.channel === "b2b" ? (l.line_total ?? 0) + (l.discount ?? 0) : (l.line_total ?? 0) - (l.vat_amount ?? 0) + (l.discount ?? 0);
       return {
-        name: l.product_name + (l.note ? ` (${l.note})` : ""),
+        name: l.product_name,
+        note: l.note ?? null,
         unit: l.unit,
         qtyMilli: Math.round((l.qty_milli * 1000) / f),
         unitPrice: Math.round((l.unit_price * f) / 1000),
@@ -469,28 +578,41 @@ export async function renderOrdersPdf(env: Env, orderIds: number[]): Promise<{ b
       };
     });
     const ov = vatRows(oLines, isReturn ? "Tổng tiền trả" : "Tổng cộng");
-    const totals: [string, number][] = [["Tiền hàng", o.subtotal ?? 0]];
+    const totals: [string, number][] = [["Cộng tiền hàng", o.subtotal ?? 0]];
     if (o.discount) totals.push(["Giảm giá", -o.discount]);
     totals.push(...ov.rows);
     for (const ch of oCharges) totals.push([ch.name, ch.amount]);
     totals.push([isReturn ? "TỔNG TIỀN TRẢ" : "TỔNG CỘNG", o.total ?? 0]);
-    const branch = [o.branch_label, o.branch_address].filter(Boolean).join(" - ");
     const customer = o.customer_name || "Khách lẻ";
+    const phone = o.customer_phone || o.receiver_phone || null;
+    const addr = o.branch_address || o.ship_address || o.billing_address || null;
+    const deliveryDate = o.delivery_date
+      ? `${fmtDate(o.delivery_date)}${o.delivery_window ? ` · ${o.delivery_window}` : ""}`
+      : fmtDateVn(o.completed_at ?? o.created_at);
     return {
       title: isReturn ? "Phiếu trả hàng" : "Hoá đơn bán hàng",
       code: o.code,
-      compactHead: true,
+      showDocInfo: true,
+      deliveryDate,
+      subtotalAmount: o.subtotal ?? 0,
       meta: [],
-      subtitle: [`Mã phiếu: ${o.code} · Ngày: ${fmtDateTimeVn(o.completed_at ?? o.created_at)}`],
-      party: [{ label: "Khách hàng", value: branch ? `${customer} — ${branch}` : customer, bold: true, wide: true }],
+      subtitle: [],
+      party: [
+        { label: "Khách hàng", value: customer, bold: true, wide: !phone && !o.branch_label },
+        ...(phone ? [{ label: "Điện thoại", value: phone }] : []),
+        ...(o.branch_label ? [{ label: "Chi nhánh", value: o.branch_label }] : []),
+        ...(o.customer_tax_code ? [{ label: "MST", value: o.customer_tax_code }] : []),
+        ...(addr ? [{ label: "Địa chỉ", value: addr, wide: true }] : []),
+        ...(o.note ? [{ label: "Ghi chú", value: o.note, wide: true }] : []),
+      ],
       printNote: o.print_note ? `Lưu ý giao hàng: ${o.print_note}` : null,
       lines: dl,
       totals,
       vatNote: ov.note,
       words: o.total ? Math.abs(o.total) : null,
-      note: o.note,
+      note: null,
       qr: null,
-      signatures: isReturn ? ["Khách hàng", "Người lập phiếu"] : ["Người mua hàng", "Người bán hàng"],
+      signatures: isReturn ? ["Người lập phiếu", "Khách hàng"] : ["Người bán hàng", "Người mua hàng"],
     };
   });
   return { bytes: await renderMany(env, `Hoá đơn bán hàng (${docs.length})`, docs), count: docs.length, skipped: want.length - docs.length };

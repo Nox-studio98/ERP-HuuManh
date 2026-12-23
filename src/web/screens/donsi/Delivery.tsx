@@ -293,26 +293,46 @@ function DeliveryDetail({ id }: { id: number }) {
     const rows = del.lines.map((l: any, k: number) => {
       const ol = od.lines?.find((x: any) => x.id === l.orderLineId);
       const price = ol?.unitPrice ?? null;
-      return { cells: [k + 1, l.productName, unitLabel(l.unit), q3(l.qty), ...(gia ? [price == null ? "" : vnd(price), price == null ? "" : vnd(Math.round(price * l.qty))] : []), l.note ?? ""], amt: price == null ? 0 : Math.round(price * l.qty), vat: price == null || !(ol?.vatRateBp > 0) ? 0 : Math.round((Math.round(price * l.qty) * ol.vatRateBp) / 10000), bp: ol?.vatRateBp ?? 0 };
+      return { cells: [k + 1, l.productName, unitLabel(l.unit), q3(l.qty), ...(gia ? [price == null ? "" : vnd(price), price == null ? "" : vnd(Math.round(price * l.qty))] : []), l.note ?? ""], amt: price == null ? 0 : Math.round(price * l.qty), qty: Number(l.qty ?? 0), vat: price == null || !(ol?.vatRateBp > 0) ? 0 : Math.round((Math.round(price * l.qty) * ol.vatRateBp) / 10000), bp: ol?.vatRateBp ?? 0 };
     });
     const sum = rows.reduce((a: number, r: any) => a + r.amt, 0);
-    // thuế GTGT cộng thêm theo từng dòng giao, gộp thành MỘT dòng cho cả phiếu, ghi thuế suất theo loại khách (12/12/2026)
+    const totalQty = round3(rows.reduce((a: number, r: any) => a + r.qty, 0));
+    // thuế GTGT cộng thêm theo từng dòng giao, gộp thành MỘT dòng cho cả phiếu, ghi thuế suất theo loại khách
     const vatSum = rows.reduce((a: number, r: any) => a + r.vat, 0);
     const vs = vatSummary(rows.map((r: any) => ({ vatRateBp: r.bp, vatAmount: r.vat })));
+    const deliveryDate = od.deliveryDate ? `${fmtDay(od.deliveryDate)}${del.deliveryWindow ? ` · ${del.deliveryWindow}` : ""}` : "—";
+    const branch = [od.addressPrintTitle, od.addressLabel].filter(Boolean).join(" — ");
+    const receiver = [del.receiverName ?? od.receiverName, od.receiverPhone ?? od.customerPhone].filter(Boolean).join(" · ");
     const ok = printA4Window({
       title: "Phiếu giao hàng",
-      meta: [`Số: ${del.code}`, `Ngày giao: ${fmtDay(od.deliveryDate)}`, ...(del.deliveryWindow ? [`Khung giờ: ${del.deliveryWindow}`] : [])],
-      sub: [gia ? `Đơn ${od.code ?? "#" + del.orderId}` : `Đơn ${od.code ?? "#" + del.orderId} · bản không in giá`],
-      party: [
-        { label: "Khách hàng", value: od.customerName ?? "", bold: true, wide: true },
-        ...(od.addressPrintTitle || od.addressLabel ? [{ label: "Chi nhánh", value: [od.addressPrintTitle, od.addressLabel].filter(Boolean).join(" — ") }] : []),
-        ...(del.shipper ? [{ label: "Người giao", value: del.shipper }] : []),
-        ...(od.address ? [{ label: "Địa chỉ giao", value: od.address, wide: true }] : []),
+      code: del.code,
+      sub: gia ? [] : ["(Bản không in giá)"],
+      partyBox: {
+        heading: "Thông tin khách hàng",
+        items: [
+          { label: "Khách hàng", value: od.customerName ?? "", bold: true, wide: !branch },
+          ...(branch ? [{ label: "Chi nhánh", value: branch }] : []),
+          ...(od.address ? [{ label: "Địa chỉ giao", value: od.address, wide: true }] : []),
+          ...(receiver ? [{ label: "Người nhận", value: receiver, wide: !del.shipper }] : []),
+          ...(del.shipper ? [{ label: "Người giao", value: del.shipper }] : []),
+          ...(del.note ? [{ label: "Ghi chú", value: del.note, wide: true }] : []),
+        ],
+        warn: od.addressPrintNote ? `Lưu ý giao hàng: ${od.addressPrintNote}` : null,
+      },
+      docInfo: [
+        { label: "Mã phiếu", value: del.code },
+        { label: "Ngày giao", value: deliveryDate },
+        { label: "Tổng số mặt hàng", value: String(del.lines.length), center: true },
+        { label: "Tổng số lượng", value: q3(totalQty), center: true },
       ],
-      notes: od.addressPrintNote ? [`Lưu ý giao hàng: ${od.addressPrintNote}`] : [],
-      cols: [{ h: "STT", align: "c", w: "7%" }, { h: "Tên hàng" }, { h: "ĐVT", align: "c", w: "9%" }, { h: "SL giao", align: "r", w: "11%" }, ...(gia ? [{ h: "Đơn giá", align: "r" as const, w: "13%" }, { h: "Thành tiền", align: "r" as const, w: "15%" }] : []), { h: "Ghi chú", w: "16%" }],
+      cols: [{ h: "STT", align: "c", w: "7%" }, { h: "Tên hàng" }, { h: "ĐVT", align: "c", w: "9%" }, { h: gia ? "SL" : "Số lượng", align: "r", w: "11%" }, ...(gia ? [{ h: "Đơn giá", align: "r" as const, w: "13%" }, { h: "Thành tiền", align: "r" as const, w: "15%" }] : []), { h: "Ghi chú", w: "16%" }],
       rows: rows.map((r: any) => r.cells),
-      ...(gia ? { totals: (vs ? [["Cộng tiền hàng", sum], [vs.label, vatSum], ["Tổng cộng", sum + vatSum]] : [["Cộng tiền hàng", sum]]) as [string, number][], ...(vs?.note ? { vatNote: vs.note } : {}), words: sum + vatSum } : {}),
+      footMerged: {
+        mergeCols: 3,
+        label: del.lines.length ? `TỔNG CỘNG (${del.lines.length} mặt hàng)` : "TỔNG CỘNG",
+        cells: [q3(totalQty), ...(gia ? ["", vnd(sum)] : []), ""],
+      },
+      ...(gia ? { totals: (vs ? [["Cộng tiền hàng", sum], [vs.label, vatSum], ["TỔNG CỘNG", sum + vatSum]] : [["Cộng tiền hàng", sum], ["TỔNG CỘNG", sum]]) as [string, number][], ...(vs?.note ? { vatNote: vs.note } : {}), words: sum + vatSum } : {}),
       signatures: ["Người nhận hàng", "Người giao hàng", "Người lập phiếu"],
       customer: true,
     });
