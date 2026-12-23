@@ -226,4 +226,66 @@ describe("Sửa hoá đơn đã lập", () => {
       await vatByCustomer(false);
     }
   });
+
+  it("đơn Chờ giá (0đ) có chi nhánh giao hàng: sửa số lượng giữ 0đ không cần mở ca, giữ nguyên address_id, và cho điền giá + ghi nợ", async () => {
+    const custRes = await api("owner", "POST", `${V}/customers`, {
+      name: "Nhà hàng Pong Pong",
+      type: "b2b",
+      customerGroupId: 1,
+      paymentTermsDays: 15,
+      addresses: [{ label: "Địa chỉ giao hàng", address: "123 Cầu Giấy", isDefault: true }],
+    });
+    expect(custRes.status, JSON.stringify(custRes.body)).toBe(201);
+    const cust = custRes.body;
+    const addrId = cust.addresses[0].id as number;
+
+    // Tạo thêm sản phẩm 980 chưa có bảng giá (chờ giá)
+    await db().batch([
+      db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (980, 'OC-ZERO', 'Bắp cải chờ giá', 'kg')`),
+      db().prepare(`INSERT OR IGNORE INTO lots(id, lot_code, product_id, location_id, received_at, unit_cost, qty_in_milli, qty_on_hand_milli) VALUES (980, 'LOT-OC-980', 980, 1, strftime('%Y-%m-%dT%H:%M:%fZ','now'), 8000, 100000, 100000)`),
+    ]);
+
+    // Tạo đơn 0đ (Chờ giá) qua luồng 1 bước (owner chưa mở ca)
+    const batch = await api("owner", "POST", `${V}/pos/orders/batch`, {
+      clientUuid: uuid(),
+      customerId: cust.id,
+      paymentMode: "credit",
+      orders: [{ addressId: addrId, lines: [{ productId: 980, unit: "kg", qty: 3, unitPriceOverride: 0, pendingPrice: true }] }],
+    });
+    expect(batch.status, JSON.stringify(batch.body)).toBe(201);
+    const origId = batch.body.orders[0].id as number;
+    const origDet = (await api("owner", "GET", `${V}/orders/${origId}`)).body;
+    expect(origDet.total).toBe(0);
+    expect(origDet.no_price_lines).toBe(1);
+    expect(origDet.address?.id).toBe(addrId);
+
+    // 1) Owner (không mở ca) sửa SL 3kg → 5kg và vẫn giữ 0đ (Chờ giá)
+    const rZero = await fix("owner", origDet, {
+      lines: [{ productId: 980, unit: "kg", qty: 5, originalLineId: origDet.lines[0].id, unitPrice: 0 }],
+      payments: [],
+    });
+    expect(rZero.status, JSON.stringify(rZero.body)).toBe(201);
+    expect(rZero.body).toMatchObject({ oldTotal: 0, newTotal: 0, refundAmount: 0, extraDue: 0 });
+    expect(rZero.body.sale.total).toBe(0);
+    expect(rZero.body.sale.no_price_lines).toBe(1);
+    expect(rZero.body.sale.address?.id).toBe(addrId);
+    expect(rZero.body.sale.source_code).toBe("quay");
+    expect(await lotQty(980)).toBe(95000); // 100kg - 5kg
+
+    // 2) Owner (không mở ca) sửa tiếp đơn thay thế: đổi SL 5kg → 4kg + điền giá 20.000đ + ghi nợ công nợ
+    const sale1 = rZero.body.sale;
+    const rCredit = await fix("owner", sale1, {
+      lines: [{ productId: 980, unit: "kg", qty: 4, originalLineId: sale1.lines[0].id, unitPrice: 20_000 }],
+      payments: [],
+      credit: true,
+    });
+    expect(rCredit.status, JSON.stringify(rCredit.body)).toBe(201);
+    expect(rCredit.body).toMatchObject({ oldTotal: 0, newTotal: 80_000, extraDue: 80_000, creditAmount: 80_000 });
+    expect(rCredit.body.creditInvoiceCode).toMatch(/^HDB-/);
+    expect(rCredit.body.sale.total).toBe(80_000);
+    expect(rCredit.body.sale.paid_total).toBe(0);
+    expect(rCredit.body.sale.address?.id).toBe(addrId);
+    expect(rCredit.body.sale.credit?.outstanding).toBe(80_000);
+    expect(await lotQty(980)).toBe(96000); // 100kg - 4kg
+  });
 });

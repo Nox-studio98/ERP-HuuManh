@@ -64,11 +64,6 @@ const noOverflow = async (page, what) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert(w <= 390, `390px: ${what} không tràn ngang (scrollWidth=${w})`);
 };
-const lotTotal = async (ctx, productId) => (await apiGet(ctx, `/inventory/lots?productId=${productId}&limit=100`).catch(() => ({ items: [] }))).items?.reduce((s, l) => s + (l.qtyOnHandMilli ?? 0), 0) ?? 0;
-const stockOf = async (ctx, productId) => {
-  const p = await apiGet(ctx, "/products/" + productId);
-  return p.availableMilli ?? p.stockMilli ?? null;
-};
 
 try {
   step("Chuẩn bị: nhập kho Táo Envy, mở ca, bán một đơn 2kg qua API");
@@ -140,6 +135,54 @@ try {
   assert((await cashExpected()) === e1 + diff32, "két chỉ tăng phần chênh (khoản đã thu chuyển sang đơn mới)");
   await o.page.getByText("Đơn này thay thế đơn đã sửa").waitFor();
   await shot(o.page, "order-correction-ket-qua-1440.png");
+
+  // ============================================================ Sửa hoá đơn Chờ giá (0đ) (PC 1440)
+  step("[PC 1440] Sửa hoá đơn Chờ giá (0đ) của khách: đổi SL giữ 0đ, rồi điền giá + Ghi nợ");
+  const groups = (await apiGet(o.ctx, "/customer-groups")).items;
+  const grp = groups.find((g) => g.code !== "le") ?? groups[0];
+  const cust = await apiPost(o.ctx, "/customers", {
+    name: "NH Pong Pong E2E",
+    type: "b2b",
+    taxType: "company",
+    customerGroupId: grp.id,
+    paymentTermsDays: 15,
+    addresses: [{ label: "Địa chỉ giao hàng", address: "88 Cầu Giấy", isDefault: true }],
+  });
+  const zBatch = await apiPost(o.ctx, "/pos/orders/batch", {
+    clientUuid: "g9-zero-" + Math.random().toString(36).slice(2, 10),
+    customerId: cust.id,
+    paymentMode: "credit",
+    orders: [{ addressId: cust.addresses[0].id, lines: [{ productId: 1, unit: "kg", qty: 3, unitPriceOverride: 0, pendingPrice: true }] }],
+  });
+  const zOrdId = zBatch.orders[0].id;
+  await go(o.page, `/orders?open=${zOrdId}`);
+  await o.page.getByTestId("order-correct-btn").click();
+  const zForm = o.page.getByTestId("order-correction");
+  await zForm.waitFor();
+  await zForm.getByLabel(/^Số lượng/).first().fill("5");
+  await zForm.getByTestId("oc-reason").fill("Đổi số lượng đơn chờ giá");
+  assert(!(await zForm.getByTestId("oc-submit").isDisabled()), "đơn Chờ giá (0đ): đổi SL giữ 0đ vẫn mở khoá nút Xác nhận");
+  await zForm.getByTestId("oc-submit").click();
+  await toastOk(o.page, /Đã sửa hoá đơn/);
+  const zAfter1 = await apiGet(o.ctx, "/orders/" + zOrdId);
+  const zSale1Id = zAfter1.correction.linkedId;
+  const zSale1 = await apiGet(o.ctx, "/orders/" + zSale1Id);
+  assert(zSale1.total === 0 && zSale1.address?.id === cust.addresses[0].id, "đơn thay thế giữ 0đ (Chờ giá) và giữ nguyên chi nhánh giao hàng");
+
+  // Sửa tiếp đơn 0đ vừa tạo: nhập giá 150,000đ và để mặc định Ghi nợ (công nợ)
+  await go(o.page, `/orders?open=${zSale1Id}`);
+  await o.page.getByTestId("order-correct-btn").click();
+  const zForm2 = o.page.getByTestId("order-correction");
+  await zForm2.waitFor();
+  await zForm2.getByLabel("Giá / đơn vị chính (₫)").first().fill("150000");
+  await zForm2.getByTestId("oc-reason").fill("Chốt giá cho nhà hàng");
+  assert((await zForm2.getByTestId("oc-method").inputValue()) === "credit", "đơn 0đ của khách mặc định chọn Ghi nợ (công nợ)");
+  assert(!(await zForm2.getByTestId("oc-submit").isDisabled()), "đơn Chờ giá (0đ): nhập giá mới > 0 + Ghi nợ mở khoá nút Xác nhận");
+  await zForm2.getByTestId("oc-submit").click();
+  await toastOk(o.page, /Đã sửa hoá đơn/);
+  const zAfter2 = await apiGet(o.ctx, "/orders/" + zSale1Id);
+  const zSale2 = await apiGet(o.ctx, "/orders/" + zAfter2.correction.linkedId);
+  assert(zSale2.total === 750000 && zSale2.credit?.outstanding === 750000, `đơn sau chốt giá + ghi nợ đúng 750,000đ (got ${zSale2.total}, debt=${zSale2.credit?.outstanding})`);
 
   // ============================================================ ĐT 390
   step("[ĐT 390] Trả hàng nhanh + Sửa hoá đơn: bố cục, không tràn ngang");
