@@ -1,0 +1,32 @@
+name: Sync package-lock.json
+
+on:
+  push:
+    branches: [chore/fix-npm-audit]
+    paths: [package.json]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/fix-npm-audit
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Update lockfile & verify npm ci + audit
+        run: |
+          npm install --package-lock-only --legacy-peer-deps
+          npm ci --legacy-peer-deps
+          npm audit --audit-level=high --omit=dev
+      - name: Commit lockfile and remove temporary workflow
+        run: |
+          git rm -f .github/workflows/sync-lockfile.yml
+          git add package-lock.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(deps): regenerate package-lock.json (0 high audit vulns)"
+          git push origin HEAD:chore/fix-npm-audit
