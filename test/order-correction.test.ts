@@ -4,6 +4,7 @@ import { seedSales, lotQty } from "./seed-sales";
 import { cashFormula } from "../src/worker/services/shift-report";
 import { salesSummary } from "../src/worker/services/salesreport";
 import { loadCommissionLines } from "../src/worker/services/commission";
+import { openDebtOf } from "../src/worker/services/pos-credit";
 import { vnPeriod } from "../src/worker/lib/time";
 
 // File này kiểm chế độ chặn bán vượt tồn (stock.allow_negative = 0); chế độ mặc định (bật) ở test/ban-am.test.ts.
@@ -141,7 +142,7 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(extra.body.error.code).toBe("payment_not_needed");
   });
 
-  it("chặn: đơn có khuyến mãi/điểm, đã có phiếu trả, đơn ghi nợ; thu khác được mang sang đơn mới", async () => {
+  it("chặn: đơn có khuyến mãi/điểm, đã có phiếu trả; thu khác được mang sang đơn mới", async () => {
     const o = await sell("manager", [{ productId: 1, qty: 1 }]);
     await db().prepare(`INSERT INTO order_discounts(order_id, amount, description) VALUES (?, 1000, 'test')`).bind(o.id).run();
     expect((await fix("manager", o)).body.error.code).toBe("promo_order_no_correct");
@@ -164,14 +165,14 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(fx.body.return.charges_total).toBe(5000);
   });
 
-  it("đơn ghi nợ không sửa được; hoa hồng: hoàn trừ người bán gốc, đơn mới ghi cho người bán gốc", async () => {
+  it("hoa hồng: hoàn trừ người bán gốc, đơn mới ghi cho người bán gốc; hoá đơn nợ thiếu khớp / đã phát hành HĐĐT bị chặn", async () => {
     const o = await sell("cashier", [{ productId: 1, qty: 1 }]);
     const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2 }], payments: [{ method: "cash", amount: 100000 }] });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     expect(r.body.sale.seller_id).toBe(3); // thu ngân (người bán gốc) giữ doanh số
     const lines = (await loadCommissionLines(db(), vnPeriod())).filter((l) => l.uid === 3 && l.productId === 1);
     expect(lines.reduce((s, l) => s + l.amount, 0)).toBeGreaterThanOrEqual(100000); // +100k (đơn gốc) −100k (trả) +200k (đơn mới) cùng người
-    // đơn ghi nợ → chặn
+    // đơn không gắn khách nhưng có hoá đơn nợ lệch → chặn
     const c = await sell("manager", [{ productId: 1, qty: 1 }]);
     await db().prepare(`INSERT INTO customers(id, code, name, phone, type, customer_group_id) VALUES (902,'KH902','Khách nợ','0900000902','retail',1)`).run();
     await db().prepare(`INSERT INTO invoices(code, kind, customer_id, order_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total, einvoice_status) VALUES ('HDB-T902','sale',902,?, '2026-01-01','2099-01-01',1000,0,0,1000,'not_required')`).bind(c.id).run();
@@ -227,7 +228,7 @@ describe("Sửa hoá đơn đã lập", () => {
     }
   });
 
-  it("đơn Chờ giá (0đ) có chi nhánh giao hàng: sửa số lượng giữ 0đ không cần mở ca, giữ nguyên address_id, và cho điền giá + ghi nợ", async () => {
+  it("đơn Chờ giá (0đ) & đơn Ghi nợ nhà hàng: sửa SL 1kg → 1.2kg → 0.8kg không cần mở ca, tự điều chỉnh công nợ và giữ nguyên address_id", async () => {
     const custRes = await api("owner", "POST", `${V}/customers`, {
       name: "Nhà hàng Pong Pong",
       type: "b2b",
@@ -250,7 +251,7 @@ describe("Sửa hoá đơn đã lập", () => {
       clientUuid: uuid(),
       customerId: cust.id,
       paymentMode: "credit",
-      orders: [{ addressId: addrId, lines: [{ productId: 980, unit: "kg", qty: 3, unitPriceOverride: 0, pendingPrice: true }] }],
+      orders: [{ addressId: addrId, lines: [{ productId: 980, unit: "kg", qty: 1, unitPriceOverride: 0, pendingPrice: true }] }],
     });
     expect(batch.status, JSON.stringify(batch.body)).toBe(201);
     const origId = batch.body.orders[0].id as number;
@@ -259,9 +260,9 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(origDet.no_price_lines).toBe(1);
     expect(origDet.address?.id).toBe(addrId);
 
-    // 1) Owner (không mở ca) sửa SL 3kg → 5kg và vẫn giữ 0đ (Chờ giá)
+    // 1) Owner (không mở ca) sửa SL 1kg → 1.2kg và vẫn giữ 0đ (Chờ giá)
     const rZero = await fix("owner", origDet, {
-      lines: [{ productId: 980, unit: "kg", qty: 5, originalLineId: origDet.lines[0].id, unitPrice: 0 }],
+      lines: [{ productId: 980, unit: "kg", qty: 1.2, originalLineId: origDet.lines[0].id, unitPrice: 0 }],
       payments: [],
     });
     expect(rZero.status, JSON.stringify(rZero.body)).toBe(201);
@@ -270,22 +271,55 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(rZero.body.sale.no_price_lines).toBe(1);
     expect(rZero.body.sale.address?.id).toBe(addrId);
     expect(rZero.body.sale.source_code).toBe("quay");
-    expect(await lotQty(980)).toBe(95000); // 100kg - 5kg
+    expect(await lotQty(980)).toBe(98800); // 100kg - 1.2kg
 
-    // 2) Owner (không mở ca) sửa tiếp đơn thay thế: đổi SL 5kg → 4kg + điền giá 20.000đ + ghi nợ công nợ
+    // 2) Chốt giá 25.000đ/kg + Ghi nợ công nợ cho đơn 1.2kg → nợ 30.000đ
     const sale1 = rZero.body.sale;
     const rCredit = await fix("owner", sale1, {
-      lines: [{ productId: 980, unit: "kg", qty: 4, originalLineId: sale1.lines[0].id, unitPrice: 20_000 }],
+      lines: [{ productId: 980, unit: "kg", qty: 1.2, originalLineId: sale1.lines[0].id, unitPrice: 25_000 }],
       payments: [],
       credit: true,
     });
     expect(rCredit.status, JSON.stringify(rCredit.body)).toBe(201);
-    expect(rCredit.body).toMatchObject({ oldTotal: 0, newTotal: 80_000, extraDue: 80_000, creditAmount: 80_000 });
+    expect(rCredit.body).toMatchObject({ oldTotal: 0, newTotal: 30_000, extraDue: 30_000, creditAmount: 30_000 });
     expect(rCredit.body.creditInvoiceCode).toMatch(/^HDB-/);
-    expect(rCredit.body.sale.total).toBe(80_000);
-    expect(rCredit.body.sale.paid_total).toBe(0);
-    expect(rCredit.body.sale.address?.id).toBe(addrId);
-    expect(rCredit.body.sale.credit?.outstanding).toBe(80_000);
-    expect(await lotQty(980)).toBe(96000); // 100kg - 4kg
+    expect(await openDebtOf(db(), cust.id)).toBe(30_000);
+
+    // 3) Sửa tiếp ĐƠN ĐÃ GHI NỢ: tăng 1.2kg → 1.5kg (37.500đ) — tự xoá nợ hoá đơn cũ, ghi nợ mới đúng 37.500đ
+    const sale2 = rCredit.body.sale;
+    const rCreditUp = await fix("owner", sale2, {
+      reason: "Khách lấy thêm, thực giao 1.5kg",
+      lines: [{ productId: 980, unit: "kg", qty: 1.5, originalLineId: sale2.lines[0].id }],
+      payments: [],
+      credit: true,
+    });
+    expect(rCreditUp.status, JSON.stringify(rCreditUp.body)).toBe(201);
+    expect(rCreditUp.body).toMatchObject({ oldTotal: 30_000, newTotal: 37_500, reversedCreditAmount: 30_000, creditAmount: 37_500 });
+    expect(rCreditUp.body.sale.address?.id).toBe(addrId);
+    expect(await openDebtOf(db(), cust.id)).toBe(37_500);
+    expect(await lotQty(980)).toBe(98500); // 100kg - 1.5kg
+
+    // 4) Sửa tiếp ĐƠN ĐÃ GHI NỢ: giảm 1.5kg → 0.8kg (20.000đ) — nợ giảm đúng về 20.000đ
+    const sale3 = rCreditUp.body.sale;
+    const rCreditDown = await fix("owner", sale3, {
+      reason: "Cân lại thực nhận 0.8kg",
+      lines: [{ productId: 980, unit: "kg", qty: 0.8, originalLineId: sale3.lines[0].id }],
+      payments: [],
+      credit: true,
+    });
+    expect(rCreditDown.status, JSON.stringify(rCreditDown.body)).toBe(201);
+    expect(rCreditDown.body).toMatchObject({ oldTotal: 37_500, newTotal: 20_000, reversedCreditAmount: 37_500, creditAmount: 20_000 });
+    expect(await openDebtOf(db(), cust.id)).toBe(20_000);
+    expect(await lotQty(980)).toBe(99200); // 100kg - 0.8kg
+
+    // 5) Nếu hoá đơn ghi nợ đã phát hành HĐĐT → chặn 409 credit_order_no_correct
+    await db().prepare(`UPDATE invoices SET einvoice_status = 'issued' WHERE order_id = ? AND kind = 'sale'`).bind(rCreditDown.body.sale.id).run();
+    const blockedEinv = await fix("owner", rCreditDown.body.sale, {
+      lines: [{ productId: 980, unit: "kg", qty: 1, originalLineId: rCreditDown.body.sale.lines[0].id }],
+      payments: [],
+      credit: true,
+    });
+    expect(blockedEinv.status).toBe(409);
+    expect(blockedEinv.body.error.code).toBe("credit_order_no_correct");
   });
 });

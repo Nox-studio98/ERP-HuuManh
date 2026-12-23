@@ -11,7 +11,7 @@ import { SkeletonRows } from "../components/skeleton";
 
 /**
  * G9: Sửa chi tiết hoá đơn POS đã lập. Không sửa chứng từ cũ: hệ thống lập phiếu trả toàn bộ đơn cũ (nhập lại đúng lô) + đơn bán mới đã sửa,
- * khoản khách đã trả chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua két ca đang mở hoặc ghi nợ nếu đơn gắn khách.
+ * khoản khách đã trả chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua két ca đang mở hoặc điều chỉnh công nợ tự động.
  */
 const REASON_VI: Record<string, string> = { other_shift: "đơn không thuộc ca đang mở", high_value: "giá trị lớn" };
 // Dòng của đơn mới: dòng giữ từ đơn cũ (giữ giá cũ / chờ giá 0đ) hoặc dòng thêm (giá hiện hành / chờ giá 0đ). price = giá / ĐƠN VỊ CHÍNH.
@@ -27,9 +27,21 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const dq = useDebounced(search, 250);
   const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
   const vatMode = useAsync(() => get("/pos-vat-mode", order.customer?.id ? { customerId: order.customer.id } : undefined, { silent: true }).catch(() => null), [order.customer?.id]);
+
   const canCredit = !!order.customer;
-  const hasExistingCredit = !!(order.credit || (order.invoice && order.invoice.total > 0 && (order.payments ?? []).some((p: any) => p.method === "credit")));
-  const [method, setMethod] = useState(() => (order.total === 0 && canCredit ? "credit" : "cash"));
+  const oldTotal = order.total as number;
+  const oldCredit = Number(order.credit?.amount ?? 0);
+  const oldCreditOs = Number(order.credit?.outstanding ?? 0);
+  const oldPaid = Math.max(0, oldTotal - oldCredit);
+  const einvBlocked = order.invoice?.einvoiceStatus === "issued" || order.invoice?.einvoiceStatus === "queued";
+  const creditPaidAlready = oldCredit > 0 && oldCreditOs < oldCredit;
+  const blockedMsg = einvBlocked
+    ? "Hoá đơn đã phát hành HĐĐT — không sửa tự động được, hãy lập chứng từ điều chỉnh."
+    : creditPaidAlready
+      ? `Hoá đơn ghi nợ${order.credit?.invoiceCode ? ` (${order.credit.invoiceCode})` : ""} đã có phiếu thu công nợ — hãy dùng Trả hàng rồi lập đơn mới.`
+      : null;
+
+  const [method, setMethod] = useState(() => ((oldTotal === 0 || oldCredit > 0) && canCredit ? "credit" : "cash"));
   const [given, setGiven] = useState(0);
   const [approval, setApproval] = useState<{ id: number; reasons: string[] } | null>(null);
   const uid = useRef(uuid());
@@ -41,15 +53,17 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const goodsTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   const vatTotal = lines.reduce((s, l) => s + lineVat(l), 0);
   const newTotal = goodsTotal + vatTotal + charges;
-  const oldTotal = order.total as number;
   const diff = newTotal - oldTotal;
-  const effectiveMethod = diff < 0 && method === "credit" ? "cash" : method;
-  const paid = effectiveMethod === "cash" ? Math.max(given, 0) : diff;
-  const change = diff > 0 && effectiveMethod === "cash" ? Math.max(0, paid - diff) : 0;
+  const dueAfterCarry = Math.max(0, newTotal - oldPaid);
+  const refundDue = Math.max(0, oldPaid - newTotal);
+  const effectiveMethod = refundDue > 0 && method === "credit" ? "cash" : method;
+  const paid = effectiveMethod === "cash" ? Math.max(given, 0) : dueAfterCarry;
+  const change = dueAfterCarry > 0 && effectiveMethod === "cash" ? Math.max(0, paid - dueAfterCarry) : 0;
+
   // Dòng chờ giá (basePrice === 0): được phép giữ 0đ để sửa SL / thêm bớt hàng, hoặc nhập giá mới nếu có quyền sales.price_edit.
   // Dòng đã có giá (basePrice > 0): bắt buộc > 0 và không cao hơn giá gốc.
   const linePriceValid = (l: Line) => (l.basePrice === 0 ? l.price === 0 || (l.price > 0 && canEditPrice) : l.price > 0 && l.price <= l.basePrice);
-  const valid = !hasExistingCredit && lines.length > 0 && lines.every((l) => l.qty > 0 && linePriceValid(l)) && reason.trim().length >= 3 && (diff <= 0 || effectiveMethod === "credit" || paid >= diff);
+  const valid = !blockedMsg && lines.length > 0 && lines.every((l) => l.qty > 0 && linePriceValid(l)) && reason.trim().length >= 3 && (dueAfterCarry <= 0 || effectiveMethod === "credit" || paid >= dueAfterCarry);
   const patch = (key: string, p: Partial<Line>) => setLines((a) => a.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const add = (p: Product) => {
     setLines((a) => [...a, { key: `n${p.id}-${a.length}`, productId: p.id, name: p.name, unit: p.baseUnit, baseUnit: p.baseUnit, qty: 1, basePrice: priceOf(p), price: priceOf(p), factor: 1000, origVatBp: 0 }]);
@@ -79,9 +93,9 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
           ...(l.origId ? { originalLineId: l.origId } : {}),
           ...(l.price !== l.basePrice || l.basePrice === 0 ? { unitPrice: l.price } : {}),
         })),
-        refundMethod: diff < 0 ? effectiveMethod : "cash",
-        payments: diff > 0 && effectiveMethod !== "credit" ? [{ method: effectiveMethod, amount: effectiveMethod === "cash" ? paid : diff }] : [],
-        ...(diff > 0 && effectiveMethod === "credit" ? { credit: true } : {}),
+        refundMethod: refundDue > 0 ? effectiveMethod : "cash",
+        payments: dueAfterCarry > 0 && effectiveMethod !== "credit" ? [{ method: effectiveMethod, amount: effectiveMethod === "cash" ? paid : dueAfterCarry }] : [],
+        ...(dueAfterCarry > 0 && effectiveMethod === "credit" ? { credit: true } : {}),
         ...(approval ? { approvalId: approval.id } : {}),
       });
       toast("Đã sửa hoá đơn", "ok"); onDone(r);
@@ -91,19 +105,18 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
     } finally { setBusy(false); }
   };
 
-  const payOptions = diff > 0 && canCredit ? ["credit", "cash", "transfer", "qr", "card"] : ["cash", "transfer", "qr", "card"];
+  const payOptions = dueAfterCarry > 0 && canCredit ? ["credit", "cash", "transfer", "qr", "card"] : ["cash", "transfer", "qr", "card"];
 
   return (
     <div className="stack" data-testid="order-correction">
       <Banner tone="info">
-        Hoá đơn cũ không bị sửa: hệ thống trả lại toàn bộ đơn <b>{order.code}</b> (nhập lại đúng lô) và lập đơn bán mới với nội dung bạn sửa. Khoản khách đã trả được chuyển sang đơn mới.
-        {(order.noPriceLines ?? 0) > 0 && <> Với dòng <b>Chờ giá (0đ)</b>, bạn có thể để 0đ khi chỉ sửa số lượng/thêm hàng, hoặc nhập đơn giá mới ngay tại đây (hoặc dùng nút <b>Điền giá</b> nếu không đổi hàng).</>}
+        Hoá đơn cũ không bị sửa: hệ thống trả lại toàn bộ đơn <b>{order.code}</b> (nhập lại đúng lô) và lập đơn bán mới theo số lượng/nội dung thực tế.
+        {oldCredit > 0
+          ? <> Công nợ của đơn cũ ({money(oldCredit)}) sẽ được tự động điều chỉnh sang đơn mới.</>
+          : <> Khoản khách đã trả được chuyển sang đơn mới.</>}
+        {(order.noPriceLines ?? 0) > 0 && <> Với dòng <b>Chờ giá (0đ)</b>, bạn có thể để 0đ khi sửa số lượng/thêm hàng, hoặc nhập đơn giá mới ngay tại đây.</>}
       </Banner>
-      {hasExistingCredit && (
-        <Banner tone="danger">
-          Đơn này đã ghi nợ{order.credit?.invoiceCode ? ` (hoá đơn ${order.credit.invoiceCode})` : ""} nên không dùng Sửa hoá đơn tự động được — hãy dùng <b>Trả hàng</b> (trừ vào nợ) rồi lập đơn mới, hoặc dùng <b>Cập nhật theo bảng giá</b> để chỉnh giá.
-        </Banner>
-      )}
+      {blockedMsg && <Banner tone="danger">{blockedMsg}</Banner>}
       <div className="ex-step"><span className="ex-n">1</span><b>Nội dung đơn mới</b></div>
       {lines.map((l) => (
         <div key={l.key} className="oc-line" data-testid="oc-line">
@@ -139,22 +152,33 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
 
       <div className="ex-step"><span className="ex-n">2</span><b>Chênh lệch</b></div>
       <div className="totals ex-sum">
-        <div><span className="muted">Đơn cũ đã thu</span><span className="money">{money(oldTotal)}</span></div>
+        <div><span className="muted">{oldCredit > 0 ? "Đơn cũ (đang ghi nợ)" : "Đơn cũ đã thu"}</span><span className="money">{money(oldTotal)}</span></div>
+        {oldCredit > 0 && oldPaid > 0 && <div><span className="muted">Trong đó đã thu / đang nợ</span><span className="money">{money(oldPaid)} / {money(oldCredit)}</span></div>}
         {vatTotal > 0 && <div><span className="muted">Thuế GTGT (đơn mới)</span><span className="money">{money(vatTotal)}</span></div>}
         {charges > 0 && <div><span className="muted">Thu khác (mang sang)</span><span className="money">{money(charges)}</span></div>}
         <div><span className="muted">Đơn mới</span><span className="money">{money(newTotal)}</span></div>
-        <div className="grand"><span>{diff > 0 ? "Khách trả thêm" : diff < 0 ? "Hoàn lại khách" : "Không chênh lệch"}</span><span className="money">{money(Math.abs(diff))}</span></div>
+        {oldCredit > 0 && effectiveMethod === "credit" && dueAfterCarry > 0 ? (
+          <div className="grand">
+            <span>Công nợ mới ({diff > 0 ? `tăng ${money(diff)}` : diff < 0 ? `giảm ${money(-diff)}` : "không đổi"})</span>
+            <span className="money">{money(dueAfterCarry)}</span>
+          </div>
+        ) : (
+          <div className="grand">
+            <span>{dueAfterCarry > 0 ? "Khách trả thêm" : refundDue > 0 ? "Hoàn lại khách" : "Không chênh lệch"}</span>
+            <span className="money">{money(dueAfterCarry > 0 ? dueAfterCarry : refundDue)}</span>
+          </div>
+        )}
       </div>
-      {diff !== 0 && (
-        <Select label={diff > 0 ? "Khách thanh toán bằng" : "Hoàn tiền bằng"} value={effectiveMethod} onChange={(e) => setMethod(e.target.value)} data-testid="oc-method">
+      {(dueAfterCarry > 0 || refundDue > 0) && (
+        <Select label={dueAfterCarry > 0 ? (oldCredit > 0 ? "Hình thức ghi nhận đơn mới" : "Khách thanh toán bằng") : "Hoàn tiền bằng"} value={effectiveMethod} onChange={(e) => setMethod(e.target.value)} data-testid="oc-method">
           {payOptions.map((m) => <option key={m} value={m}>{m === "credit" ? "Ghi nợ (công nợ)" : METHODS[m]}</option>)}
         </Select>
       )}
-      {diff > 0 && effectiveMethod === "cash" && <MoneyInput label="Khách đưa (₫)" value={given} onChange={setGiven} hint={change > 0 ? `Thối lại ${money(change)}` : given && given < diff ? `Còn thiếu ${money(diff - given)}` : `Cần thu ${money(diff)}`} />}
+      {dueAfterCarry > 0 && effectiveMethod === "cash" && <MoneyInput label="Khách đưa (₫)" value={given} onChange={setGiven} hint={change > 0 ? `Thối lại ${money(change)}` : given && given < dueAfterCarry ? `Còn thiếu ${money(dueAfterCarry - given)}` : `Cần thu ${money(dueAfterCarry)}`} />}
       <div className="hint">
         {lines.some((l) => l.basePrice === 0)
           ? "Dòng chờ giá (0đ) có thể giữ 0đ hoặc nhập giá mới; dòng đã có giá không được cao hơn giá gốc. Nếu không thu/hoàn tiền mặt thì không cần mở ca."
-          : "Giá không được cao hơn giá gốc của dòng. Máy chủ tính lại khi xác nhận; tiền chênh lệch tiền mặt đi qua két của ca đang mở."}
+          : "Giá không được cao hơn giá gốc của dòng. Nếu ghi nợ hoặc chuyển khoản (không thu/hoàn tiền mặt) thì không cần mở ca."}
       </div>
       {approval && <Banner tone="info">Cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu #{approval.id}; khi được duyệt, bấm “Xác nhận sửa hoá đơn” lại.</Banner>}
       {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}

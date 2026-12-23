@@ -4,7 +4,7 @@
  * Trả hàng nhanh: phiếu `orders(kind='return')` KHÔNG có original_order_id, kênh pos; hoàn theo GIÁ BÁN HIỆN HÀNH (chỉ được sửa giảm),
  *   bắt buộc lý do, thu ngân cần quản lý duyệt (phiếu một lần, gắn đúng hàng + số tiền), hoàn tiền từ két ca đang mở / quỹ khác.
  * Sửa hoá đơn: không sửa chứng từ cũ — MỘT batch lập phiếu trả toàn bộ đơn cũ (nhập lại đúng lô) + đơn bán mới đã sửa, chuyển các khoản
- *   đã thanh toán sang đơn mới (không ra tiền), chênh lệch thu thêm / hoàn qua két ca đang mở (hoặc ghi nợ nếu khách có hồ sơ).
+ *   đã thanh toán sang đơn mới (không ra tiền), chênh lệch thu thêm / hoàn qua két ca đang mở hoặc điều chỉnh công nợ ghi nợ tự động.
  */
 import { Hono } from "hono";
 import { z } from "zod";
@@ -24,7 +24,8 @@ import { assertPeriodOpen } from "../services/period";
 import { retireStaleDraft } from "../services/online-ops";
 import { promoStatements, type PromoPlan } from "../services/promo-checkout";
 import { chargeStmts, type ResolvedCharge } from "../services/order-charges";
-import { creditInvoiceOf, creditInvoiceStmt, creditSettings, creditTermsDays } from "../services/pos-credit";
+import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
+import { creditAdjustmentStmt, creditInvoiceOf, creditInvoiceStmt, creditSettings, creditTermsDays } from "../services/pos-credit";
 import { parseBody } from "../services/http";
 import {
   fundFor, getOrderFull, insertReturnLines, isCheckFail, MAX_QTY, MAX_VND, METHODS, openShiftOf, prepareReturnLines, returnApprovalReasons,
@@ -261,9 +262,9 @@ const correctSchema = z.object({
     )
     .min(1)
     .max(200),
-  refundMethod: z.enum(METHODS).default("cash"), // hình thức hoàn phần chênh khi đơn mới rẻ hơn
+  refundMethod: z.enum(METHODS).default("cash"), // hình thức hoàn phần chênh khi đơn mới nhỏ hơn tiền đã thu trực tiếp
   payments: z.array(z.object({ method: z.enum(METHODS), amount: z.number().int().positive().max(MAX_VND), ref: z.string().max(100).optional() })).max(10).default([]), // khách trả thêm
-  credit: z.boolean().optional(), // ghi nợ phần chênh lệch khách phải trả thêm (cần đơn có gắn khách hàng)
+  credit: z.boolean().optional(), // ghi nợ phần chưa thanh toán trên đơn mới (cần đơn có gắn khách hàng)
   approvalId: z.number().int().positive().optional(),
 });
 
@@ -293,7 +294,6 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   if (orig.channel !== "pos" || orig.source || orig.pos_shift_id) throw conflict("not_correctable", "Chỉ sửa hoá đơn bán tại quầy POS (đơn giao hàng/online/sỉ có luồng riêng)");
   if (await db.prepare(`SELECT 1 AS x FROM orders WHERE original_order_id = ? AND kind = 'return' AND status = 'completed' LIMIT 1`).bind(origId).first())
     throw conflict("not_correctable", "Đơn đã có phiếu trả hàng hoặc đã được sửa — không sửa tiếp được");
-  if (await creditInvoiceOf(db, origId)) throw conflict("credit_order_no_correct", "Đơn có ghi nợ không sửa được — dùng Trả hàng (trừ vào nợ) rồi bán đơn mới");
   if (await db.prepare(`SELECT 1 AS x FROM order_discounts WHERE order_id = ? LIMIT 1`).bind(origId).first())
     throw conflict("promo_order_no_correct", "Đơn có khuyến mãi / voucher / điểm đổi không sửa được — dùng Trả hàng rồi bán đơn mới");
   if (await db.prepare(`SELECT 1 AS x FROM order_deposits WHERE order_id = ? LIMIT 1`).bind(origId).first())
@@ -372,21 +372,52 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   const vatTotal = items.reduce((s, i) => s + i.vatAmount, 0);
   const newTotal = goodsTotal + vatTotal + chargesTotal;
 
-  // 3) Dòng tiền: các khoản đã thanh toán chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua ca đang mở hoặc ghi nợ
+  // 3) Dòng tiền & công nợ:
+  //    - Các khoản đã thu trực tiếp (tiền mặt/CK/QR/thẻ) chuyển sang đơn mới;
+  //    - Nếu đơn cũ đang ghi nợ (chưa phát hành HĐĐT và chưa có phiếu thu công nợ gạch vào hoá đơn):
+  //      lập phiếu điều chỉnh giảm hết nợ hoá đơn cũ, và ghi nợ/thu lại đúng tổng mới trên đơn thay thế.
   const oldPays = (await db.prepare(`SELECT method, amount, fund_id FROM payments WHERE order_id = ? AND status = 'confirmed' AND amount > 0 ORDER BY id`).bind(origId).all<any>()).results;
-  if (oldPays.some((p) => !(METHODS as readonly string[]).includes(p.method))) throw conflict("not_correctable", "Đơn có hình thức thanh toán không sửa tự động được (COD/công nợ)");
-  const oldPaid = oldPays.reduce((s, p) => s + p.amount, 0);
-  if (oldPaid !== orig.total) throw conflict("not_correctable", "Đơn chưa thu đủ hoặc có điều chỉnh tiền — không sửa tự động được");
-  const carryTotal = Math.min(newTotal, oldPaid);
+  if (oldPays.some((p) => p.method !== "credit" && !(METHODS as readonly string[]).includes(p.method)))
+    throw conflict("not_correctable", "Đơn có hình thức thanh toán không sửa tự động được (COD/sàn)");
+  const oldCashPays = oldPays.filter((p) => p.method !== "credit");
+  const oldCashPaid = oldCashPays.reduce((s, p) => s + p.amount, 0);
+  const oldCreditPaid = oldPays.filter((p) => p.method === "credit").reduce((s, p) => s + p.amount, 0);
+
+  const credInv = await creditInvoiceOf(db, origId);
+  let reverseCreditInv: { id: number; code: string; due_date: string; amount: number } | null = null;
+  if (credInv) {
+    if (!customer) throw conflict("credit_order_no_correct", "Đơn ghi nợ thiếu thông tin khách hàng — không sửa tự động được");
+    if (credInv.einvoice_status === "issued" || credInv.einvoice_status === "queued")
+      throw conflict("credit_order_no_correct", "Hoá đơn đã phát hành HĐĐT — không sửa tự động được, hãy lập chứng từ điều chỉnh");
+    const hasAlloc = await db
+      .prepare(
+        `SELECT 1 AS x FROM debt_allocations x
+           LEFT JOIN debt_payments xp ON xp.id = x.payment_id
+           LEFT JOIN debt_adjustments xd ON xd.id = x.adjustment_id
+          WHERE x.invoice_id = ? AND (xp.status = 'posted' OR xd.status = 'posted') LIMIT 1`,
+      )
+      .bind(credInv.id)
+      .first();
+    if (hasAlloc) throw conflict("credit_order_no_correct", "Hoá đơn ghi nợ đã có phiếu thu / cấn trừ công nợ — hãy dùng Trả hàng rồi lập đơn mới");
+    if (oldCreditPaid <= 0 || credInv.os !== oldCreditPaid)
+      throw conflict("credit_order_no_correct", "Hoá đơn ghi nợ đã có điều chỉnh công nợ — hãy dùng Trả hàng rồi lập đơn mới");
+    reverseCreditInv = { id: credInv.id, code: credInv.code, due_date: credInv.due_date, amount: oldCreditPaid };
+  } else if (oldCreditPaid > 0) {
+    throw conflict("credit_order_no_correct", "Không tìm thấy hoá đơn ghi nợ gốc — không sửa tự động được");
+  }
+  if (oldCashPaid + oldCreditPaid !== orig.total)
+    throw conflict("not_correctable", "Đơn chưa thu đủ hoặc có điều chỉnh tiền — không sửa tự động được");
+
+  const carryTotal = Math.min(newTotal, oldCashPaid);
   let left = carryTotal;
   const carries: { method: Method; fund_id: number | null; amount: number }[] = [];
-  for (const p of oldPays) {
+  for (const p of oldCashPays) {
     const take = Math.min(p.amount, left);
     if (take > 0) carries.push({ method: p.method, fund_id: p.fund_id, amount: take });
     left -= take;
   }
-  const refundAmount = oldPaid - carryTotal; // đơn mới rẻ hơn: hoàn khách
-  const extraDue = newTotal - oldPaid; // đơn mới đắt hơn: khách trả thêm
+  const refundAmount = oldCashPaid - carryTotal; // đơn mới nhỏ hơn phần đã thu trực tiếp: hoàn khách
+  const extraDue = newTotal - carryTotal; // phần cần thu thêm hoặc ghi nợ mới trên đơn thay thế
   let recorded: { method: Method; amount: number; ref?: string }[] = [];
   let change = 0;
   let creditAmount = 0;
@@ -413,7 +444,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
         toCut -= cut;
       }
     }
-  } else if (body.payments.length || body.credit) {
+  } else if (body.payments.length || (body.credit && !reverseCreditInv)) {
     throw new AppError(422, "payment_not_needed", "Không có phần chênh lệch khách phải trả, không nhập thanh toán", { extraDue });
   }
   // Ca bán hàng chỉ bắt buộc khi có dòng tiền mặt thu thêm / hoàn từ két
@@ -426,6 +457,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
   for (const p of recorded) if (p.amount > 0 && !payFunds.has(p.method)) payFunds.set(p.method, await fundFor(db, storeId, p.method, shift));
   const refundFund = refundAmount > 0 ? await fundFor(db, storeId, body.refundMethod, shift) : null;
 
+  const reverseAdjCode = reverseCreditInv ? await nextCode(db, "HDB") : null;
   let creditInvCode: string | null = null;
   let creditTerms = 7;
   let origAddrText: string | null = null;
@@ -539,13 +571,40 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
       for (const a of p.lineAllocs[i]) stmts.push(db.prepare(`INSERT INTO order_line_lots(order_line_id, lot_id, qty_milli, unit_cost) VALUES (?,?,?,?)`).bind(saleLineIds[i], a.lotId, a.qtyMilli, a.unitCost));
     });
     for (const [pid, alloc] of p.productAllocs) stmts.push(...moveStatements(db, pid, alloc, -1, "sale", "order", saleId, user.id));
-    // Tiền: phiếu trả đảo đúng các khoản đã thu (phần chuyển sang đơn mới giữ nguyên hình thức/quỹ) + phần hoàn khách; đơn mới nhận phần chuyển + thu thêm / ghi nợ
+    // Tiền & công nợ: phiếu trả đảo đúng các khoản đã thu + điều chỉnh giảm hết nợ cũ; đơn mới nhận phần chuyển + thu thêm / ghi nợ mới
     const pay = (orderId: number, method: string, amount: number, fund: number | null, ref: string | null) =>
       db.prepare(`INSERT INTO payments(order_id, method, amount, fund_id, ref, status) VALUES (?,?,?,?,?, 'confirmed')`).bind(orderId, method, amount, fund, ref);
     for (const cr of carries) {
       stmts.push(pay(retId, cr.method, -cr.amount, cr.fund_id, `correct:${saleCode}`), pay(saleId, cr.method, cr.amount, cr.fund_id, `correct:${retCode}`));
     }
     if (refundAmount > 0) stmts.push(pay(retId, body.refundMethod, -refundAmount, refundFund, `correct-refund:${saleCode}`));
+    if (reverseCreditInv && reverseAdjCode && customer) {
+      stmts.push(
+        assertStmt(
+          db,
+          "order.correct.credit_os",
+          `SELECT (${INVOICE_OUTSTANDING_SQL}) = ? FROM invoices i WHERE i.id = ? AND i.status = 'open'`,
+          [reverseCreditInv.amount, reverseCreditInv.id],
+        ),
+        assertStmt(
+          db,
+          "order.correct.credit_no_alloc",
+          `SELECT NOT EXISTS (SELECT 1 FROM debt_allocations x LEFT JOIN debt_payments xp ON xp.id = x.payment_id LEFT JOIN debt_adjustments xd ON xd.id = x.adjustment_id WHERE x.invoice_id = ? AND (xp.status = 'posted' OR xd.status = 'posted'))`,
+          [reverseCreditInv.id],
+        ),
+        pay(retId, "credit", -reverseCreditInv.amount, null, `correct:${saleCode}`),
+        creditAdjustmentStmt(db, {
+          code: reverseAdjCode,
+          original: { id: reverseCreditInv.id, due_date: reverseCreditInv.due_date },
+          orderId: retId,
+          customerId: customer.id,
+          customerName: customer.name,
+          amount: reverseCreditInv.amount,
+          userId: user.id,
+          note: `Sửa hoá đơn ${orig.code} → ${saleCode}`,
+        }),
+      );
+    }
     for (const r of recorded) if (r.amount > 0) stmts.push(pay(saleId, r.method, r.amount, payFunds.get(r.method)!, r.ref ?? null));
     if (creditAmount > 0 && customer && creditInvCode) {
       stmts.push(
@@ -571,20 +630,20 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     stmts.push(
       db
         .prepare(`UPDATE orders SET status='completed', subtotal=?, total=?, cost_total=?, paid_total=?, charges_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='draft'`)
-        .bind(goodsReturn, returnTotal, returnCost, returnTotal, chargesRefund, retId),
+        .bind(goodsReturn, returnTotal, returnCost, returnTotal - (reverseCreditInv?.amount ?? 0), chargesRefund, retId),
       db
         .prepare(`UPDATE orders SET status='completed', subtotal=?, discount=?, total=?, cost_total=?, paid_total=?, charges_total=?, completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='draft'`)
         .bind(subtotal, subtotal - goodsTotal, newTotal, saleCost, newTotal - creditAmount, chargesTotal, saleId),
       ...(approvalUsed ? [db.prepare(`UPDATE approvals SET ref_type='order', ref_id=? WHERE id=? AND ref_id IS NULL`).bind(String(saleId), approvalUsed)] : []),
       auditStmt(c, {
         action: "order.return", entity: "order", entityId: retId,
-        after: { code: retCode, originalOrderId: origId, total: returnTotal, correctionOrderId: saleId, approvalId: approvalUsed, lines: prepared.map((x) => ({ orderLineId: x.orig.id, qtyMilli: x.qtyMilli, restock: true })) },
+        after: { code: retCode, originalOrderId: origId, total: returnTotal, correctionOrderId: saleId, approvalId: approvalUsed, reverseCreditCode: reverseAdjCode, lines: prepared.map((x) => ({ orderLineId: x.orig.id, qtyMilli: x.qtyMilli, restock: true })) },
         reason: retNote,
       }),
       auditStmt(c, {
         action: "order.correct", entity: "order", entityId: saleId,
         before: { orderId: origId, code: orig.code, total: orig.total },
-        after: { code: saleCode, originalOrderId: origId, returnOrderId: retId, oldTotal: orig.total, newTotal, refundAmount, extraDue: Math.max(0, extraDue), creditAmount, creditInvoiceCode: creditInvCode, change, refundMethod: body.refundMethod, approvalId: approvalUsed, shiftId: shift?.id ?? null },
+        after: { code: saleCode, originalOrderId: origId, returnOrderId: retId, oldTotal: orig.total, newTotal, refundAmount, extraDue: Math.max(0, extraDue), reversedCredit: reverseCreditInv?.amount ?? 0, creditAmount, creditInvoiceCode: creditInvCode, change, refundMethod: body.refundMethod, approvalId: approvalUsed, shiftId: shift?.id ?? null },
         reason: body.reason,
       }),
     );
@@ -616,6 +675,7 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     refundAmount,
     extraDue: Math.max(0, extraDue),
     change,
+    ...(reverseCreditInv ? { reversedCreditAmount: reverseCreditInv.amount, reversedCreditCode: reverseAdjCode } : {}),
     ...(creditAmount > 0 ? { creditAmount, creditInvoiceCode: creditInvCode } : {}),
   });
 });
