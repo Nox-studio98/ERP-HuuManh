@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { api } from "./helpers";
 import { extractArea, classifyWorkTab } from "../src/worker/routes/order-workqueue";
-import { db, newCustomer, newOrder, seedProducts, V } from "./don-si-fixtures";
+import { db, newCustomer, newOrder, seedProducts, tomorrow, uuid, V } from "./don-si-fixtures";
 
 beforeAll(async () => {
   await seedProducts();
@@ -45,24 +45,28 @@ describe("API /orders/work-queue, /orders/aggregate-products và /orders/work-qu
       addresses: [{ label: "CS Ciputra", address: "LK45-IA20 Ciputra, Phú Thượng, Tây Hồ, Hà Nội", isDefault: true }],
     }, 0);
 
-    // Tạo 2 đơn B2B mới (status = confirmed vì newOrder tự confirm!) + 1 đơn chưa confirm
+    // Tạo 2 đơn B2B (tự xác nhận → status = confirmed, thuộc tab Chuẩn bị hàng)
     const o1 = await newOrder(c1.id, c1.addresses[0].id, [
       { productId: 940, unit: "bo", qty: 4 },
       { productId: 941, unit: "kg", qty: 3.5 },
-    ], { deliveryWindow: "06:00 - 08:00" });
+    ]);
+    await db().prepare(`UPDATE orders SET delivery_window = '06:00 - 08:00' WHERE id = ?`).bind(o1.id).run();
     const o2 = await newOrder(c2.id, c2.addresses[0].id, [
       { productId: 940, unit: "bo", qty: 6 },
     ]);
-    // Tạo 1 đơn ở trạng thái new (Chờ xác nhận)
+
+    // Tạo 1 đơn nháp rồi đưa về trạng thái new (Chờ xác nhận) chưa giữ hàng
     const oPending = await api("manager", "POST", `${V}/b2b/orders`, {
       customerId: c1.id,
       addressId: c1.addresses[0].id,
-      deliveryDate: o1.deliveryDate,
-      deliveryWindow: "08:00 - 10:00",
+      deliveryDate: tomorrow(),
+      clientUuid: uuid(),
+      draft: true,
       lines: [{ productId: 941, unit: "kg", qty: 2 }],
     });
     expect(oPending.status).toBe(201);
     const pendingId = oPending.body.id as number;
+    await db().prepare(`UPDATE orders SET status = 'new', delivery_window = '08:00 - 10:00' WHERE id = ?`).bind(pendingId).run();
 
     // 1. Kiểm tra work-queue tab preparing & pending + lọc Khu vực
     const prep = await api("owner", "GET", `${V}/orders/work-queue?tab=preparing`);
