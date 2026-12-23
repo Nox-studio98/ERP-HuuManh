@@ -1,0 +1,73 @@
+/* Bổ sung bố cục mẫu in A4 mới (23/12/2026):
+   1. Thông tin cửa hàng (kèm khẩu hiệu nếu có)
+   2. Tiêu đề + Mã phiếu căn giữa ngay dưới tiêu đề
+   3. Khung Thông tin khách hàng (.pk-box)
+   4. Thanh Thông tin phiếu 4 ô (.pk-docinfo)
+   5. Bảng hàng kẻ ô + dòng TỔNG CỘNG cuối bảng (tfoot)
+   6. Chân phiếu ẩn thời gian in */
+
+.pk-tagline { font-style: italic; color: #222; }
+
+.pk-code-sub { text-align: center; font-size: 10pt; color: #111; margin-top: 2px; }
+.pk-code-sub b { font-weight: 700; }
+.pk-headpv .pk-code-sub { font-size: 7.2pt; margin-top: 1px; }
+
+.pk-box { border: 1px solid #000; padding: 7px 10px; margin: 10px 0 8px; }
+.pk-box-hd {
+  font-size: 7.8pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  color: #333;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed #999;
+}
+.pk-box .pk-party { margin: 0; font-size: 9.5pt; }
+.pk-box-warn {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dotted #999;
+  font-weight: 700;
+  font-size: 9pt;
+}
+
+.pk-docinfo {
+  display: grid;
+  grid-template-columns: 1.35fr 1.1fr 0.85fr 0.85fr;
+  border: 1px solid #000;
+  margin: 0 0 8px;
+  background: #f5f5f5;
+}
+.pk-di-cell {
+  padding: 5px 8px;
+  border-right: 1px solid #000;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pk-di-cell:last-child { border-right: 0; }
+.pk-di-lb { font-size: 7.2pt; color: #444; text-transform: uppercase; letter-spacing: 0.2px; }
+.pk-di-val { font-size: 9.5pt; font-weight: 700; color: #000; word-break: break-word; }
+.pk-di-cell.c { text-align: center; }
+
+.pk-table tfoot td { background: #efefef; font-weight: 700; }
+
+@media screen and (max-width: 640px) {
+  .pk-sheet .pk-box { padding: 6px 8px; }
+  .pk-sheet .pk-docinfo { grid-template-columns: 1fr 1fr; }
+  .pk-sheet .pk-di-cell { border-bottom: 1px solid #000; padding: 4px 6px; }
+  .pk-sheet .pk-di-cell:nth-child(2n) { border-right: 0; }
+  .pk-sheet .pk-di-cell:nth-last-child(-n + 2) { border-bottom: 0; }
+  .pk-sheet .pk-di-val { font-size: 8.8pt; }
+}
+
+@media print {
+  .pk-sheet .pk-box,
+  .pk-sheet .pk-docinfo,
+  .pk-sheet .pk-pay,
+  .pk-sheet .pk-sign {
+    break-inside: avoid;
+  }
+}
