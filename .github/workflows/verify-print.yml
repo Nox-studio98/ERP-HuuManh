@@ -1,0 +1,99 @@
+name: Verify Print Redesign (CI + E2E)
+
+on:
+  push:
+    branches: [ci/e2e-print-redesign]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --legacy-peer-deps
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+      - run: npm run build
+      - run: npm audit --audit-level=high --omit=dev
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke-in, pos-kv, pos-don-si, settings]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Install deps & Chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils psmisc
+          npm ci --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps playwright
+          npx playwright install chromium --with-deps
+      - run: npm run build
+      - name: Run E2E ${{ matrix.suite }}
+        env:
+          AI_MOCK: "1"
+          SHOTS: "0"
+        run: |
+          set -uo pipefail
+          printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
+          trap 'fuser -k 8873/tcp >/dev/null 2>&1 || true' EXIT
+
+          run_one() {
+            local script="$1"
+            local state=".wrangler/e-$(basename "$script" .mjs)"
+            bash scripts/e2e-db.sh "$state" 8873
+            BASE="http://localhost:8873" ERP="http://localhost:8873" PERSIST="$state" node "$script"
+            local rc=$?
+            if [ $rc -ne 0 ]; then tail -n 40 "${state}.log" || true; fi
+            fuser -k 8873/tcp >/dev/null 2>&1 || true
+            return $rc
+          }
+
+          case "${{ matrix.suite }}" in
+            smoke-in)
+              state=".wrangler/e-chain-print"
+              bash scripts/e2e-db.sh "$state" 8873
+              export BASE="http://localhost:8873" ERP="http://localhost:8873" PERSIST="$state" OUT="/tmp/in-hang-loat"
+              node e2e/smoke.mjs && node e2e/b2b.mjs && node e2e/in-hang-loat.mjs
+              rc=$?
+              if [ $rc -eq 0 ]; then
+                echo "=== PDF TEXT VERIFICATION (phieu-giao-1.pdf) ==="
+                pdftotext /tmp/in-hang-loat/phieu-giao-1.pdf - | head -n 45
+                echo "=== PDF TEXT VERIFICATION (hoa-don.pdf) ==="
+                pdftotext /tmp/in-hang-loat/hoa-don.pdf - | head -n 45
+                echo "=== PDF TEXT VERIFICATION (hoa-don-a4-hang-loat.pdf) ==="
+                pdftotext /tmp/in-hang-loat/hoa-don-a4-hang-loat.pdf - | head -n 45
+                echo "=== ASSERT NO 'In lúc' IN ANY PDF ==="
+                for f in /tmp/in-hang-loat/*.pdf; do
+                  if pdftotext "$f" - | grep -qi "In lúc"; then
+                    echo "FAIL: found 'In lúc' in $f"
+                    exit 1
+                  else
+                    echo "OK: no 'In lúc' in $f"
+                  fi
+                done
+              else
+                tail -n 40 "${state}.log" || true
+              fi
+              exit $rc
+              ;;
+            pos-kv)
+              run_one e2e/pos-kv.mjs
+              ;;
+            pos-don-si)
+              run_one e2e/pos-don-si.mjs
+              ;;
+            settings)
+              run_one e2e/settings.mjs
+              ;;
+          esac
