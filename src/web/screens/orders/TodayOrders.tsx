@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import { ClipboardList, Printer, Search } from "lucide-react";
 import "../../styles/orders-today.css";
 import { get, post } from "../../api";
@@ -162,7 +162,7 @@ export default function TodayOrders() {
     }
   };
 
-  const handleRowAction = (e: React.MouseEvent, o: WorkOrder) => {
+  const handleRowAction = (e: MouseEvent, o: WorkOrder) => {
     e.stopPropagation();
     const act = o.nextAction;
     if (!act) return openOrder(o);

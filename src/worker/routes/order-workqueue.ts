@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { AppBindings } from "../env";
+import type { AppBindings, Role } from "../env";
 import { can, maskPhone, requirePerm } from "../lib/rbac";
 import { AppError, conflict } from "../lib/errors";
 import { auditStmt } from "../lib/audit";
@@ -79,7 +79,7 @@ function issueReasonOf(o: { kind: string; status: string; weight_adjust_status?:
 function nextActionOf(
   o: { channel: string; status: string; kind: string; active_delivery_id?: number | null },
   tab: Exclude<WorkTab, "all">,
-  role: string,
+  role: Role,
 ): { action: "confirm" | "ready_to_ship" | "deliver" | "open_delivery" | "open_detail"; label: string } | null {
   if (tab === "issues") return { action: "open_detail", label: "Xử lý" };
   const isOnline = o.channel === "online" || o.channel === "fresco" || o.channel === "social";
@@ -141,7 +141,7 @@ const WORK_QUEUE_SQL = `
    LIMIT 500
 `;
 
-async function loadWorkQueueRows(db: D1Database, role: string) {
+async function loadWorkQueueRows(db: D1Database, role: Role) {
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
   const pii = can(role, "customers.view_pii");
   const { results } = await db.prepare(WORK_QUEUE_SQL).bind(sevenDaysAgo).all<any>();
