@@ -693,7 +693,16 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 .qr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
 @media (max-width: 420px) { .qr-grid { grid-template-columns: 1fr; } }
 .oc-line { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.oc-line.changed { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
 .oc-line .oc-tag { font-size: 12px; color: var(--muted); }
+.oc-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); vertical-align: middle; }
+.oc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-chip { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.oc-chip:hover, .oc-chip:focus-visible { border-color: var(--accent); color: var(--accent); }
+.oc-chip.active { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.oc-foot { position: sticky; bottom: 0; z-index: 14; margin-inline: calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0, 0, 0, .06); display: grid; gap: var(--s-2); }
+@media (min-width: 769px) { .oc-foot { margin-inline: 0; border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s-3); } }
+.oc-blocker { font-size: 13px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--border)); border-radius: var(--r-sm); padding: 8px 10px; }
 /* Ô tick đơn bổ sung khi giao thiếu (A-27) */
 .backorder-check { display: flex; align-items: flex-start; gap: var(--s-2); min-height: 44px; padding: var(--s-2) var(--s-3); border: 1px dashed var(--border); border-radius: var(--r-md); }
 .backorder-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
@@ -1161,6 +1170,7 @@ kbd { font: inherit; font-size: .75rem; padding: 1px 6px; border: 1px solid var(
 
 /* ===== Màn điện thoại nhóm Bán lẻ (P2, P4, P5, P6): tiêu đề dính dưới thanh trên, chân dính đáy ===== */
 .m-screen { margin-bottom: calc(-1 * (var(--tab-h) + var(--s-5) + env(safe-area-inset-bottom))); min-height: calc(100dvh - 130px); }
+.m-screen:not(:has(.m-foot)):not(:has(.oc-foot)) { margin-bottom: 0; padding-bottom: calc(var(--s-4) + env(safe-area-inset-bottom)); }
 .m-head { position: sticky; top: 64px; z-index: 12; background: var(--bg); padding: var(--s-2) 0; }
 .m-foot { position: sticky; bottom: 0; z-index: 12; margin-top: auto; background: var(--surface); border-top: 1px solid var(--border); margin-inline: calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); }
 .m-fab { position: fixed; z-index: 15; right: var(--s-4); bottom: calc(var(--s-5) + env(safe-area-inset-bottom)); }

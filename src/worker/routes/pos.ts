@@ -343,7 +343,7 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT ol.*, p.name AS product_name, p.sku FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
+        `SELECT ol.*, p.name AS product_name, p.sku, p.base_unit FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
       )
       .bind(orderId)
       .all<any>()

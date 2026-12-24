@@ -19,6 +19,14 @@ async function boot() {
   startOfflineSync();
   createRoot(document.getElementById("root")!).render(<StrictMode><InternationalizationProvider locale="vi-VN" messages={{ "vi-VN": viVN }}><Theme theme={themes[defaultThemeSlug]} mode="light"><App /></Theme></InternationalizationProvider></StrictMode>);
   if ("serviceWorker" in navigator && import.meta.env.PROD) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        location.reload();
+      }
+    });
     window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
   }
 }
