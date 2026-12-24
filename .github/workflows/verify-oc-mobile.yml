@@ -1,0 +1,70 @@
+name: Verify OrderCorrection Mobile UX & Deficit Lots (65ad436)
+
+on:
+  push:
+    branches: [ci/verify-oc-mobile-ux]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --legacy-peer-deps
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: Targeted Vitest (order-correction)
+        run: npx vitest run test/order-correction.test.ts
+      - name: Full Vitest suite
+        run: npx vitest run
+      - name: Production npm audit (high, omit dev)
+        run: npm audit --audit-level=high --omit=dev
+      - name: Build ERP
+        run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: [pos-return-fix, order-reprice, orders-today]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Install deps + Playwright Chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y psmisc
+          npm ci --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps playwright
+          npx playwright install chromium --with-deps
+      - name: Build ERP
+        run: npm run build
+      - name: Run Playwright E2E (${{ matrix.spec }})
+        env:
+          AI_MOCK: "1"
+          SHOTS: "0"
+        run: |
+          set -uo pipefail
+          printf 'BOOTSTRAP_TOKEN=e2e-bootstrap-token-ci\nATTENDANCE_QR_SECRET=e2e-qr-secret-ci\n' > .dev.vars
+          STATE=".wrangler/e-${{ matrix.spec }}"
+          PORT=8873
+          trap 'fuser -k ${PORT}/tcp >/dev/null 2>&1 || true' EXIT
+          bash scripts/e2e-db.sh "$STATE" "$PORT"
+          OUT_LOG="/tmp/e2e-${{ matrix.spec }}.log"
+          if BASE="http://localhost:${PORT}" ERP="http://localhost:${PORT}" PERSIST="$STATE" node "e2e/${{ matrix.spec }}.mjs" > "$OUT_LOG" 2>&1; then
+            cat "$OUT_LOG"
+            echo ">>> PASS: ${{ matrix.spec }}"
+          else
+            RC=$?
+            cat "$OUT_LOG"
+            ERR_SUMMARY=$(tail -n 30 "$OUT_LOG" | tr '\n' ' ' | sed 's/  */ /g' | tail -c 900)
+            echo "::error title=E2E ${{ matrix.spec }} failed (rc=$RC)::${ERR_SUMMARY}"
+            tail -n 40 "${STATE}.log" || true
+            exit $RC
+          fi
