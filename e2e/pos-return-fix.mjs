@@ -237,6 +237,38 @@ try {
   const sale2 = await apiGet(o.ctx, "/orders/" + after2.correction.linkedId);
   assert(sale2.total === withVat(price), `đơn sau khi sửa còn 1kg (${withVat(price)} gồm VAT 5%)`);
   await noOverflow(m.page, "chi tiết đơn sau khi sửa");
+
+  // ĐT 390: đơn Chờ giá (0đ) nhiều dòng (8 dòng) — lọc nhanh, chọn lý do nhanh ngay thanh chân dính đáy, không tràn ngang
+  step("[ĐT 390] Đơn Chờ giá (0đ) nhiều dòng: thanh chân dính đáy + chọn nhanh lý do + sửa SL 1kg → 1.2kg");
+  const catalog8 = (await apiGet(o.ctx, "/products?limit=8&active=1")).items.slice(0, 8);
+  assert(catalog8.length >= 6, `có ít nhất 6 sản phẩm để tạo đơn dài (${catalog8.length})`);
+  const longBatch = await apiPost(o.ctx, "/pos/orders/batch", {
+    clientUuid: "g9-long-" + Math.random().toString(36).slice(2, 10),
+    customerId: cust.id,
+    paymentMode: "credit",
+    orders: [{
+      addressId: cust.addresses[0].id,
+      lines: catalog8.map((p) => ({ productId: p.id, unit: p.baseUnit, qty: 1, unitPriceOverride: 0, pendingPrice: true })),
+    }],
+  });
+  const longOrdId = longBatch.orders[0].id;
+  await go(m.page, `/orders?open=${longOrdId}`);
+  await m.page.getByTestId("m-order-menu").getByRole("button").click();
+  await m.page.getByRole("menuitem", { name: "Điều chỉnh" }).click();
+  const mlf = m.page.getByTestId("order-correction");
+  await mlf.waitFor();
+  await mlf.getByTestId("oc-line-filter").waitFor();
+  await mlf.getByTestId("oc-blocker").waitFor();
+  assert(await mlf.getByTestId("oc-submit").isDisabled(), "chưa chọn lý do → hiển thị cảnh báo lý do và khoá nút Xác nhận");
+  await mlf.getByLabel(/^Số lượng/).first().fill("1.2");
+  // Chọn nhanh lý do ngay trên thanh chân dính đáy (không cần cuộn hết 8 dòng)
+  await mlf.getByTestId("oc-foot-quick-reason").first().click();
+  assert(!(await mlf.getByTestId("oc-submit").isDisabled()), "chọn nhanh lý do → mở khoá nút Xác nhận ngay");
+  await noOverflow(m.page, "form Sửa hoá đơn nhiều dòng 390px");
+  await submitCorrection(m.page, mlf);
+  const longAfter = await apiGet(o.ctx, "/orders/" + longOrdId);
+  const longSale = await apiGet(o.ctx, "/orders/" + longAfter.correction.linkedId);
+  assert(longSale.total === 0 && longSale.lines[0].qtyMilli === 1200, `ĐT 390 đơn nhiều dòng 0đ sửa SL đúng 1.2kg (got ${longSale.lines[0].qtyMilli})`);
 } catch (e) {
   if (!/^assert:/.test(e.message)) fail("EXCEPTION: " + (e.stack ?? e.message));
 }

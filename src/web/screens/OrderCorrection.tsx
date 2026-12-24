@@ -14,16 +14,26 @@ import { SkeletonRows } from "../components/skeleton";
  * khoản khách đã trả chuyển sang đơn mới (không ra tiền); chênh lệch thu thêm / hoàn qua két ca đang mở hoặc điều chỉnh công nợ tự động.
  */
 const REASON_VI: Record<string, string> = { other_shift: "đơn không thuộc ca đang mở", high_value: "giá trị lớn" };
+const QUICK_REASONS = ["Sửa số lượng thực giao", "Cập nhật đơn giá", "Thêm / bớt mặt hàng", "Nhập nhầm thông tin"];
+const foldText = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
 // Dòng của đơn mới: dòng giữ từ đơn cũ (giữ giá cũ / chờ giá 0đ) hoặc dòng thêm (giá hiện hành / chờ giá 0đ). price = giá / ĐƠN VỊ CHÍNH.
-type Line = { key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string; qty: number; basePrice: number; price: number; factor: number; origVatBp: number };
+type Line = {
+  key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string;
+  origQty?: number; qty: number; basePrice: number; price: number; factor: number; origVatBp: number;
+};
 
 export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: (r: any) => void }) {
   const can = useCan();
   const canEditPrice = can("sales.price_edit");
-  const [lines, setLines] = useState<Line[]>(() => (order.lines ?? []).map((l: any) => ({
-    key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.baseUnit ?? l.unit, qty: l.qtyShown / 1000, basePrice: l.unitPrice, price: l.unitPrice, factor: l.factor ?? 1000, origVatBp: Number(l.vatRateBp ?? 0),
-  })));
-  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState("");
+  const [lines, setLines] = useState<Line[]>(() => (order.lines ?? []).map((l: any) => {
+    const q = l.qtyShown / 1000;
+    return {
+      key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.baseUnit ?? l.unit,
+      origQty: q, qty: q, basePrice: l.unitPrice, price: l.unitPrice, factor: l.factor ?? 1000, origVatBp: Number(l.vatRateBp ?? 0),
+    };
+  }));
+  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState(""), [lineFilter, setLineFilter] = useState("");
   const dq = useDebounced(search, 250);
   const prods = useAsync(() => (dq.trim() ? get("/products", { sort: "relevance", q: dq, limit: 6, active: 1 }).then((r) => items<Product>(r)) : Promise.resolve([] as Product[])), [dq]);
   const vatMode = useAsync(() => get("/pos-vat-mode", order.customer?.id ? { customerId: order.customer.id } : undefined, { silent: true }).catch(() => null), [order.customer?.id]);
@@ -63,7 +73,25 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   // Dòng chờ giá (basePrice === 0): được phép giữ 0đ để sửa SL / thêm bớt hàng, hoặc nhập giá mới nếu có quyền sales.price_edit.
   // Dòng đã có giá (basePrice > 0): bắt buộc > 0 và không cao hơn giá gốc.
   const linePriceValid = (l: Line) => (l.basePrice === 0 ? l.price === 0 || (l.price > 0 && canEditPrice) : l.price > 0 && l.price <= l.basePrice);
-  const valid = !blockedMsg && lines.length > 0 && lines.every((l) => l.qty > 0 && linePriceValid(l)) && reason.trim().length >= 3 && (dueAfterCarry <= 0 || effectiveMethod === "credit" || paid >= dueAfterCarry);
+  const badLine = lines.find((l) => !(l.qty > 0) || !linePriceValid(l));
+  const blocker = (() => {
+    if (blockedMsg) return blockedMsg;
+    if (lines.length === 0) return "Đơn mới cần có ít nhất 1 mặt hàng.";
+    if (badLine) {
+      if (!(badLine.qty > 0)) return `Dòng "${badLine.name}": số lượng phải lớn hơn 0 (hoặc bấm Bỏ).`;
+      if (badLine.basePrice === 0 && badLine.price > 0 && !canEditPrice) return `Dòng "${badLine.name}": cần quyền Sửa giá bán để nhập đơn giá mới.`;
+      if (badLine.basePrice > 0 && badLine.price <= 0) return `Dòng "${badLine.name}": đơn giá phải lớn hơn 0.`;
+      if (badLine.basePrice > 0 && badLine.price > badLine.basePrice) return `Dòng "${badLine.name}": đơn giá không được cao hơn giá gốc (${money(badLine.basePrice)}).`;
+    }
+    if (reason.trim().length < 3) return "Chọn nhanh hoặc nhập lý do sửa hoá đơn (ít nhất 3 ký tự) để xác nhận.";
+    if (dueAfterCarry > 0 && effectiveMethod !== "credit" && paid < dueAfterCarry) {
+      return `Nhập số tiền khách đưa tối thiểu ${money(dueAfterCarry)}${canCredit ? " hoặc chọn Ghi nợ (công nợ)" : ""}.`;
+    }
+    return null;
+  })();
+  const valid = !blocker;
+  const onlyMissingReason = !blockedMsg && lines.length > 0 && !badLine && reason.trim().length < 3 && (dueAfterCarry <= 0 || effectiveMethod === "credit" || paid >= dueAfterCarry);
+
   const patch = (key: string, p: Partial<Line>) => setLines((a) => a.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const add = (p: Product) => {
     setLines((a) => [...a, { key: `n${p.id}-${a.length}`, productId: p.id, name: p.name, unit: p.baseUnit, baseUnit: p.baseUnit, qty: 1, basePrice: priceOf(p), price: priceOf(p), factor: 1000, origVatBp: 0 }]);
@@ -82,6 +110,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   };
 
   const submit = async () => {
+    if (!valid || busy) return;
     setBusy(true);
     try {
       const r = await post(`/orders/${order.id}/correct`, {
@@ -106,6 +135,9 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   };
 
   const payOptions = dueAfterCarry > 0 && canCredit ? ["credit", "cash", "transfer", "qr", "card"] : ["cash", "transfer", "qr", "card"];
+  const fq = foldText(lineFilter.trim());
+  const visibleLines = fq ? lines.filter((l) => foldText(l.name).includes(fq)) : lines;
+  const changedCount = lines.filter((l) => !l.origId || l.qty !== l.origQty || l.price !== l.basePrice).length;
 
   return (
     <div className="stack" data-testid="order-correction">
@@ -117,27 +149,38 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
         {(order.noPriceLines ?? 0) > 0 && <> Với dòng <b>Chờ giá (0đ)</b>, bạn có thể để 0đ khi sửa số lượng/thêm hàng, hoặc nhập đơn giá mới ngay tại đây.</>}
       </Banner>
       {blockedMsg && <Banner tone="danger">{blockedMsg}</Banner>}
-      <div className="ex-step"><span className="ex-n">1</span><b>Nội dung đơn mới</b></div>
-      {lines.map((l) => (
-        <div key={l.key} className="oc-line" data-testid="oc-line">
-          <div className="row between wrap">
-            <div style={{ minWidth: 0 }}>
-              <b>{l.name}</b>
-              <div className="oc-tag">
-                {l.basePrice === 0
-                  ? (l.origId ? "Dòng chờ giá (0đ) — giữ 0đ hoặc nhập giá mới" : "Hàng thêm chưa có giá — giữ 0đ (chờ giá) hoặc nhập giá")
-                  : `${l.origId ? "Dòng của đơn cũ — giữ giá cũ" : "Hàng thêm — giá hiện hành"} · ${money(l.basePrice)}/${unitLabel(l.baseUnit)}`}
+      <div className="ex-step">
+        <span className="ex-n">1</span>
+        <b>Nội dung đơn mới ({lines.length} dòng{changedCount > 0 ? ` · đã sửa ${changedCount}` : ""})</b>
+      </div>
+      {lines.length >= 6 && (
+        <Input label="Lọc nhanh mặt hàng trong đơn" type="search" value={lineFilter} onChange={(e) => setLineFilter(e.target.value)} placeholder={`Tìm trong ${lines.length} mặt hàng…`} data-testid="oc-line-filter" />
+      )}
+      {visibleLines.length === 0 && fq ? (
+        <div className="muted small">Không có mặt hàng nào khớp “{lineFilter}”.</div>
+      ) : visibleLines.map((l) => {
+        const isChanged = !l.origId || l.qty !== l.origQty || l.price !== l.basePrice;
+        return (
+          <div key={l.key} className={"oc-line" + (isChanged ? " changed" : "")} data-testid="oc-line">
+            <div className="row between wrap">
+              <div style={{ minWidth: 0 }}>
+                <b>{l.name}</b>{isChanged && <span className="oc-badge">Đã sửa</span>}
+                <div className="oc-tag">
+                  {l.basePrice === 0
+                    ? (l.origId ? "Dòng chờ giá (0đ) — giữ 0đ hoặc nhập giá mới" : "Hàng thêm chưa có giá — giữ 0đ (chờ giá) hoặc nhập giá")
+                    : `${l.origId ? "Dòng của đơn cũ — giữ giá cũ" : "Hàng thêm — giá hiện hành"} · ${money(l.basePrice)}/${unitLabel(l.baseUnit)}`}
+                </div>
               </div>
+              <Button size="sm" variant="ghost" onClick={() => setLines((a) => a.filter((x) => x.key !== l.key))} aria-label={`Bỏ ${l.name}`}>Bỏ</Button>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setLines((a) => a.filter((x) => x.key !== l.key))} aria-label={`Bỏ ${l.name}`}>Bỏ</Button>
+            <div className="qr-grid">
+              <DecInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} onChange={(n) => patch(l.key, { qty: n })} />
+              <MoneyInput label="Giá / đơn vị chính (₫)" value={l.price} onChange={(n) => patch(l.key, { price: n })} hint={priceHint(l)} />
+            </div>
+            <div className="small muted">Thành tiền <span className="money">{money(lineTotal(l))}</span></div>
           </div>
-          <div className="qr-grid">
-            <DecInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} onChange={(n) => patch(l.key, { qty: n })} />
-            <MoneyInput label="Giá / đơn vị chính (₫)" value={l.price} onChange={(n) => patch(l.key, { price: n })} hint={priceHint(l)} />
-          </div>
-          <div className="small muted">Thành tiền <span className="money">{money(lineTotal(l))}</span></div>
-        </div>
-      ))}
+        );
+      })}
       <Input label="Thêm hàng" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên hoặc mã…" />
       {dq.trim() && (prods.loading ? <SkeletonRows rows={3} height={52} label="Đang tìm hàng" /> : (
         <div className="ex-results">
@@ -148,7 +191,16 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
           ))}
         </div>
       ))}
-      <TextArea label="Lý do sửa hoá đơn (bắt buộc)" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} data-testid="oc-reason" />
+      <div className="stack" style={{ gap: 6 }}>
+        <div className="oc-chips" role="group" aria-label="Chọn nhanh lý do sửa hoá đơn">
+          {QUICK_REASONS.map((qr) => (
+            <button key={qr} type="button" className={"oc-chip" + (reason.trim() === qr ? " active" : "")} onClick={() => setReason(qr)} data-testid="oc-quick-reason">
+              {qr}
+            </button>
+          ))}
+        </div>
+        <TextArea label="Lý do sửa hoá đơn (bắt buộc)" value={reason} maxLength={300} placeholder="Ví dụ: Khách đặt 1kg, giao thực tế 1.2kg…" onChange={(e) => setReason(e.target.value)} data-testid="oc-reason" />
+      </div>
 
       <div className="ex-step"><span className="ex-n">2</span><b>Chênh lệch</b></div>
       <div className="totals ex-sum">
@@ -182,7 +234,31 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       </div>
       {approval && <Banner tone="info">Cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu #{approval.id}; khi được duyệt, bấm “Xác nhận sửa hoá đơn” lại.</Banner>}
       {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}
-      <div className="row"><Button variant="ghost" onClick={onCancel}>Quay lại</Button><Button className="grow" loading={busy} disabled={!valid} data-testid="oc-submit" onClick={submit}>Xác nhận sửa hoá đơn</Button></div>
+
+      <div className="oc-foot" data-testid="oc-foot">
+        {blocker && (
+          <div className="oc-blocker" role="status" data-testid="oc-blocker">
+            <span>{blocker}</span>
+            {onlyMissingReason && (
+              <div className="oc-chips" style={{ marginTop: 6 }}>
+                {QUICK_REASONS.slice(0, 2).map((qr) => (
+                  <button key={qr} type="button" className="oc-chip" onClick={() => setReason(qr)} data-testid="oc-foot-quick-reason">
+                    + {qr}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="row between small muted">
+          <span>Tổng mới ({lines.length} dòng)</span>
+          <b className="money" style={{ color: "var(--text)" }}>{money(newTotal)}</b>
+        </div>
+        <div className="row">
+          <Button variant="ghost" onClick={onCancel}>Quay lại</Button>
+          <Button className="grow" loading={busy} disabled={!valid} data-testid="oc-submit" onClick={submit}>Xác nhận sửa hoá đơn</Button>
+        </div>
+      </div>
     </div>
   );
 }

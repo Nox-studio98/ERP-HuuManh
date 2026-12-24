@@ -324,4 +324,84 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(blockedEinv.status).toBe(409);
     expect(blockedEinv.body.error.code).toBe("credit_order_no_correct");
   });
+
+  it("đơn bán âm nhiều dòng Chờ giá 0đ + VAT KKKNT (-2) như production: sửa SL không cần mở ca, tồn lô âm cập nhật đúng", async () => {
+    await db().prepare(`UPDATE settings SET value = '1' WHERE key = 'stock.allow_negative'`).run();
+    await vatByCustomer(true);
+    try {
+      const custRes = await api("owner", "POST", `${V}/customers`, {
+        name: "NH Pong Pong Bán Âm",
+        type: "b2b",
+        taxType: "company",
+        customerGroupId: 1,
+        paymentTermsDays: 15,
+        addresses: [{ label: "Địa chỉ giao hàng", address: "123 Hoàng Cầu", isDefault: true }],
+      });
+      expect(custRes.status, JSON.stringify(custRes.body)).toBe(201);
+      const cust = custRes.body;
+      const addrId = cust.addresses[0].id as number;
+
+      // 10 sản phẩm hoàn toàn chưa nhập kho (0 tồn → bán âm tạo lô is_deficit=1)
+      const pids = [981, 982, 983, 984, 985, 986, 987, 988, 989, 990];
+      await db().batch(
+        pids.map((pid) => db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (?, ?, ?, 'kg')`).bind(pid, `OC-DEF-${pid}`, `Rau bán âm ${pid}`)),
+      );
+
+      const batch = await api("owner", "POST", `${V}/pos/orders/batch`, {
+        clientUuid: uuid(),
+        customerId: cust.id,
+        paymentMode: "credit",
+        orders: [{
+          addressId: addrId,
+          lines: pids.map((pid, idx) => ({ productId: pid, unit: "kg", qty: idx === 0 ? 3 : idx === 1 ? 0.5 : 1, unitPriceOverride: 0, pendingPrice: true })),
+        }],
+      });
+      expect(batch.status, JSON.stringify(batch.body)).toBe(201);
+      const origId = batch.body.orders[0].id as number;
+      const origDet = (await api("owner", "GET", `${V}/orders/${origId}`)).body;
+      expect(origDet.total).toBe(0);
+      expect(origDet.no_price_lines).toBe(10);
+      expect(origDet.lines[0].vat_rate_bp).toBe(-2);
+      expect(origDet.lines[0].base_unit).toBe("kg");
+
+      const deficitQty = async (pid: number) =>
+        (await db().prepare(`SELECT COALESCE(SUM(qty_on_hand_milli), 0) AS q FROM lots WHERE product_id = ?`).bind(pid).first<{ q: number }>())!.q;
+
+      // Sửa SL dòng 1 (3 → 3.5kg) và dòng 2 (0.5 → 0.8kg), giữ 0đ (Chờ giá)
+      const editedLines = origDet.lines.map((l: any, idx: number) => ({
+        productId: l.product_id,
+        unit: l.unit,
+        qty: idx === 0 ? 3.5 : idx === 1 ? 0.8 : l.qty_milli / 1000,
+        originalLineId: l.id,
+        unitPrice: 0,
+      }));
+      const r1 = await fix("owner", origDet, { reason: "Sửa số lượng thực giao", lines: editedLines, payments: [] });
+      expect(r1.status, JSON.stringify(r1.body)).toBe(201);
+      expect(r1.body.sale.total).toBe(0);
+      expect(r1.body.sale.no_price_lines).toBe(10);
+      expect(r1.body.sale.address?.id).toBe(addrId);
+      expect(await deficitQty(981)).toBe(-3500);
+      expect(await deficitQty(982)).toBe(-800);
+
+      // Tiếp tục điền giá cho 2 dòng đầu + Ghi nợ trên đơn bán âm vừa sửa
+      const sale1 = r1.body.sale;
+      const pricedLines = sale1.lines.map((l: any, idx: number) => ({
+        productId: l.product_id,
+        unit: l.unit,
+        qty: l.qty_milli / 1000,
+        originalLineId: l.id,
+        unitPrice: idx === 0 ? 20_000 : idx === 1 ? 30_000 : 0,
+      }));
+      const r2 = await fix("owner", sale1, { reason: "Cập nhật đơn giá", lines: pricedLines, payments: [], credit: true });
+      expect(r2.status, JSON.stringify(r2.body)).toBe(201);
+      // 3.5 * 20,000 + 0.8 * 30,000 = 70,000 + 24,000 = 94,000đ (VAT KKKNT -2 = 0đ)
+      expect(r2.body.sale.total).toBe(94_000);
+      expect(await openDebtOf(db(), cust.id)).toBe(94_000);
+      expect(await deficitQty(981)).toBe(-3500);
+      expect(await deficitQty(982)).toBe(-800);
+    } finally {
+      await db().prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run();
+      await vatByCustomer(false);
+    }
+  });
 });
