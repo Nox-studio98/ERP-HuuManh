@@ -136,7 +136,7 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "payment.bank_account", group: "Online/website", label: "Số tài khoản nhận tiền", help: "Hiển thị cho khách khi chuyển khoản.", type: "text", maxLen: 30 },
   { key: "payment.bank_account_name", group: "Online/website", label: "Tên chủ tài khoản", help: "Viết hoa không dấu, đúng như ngân hàng.", type: "text", maxLen: 100 },
   { key: "shop.name", group: "Online/website", label: "Tên cửa hàng trên website", help: "Hiển thị trên website bán hàng và email.", type: "text", maxLen: 100 },
-  { key: "shop.hotline", group: "Online/website", label: "Hotline", help: "Số điện thoại hiển thị cho khách.", type: "text", maxLen: 30 },
+  { key: "shop.hotline", group: "Online/website", label: "Hotline", help: "Số điện thoại hiển thị cho khách (dùng làm mặc định cho mẫu in nếu SĐT in phiếu để trống).", type: "text", maxLen: 60 },
   { key: "shop.tagline", group: "Online/website", label: "Khẩu hiệu cửa hàng", help: "Hiện dưới tên cửa hàng ở đầu trang website.", type: "text", maxLen: 60, allowEmpty: true },
   { key: "shop.zalo", group: "Online/website", label: "Số Zalo", help: "Số Zalo nhận tin nhắn của khách, hiện ở chân trang website.", type: "text", maxLen: 30, allowEmpty: true },
   { key: "shop.email", group: "Online/website", label: "Email liên hệ", help: "Hiện ở chân trang website.", type: "text", maxLen: 100, allowEmpty: true },
@@ -149,7 +149,8 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "shop.zalo_oa_url", group: "Online/website", label: "Liên kết Zalo OA", help: "Phải bắt đầu bằng https://. Để trống thì chân trang ẩn liên kết.", type: "text", maxLen: 300, allowEmpty: true },
   { key: "fresco.enabled", group: "Online/website", label: "Nhận đơn từ sàn Fresco", help: "Bật khi đã có tài khoản và khoá webhook Fresco.", type: "bool" },
 
-  // ===== Thanh toán SePay =====
+  // ===== In ấn & Thanh toán SePay =====
+  { key: "print.owner_phone", group: "In ấn", label: "SĐT chủ cửa hàng / Hotline in phiếu", help: "Hiển thị ngay đầu hoá đơn bán hàng, phiếu giao, bảng kê... Có thể nhập nhiều số cách nhau dấu - (vd: 0989 139 830 - 0987 765 418). Để trống sẽ dùng Hotline ở nhóm Online/website.", type: "text", maxLen: 60, allowEmpty: true },
   { key: "print.footer_note", group: "In ấn", label: "Dòng chân phiếu", help: "In ở cuối hoá đơn, phiếu giao, phiếu thu... Ví dụ: Cảm ơn quý khách, hẹn gặp lại! Để trống nếu không cần.", type: "text", maxLen: 200, allowEmpty: true },
   { key: "print.show_bank", group: "In ấn", label: "In số tài khoản trên chứng từ còn nợ", help: "Bật: hoá đơn và bảng kê công nợ còn nợ in thêm ngân hàng, số tài khoản, chủ tài khoản (lấy ở nhóm Online/website) cạnh mã QR.", type: "bool" },
   { key: "print.show_signatures", group: "In ấn", label: "In ô ký tên trên chứng từ A4", help: "Bật: hoá đơn, phiếu giao, phiếu nhập, phiếu thu chi in ô ký tên (Người mua / Người giao / Người bán...).", type: "bool" },

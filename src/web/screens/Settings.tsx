@@ -107,7 +107,7 @@ const GROUP_DESC: Record<string, string> = {
   "Chấm công": "Vùng chấm, ca làm, đi muộn, tự chấm công",
   "Thuế TNCN": "Biểu thuế luỹ tiến và mức giảm trừ",
   "Giá đối thủ": "Theo dõi và so sánh giá đối thủ",
-  "In ấn": "Logo, dòng chân phiếu, số tài khoản trên hoá đơn, ô ký tên (mẫu in khổ A4)",
+  "In ấn": "Logo, SĐT chủ cửa hàng trên hoá đơn, dòng chân phiếu, số tài khoản, ô ký tên (mẫu in khổ A4)",
   "Hệ thống": "Thông báo duyệt và thông báo đẩy",
 };
 
@@ -185,6 +185,7 @@ function Params() {
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [profileVer, setProfileVer] = useState(0);
   const desk = useMedia("(min-width: 1024px)");
   const data = d.data;
   const canWrite = !!data?.canWrite && can("settings.manage");
@@ -202,6 +203,7 @@ function Params() {
       const r = await put<Data>("/settings", { settings: draft }, { silent: true });
       d.setData(r); setDraft({}); setErrs({}); setReview(false);
       invalidatePrintProfile();
+      setProfileVer((v) => v + 1);
       toast(`Đã lưu ${keys.length} cài đặt`, "ok");
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.details?.fields) {
@@ -269,7 +271,7 @@ function Params() {
                 </span>
               </button>
             )}
-            {isOpen && g.group === "In ấn" && !filtering && <PrintLogo canWrite={canWrite} />}
+            {isOpen && g.group === "In ấn" && !filtering && <PrintLogo canWrite={canWrite} refreshKey={profileVer} />}
             {isOpen && <div className="set-list">{list.map((it) => <Row key={it.key} it={it} canWrite={canWrite} draft={draft[it.key]} error={errs[it.key]} onStage={(v) => stage(it.key, v)} onConfirm={() => confirmOne(it.key)} busy={busy === it.key} onToggleConfirm={() => setTimeout(() => setReview(true), 0)} />)}</div>}
           </section>
         );
@@ -516,9 +518,9 @@ export default function Settings() {
 }
 
 /** Cài đặt → In ấn: logo in ở đầu mọi mẫu in (PNG/JPG ≤ 300KB) + xem trước đầu phiếu A4. */
-function PrintLogo({ canWrite }: { canWrite: boolean }) {
+function PrintLogo({ canWrite, refreshKey }: { canWrite: boolean; refreshKey: number }) {
   const [tick, setTick] = useState(0);
-  const prof = useAsync<PrintProfile | null>(() => loadPrintProfile(), [tick]);
+  const prof = useAsync<PrintProfile | null>(() => loadPrintProfile(), [tick, refreshKey]);
   const [busy, setBusy] = useState(false);
   const p = prof.data ?? null;
   const upload = async (f: File | undefined) => {
@@ -538,7 +540,7 @@ function PrintLogo({ canWrite }: { canWrite: boolean }) {
     <div className="set-print" data-testid="print-logo">
       <div className="set-print-l">
         <div style={{ fontWeight: 600 }}>Logo trên mẫu in</div>
-        <div className="small muted">Ảnh PNG hoặc JPG, tối đa 300KB, nên nền trắng. In đen trắng ở đầu hoá đơn, phiếu giao, phiếu thu chi, bảng kê. Tên hộ kinh doanh, MST, địa chỉ, hotline và số tài khoản lấy ở nhóm Online/website.</div>
+        <div className="small muted">Ảnh PNG hoặc JPG, tối đa 300KB, nên nền trắng. In đen trắng ở đầu hoá đơn, phiếu giao, phiếu thu chi, bảng kê. SĐT chủ cửa hàng in phiếu chỉnh ngay bên dưới; tên hộ kinh doanh, MST, địa chỉ và số tài khoản lấy ở nhóm Online/website.</div>
         <div className="row wrap" style={{ marginTop: 8 }}>
           <label className={"btn soft sm" + (!canWrite || busy ? " disabled" : "")}>
             {p?.hasLogo ? "Đổi logo" : "Tải logo lên"}

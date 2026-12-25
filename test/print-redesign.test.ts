@@ -67,11 +67,28 @@ describe("mẫu in A4 mới — tính tổng số lượng & profile", () => {
     await setSetting("shop.tagline", "");
     expect((await api("cashier", "GET", `${V}/print/profile`)).body.tagline).toBeNull();
   });
+
+  it("/print/profile ưu tiên SĐT chủ cửa hàng (print.owner_phone) và fallback về shop.hotline", async () => {
+    await setSetting("shop.hotline", "0900 111 222");
+    await setSetting("print.owner_phone", "");
+    expect((await api("cashier", "GET", `${V}/print/profile`)).body.phone).toBe("0900 111 222");
+
+    const upd = await api("owner", "PUT", `${V}/settings`, { settings: { "print.owner_phone": "0989 139 830 - 0987 765 418" } });
+    expect(upd.status, JSON.stringify(upd.body)).toBe(200);
+    expect((await api("cashier", "GET", `${V}/print/profile`)).body.phone).toBe("0989 139 830 - 0987 765 418");
+
+    // Xoá print.owner_phone → tự quay lại dùng shop.hotline
+    const clr = await api("owner", "PUT", `${V}/settings`, { settings: { "print.owner_phone": "" } });
+    expect(clr.status).toBe(200);
+    expect((await api("cashier", "GET", `${V}/print/profile`)).body.phone).toBe("0900 111 222");
+    await setSetting("shop.hotline", "");
+  });
 });
 
 describe("mẫu in A4 mới — PDF hoá đơn, phiếu giao và tràn trang 2", () => {
   it("hoá đơn bán hàng, in hàng loạt /orders/print và phiếu giao (1 trang & tràn sang trang 2)", async () => {
     await setSetting("shop.tagline", "Chuyên kinh doanh rau củ quả các loại.");
+    await setSetting("print.owner_phone", "0989 139 830 - 0987 765 418");
     const c = await newCustomer({ addresses: [{ label: "CS1", address: "23 Nguyễn Đình Chiểu", isDefault: true, printNote: "Giao trước 6h sáng" }] }, 0);
     const shortOrder = await newOrder(c.id, c.addresses[0].id, [
       { productId: 940, unit: "bo", qty: 2 },

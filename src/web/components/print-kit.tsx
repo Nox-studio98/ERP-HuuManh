@@ -100,7 +100,7 @@ export function A4Head({ p, meta, title, code, codeTestId, sub }: { p: PrintProf
           <div className="pk-name">{(p?.name ?? "Rau Huy Hùng").toUpperCase()}</div>
           {legal && <div>{legal}</div>}
           {p?.address && <div>Địa chỉ: {p.address}</div>}
-          {p?.phone && <div>Số điện thoại: {p.phone}</div>}
+          {p?.phone && <div className="pk-phone">Số điện thoại: <b>{p.phone}</b></div>}
           {p?.tagline && <div className="pk-tagline">{p.tagline}</div>}
         </div>
         {meta?.length ? <div className="pk-meta">{meta.map((m, i) => <div key={i} className={i === 0 ? "b" : ""}>{m}</div>)}</div> : null}
@@ -281,7 +281,7 @@ export const htmlBreak = (parts: string[]) => ({ html: parts.map(esc).join("<br>
 
 const A4_CSS = `@page{size:A4;margin:12mm 12mm 14mm}*{box-sizing:border-box}body{font:10pt/1.4 "Be Vietnam Pro",system-ui,sans-serif;color:#000;margin:0;font-variant-numeric:tabular-nums}
 .pk-head{display:flex;align-items:flex-start;gap:10px;padding-bottom:6px;border-bottom:1.6px solid #000;font-size:8.5pt;line-height:1.35}.pk-logo{max-height:17mm;max-width:34mm;object-fit:contain;filter:grayscale(1)}
-.pk-shop{flex:1;min-width:0}.pk-name{font-size:13pt;font-weight:700}.pk-tagline{font-style:italic;color:#222}.pk-meta{text-align:right;font-size:9pt;white-space:nowrap}.pk-meta .b{font-weight:700;font-size:10pt}
+.pk-shop{flex:1;min-width:0}.pk-name{font-size:13pt;font-weight:700}.pk-phone{color:#000}.pk-phone b{font-weight:700}.pk-tagline{font-style:italic;color:#222}.pk-meta{text-align:right;font-size:9pt;white-space:nowrap}.pk-meta .b{font-weight:700;font-size:10pt}
 .pk-title{text-align:center;font-size:16pt;font-weight:700;margin:12px 0 2px;text-transform:uppercase}.pk-code-sub{text-align:center;font-size:10pt;color:#111;margin-top:2px}.pk-sub{text-align:center;font-size:8.5pt;color:#444;margin-top:2px}
 .pk-box{border:1px solid #000;padding:7px 10px;margin:10px 0 8px;break-inside:avoid}.pk-box-hd{font-size:7.8pt;font-weight:700;text-transform:uppercase;letter-spacing:.35px;color:#333;margin-bottom:4px;padding-bottom:3px;border-bottom:1px dashed #999}.pk-box-warn{margin-top:5px;padding-top:4px;border-top:1px dotted #999;font-weight:700;font-size:9pt}
 .pk-party{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin:10px 0 8px}.pk-box .pk-party{margin:0;font-size:9.5pt}.pk-party .w{grid-column:1/-1}.pk-party .lb{color:#444}.pk-note{font-weight:700;margin:4px 0}
@@ -344,7 +344,7 @@ export function printA4Window(o: {
         : "";
     const footNote = o.customer ? p?.footer ?? "" : "";
     const body = [
-      `<div class="pk-head">${logo ? `<img class="pk-logo" src="${esc(logo)}" alt="">` : ""}<div class="pk-shop"><div class="pk-name">${esc((p?.name ?? "Rau Huy Hùng").toUpperCase())}</div>${legal ? `<div>${esc(legal)}</div>` : ""}${p?.address ? `<div>Địa chỉ: ${esc(p.address)}</div>` : ""}${p?.phone ? `<div>Số điện thoại: ${esc(p.phone)}</div>` : ""}${p?.tagline ? `<div class="pk-tagline">${esc(p.tagline)}</div>` : ""}</div>`,
+      `<div class="pk-head">${logo ? `<img class="pk-logo" src="${esc(logo)}" alt="">` : ""}<div class="pk-shop"><div class="pk-name">${esc((p?.name ?? "Rau Huy Hùng").toUpperCase())}</div>${legal ? `<div>${esc(legal)}</div>` : ""}${p?.address ? `<div>Địa chỉ: ${esc(p.address)}</div>` : ""}${p?.phone ? `<div class="pk-phone">Số điện thoại: <b>${esc(p.phone)}</b></div>` : ""}${p?.tagline ? `<div class="pk-tagline">${esc(p.tagline)}</div>` : ""}</div>`,
       o.meta?.length ? `<div class="pk-meta">${o.meta.map((m, i) => `<div${i === 0 ? ' class="b"' : ""}>${esc(m)}</div>`).join("")}</div>` : "",
       `</div><div class="pk-title">${esc(o.title)}</div>`,
       o.code ? `<div class="pk-code-sub">Mã phiếu: <b>${esc(o.code)}</b></div>` : "",

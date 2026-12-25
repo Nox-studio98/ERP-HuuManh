@@ -707,10 +707,10 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
       );
     }
 
-    // Cập nhật tổng đơn gốc (giữ nguyên code, created_at, completed_at, address_id, source_code, shift_id)
+    // Cập nhật tổng đơn gốc (giữ nguyên code, created_at, completed_at, address_id, source_code, shift_id, người bán gốc)
     stmts.push(
       db
-        .prepare(`UPDATE orders SET subtotal=?, discount=?, total=?, cost_total=?, paid_total=?, charges_total=? WHERE id=? AND status='completed'`)
+        .prepare(`UPDATE orders SET subtotal=?, discount=?, total=?, cost_total=?, paid_total=?, charges_total=?, seller_id=COALESCE(seller_id, created_by) WHERE id=? AND status='completed'`)
         .bind(subtotal, subtotal - goodsTotal, newTotal, saleCost, newTotal - creditAmount, chargesTotal, origId),
       ...(approvalUsed ? [db.prepare(`UPDATE approvals SET ref_type='order', ref_id=? WHERE id=? AND ref_id IS NULL`).bind(String(origId), approvalUsed)] : []),
       auditStmt(c, {

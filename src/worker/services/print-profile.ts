@@ -4,7 +4,7 @@ import { bankByBin } from "../lib/vn-banks";
 /**
  * Thông tin đầu/chân phiếu dùng chung cho MỌI mẫu in (PDF máy chủ + bản in trình duyệt), mẫu in A4 kiểu A.
  * - Tên, địa chỉ: cửa hàng đang hoạt động trong danh mục `stores`; trống thì lấy shop.name / shop.address.
- * - Tên hộ KD, MST, hotline, khẩu hiệu: shop.legal_name, shop.tax_code, shop.hotline, shop.tagline.
+ * - Tên hộ KD, MST, SĐT chủ cửa hàng (ưu tiên print.owner_phone, trống thì lấy shop.hotline), khẩu hiệu: shop.legal_name, shop.tax_code, print.owner_phone, shop.hotline, shop.tagline.
  * - Số tài khoản: payment.bank_*; chỉ in khi bật print.show_bank (chứng từ còn nợ).
  * - Logo: R2 khoá `print/logo` (PNG hoặc JPEG), tải lên ở Cài đặt → In ấn.
  */
@@ -28,7 +28,7 @@ export interface PrintProfile {
 
 const KEYS = [
   "shop.name", "shop.address", "shop.hotline", "shop.tagline", "shop.legal_name", "shop.tax_code",
-  "print.footer_note", "print.show_bank", "print.show_signatures",
+  "print.owner_phone", "print.footer_note", "print.show_bank", "print.show_signatures",
   "payment.bank_bin", "payment.bank_account", "payment.bank_account_name",
 ];
 
@@ -47,7 +47,7 @@ export async function printProfile(env: Env): Promise<PrintProfile> {
     legalName: g("shop.legal_name"),
     taxCode: g("shop.tax_code"),
     address: store?.address?.trim() || g("shop.address"),
-    phone: g("shop.hotline"),
+    phone: g("print.owner_phone") || g("shop.hotline"),
     tagline: g("shop.tagline"),
     // khoá chưa có (DB cũ) → dòng mặc định; chủ để trống → không in
     footer: m.has("print.footer_note") ? g("print.footer_note") : "Cảm ơn quý khách, hẹn gặp lại!",

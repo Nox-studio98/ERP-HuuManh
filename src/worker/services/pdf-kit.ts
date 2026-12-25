@@ -147,16 +147,26 @@ export class PdfWriter {
     let ly = top - 12;
     for (const l of wrapText(p.name.toUpperCase(), bold, 13, leftW)) { this.text(l, x, ly, bold, 13); ly -= 15; }
     ly -= 1;
-    const info: { text: string; muted?: boolean }[] = [
+    const info: { text: string; prefix?: string; muted?: boolean }[] = [
       ...(p.legalName || p.taxCode ? [{ text: [p.legalName, p.taxCode ? `MST: ${p.taxCode}` : null].filter(Boolean).join(" · ") }] : []),
       ...(p.address ? [{ text: `Địa chỉ: ${p.address}` }] : []),
-      ...(p.phone ? [{ text: `Số điện thoại: ${p.phone}` }] : []),
+      ...(p.phone ? [{ prefix: "Số điện thoại: ", text: p.phone }] : []),
       ...(p.tagline ? [{ text: p.tagline, muted: true }] : []),
     ];
     for (const row of info) {
-      for (const l of wrapText(row.text, regular, 8.5, leftW)) {
-        this.text(l, x, ly, regular, 8.5, row.muted ? GRAY : INK);
-        ly -= 11;
+      if (row.prefix) {
+        const pw = regular.widthOfTextAtSize(row.prefix, 8.5);
+        const lines = wrapText(row.text, bold, 8.5, Math.max(40, leftW - pw));
+        lines.forEach((l, idx) => {
+          if (idx === 0) this.text(row.prefix!, x, ly, regular, 8.5, INK);
+          this.text(l, x + pw, ly, bold, 8.5, INK);
+          ly -= 11;
+        });
+      } else {
+        for (const l of wrapText(row.text, regular, 8.5, leftW)) {
+          this.text(l, x, ly, regular, 8.5, row.muted ? GRAY : INK);
+          ly -= 11;
+        }
       }
     }
     let ry = top - 11;
