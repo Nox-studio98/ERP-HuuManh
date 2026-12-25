@@ -15,11 +15,14 @@ export type PayRow = { method: string; sold: number; refunded: number; net: numb
  * Bán/hoàn theo hình thức: `sold` = tiền thu trên đơn bán, `refunded` = tiền hoàn trên phiếu trả (payments âm), `net` = sold − refunded.
  * `points` / `voucher` là phần giảm trừ không thu tiền (điểm tích luỹ đã đổi, voucher đã dùng) của đơn bán — không phải dòng tiền.
  */
-export async function paymentBreakdown(db: D1Database, where: string, params: unknown[], opts: { closedAt?: string | null } = {}): Promise<PayRow[]> {
+export async function paymentBreakdown(db: D1Database, where: string, params: unknown[], opts: { closedAt?: string | null; payWhere?: string; payParams?: unknown[] } = {}): Promise<PayRow[]> {
   // R2-INV-01: ca đã chốt tính theo trạng thái lúc chốt (đơn huỷ sau khi chốt vẫn nằm trong ca gốc)
   const snap = !!opts.closedAt;
   const base = snap ? `(o.status = 'completed' OR (o.status = 'cancelled' AND o.voided_at > ?)) AND (${where})` : `o.status = 'completed' AND (${where})`;
-  if (snap) params = [opts.closedAt, ...params];
+  const pWhere = opts.payWhere ?? where;
+  const pBase = snap ? `(o.status = 'completed' OR (o.status = 'cancelled' AND o.voided_at > ?)) AND (${pWhere})` : `o.status = 'completed' AND (${pWhere})`;
+  const dParams = snap ? [opts.closedAt, ...params] : params;
+  const pParams = snap ? [opts.closedAt, ...(opts.payParams ?? params)] : (opts.payParams ?? params);
   const payOk = snap ? `(p.status = 'confirmed' OR (p.status = 'refunded' AND o.status = 'cancelled'))` : `p.status = 'confirmed'`;
   const pay = (
     await db
@@ -28,9 +31,9 @@ export async function paymentBreakdown(db: D1Database, where: string, params: un
                 COALESCE(SUM(CASE WHEN p.amount > 0 THEN p.amount ELSE 0 END),0) AS sold,
                 COALESCE(SUM(CASE WHEN p.amount < 0 THEN -p.amount ELSE 0 END),0) AS refunded
            FROM payments p JOIN orders o ON o.id = p.order_id
-          WHERE ${payOk} AND ${base} GROUP BY p.method`,
+          WHERE ${payOk} AND ${pBase} GROUP BY p.method`,
       )
-      .bind(...params)
+      .bind(...pParams)
       .all<{ method: string; sold: number; refunded: number }>()
   ).results;
   const disc = await db
@@ -40,7 +43,7 @@ export async function paymentBreakdown(db: D1Database, where: string, params: un
          FROM order_discounts d JOIN orders o ON o.id = d.order_id
         WHERE o.kind = 'sale' AND ${base}`,
     )
-    .bind(...params)
+    .bind(...dParams)
     .first<{ points: number; voucher: number }>();
   const map = new Map<string, PayRow>();
   for (const m of PAY_ORDER) map.set(m, { method: m, sold: 0, refunded: 0, net: 0, kind: m === "points" || m === "voucher" ? "discount" : "payment" });
@@ -136,7 +139,9 @@ async function deliveryPayments(db: D1Database, s: ShiftRow) {
               COALESCE(SUM(CASE WHEN p.amount < 0 AND (p.refund_shift_id = ?1
                      OR (p.refund_shift_id IS NULL AND o.pos_shift_id = ?1 AND p.created_at >= ?2 AND (?3 IS NULL OR p.created_at <= ?3))) THEN -p.amount ELSE 0 END),0) AS refunded
          FROM payments p JOIN orders o ON o.id = p.order_id
-        WHERE p.status = 'confirmed' AND p.method <> 'cod' AND (o.pos_shift_id = ?1 OR p.refund_shift_id = ?1)
+        WHERE p.status = 'confirmed' AND p.method <> 'cod'
+          AND (o.pos_shift_id IS NOT NULL OR o.channel <> 'pos')
+          AND (o.pos_shift_id = ?1 OR p.refund_shift_id = ?1)
         GROUP BY p.method`,
     )
     .bind(s.id, s.opened_at, s.closed_at)
@@ -151,7 +156,8 @@ export async function cashFormula(db: D1Database, s: ShiftRow) {
   const sales = await db
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN p.amount > 0 THEN p.amount ELSE 0 END),0) AS sold, COALESCE(SUM(CASE WHEN p.amount < 0 THEN -p.amount ELSE 0 END),0) AS refunded
-         FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ?
+         FROM payments p JOIN orders o ON o.id = p.order_id
+        WHERE o.channel = 'pos' AND o.pos_shift_id IS NULL AND COALESCE(p.refund_shift_id, o.shift_id) = ?
           AND ${closedAt ? `(o.status = 'completed' OR (o.status = 'cancelled' AND o.voided_at > ?)) AND (p.status = 'confirmed' OR (p.status = 'refunded' AND o.status = 'cancelled'))` : `o.status = 'completed' AND p.status = 'confirmed'`}
           AND p.method = 'cash'`,
     )
@@ -185,7 +191,11 @@ export async function shiftSummary(db: D1Database, id: number, opts: { sensitive
   if (!s) return null;
   const closedAt = s.status === "closed" ? s.closed_at : null;
   const sales = await salesSummary(db, `o.shift_id = ?`, [id], { closedAt });
-  const byPayment = await paymentBreakdown(db, `o.shift_id = ?`, [id], { closedAt });
+  const byPayment = await paymentBreakdown(db, `o.shift_id = ?`, [id], {
+    closedAt,
+    payWhere: `o.channel = 'pos' AND o.pos_shift_id IS NULL AND COALESCE(p.refund_shift_id, o.shift_id) = ?`,
+    payParams: [id],
+  });
   // Trả trước/hoàn của đơn giao từ quầy cũng là tiền của ca: cộng vào bảng hình thức để khớp tiền mặt dự kiến
   for (const d of await deliveryPayments(db, s)) {
     if (!d.sold && !d.refunded) continue;

@@ -5,7 +5,7 @@ import { Banner, Button, DecInput, Input, MoneyInput, Select, TextArea, useAsync
 import { lineName } from "../components/Receipt";
 import { toast } from "../components/toast";
 import { METHODS, money, unitLabel, uuid } from "../format";
-import { useCan } from "../store";
+import { useAuth, useCan } from "../store";
 import { priceOf, type Product } from "./Pos";
 import { SkeletonRows } from "../components/skeleton";
 
@@ -25,6 +25,7 @@ type Line = {
 
 export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: (r: any) => void }) {
   const can = useCan();
+  const isOwner = useAuth().user?.role === "owner";
   const canEditPrice = can("sales.price_edit");
   const [lines, setLines] = useState<Line[]>(() => (order.lines ?? []).map((l: any) => {
     const q = l.qtyShown / 1000;
@@ -71,8 +72,8 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const change = dueAfterCarry > 0 && effectiveMethod === "cash" ? Math.max(0, paid - dueAfterCarry) : 0;
 
   // Dòng chờ giá (basePrice === 0): được phép giữ 0đ để sửa SL / thêm bớt hàng, hoặc nhập giá mới nếu có quyền sales.price_edit.
-  // Dòng đã có giá (basePrice > 0): bắt buộc > 0 và không cao hơn giá gốc.
-  const linePriceValid = (l: Line) => (l.basePrice === 0 ? l.price === 0 || (l.price > 0 && canEditPrice) : l.price > 0 && l.price <= l.basePrice);
+  // Dòng đã có giá (basePrice > 0): chủ cửa hàng (owner) được sửa tăng/giảm; quản lý chỉ được giảm so với giá gốc.
+  const linePriceValid = (l: Line) => (l.basePrice === 0 ? l.price === 0 || (l.price > 0 && canEditPrice) : l.price > 0 && (isOwner || l.price <= l.basePrice));
   const badLine = lines.find((l) => !(l.qty > 0) || !linePriceValid(l));
   const blocker = (() => {
     if (blockedMsg) return blockedMsg;
@@ -81,7 +82,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       if (!(badLine.qty > 0)) return `Dòng "${badLine.name}": số lượng phải lớn hơn 0 (hoặc bấm Bỏ).`;
       if (badLine.basePrice === 0 && badLine.price > 0 && !canEditPrice) return `Dòng "${badLine.name}": cần quyền Sửa giá bán để nhập đơn giá mới.`;
       if (badLine.basePrice > 0 && badLine.price <= 0) return `Dòng "${badLine.name}": đơn giá phải lớn hơn 0.`;
-      if (badLine.basePrice > 0 && badLine.price > badLine.basePrice) return `Dòng "${badLine.name}": đơn giá không được cao hơn giá gốc (${money(badLine.basePrice)}).`;
+      if (badLine.basePrice > 0 && badLine.price > badLine.basePrice && !isOwner) return `Dòng "${badLine.name}": đơn giá không được cao hơn giá gốc (${money(badLine.basePrice)}).`;
     }
     if (reason.trim().length < 3) return "Chọn nhanh hoặc nhập lý do sửa hoá đơn (ít nhất 3 ký tự) để xác nhận.";
     if (dueAfterCarry > 0 && effectiveMethod !== "credit" && paid < dueAfterCarry) {
@@ -103,7 +104,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       if (l.price > 0) return canEditPrice ? "Điền đơn giá mới cho dòng chờ giá" : "Cần quyền Sửa giá bán để nhập đơn giá mới";
       return "Để 0đ để giữ chờ giá, hoặc nhập đơn giá mới";
     }
-    if (l.price > l.basePrice) return "Không được cao hơn giá gốc";
+    if (l.price > l.basePrice) return isOwner ? "Đã tăng so với giá gốc" : "Không được cao hơn giá gốc";
     if (l.price === 0) return "Giá phải lớn hơn 0";
     if (l.price < l.basePrice) return "Đã giảm";
     return undefined;
@@ -142,10 +143,8 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   return (
     <div className="stack" data-testid="order-correction">
       <Banner tone="info">
-        Hoá đơn cũ không bị sửa: hệ thống trả lại toàn bộ đơn <b>{order.code}</b> (nhập lại đúng lô) và lập đơn bán mới theo số lượng/nội dung thực tế.
-        {oldCredit > 0
-          ? <> Công nợ của đơn cũ ({money(oldCredit)}) sẽ được tự động điều chỉnh sang đơn mới.</>
-          : <> Khoản khách đã trả được chuyển sang đơn mới.</>}
+        Cập nhật trực tiếp đơn <b>{order.code}</b> — <b>giữ nguyên mã đơn{order.credit?.invoiceCode ? `, mã hoá đơn ${order.credit.invoiceCode}` : ""} và ngày giao gốc</b>.
+        Tồn kho tự ghi nhận phần chênh lệch tăng/giảm và lưu lịch sử chỉnh sửa để đối chiếu.
         {(order.noPriceLines ?? 0) > 0 && <> Với dòng <b>Chờ giá (0đ)</b>, bạn có thể để 0đ khi sửa số lượng/thêm hàng, hoặc nhập đơn giá mới ngay tại đây.</>}
       </Banner>
       {blockedMsg && <Banner tone="danger">{blockedMsg}</Banner>}
@@ -228,9 +227,11 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
       )}
       {dueAfterCarry > 0 && effectiveMethod === "cash" && <MoneyInput label="Khách đưa (₫)" value={given} onChange={setGiven} hint={change > 0 ? `Thối lại ${money(change)}` : given && given < dueAfterCarry ? `Còn thiếu ${money(dueAfterCarry - given)}` : `Cần thu ${money(dueAfterCarry)}`} />}
       <div className="hint">
-        {lines.some((l) => l.basePrice === 0)
-          ? "Dòng chờ giá (0đ) có thể giữ 0đ hoặc nhập giá mới; dòng đã có giá không được cao hơn giá gốc. Nếu không thu/hoàn tiền mặt thì không cần mở ca."
-          : "Giá không được cao hơn giá gốc của dòng. Nếu ghi nợ hoặc chuyển khoản (không thu/hoàn tiền mặt) thì không cần mở ca."}
+        {isOwner
+          ? "Chủ cửa hàng có thể sửa số lượng, thêm/bớt mặt hàng và điều chỉnh tăng hoặc giảm đơn giá. Nếu không thu/hoàn tiền mặt thì không cần mở ca."
+          : lines.some((l) => l.basePrice === 0)
+            ? "Dòng chờ giá (0đ) có thể giữ 0đ hoặc nhập giá mới; dòng đã có giá không được cao hơn giá gốc. Nếu không thu/hoàn tiền mặt thì không cần mở ca."
+            : "Giá không được cao hơn giá gốc của dòng. Nếu ghi nợ hoặc chuyển khoản (không thu/hoàn tiền mặt) thì không cần mở ca."}
       </div>
       {approval && <Banner tone="info">Cần quản lý duyệt ({approval.reasons.map((r) => REASON_VI[r] ?? r).join(", ")}). Đã gửi yêu cầu #{approval.id}; khi được duyệt, bấm “Xác nhận sửa hoá đơn” lại.</Banner>}
       {approval?.id && <PinApprovalPanel approvalId={approval.id} onApproved={() => void submit()} />}

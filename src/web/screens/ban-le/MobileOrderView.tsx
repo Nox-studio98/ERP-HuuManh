@@ -106,6 +106,22 @@ export function MobileOrderView({ d, tab, onTab, onBack, onOpen, onPhotosChanged
             {paid.map((p: any) => <Kv key={p.id} k={`Đã trả (${METHODS[p.method] ?? p.method})`} v={money(p.amount)} />)}
             {Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0) > 0 ? <Kv k="Còn nợ" v={money(Number(d.invoice?.outstanding ?? d.credit?.outstanding ?? 0))} tone="accent" /> : null}
           </VStack>
+          {d.kind === "sale" && (d.correctionHistory?.length ?? 0) > 0 ? (
+            <Card data-testid="order-correction-history">
+              <VStack gap={2}>
+                <Text weight="semibold">Lịch sử sửa hoá đơn ({d.correctionHistory.length} lần)</Text>
+                {d.correctionHistory.map((h: any) => (
+                  <VStack key={h.id} gap={0}>
+                    <HStack hAlign="between" gap={2}>
+                      <Text type="supporting" color="secondary">{h.actorName ?? "Nhân viên"} · {fmtDateTime(h.at)}</Text>
+                      {h.oldTotal != null && h.newTotal != null ? <Text type="supporting" weight="semibold" hasTabularNumbers>{money(h.oldTotal)} → {money(h.newTotal)}</Text> : null}
+                    </HStack>
+                    {h.reason ? <Text type="supporting" color="secondary">{h.reason}</Text> : null}
+                  </VStack>
+                ))}
+              </VStack>
+            </Card>
+          ) : null}
           {d.kind === "sale" ? (
             <OrderDeliveryPhotos
               mobile

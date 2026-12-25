@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { unitLabel } from "../../../format";
+import { sanitizeDecInput, unitLabel } from "../../../format";
 import { fold } from "../../../components/sheet-tools";
 import { n3 } from "./LinesGrid";
 import { tong, linesToSave, type Tab } from "./model";
@@ -46,7 +46,7 @@ const Cell = memo(function Cell({ qty, r, c, label, onQty }: { qty: number; r: n
     <input className={"ds-mx-in" + (qty > 0 ? " has" : "") + (bad ? " bad" : "")} inputMode="decimal" autoComplete="off" aria-label={label} aria-invalid={bad || undefined}
       data-r={r} data-c={c} value={s} placeholder="·"
       onFocus={(e) => { setFocus(true); e.currentTarget.select(); }} onBlur={() => { setFocus(false); }}
-      onChange={(e) => { setS(e.target.value); const q = parseQty(e.target.value); if (q != null) onQty(q); }} onKeyDown={move} />
+      onChange={(e) => { const clean = sanitizeDecInput(e.target.value, true); setS(clean); const q = parseQty(clean); if (q != null) onQty(q); }} onKeyDown={move} />
   );
 });
 

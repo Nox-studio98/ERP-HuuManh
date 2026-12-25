@@ -42,83 +42,86 @@ describe("Sửa hoá đơn đã lập", () => {
     expect((await fix("manager", { id: 999999 })).status).toBe(404);
   });
 
-  it("đơn mới đắt hơn: trả toàn bộ đơn cũ, bán đơn mới, khách trả thêm phần chênh vào két ca đang mở", async () => {
+  it("đơn mới đắt hơn: sửa trực tiếp giữ nguyên mã đơn, khách trả thêm phần chênh vào két ca đang mở", async () => {
     const o = await sell("cashier", [{ productId: 1, qty: 2 }]); // 200k, ca của thu ngân
     const t0 = await lotQty(1), n0 = await lotQty(2);
     const e0 = await expected(ms.id), ec0 = await expected(cs.id);
-    const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2, originalLineId: o.lines[0].id }, { productId: 2, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 200000 }] });
+    const cu = uuid();
+    const r = await fix("manager", o, { clientUuid: cu, lines: [{ productId: 1, unit: "kg", qty: 2, originalLineId: o.lines[0].id }, { productId: 2, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 200000 }] });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body).toMatchObject({ oldTotal: 200000, newTotal: 400000, refundAmount: 0, extraDue: 200000 });
-    expect(r.body.sale).toMatchObject({ kind: "sale", status: "completed", total: 400000, paid_total: 400000, corrected_from_order_id: o.id, shift_id: ms.id });
-    expect(r.body.sale.correction).toMatchObject({ role: "replacement", linkedId: o.id });
-    expect(r.body.return).toMatchObject({ kind: "return", status: "completed", total: 200000, original_order_id: o.id });
-    expect(r.body.sale.seller_id ?? null).not.toBeNull();
-    expect(await lotQty(1)).toBe(t0); // trả 2kg rồi bán lại 2kg đúng lô
+    expect(r.body).toMatchObject({ inPlace: true, oldTotal: 200000, newTotal: 400000, refundAmount: 0, extraDue: 200000 });
+    expect(r.body.return).toBeNull();
+    expect(r.body.sale).toMatchObject({ id: o.id, code: o.code, kind: "sale", status: "completed", total: 400000, paid_total: 400000 });
+    expect(r.body.sale.correctionHistory.length).toBe(1);
+    expect(await lotQty(1)).toBe(t0); // 2kg giữ nguyên → không phát sinh xuất/nhập thừa
     expect(await lotQty(2)).toBe(n0 - 1000);
-    expect(await expected(ms.id)).toBe(e0 + 200000); // chỉ phần chênh vào két hiện tại
-    expect(await expected(cs.id)).toBe(ec0); // ca cũ không đổi
-    const sum = await salesSummary(db(), `o.id IN (?,?,?)`, [o.id, r.body.sale.id, r.body.return.id]);
-    expect(sum.revenue).toBe(400000); // 200k + 400k − 200k
-    const det = await api("manager", "GET", `${V}/orders/${o.id}`);
-    expect(det.body.correction).toMatchObject({ role: "replaced", linkedId: r.body.sale.id });
-    // bấm 2 lần: cùng clientUuid → trả lại kết quả cũ, không làm lần hai
-    const cu = r.body.sale.client_uuid;
+    expect(await expected(ms.id)).toBe(e0 + 200000); // chỉ phần chênh vào két ca quản lý
+    expect(await expected(cs.id)).toBe(ec0); // ca cũ của thu ngân không đổi
+    const sum = await salesSummary(db(), `o.id = ?`, [o.id]);
+    expect(sum.revenue).toBe(400000);
+    // bấm 2 lần: cùng clientUuid → trả 200 replay, không cộng tiền/trừ kho lần hai
     const dup = await api("manager", "POST", `${V}/orders/${o.id}/correct`, { clientUuid: cu, reason: "nhập nhầm số lượng", lines: [{ productId: 1, unit: "kg", qty: 1 }] });
     expect(dup.status).toBe(200);
-    expect(dup.body.sale.id).toBe(r.body.sale.id);
-    // clientUuid khác: đơn đã được sửa → chặn
-    const again = await fix("manager", o);
-    expect(again.status).toBe(409);
+    expect(dup.body.sale.id).toBe(o.id);
+    expect(dup.body.sale.total).toBe(400000);
     expect(await lotQty(2)).toBe(n0 - 1000);
-    expect((await db().prepare(`SELECT COUNT(*) n FROM orders WHERE corrected_from_order_id = ?`).bind(o.id).first<any>()).n).toBe(1);
-    // đơn mới có thể sửa tiếp (chuỗi sửa)
+    // có thể sửa tiếp nhiều lần trên đúng cùng mã đơn gốc
     const chain = await fix("manager", r.body.sale, { lines: [{ productId: 2, unit: "kg", qty: 1 }], payments: [] });
     expect(chain.status, JSON.stringify(chain.body)).toBe(201);
+    expect(chain.body.sale.id).toBe(o.id);
+    expect(chain.body.sale.code).toBe(o.code);
     expect(chain.body.refundAmount).toBe(200000);
+    expect(chain.body.sale.correctionHistory.length).toBe(2);
   });
 
-  it("đơn mới rẻ hơn: khoản đã thu chuyển sang đơn mới, hoàn phần chênh từ két ca đang mở; nhập lại đúng lô", async () => {
+  it("đơn mới rẻ hơn: giữ nguyên mã đơn, hoàn phần chênh từ két ca đang mở; nhập lại chênh lệch đúng lô", async () => {
     const o = await sell("manager", [{ productId: 1, qty: 3 }]); // 300k trong ca quản lý
     const t0 = await lotQty(1);
     const e0 = await expected(ms.id);
-    const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 1 }] });
+    const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 1, originalLineId: o.lines[0].id }] });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body).toMatchObject({ oldTotal: 300000, newTotal: 100000, refundAmount: 200000, extraDue: 0 });
+    expect(r.body).toMatchObject({ inPlace: true, oldTotal: 300000, newTotal: 100000, refundAmount: 200000, extraDue: 0 });
+    expect(r.body.sale.id).toBe(o.id);
+    expect(r.body.sale.code).toBe(o.code);
     expect(await lotQty(1)).toBe(t0 + 2000);
-    expect(await expected(ms.id)).toBe(e0 - 200000); // hoàn 200k, phần 100k chuyển sang đơn mới không ra tiền
-    const pays = (await db().prepare(`SELECT order_id, method, amount FROM payments WHERE order_id IN (?,?) ORDER BY id`).bind(r.body.sale.id, r.body.return.id).all<any>()).results;
-    expect(pays.filter((p) => p.order_id === r.body.sale.id).reduce((s, p) => s + p.amount, 0)).toBe(100000);
-    expect(pays.filter((p) => p.order_id === r.body.return.id).reduce((s, p) => s + p.amount, 0)).toBe(-300000);
-    const back = await db().prepare(`SELECT lot_id, qty_milli FROM order_line_lots WHERE order_line_id = ?`).bind(r.body.return.lines[0].id).all<any>();
-    expect(back.results).toEqual([{ lot_id: 1, qty_milli: 3000 }]);
-    expect((await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action IN ('order.correct','order.return') AND entity_id IN (?,?)`).bind(String(r.body.sale.id), String(r.body.return.id)).first<any>()).n).toBe(2);
+    expect(await expected(ms.id)).toBe(e0 - 200000); // hoàn 200k từ két ca
+    const pays = (await db().prepare(`SELECT method, amount FROM payments WHERE order_id = ? AND status = 'confirmed' ORDER BY id`).bind(o.id).all<any>()).results;
+    expect(pays.reduce((s, p) => s + p.amount, 0)).toBe(100000);
+    const curLots = await db().prepare(`SELECT lot_id, qty_milli FROM order_line_lots WHERE order_line_id = ?`).bind(r.body.sale.lines[0].id).all<any>();
+    expect(curLots.results).toEqual([{ lot_id: 1, qty_milli: 1000 }]);
+    expect((await db().prepare(`SELECT COUNT(*) n FROM audit_log WHERE action = 'order.correct' AND entity_id = ?`).bind(String(o.id)).first<any>()).n).toBe(1);
     // hoàn bằng chuyển khoản: két không đổi
     const o2 = await sell("manager", [{ productId: 1, qty: 2 }]);
     const e1 = await expected(ms.id);
-    const r2 = await fix("manager", o2, { lines: [{ productId: 1, unit: "kg", qty: 1 }], refundMethod: "transfer" });
+    const r2 = await fix("manager", o2, { lines: [{ productId: 1, unit: "kg", qty: 1, originalLineId: o2.lines[0].id }], refundMethod: "transfer" });
     expect(r2.status).toBe(201);
     expect(await expected(ms.id)).toBe(e1);
   });
 
-  it("giá: dòng giữ nguyên giữ giá cũ; dòng mới theo giá hiện hành; không được cao hơn; dòng mới không có giá vốn lộ ra thu ngân", async () => {
+  it("giá: dòng giữ nguyên giữ giá cũ; quản lý không được tăng giá; chủ cửa hàng (owner) được phép tăng giá", async () => {
     const o = await sell("manager", [{ productId: 1, qty: 1 }]);
     const o2 = await sell("manager", [{ productId: 1, qty: 1 }]);
     await db().prepare(`UPDATE prices SET unit_price = 120000 WHERE product_id = 1`).run();
     try {
-      const keep = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2, originalLineId: o.lines[0].id }, { productId: 1, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 320000 }] });
+      const keep = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2, originalLineId: o.lines[0].id }, { productId: 1, unit: "kg", qty: 1 }], payments: [{ method: "cash", amount: 220000 }] });
       expect(keep.status, JSON.stringify(keep.body)).toBe(201);
       const prices = keep.body.sale.lines.map((l: any) => l.unit_price);
       expect(prices).toEqual([100000, 120000]); // giữ giá cũ / giá hiện hành
       expect(keep.body.sale.total).toBe(320000);
-      const hi = await fix("manager", o2, { lines: [{ productId: 1, unit: "kg", qty: 1, unitPrice: 120001 }] });
-      expect(hi.status).toBe(422);
-      expect(hi.body.error.code).toBe("price_above_current");
-      const mismatch = await fix("manager", o2, { lines: [{ productId: 2, unit: "kg", qty: 1, originalLineId: o2.lines[0].id }] });
+      const hiMgr = await fix("manager", o2, { lines: [{ productId: 1, unit: "kg", qty: 1, unitPrice: 120001 }] });
+      expect(hiMgr.status).toBe(422);
+      expect(hiMgr.body.error.code).toBe("price_above_current");
+      // Chủ cửa hàng (owner) được phép tăng giá trên dòng đã có giá (không cần mở ca nếu thu chuyển khoản)
+      const hiOwner = await fix("owner", o2, { lines: [{ productId: 1, unit: "kg", qty: 1, originalLineId: o2.lines[0].id, unitPrice: 130000 }], payments: [{ method: "transfer", amount: 30000 }] });
+      expect(hiOwner.status, JSON.stringify(hiOwner.body)).toBe(201);
+      expect(hiOwner.body.sale.id).toBe(o2.id);
+      expect(hiOwner.body.sale.total).toBe(130000);
+      const mismatch = await fix("manager", hiOwner.body.sale, { lines: [{ productId: 2, unit: "kg", qty: 1, originalLineId: hiOwner.body.sale.lines[0].id }] });
       expect(mismatch.body.error.code).toBe("line_mismatch");
-      const lower = await fix("manager", o2, { lines: [{ productId: 1, unit: "kg", qty: 1, unitPrice: 90000 }], refundMethod: "cash" });
+      const lower = await fix("manager", hiOwner.body.sale, { lines: [{ productId: 1, unit: "kg", qty: 1, originalLineId: hiOwner.body.sale.lines[0].id, unitPrice: 90000 }], refundMethod: "cash" });
       expect(lower.status).toBe(201);
       expect(lower.body.sale.total).toBe(90000);
-      expect(lower.body.refundAmount).toBe(10000);
+      expect(lower.body.refundAmount).toBe(40000);
       expect(lower.body.sale.lines[0].discount).toBe(0);
     } finally {
       await db().prepare(`UPDATE prices SET unit_price = 100000 WHERE product_id = 1`).run();
@@ -158,17 +161,17 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(withCharge.status, JSON.stringify(withCharge.body)).toBe(201);
     const fx = await fix("manager", withCharge.body, { lines: [{ productId: 1, unit: "kg", qty: 2 }], payments: [{ method: "cash", amount: 100000 }] });
     expect(fx.status, JSON.stringify(fx.body)).toBe(201);
-    expect(fx.body.sale.total).toBe(205000); // 200k hàng + 5k thu khác mang sang
+    expect(fx.body.sale.id).toBe(withCharge.body.id);
+    expect(fx.body.sale.total).toBe(205000); // 200k hàng + 5k thu khác giữ nguyên
     expect(fx.body.sale.charges.map((x: any) => x.amount)).toEqual([5000]);
-    expect(fx.body.return.total).toBe(105000);
     expect(fx.body.sale.charges_total).toBe(5000);
-    expect(fx.body.return.charges_total).toBe(5000);
   });
 
-  it("hoa hồng: hoàn trừ người bán gốc, đơn mới ghi cho người bán gốc; hoá đơn nợ thiếu khớp / đã phát hành HĐĐT bị chặn", async () => {
+  it("hoa hồng: giữ nguyên người bán gốc; hoá đơn nợ thiếu khớp / đã phát hành HĐĐT bị chặn", async () => {
     const o = await sell("cashier", [{ productId: 1, qty: 1 }]);
-    const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2 }], payments: [{ method: "cash", amount: 100000 }] });
+    const r = await fix("manager", o, { lines: [{ productId: 1, unit: "kg", qty: 2, originalLineId: o.lines[0].id }], payments: [{ method: "cash", amount: 100000 }] });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.sale.id).toBe(o.id);
     expect(r.body.sale.seller_id).toBe(3); // thu ngân (người bán gốc) giữ doanh số
     const lines = (await loadCommissionLines(db(), vnPeriod())).filter((l) => l.uid === 3 && l.productId === 1);
     expect(lines.reduce((s, l) => s + l.amount, 0)).toBeGreaterThanOrEqual(100000); // +100k (đơn gốc) −100k (trả) +200k (đơn mới) cùng người
@@ -273,22 +276,26 @@ describe("Sửa hoá đơn đã lập", () => {
     expect(rZero.body.sale.source_code).toBe("quay");
     expect(await lotQty(980)).toBe(98800); // 100kg - 1.2kg
 
-    // 2) Chốt giá 25.000đ/kg + Ghi nợ công nợ cho đơn 1.2kg → nợ 30.000đ
+    // 2) Chốt giá 25.000đ/kg + Ghi nợ công nợ cho đơn 1.2kg → nợ 30.000đ, giữ nguyên mã đơn gốc
     const sale1 = rZero.body.sale;
+    expect(sale1.id).toBe(origId);
+    expect(sale1.code).toBe(origDet.code);
     const rCredit = await fix("owner", sale1, {
       lines: [{ productId: 980, unit: "kg", qty: 1.2, originalLineId: sale1.lines[0].id, unitPrice: 25_000 }],
       payments: [],
       credit: true,
     });
     expect(rCredit.status, JSON.stringify(rCredit.body)).toBe(201);
-    expect(rCredit.body).toMatchObject({ oldTotal: 0, newTotal: 30_000, extraDue: 30_000, creditAmount: 30_000 });
-    expect(rCredit.body.creditInvoiceCode).toMatch(/^HDB-/);
+    expect(rCredit.body).toMatchObject({ inPlace: true, oldTotal: 0, newTotal: 30_000, extraDue: 30_000, creditAmount: 30_000 });
+    expect(rCredit.body.sale.id).toBe(origId);
+    expect(rCredit.body.sale.code).toBe(origDet.code);
+    const invCode1 = rCredit.body.creditInvoiceCode as string;
+    expect(invCode1).toMatch(/^HDB-/);
+    const invRow1 = await db().prepare(`SELECT code, issue_date, due_date, total FROM invoices WHERE order_id = ? AND kind = 'sale' AND status = 'open'`).bind(origId).first<any>();
     expect(await openDebtOf(db(), cust.id)).toBe(30_000);
 
-    // 3) Sửa tiếp ĐƠN ĐÃ GHI NỢ: tăng 1.2kg → 1.5kg (37.500đ) — tự xoá nợ hoá đơn cũ, ghi nợ mới đúng 37.500đ
+    // 3) Sửa tiếp ĐƠN ĐÃ GHI NỢ: tăng 1.2kg → 1.5kg (37.500đ) — GIỮ NGUYÊN MÃ ĐƠN, MÃ HOÁ ĐƠN HDB-..., NGÀY & HẠN GỐC!
     const sale2 = rCredit.body.sale;
-    const sale1After = (await api("owner", "GET", `${V}/orders/${sale1.id}`)).body;
-    expect(sale1After.correction).toMatchObject({ role: "replaced", linkedId: sale2.id, fromId: origId });
     const rCreditUp = await fix("owner", sale2, {
       reason: "Khách lấy thêm, thực giao 1.5kg",
       lines: [{ productId: 980, unit: "kg", qty: 1.5, originalLineId: sale2.lines[0].id }],
@@ -296,12 +303,17 @@ describe("Sửa hoá đơn đã lập", () => {
       credit: true,
     });
     expect(rCreditUp.status, JSON.stringify(rCreditUp.body)).toBe(201);
-    expect(rCreditUp.body).toMatchObject({ oldTotal: 30_000, newTotal: 37_500, reversedCreditAmount: 30_000, creditAmount: 37_500 });
+    expect(rCreditUp.body).toMatchObject({ inPlace: true, oldTotal: 30_000, newTotal: 37_500, creditAmount: 37_500, creditInvoiceCode: invCode1 });
+    expect(rCreditUp.body.sale.id).toBe(origId);
+    expect(rCreditUp.body.sale.code).toBe(origDet.code);
     expect(rCreditUp.body.sale.address?.id).toBe(addrId);
     expect(await openDebtOf(db(), cust.id)).toBe(37_500);
     expect(await lotQty(980)).toBe(98500); // 100kg - 1.5kg
+    // Sao kê công nợ chỉ có đúng 1 hoá đơn HDB gốc, KHÔNG sinh dòng điều chỉnh âm hay mã HDB mới
+    const invRowsAfterUp = (await db().prepare(`SELECT code, kind, issue_date, due_date, total, status FROM invoices WHERE customer_id = ? AND status = 'open'`).bind(cust.id).all<any>()).results;
+    expect(invRowsAfterUp).toEqual([{ code: invCode1, kind: "sale", issue_date: invRow1.issue_date, due_date: invRow1.due_date, total: 37_500, status: "open" }]);
 
-    // 4) Sửa tiếp ĐƠN ĐÃ GHI NỢ: giảm 1.5kg → 0.8kg (20.000đ) — nợ giảm đúng về 20.000đ
+    // 4) Sửa tiếp ĐƠN ĐÃ GHI NỢ: giảm 1.5kg → 0.8kg (20.000đ) — vẫn giữ nguyên 1 mã đơn + 1 mã HDB gốc
     const sale3 = rCreditUp.body.sale;
     const rCreditDown = await fix("owner", sale3, {
       reason: "Cân lại thực nhận 0.8kg",
@@ -310,9 +322,12 @@ describe("Sửa hoá đơn đã lập", () => {
       credit: true,
     });
     expect(rCreditDown.status, JSON.stringify(rCreditDown.body)).toBe(201);
-    expect(rCreditDown.body).toMatchObject({ oldTotal: 37_500, newTotal: 20_000, reversedCreditAmount: 37_500, creditAmount: 20_000 });
+    expect(rCreditDown.body).toMatchObject({ inPlace: true, oldTotal: 37_500, newTotal: 20_000, creditAmount: 20_000, creditInvoiceCode: invCode1 });
+    expect(rCreditDown.body.sale.id).toBe(origId);
+    expect(rCreditDown.body.sale.code).toBe(origDet.code);
     expect(await openDebtOf(db(), cust.id)).toBe(20_000);
     expect(await lotQty(980)).toBe(99200); // 100kg - 0.8kg
+    expect(rCreditDown.body.sale.correctionHistory.length).toBe(4);
 
     // 5) Nếu hoá đơn ghi nợ đã phát hành HĐĐT → chặn 409 credit_order_no_correct
     await db().prepare(`UPDATE invoices SET einvoice_status = 'issued' WHERE order_id = ? AND kind = 'sale'`).bind(rCreditDown.body.sale.id).run();

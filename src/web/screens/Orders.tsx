@@ -251,7 +251,7 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
   ) : mode === "exchange" ? (
     <ExchangeForm order={d} onCancel={() => setMode("view")} onDone={done} />
   ) : mode === "correct" ? (
-    <CorrectionForm order={d} onCancel={() => setMode("view")} onDone={(r: any) => { done(); if (r?.sale?.id) onOpen(r.sale.id); }} />
+    <CorrectionForm order={d} onCancel={() => setMode("view")} onDone={(r: any) => { done(); if (r?.sale?.id && r.sale.id !== d.id) onOpen(r.sale.id); }} />
   ) : null;
   const voidDlg = d ? <VoidDialog order={d} isOpen={voidOpen} setOpen={setVoidOpen} onDone={() => { onChanged(); onClose(); }} /> : null;
   const debtDlg = debtOpen && d?.customer ? <PosDebtSheet initialCustomer={{ id: d.customer.id, name: d.customer.name, phone: d.customer.phone }} onClose={() => { setDebtOpen(false); done(); }} /> : null;
@@ -332,6 +332,24 @@ export function OrderDetail({ id, onClose, onChanged, onOpen, inline }: { inline
             {can("orders.edit") && can("pos.sell") && can("pos.return") && d.kind === "sale" && d.status === "completed" && d.channel === "pos" && d.correction?.role !== "replaced" && <Button variant="ghost" data-testid="order-correct-btn" onClick={() => setMode("correct")}>Sửa hoá đơn</Button>}
             {can("pos.void") && d.kind !== "return" && d.status !== "cancelled" && <Button variant="danger" onClick={() => setVoidOpen(true)}>Huỷ đơn</Button>}
           </div>
+          {tab === "info" && d.kind === "sale" && (d.correctionHistory?.length ?? 0) > 0 && (
+            <div className="card" style={{ padding: 12 }} data-testid="order-correction-history">
+              <div className="small" style={{ fontWeight: 700, marginBottom: 6 }}>Lịch sử sửa hoá đơn ({d.correctionHistory.length} lần)</div>
+              <div className="stack" style={{ gap: 6 }}>
+                {d.correctionHistory.map((h: any) => (
+                  <div key={h.id} className="small" style={{ borderTop: "1px dashed var(--border)", paddingTop: 6 }}>
+                    <div className="row between wrap">
+                      <span><b>{h.actorName ?? "Nhân viên"}</b> · <span className="muted">{fmtDateTime(h.at)}</span></span>
+                      {h.oldTotal != null && h.newTotal != null && (
+                        <span className="money">{money(h.oldTotal)} → <b>{money(h.newTotal)}</b></span>
+                      )}
+                    </div>
+                    {h.reason && <div className="muted">{h.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {tab === "info" && d.kind === "sale" && <OrderPriceAdjustmentsBox orderId={d.id} refreshKey={repriceRev} />}
           {tab === "info" && d.kind === "sale" && (
             <OrderDeliveryPhotos

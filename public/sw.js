@@ -1,5 +1,5 @@
 /* Service worker: chỉ cache app shell, không bao giờ cache /api */
-const CACHE = "hm-shell-v3";
+const CACHE = "hm-shell-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {

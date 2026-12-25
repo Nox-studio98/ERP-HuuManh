@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
-import { fmtDateTime, parseDec } from "../format";
+import { fmtDateTime, parseDec, sanitizeDecInput } from "../format";
 import { LoadingBar, SkeletonTable } from "./skeleton";
 import { useMoneyText } from "./money-box";
 
@@ -42,14 +42,14 @@ export function MoneyInput({ label, value, onChange, hint, allowEmpty }: { label
     </Field>
   );
 }
-/** Ô nhập số thập phân (kg) */
+/** Ô nhập số thập phân (kg): chỉ cho nhập chữ số và một dấu thập phân (. hoặc ,). */
 export function DecInput({ label, value, onChange, ...p }: { label: string; value: number | ""; onChange: (n: number) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const [txt, setTxt] = useState(value === "" ? "" : String(value));
   const last = useRef(value);
   useEffect(() => { if (value !== last.current && parseDec(txt) !== value) setTxt(value === "" ? "" : String(value)); last.current = value; }, [value]); // eslint-disable-line
   return (
     <Field label={label}>
-      <input {...p} className="input num" inputMode="decimal" value={txt} onChange={(e) => { setTxt(e.target.value); last.current = parseDec(e.target.value); onChange(parseDec(e.target.value)); }} />
+      <input {...p} className="input num" inputMode="decimal" autoComplete="off" value={txt} onChange={(e) => { const clean = sanitizeDecInput(e.target.value, true); setTxt(clean); const n = parseDec(clean); last.current = n; onChange(n); }} />
     </Field>
   );
 }
@@ -89,9 +89,9 @@ export function QtyStepper({ value, onChange, step = 1, min = 0, decimal, label,
   return (
     <div className="qty" role="group" aria-label={label}>
       <button type="button" aria-label="Giảm" onClick={() => onChange(Math.max(min, round(value - step)))}>−</button>
-      <input aria-label={label} data-qty-key={qtyKey} inputMode={decimal ? "decimal" : "numeric"} value={txt}
+      <input aria-label={label} data-qty-key={qtyKey} inputMode={decimal ? "decimal" : "numeric"} autoComplete="off" value={txt}
         onKeyDown={onEnter ? (e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } } : undefined}
-        onChange={(e) => { setTxt(e.target.value); const v = parseDec(e.target.value); onChange(decimal ? Math.max(min, v) : Math.max(min, Math.floor(v))); }}
+        onChange={(e) => { const clean = sanitizeDecInput(e.target.value, !!decimal); setTxt(clean); const v = parseDec(clean); onChange(decimal ? Math.max(min, v) : Math.max(min, Math.floor(v))); }}
         onFocus={(e) => e.target.select()} />
       <button type="button" aria-label="Tăng" onClick={() => onChange(round(value + step))}>+</button>
     </div>

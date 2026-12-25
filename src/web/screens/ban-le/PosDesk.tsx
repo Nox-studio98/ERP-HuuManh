@@ -14,7 +14,7 @@ import { TextArea as AxTextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { focusNextField } from "../../components/ui";
-import { fmtDateTime, money, parseDec, qtyText, unitLabel, NUM_LOCALE } from "../../format";
+import { fmtDateTime, money, parseDec, qtyText, sanitizeDecInput, unitLabel, NUM_LOCALE } from "../../format";
 import { Dlg, MoneyField } from "./kit";
 import { ROWS, QrLine, BranchPick, useCheckout, type Charge, type CheckoutProps, type Cust } from "./Checkout";
 import { PinApprovalPanel } from "./PinApproval";
@@ -269,7 +269,7 @@ function QtyCell({ l, label, step, decimal, onChange, onEnter }: { l: Line; labe
         else if (e.key === "ArrowUp") { e.preventDefault(); onChange(round(l.qty + step)); }
         else if (e.key === "ArrowDown") { e.preventDefault(); onChange(Math.max(0, round(l.qty - step))); }
       }}
-      onChange={(e) => { setTxt(e.target.value); const v = parseDec(e.target.value); onChange(decimal ? Math.max(0, v) : Math.max(0, Math.floor(v))); }} />
+      onChange={(e) => { const clean = sanitizeDecInput(e.target.value, decimal); setTxt(clean); const v = parseDec(clean); onChange(decimal ? Math.max(0, v) : Math.max(0, Math.floor(v))); }} />
   );
 }
 
