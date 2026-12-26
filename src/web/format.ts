@@ -79,7 +79,7 @@ export function withShown<T extends { lines?: any[] }>(doc: T, pmap?: Map<number
   return {
     ...doc,
     lines: doc.lines.map((l: any) => {
-      const f = unitFactor(pmap?.get(l.productId), l.unit);
+      const f = pmap?.has(l.productId) ? unitFactor(pmap.get(l.productId), l.unit) : (l.factor ?? 1000);
       return { ...l, factor: f, qtyShown: l.qtyMilli != null ? (l.qtyMilli * 1000) / f : l.qtyMilli, docQtyShown: l.docQtyMilli != null ? (l.docQtyMilli * 1000) / f : l.docQtyMilli, priceShown: l.unitPrice != null ? Math.round((l.unitPrice * f) / 1000) : l.unitPrice };
     }),
   };

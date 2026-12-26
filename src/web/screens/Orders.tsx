@@ -496,25 +496,33 @@ function SetPricesForm({ order, onCancel, onDone }: { order: any; onCancel: () =
     if (!filled.length) return;
     setBusy(true);
     try {
-      await post(`/orders/${order.id}/set-prices`, { lines: filled.map((l: any) => ({ orderLineId: l.id, unitPrice: prices[l.id] })) });
+      await post(`/orders/${order.id}/set-prices`, { lines: filled.map((l: any) => ({ orderLineId: l.id, unitPricePerUnit: prices[l.id] })) });
       toast("Đã cập nhật giá cho đơn", "ok");
       onDone();
     } catch { /* api đã báo lỗi */ } finally { setBusy(false); }
   };
   return (
     <div className="stack" data-testid="order-set-prices-form">
-      <Banner tone="info">Điền đơn giá (theo đơn vị chính của hàng) cho các dòng chờ giá 0đ. Đơn đã hoàn tất có gắn khách sẽ tự động cộng công nợ tương ứng.</Banner>
-      {zeroLines.map((l: any) => (
-        <div key={l.id} className="row between wrap" style={{ gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <b>{lineName(l)}</b>
-            <div className="small muted">Số lượng: {qtyText(l.qtyShown, l.unit)}</div>
+      <Banner tone="info">Điền đơn giá theo đúng đơn vị bán của từng dòng cho các mặt hàng chờ giá 0đ. Đơn đã hoàn tất có gắn khách sẽ tự động cộng công nợ tương ứng.</Banner>
+      {zeroLines.map((l: any) => {
+        const up = prices[l.id] ?? 0;
+        const shownQty = l.qtyShown ?? l.qtyMilli;
+        const est = up > 0 ? Math.round((up * shownQty) / 1000) : 0;
+        return (
+          <div key={l.id} className="row between wrap" style={{ gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <b>{lineName(l)}</b>
+              <div className="small muted">
+                Số lượng: {qtyText(shownQty, l.unit)}
+                {est > 0 && <> · Thành tiền: <b className="money" style={{ color: "var(--text)" }}>{money(est)}</b></>}
+              </div>
+            </div>
+            <div style={{ width: 190 }}>
+              <MoneyInput label={`Đơn giá ${lineName(l)} (₫/${unitLabel(l.unit)})`} value={up} onChange={(v) => setPrices((p) => ({ ...p, [l.id]: v }))} />
+            </div>
           </div>
-          <div style={{ width: 170 }}>
-            <MoneyInput label={`Đơn giá ${lineName(l)} (₫)`} value={prices[l.id] ?? 0} onChange={(v) => setPrices((p) => ({ ...p, [l.id]: v }))} />
-          </div>
-        </div>
-      ))}
+        );
+      })}
       <div className="row">
         <Button variant="ghost" onClick={onCancel}>Quay lại</Button>
         <Button className="grow" loading={busy} disabled={!filled.length} data-testid="order-set-prices-submit" onClick={submit}>Lưu giá ({filled.length}/{zeroLines.length} dòng)</Button>

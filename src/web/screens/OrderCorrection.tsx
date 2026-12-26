@@ -4,7 +4,7 @@ import { ApiError, get, items, post } from "../api";
 import { Banner, Button, DecInput, Input, MoneyInput, Select, TextArea, useAsync, useDebounced } from "../components/ui";
 import { lineName } from "../components/Receipt";
 import { toast } from "../components/toast";
-import { METHODS, money, unitLabel, uuid } from "../format";
+import { METHODS, money, qtyText, unitLabel, uuid } from "../format";
 import { useAuth, useCan } from "../store";
 import { priceOf, type Product } from "./Pos";
 import { SkeletonRows } from "../components/skeleton";
@@ -17,10 +17,11 @@ const REASON_VI: Record<string, string> = { other_shift: "đơn không thuộc c
 const QUICK_REASONS = ["Sửa số lượng thực giao", "Cập nhật đơn giá", "Thêm / bớt mặt hàng", "Nhập nhầm thông tin"];
 const foldText = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 
-// Dòng của đơn mới: dòng giữ từ đơn cũ (giữ giá cũ / chờ giá 0đ) hoặc dòng thêm (giá hiện hành / chờ giá 0đ). price = giá / ĐƠN VỊ CHÍNH.
+// Dòng của đơn mới: dòng giữ từ đơn cũ (giữ giá cũ / chờ giá 0đ) hoặc dòng thêm (giá hiện hành / chờ giá 0đ).
+// `price` & `basePrice` tính theo ĐÚNG ĐƠN VỊ BÁN của dòng (`unit`, vd ₫/trái hoặc ₫/kg) để khớp hoàn toàn với ô Số lượng (`unit`) và Thành tiền = giá × SL.
 type Line = {
   key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string;
-  origQty?: number; qty: number; basePrice: number; price: number; factor: number; origVatBp: number;
+  origQty?: number; qty: number; basePrice: number; price: number; origGross?: number; factor: number; origVatBp: number;
 };
 
 export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: (r: any) => void }) {
@@ -28,10 +29,13 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const isOwner = useAuth().user?.role === "owner";
   const canEditPrice = can("sales.price_edit");
   const [lines, setLines] = useState<Line[]>(() => (order.lines ?? []).map((l: any) => {
-    const q = l.qtyShown / 1000;
+    const factor = l.factor ?? 1000;
+    const q = (l.qtyShown ?? l.qtyMilli) / 1000;
+    const basePerUnit = l.unitPrice === 0 ? 0 : (l.priceShown ?? Math.round((l.unitPrice * factor) / 1000));
+    const origGross = Math.max(0, Number(l.lineTotal ?? 0) - Number(l.vatAmount ?? 0) + Number(l.discount ?? 0));
     return {
       key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.baseUnit ?? l.unit,
-      origQty: q, qty: q, basePrice: l.unitPrice, price: l.unitPrice, factor: l.factor ?? 1000, origVatBp: Number(l.vatRateBp ?? 0),
+      origQty: q, qty: q, basePrice: basePerUnit, price: basePerUnit, origGross, factor, origVatBp: Number(l.vatRateBp ?? 0),
     };
   }));
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState(""), [lineFilter, setLineFilter] = useState("");
@@ -58,7 +62,7 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const uid = useRef(uuid());
 
   const charges = (order.charges ?? []).reduce((s: number, c: any) => s + c.amount, 0);
-  const lineTotal = (l: Line) => Math.round((l.price * l.qty * l.factor) / 1000);
+  const lineTotal = (l: Line) => (l.origId && l.qty === l.origQty && l.price === l.basePrice && l.origGross != null ? l.origGross : Math.round(l.price * l.qty));
   const lineVatBp = (l: Line) => (vatMode.data?.byCustomer ? Number(vatMode.data.bp ?? 0) : l.origVatBp);
   const lineVat = (l: Line) => { const bp = lineVatBp(l); const net = lineTotal(l); return bp > 0 && net > 0 ? Math.round((net * bp) / 10000) : 0; };
   const goodsTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
@@ -121,7 +125,11 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
           unit: l.unit,
           qty: l.qty,
           ...(l.origId ? { originalLineId: l.origId } : {}),
-          ...(l.price !== l.basePrice || l.basePrice === 0 ? { unitPrice: l.price } : {}),
+          ...(l.basePrice === 0 && l.price === 0
+            ? { unitPrice: 0 }
+            : l.price !== l.basePrice || (l.factor !== 1000 && l.qty !== l.origQty)
+              ? { unitPricePerUnit: l.price }
+              : {}),
         })),
         refundMethod: refundDue > 0 ? effectiveMethod : "cash",
         payments: dueAfterCarry > 0 && effectiveMethod !== "credit" ? [{ method: effectiveMethod, amount: effectiveMethod === "cash" ? paid : dueAfterCarry }] : [],
@@ -167,14 +175,15 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
                 <div className="oc-tag">
                   {l.basePrice === 0
                     ? (l.origId ? "Dòng chờ giá (0đ) — giữ 0đ hoặc nhập giá mới" : "Hàng thêm chưa có giá — giữ 0đ (chờ giá) hoặc nhập giá")
-                    : `${l.origId ? "Dòng của đơn cũ — giữ giá cũ" : "Hàng thêm — giá hiện hành"} · ${money(l.basePrice)}/${unitLabel(l.baseUnit)}`}
+                    : `${l.origId ? "Dòng của đơn cũ — giữ giá cũ" : "Hàng thêm — giá hiện hành"} · ${money(l.basePrice)}/${unitLabel(l.unit)}`}
+                  {l.unit !== l.baseUnit && ` · quy đổi 1 ${unitLabel(l.unit)} = ${qtyText(l.factor, l.baseUnit)}`}
                 </div>
               </div>
               <Button size="sm" variant="ghost" onClick={() => setLines((a) => a.filter((x) => x.key !== l.key))} aria-label={`Bỏ ${l.name}`}>Bỏ</Button>
             </div>
             <div className="qr-grid">
               <DecInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} onChange={(n) => patch(l.key, { qty: n })} />
-              <MoneyInput label="Giá / đơn vị chính (₫)" value={l.price} onChange={(n) => patch(l.key, { price: n })} hint={priceHint(l)} />
+              <MoneyInput label={`Đơn giá (₫/${unitLabel(l.unit)})`} value={l.price} onChange={(n) => patch(l.key, { price: n })} hint={priceHint(l)} />
             </div>
             <div className="small muted">Thành tiền <span className="money">{money(lineTotal(l))}</span></div>
           </div>

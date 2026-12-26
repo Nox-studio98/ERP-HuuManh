@@ -180,7 +180,7 @@ try {
   await o.page.getByTestId("order-correct-btn").click();
   const zForm2 = o.page.getByTestId("order-correction");
   await zForm2.waitFor();
-  await zForm2.getByLabel("Giá / đơn vị chính (₫)").first().fill("100000");
+  await zForm2.getByLabel(/^Đơn giá \(₫\//).first().fill("100000");
   await zForm2.getByTestId("oc-reason").fill("Chốt giá cho nhà hàng");
   assert((await zForm2.getByTestId("oc-method").inputValue()) === "credit", "đơn 0đ của khách mặc định chọn Ghi nợ (công nợ)");
   await submitCorrection(o.page, zForm2);
@@ -194,7 +194,7 @@ try {
   const zForm3 = o.page.getByTestId("order-correction");
   await zForm3.waitFor();
   await zForm3.getByLabel(/^Số lượng/).first().fill("1.5");
-  await zForm3.getByLabel("Giá / đơn vị chính (₫)").first().fill("110000");
+  await zForm3.getByLabel(/^Đơn giá \(₫\//).first().fill("110000");
   await zForm3.getByTestId("oc-reason").fill("Cập nhật SL 1.5kg và đơn giá mới 110k");
   assert((await zForm3.getByTestId("oc-method").inputValue()) === "credit", "đơn đã Ghi nợ mặc định giữ Ghi nợ (công nợ)");
   assert(!(await zForm3.getByTestId("oc-submit").isDisabled()), "owner sửa SL 1.2 → 1.5kg & tăng giá 100k → 110k mở khoá nút Xác nhận");

@@ -419,4 +419,110 @@ describe("Sửa hoá đơn đã lập", () => {
       await vatByCustomer(false);
     }
   });
+
+  it("đơn vị phụ (vd Trứng Gà: base=kg, bán theo trái factor=570): set-prices, order.correct và POS checkout đều tính chính xác 100 trái × 3,000đ = 300,000đ (không lệch 171k hay 299,991đ)", async () => {
+    await db().prepare(`UPDATE settings SET value = '1' WHERE key = 'stock.allow_negative'`).run();
+    try {
+      await db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (995, 'OC-EGG-995', 'Trứng Gà Test', 'kg')`).run();
+      await db().prepare(`INSERT OR REPLACE INTO product_units(product_id, unit, factor_milli) VALUES (995, 'trai', 570)`).run();
+      await db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, base_unit) VALUES (996, 'OC-HERB-996', 'Lá Gừng Test', 'kg')`).run();
+
+      const custRes = await api("owner", "POST", `${V}/customers`, {
+        name: "Khách Trứng Gà",
+        phone: "0909888995",
+        type: "b2b",
+        taxType: "company",
+        addresses: [{ label: "CS1", address: "59 Trần Nhân Tông", isDefault: true }],
+      });
+      expect(custRes.status, JSON.stringify(custRes.body)).toBe(201);
+      const cust = custRes.body;
+
+      // 1) Bán đơn chờ giá 0đ: 100 trái Trứng Gà (57,000 milli-kg) + 1 kg Lá Gừng
+      const batch = await api("owner", "POST", `${V}/pos/orders/batch`, {
+        clientUuid: uuid(),
+        customerId: cust.id,
+        paymentMode: "credit",
+        orders: [{
+          addressId: cust.addresses[0].id,
+          lines: [
+            { productId: 995, unit: "trai", qty: 100, unitPriceOverride: 0, pendingPrice: true },
+            { productId: 996, unit: "kg", qty: 1, unitPriceOverride: 0, pendingPrice: true },
+          ],
+        }],
+      });
+      expect(batch.status, JSON.stringify(batch.body)).toBe(201);
+      const ordId = batch.body.orders[0].id as number;
+      const ord0 = (await api("owner", "GET", `${V}/orders/${ordId}`)).body;
+      expect(ord0.lines[0].factor).toBe(570);
+      expect(ord0.lines[0].qty_milli).toBe(57_000);
+
+      // 2) Điền giá theo đơn vị bán (unitPricePerUnit: 3,000đ/trái, 70,000đ/kg) → 100 × 3,000 + 70,000 = 370,000đ CHÍNH XÁC!
+      const sp = await api("owner", "POST", `${V}/orders/${ordId}/set-prices`, {
+        lines: [
+          { orderLineId: ord0.lines[0].id, unitPricePerUnit: 3_000 },
+          { orderLineId: ord0.lines[1].id, unitPricePerUnit: 70_000 },
+        ],
+      });
+      expect(sp.status, JSON.stringify(sp.body)).toBe(200);
+      const ord1 = (await api("owner", "GET", `${V}/orders/${ordId}`)).body;
+      expect(ord1.lines[0].line_total).toBe(300_000);
+      expect(ord1.lines[0].unit_price).toBe(5263); // Math.round(3000 * 1000 / 570), priceShown = Math.round(5263 * 570 / 1000) = 3000
+      expect(Math.round((ord1.lines[0].unit_price * 570) / 1000)).toBe(3000);
+      expect(ord1.total).toBe(370_000);
+
+      // 3) Sửa đơn: chỉ sửa Lá Gừng 1kg → 2kg, KHÔNG đụng Trứng Gà → Trứng Gà vẫn giữ nguyên chính xác 300,000đ (không bị tụt thành 299,991đ!)
+      const c1 = await fix("owner", ord1, {
+        reason: "Sửa SL Lá Gừng, giữ nguyên Trứng Gà",
+        lines: [
+          { productId: 995, unit: "trai", qty: 100, originalLineId: ord1.lines[0].id },
+          { productId: 996, unit: "kg", qty: 2, originalLineId: ord1.lines[1].id },
+        ],
+        payments: [],
+        credit: true,
+      });
+      expect(c1.status, JSON.stringify(c1.body)).toBe(201);
+      expect(c1.body.sale.lines[0].line_total).toBe(300_000);
+      expect(c1.body.sale.total).toBe(440_000);
+
+      // 4) Sửa đơn: đổi Trứng Gà thành 120 trái @ 3,500đ/trái (owner tăng giá) → 420,000 + 140,000 = 560,000đ
+      const c2 = await fix("owner", c1.body.sale, {
+        reason: "Tăng giá trứng lên 3,500đ/trái, SL 120 trái",
+        lines: [
+          { productId: 995, unit: "trai", qty: 120, originalLineId: c1.body.sale.lines[0].id, unitPricePerUnit: 3_500 },
+          { productId: 996, unit: "kg", qty: 2, originalLineId: c1.body.sale.lines[1].id },
+        ],
+        payments: [],
+        credit: true,
+      });
+      expect(c2.status, JSON.stringify(c2.body)).toBe(201);
+      expect(c2.body.sale.lines[0].line_total).toBe(420_000);
+      expect(c2.body.sale.total).toBe(560_000);
+
+      // 5) Quản lý tăng giá theo đơn vị bán bị chặn 422, nhưng đổi SL giữ nguyên 3,500đ/trái được chấp nhận
+      const mBlocked = await fix("manager", c2.body.sale, {
+        reason: "Thử tăng giá trứng",
+        lines: [
+          { productId: 995, unit: "trai", qty: 120, originalLineId: c2.body.sale.lines[0].id, unitPricePerUnit: 4_000 },
+          { productId: 996, unit: "kg", qty: 2, originalLineId: c2.body.sale.lines[1].id },
+        ],
+        payments: [],
+        credit: true,
+      });
+      expect(mBlocked.status).toBe(422);
+      expect(mBlocked.body.error.code).toBe("price_above_current");
+
+      // 6) Bán thẳng tại POS bằng chuyển khoản 300,000đ cho 100 trái @ 3,000đ/trái → khớp tuyệt đối, không 422 payment_mismatch
+      const posOrder = await api("owner", "POST", `${V}/pos/orders`, {
+        clientUuid: uuid(),
+        customerId: cust.id,
+        lines: [{ productId: 995, unit: "trai", qty: 100, unitPriceOverride: 5263, unitPricePerUnit: 3_000 }],
+        payments: [{ method: "transfer", amount: 300_000 }],
+      });
+      expect(posOrder.status, JSON.stringify(posOrder.body)).toBe(201);
+      expect(posOrder.body.total).toBe(300_000);
+      expect(posOrder.body.lines[0].line_total).toBe(300_000);
+    } finally {
+      await db().prepare(`UPDATE settings SET value = '0' WHERE key = 'stock.allow_negative'`).run();
+    }
+  });
 });
