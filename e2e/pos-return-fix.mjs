@@ -119,15 +119,17 @@ try {
   await o.page.getByText("Trả hàng nhanh (không có hoá đơn gốc)").waitFor();
   await shot(o.page, "pos-quick-return-chi-tiet-1440.png");
 
-  // ============================================================ Sửa hoá đơn (PC 1440)
-  step("[PC 1440] Đơn hàng → chi tiết đơn POS → Sửa hoá đơn: đổi 2kg thành 3kg, lý do, xác nhận");
+  // ============================================================ Sửa hoá đơn (PC 1440 — giữ nguyên mã đơn)
+  step("[PC 1440] Đơn hàng → chi tiết đơn POS → Sửa hoá đơn: đổi 2kg thành 3kg (chặn gõ chữ vào ô SL), lý do, xác nhận — giữ nguyên mã đơn");
   const ord = await sell(2);
   const e1 = await cashExpected();
   await go(o.page, `/orders?open=${ord.id}`);
   await o.page.getByTestId("order-correct-btn").click();
   const form = o.page.getByTestId("order-correction");
   await form.waitFor();
-  await form.getByLabel(/^Số lượng/).first().fill("3");
+  const qtyInput = form.getByLabel(/^Số lượng/).first();
+  await qtyInput.fill("3abc");
+  assert((await qtyInput.inputValue()) === "3", `ô số lượng chỉ nhận số, lọc sạch ký tự chữ (got "${await qtyInput.inputValue()}")`);
   assert(await form.getByTestId("oc-submit").isDisabled(), "chưa nhập lý do → nút xác nhận bị khoá");
   await form.getByTestId("oc-reason").fill("Khách lấy thêm 1kg, nhập nhầm số lượng");
   const diff32 = withVat(price * 3) - withVat(price * 2);
@@ -135,16 +137,14 @@ try {
   await form.getByLabel("Khách đưa (₫)").fill(String(diff32).replace(/\B(?=(\d{3})+(?!\d))/g, "."));
   await shot(o.page, "order-correction-1440.png");
   await submitCorrection(o.page, form);
-  const after = await apiGet(o.ctx, "/orders/" + ord.id);
-  assert(after.correction?.role === "replaced", "đơn cũ liên kết tới đơn thay thế");
-  const sale = await apiGet(o.ctx, "/orders/" + after.correction.linkedId);
-  assert(sale.total === withVat(price * 3) && sale.correctedFromOrderId === ord.id, `đơn mới ${withVat(price * 3)} (gồm VAT 5%) liên kết đơn cũ`);
-  assert((await cashExpected()) === e1 + diff32, "két chỉ tăng phần chênh (khoản đã thu chuyển sang đơn mới)");
-  await o.page.getByText("Đơn này thay thế đơn đã sửa").waitFor();
+  const sale = await apiGet(o.ctx, "/orders/" + ord.id);
+  assert(sale.id === ord.id && sale.code === ord.code && sale.total === withVat(price * 3), `giữ nguyên mã đơn ${ord.code}, tổng mới ${withVat(price * 3)} (gồm VAT 5%)`);
+  assert((await cashExpected()) === e1 + diff32, "két chỉ tăng phần chênh (khoản đã thu giữ nguyên trên đơn)");
+  await o.page.getByTestId("order-correction-history").waitFor();
   await shot(o.page, "order-correction-ket-qua-1440.png");
 
-  // ============================================================ Sửa hoá đơn Chờ giá (0đ) & Ghi nợ (1kg → 1.2kg → 1.5kg) (PC 1440)
-  step("[PC 1440] Sửa hoá đơn Chờ giá (0đ) & đơn Ghi nợ nhà hàng: 1kg → 1.2kg giữ 0đ, chốt giá + Ghi nợ, rồi sửa tiếp SL 1.2kg → 1.5kg trên đơn đã Ghi nợ");
+  // ============================================================ Sửa hoá đơn Chờ giá (0đ) & Ghi nợ (1kg → 1.2kg → 1.5kg, giữ nguyên mã đơn & mã HDB) (PC 1440)
+  step("[PC 1440] Sửa hoá đơn Chờ giá (0đ) & đơn Ghi nợ nhà hàng: 1kg → 1.2kg giữ 0đ, chốt giá + Ghi nợ, rồi sửa tiếp SL 1.2kg → 1.5kg & tăng giá — giữ nguyên mã đơn & mã HDB");
   const groups = (await apiGet(o.ctx, "/customer-groups")).items;
   const grp = groups.find((g) => g.code !== "le") ?? groups[0];
   const cust = await apiPost(o.ctx, "/customers", {
@@ -162,21 +162,21 @@ try {
     orders: [{ addressId: cust.addresses[0].id, lines: [{ productId: 1, unit: "kg", qty: 1, unitPriceOverride: 0, pendingPrice: true }] }],
   });
   const zOrdId = zBatch.orders[0].id;
+  const zOrdCode = zBatch.orders[0].code;
   await go(o.page, `/orders?open=${zOrdId}`);
   await o.page.getByTestId("order-correct-btn").click();
   const zForm = o.page.getByTestId("order-correction");
   await zForm.waitFor();
-  await zForm.getByLabel(/^Số lượng/).first().fill("1.2");
+  await zForm.getByLabel(/^Số lượng/).first().fill("1,2kg");
+  assert((await zForm.getByLabel(/^Số lượng/).first().inputValue()) === "1.2", "nhập 1,2kg tự chuẩn hoá thành 1.2 (bỏ chữ)");
   await zForm.getByTestId("oc-reason").fill("Đặt 1kg giao thực tế 1.2kg");
   assert(!(await zForm.getByTestId("oc-submit").isDisabled()), "đơn Chờ giá (0đ): đổi 1kg → 1.2kg giữ 0đ mở khoá nút Xác nhận");
   await submitCorrection(o.page, zForm);
-  const zAfter1 = await apiGet(o.ctx, "/orders/" + zOrdId);
-  const zSale1Id = zAfter1.correction.linkedId;
-  const zSale1 = await apiGet(o.ctx, "/orders/" + zSale1Id);
-  assert(zSale1.total === 0 && zSale1.address?.id === cust.addresses[0].id, "đơn thay thế giữ 0đ (Chờ giá) và giữ nguyên chi nhánh giao hàng");
+  const zSale1 = await apiGet(o.ctx, "/orders/" + zOrdId);
+  assert(zSale1.code === zOrdCode && zSale1.total === 0 && zSale1.address?.id === cust.addresses[0].id && zSale1.lines[0].qtyMilli === 1200, "giữ nguyên mã đơn, giữ 0đ (Chờ giá) và giữ nguyên chi nhánh giao hàng");
 
-  // Sửa tiếp đơn 0đ vừa tạo: nhập giá 100,000đ và để mặc định Ghi nợ (công nợ) → 120,000đ
-  await go(o.page, `/orders?open=${zSale1Id}`);
+  // Sửa tiếp đơn 0đ đó: nhập giá 100,000đ và để mặc định Ghi nợ (công nợ) → 120,000đ
+  await go(o.page, `/orders?open=${zOrdId}`);
   await o.page.getByTestId("order-correct-btn").click();
   const zForm2 = o.page.getByTestId("order-correction");
   await zForm2.waitFor();
@@ -184,24 +184,23 @@ try {
   await zForm2.getByTestId("oc-reason").fill("Chốt giá cho nhà hàng");
   assert((await zForm2.getByTestId("oc-method").inputValue()) === "credit", "đơn 0đ của khách mặc định chọn Ghi nợ (công nợ)");
   await submitCorrection(o.page, zForm2);
-  const zAfter2 = await apiGet(o.ctx, "/orders/" + zSale1Id);
-  const zSale2Id = zAfter2.correction.linkedId;
-  const zSale2 = await apiGet(o.ctx, "/orders/" + zSale2Id);
-  assert(zSale2.total === 120000 && zSale2.credit?.outstanding === 120000, `đơn sau chốt giá + ghi nợ đúng 120,000đ (got ${zSale2.total}, debt=${zSale2.credit?.outstanding})`);
+  const zSale2 = await apiGet(o.ctx, "/orders/" + zOrdId);
+  const invCodeBefore = zSale2.credit?.invoiceCode;
+  assert(zSale2.code === zOrdCode && zSale2.total === 120000 && zSale2.credit?.outstanding === 120000 && !!invCodeBefore, `đơn sau chốt giá + ghi nợ đúng 120,000đ giữ mã ${zOrdCode} (got ${zSale2.total}, debt=${zSale2.credit?.outstanding}, inv=${invCodeBefore})`);
 
-  // Sửa tiếp ĐƠN ĐÃ GHI NỢ: đổi số lượng 1.2kg → 1.5kg (150,000đ)
-  await go(o.page, `/orders?open=${zSale2Id}`);
+  // Sửa tiếp ĐƠN ĐÃ GHI NỢ: đổi số lượng 1.2kg → 1.5kg VÀ tăng giá 100,000đ → 110,000đ (owner) → 165,000đ, giữ nguyên mã đơn & mã HDB!
+  await go(o.page, `/orders?open=${zOrdId}`);
   await o.page.getByTestId("order-correct-btn").click();
   const zForm3 = o.page.getByTestId("order-correction");
   await zForm3.waitFor();
   await zForm3.getByLabel(/^Số lượng/).first().fill("1.5");
-  await zForm3.getByTestId("oc-reason").fill("Cập nhật lại số lượng thực giao 1.5kg");
+  await zForm3.getByLabel("Giá / đơn vị chính (₫)").first().fill("110000");
+  await zForm3.getByTestId("oc-reason").fill("Cập nhật SL 1.5kg và đơn giá mới 110k");
   assert((await zForm3.getByTestId("oc-method").inputValue()) === "credit", "đơn đã Ghi nợ mặc định giữ Ghi nợ (công nợ)");
-  assert(!(await zForm3.getByTestId("oc-submit").isDisabled()), "đơn đã Ghi nợ: đổi SL 1.2 → 1.5kg mở khoá nút Xác nhận");
+  assert(!(await zForm3.getByTestId("oc-submit").isDisabled()), "owner sửa SL 1.2 → 1.5kg & tăng giá 100k → 110k mở khoá nút Xác nhận");
   await submitCorrection(o.page, zForm3);
-  const zAfter3 = await apiGet(o.ctx, "/orders/" + zSale2Id);
-  const zSale3 = await apiGet(o.ctx, "/orders/" + zAfter3.correction.linkedId);
-  assert(zSale3.total === 150000 && zSale3.credit?.outstanding === 150000, `đơn Ghi nợ sau sửa SL đúng 150,000đ (got ${zSale3.total}, debt=${zSale3.credit?.outstanding})`);
+  const zSale3 = await apiGet(o.ctx, "/orders/" + zOrdId);
+  assert(zSale3.code === zOrdCode && zSale3.total === 165000 && zSale3.credit?.outstanding === 165000 && zSale3.credit?.invoiceCode === invCodeBefore, `giữ nguyên mã đơn ${zOrdCode} & mã HDB ${invCodeBefore}, tổng mới 165,000đ (got ${zSale3.total}, inv=${zSale3.credit?.invoiceCode})`);
 
   // ============================================================ ĐT 390
   step("[ĐT 390] Trả hàng nhanh + Sửa hoá đơn: bố cục, không tràn ngang");
@@ -233,13 +232,12 @@ try {
   await noOverflow(m.page, "form Sửa hoá đơn");
   await shot(m.page, "order-correction-390.png");
   await submitCorrection(m.page, mf);
-  const after2 = await apiGet(o.ctx, "/orders/" + ord2.id);
-  const sale2 = await apiGet(o.ctx, "/orders/" + after2.correction.linkedId);
-  assert(sale2.total === withVat(price), `đơn sau khi sửa còn 1kg (${withVat(price)} gồm VAT 5%)`);
+  const sale2 = await apiGet(o.ctx, "/orders/" + ord2.id);
+  assert(sale2.code === ord2.code && sale2.total === withVat(price), `đơn giữ nguyên mã ${ord2.code}, sau khi sửa còn 1kg (${withVat(price)} gồm VAT 5%)`);
   await noOverflow(m.page, "chi tiết đơn sau khi sửa");
 
   // ĐT 390: đơn Chờ giá (0đ) nhiều dòng (8 dòng) — lọc nhanh, chọn lý do nhanh ngay thanh chân dính đáy, không tràn ngang
-  step("[ĐT 390] Đơn Chờ giá (0đ) nhiều dòng: thanh chân dính đáy + chọn nhanh lý do + sửa SL 1kg → 1.2kg");
+  step("[ĐT 390] Đơn Chờ giá (0đ) nhiều dòng: thanh chân dính đáy + chọn nhanh lý do + sửa SL 1kg → 1.2kg (giữ nguyên mã đơn)");
   const catalog8 = (await apiGet(o.ctx, "/products?limit=8&active=1")).items.slice(0, 8);
   assert(catalog8.length >= 6, `có ít nhất 6 sản phẩm để tạo đơn dài (${catalog8.length})`);
   const longBatch = await apiPost(o.ctx, "/pos/orders/batch", {
@@ -252,6 +250,7 @@ try {
     }],
   });
   const longOrdId = longBatch.orders[0].id;
+  const longOrdCode = longBatch.orders[0].code;
   await go(m.page, `/orders?open=${longOrdId}`);
   await m.page.getByTestId("m-order-menu").getByRole("button").click();
   await m.page.getByRole("menuitem", { name: "Điều chỉnh" }).click();
@@ -266,9 +265,8 @@ try {
   assert(!(await mlf.getByTestId("oc-submit").isDisabled()), "chọn nhanh lý do → mở khoá nút Xác nhận ngay");
   await noOverflow(m.page, "form Sửa hoá đơn nhiều dòng 390px");
   await submitCorrection(m.page, mlf);
-  const longAfter = await apiGet(o.ctx, "/orders/" + longOrdId);
-  const longSale = await apiGet(o.ctx, "/orders/" + longAfter.correction.linkedId);
-  assert(longSale.total === 0 && longSale.lines[0].qtyMilli === 1200, `ĐT 390 đơn nhiều dòng 0đ sửa SL đúng 1.2kg (got ${longSale.lines[0].qtyMilli})`);
+  const longSale = await apiGet(o.ctx, "/orders/" + longOrdId);
+  assert(longSale.code === longOrdCode && longSale.total === 0 && longSale.lines[0].qtyMilli === 1200, `ĐT 390 đơn nhiều dòng 0đ giữ mã ${longOrdCode} và sửa SL đúng 1.2kg (got ${longSale.lines[0].qtyMilli})`);
 } catch (e) {
   if (!/^assert:/.test(e.message)) fail("EXCEPTION: " + (e.stack ?? e.message));
 }

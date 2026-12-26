@@ -393,9 +393,36 @@ export async function getOrderFull(c: Ctx, orderId: number) {
     : replacedFrom
       ? { role: "replacement" as const, linkedId: replacedFrom.id, linkedCode: replacedFrom.code }
       : null;
+  const corrHistoryRows = o.kind === "sale"
+    ? (
+        await db
+          .prepare(
+            `SELECT a.id, a.at, a.reason, a.after_json, u.full_name AS actor_name
+               FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+              WHERE a.entity = 'order' AND a.entity_id = ? AND a.action = 'order.correct'
+              ORDER BY a.id DESC LIMIT 20`,
+          )
+          .bind(String(orderId))
+          .all<{ id: number; at: string; reason: string | null; after_json: string | null; actor_name: string | null }>()
+      ).results
+    : [];
+  const correctionHistory = corrHistoryRows.map((r) => {
+    let af: any = null;
+    try { af = r.after_json ? JSON.parse(r.after_json) : null; } catch { af = null; }
+    return {
+      id: r.id,
+      at: r.at,
+      actorName: r.actor_name ?? null,
+      reason: r.reason ?? null,
+      oldTotal: typeof af?.oldTotal === "number" ? af.oldTotal : null,
+      newTotal: typeof af?.newTotal === "number" ? af.newTotal : null,
+      inPlace: !!af?.inPlace,
+    };
+  });
   return {
     ...rest,
     correction,
+    correctionHistory,
     // C2-01: SĐT / địa chỉ người nhận che như danh sách khi thiếu customers.view_pii
     receiver_phone: maskPhone(receiver_phone, role),
     ship_address: pii || !ship_address ? ship_address : "***",

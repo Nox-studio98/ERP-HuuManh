@@ -37,6 +37,21 @@ export const parseDec = (s: string) => {
   const v = parseFloat(String(s).replace(",", "."));
   return Number.isFinite(v) ? v : 0;
 };
+/** Lọc chuỗi nhập số lượng: chỉ giữ chữ số 0-9 và tối đa một dấu thập phân (. hoặc , → .); decimal=false chỉ giữ chữ số nguyên. */
+export const sanitizeDecInput = (raw: string, decimal = true): string => {
+  const s = String(raw).replace(/,/g, ".");
+  if (!decimal) return s.replace(/\D/g, "");
+  let out = "";
+  let seenDot = false;
+  for (const ch of s) {
+    if (ch >= "0" && ch <= "9") out += ch;
+    else if (ch === "." && !seenDot) {
+      out += out === "" ? "0." : ".";
+      seenDot = true;
+    }
+  }
+  return out;
+};
 const UNITS: Record<string, string> = { kg: "kg", trai: "trái", khay: "khay", hop: "hộp", thung: "thùng", g: "g", bo: "bó", tui: "túi", mo: "mớ", bia: "bìa", goi: "gói", vi: "vỉ", chai: "chai", lon: "lon", cai: "cái", qua: "quả" };
 /** Tên đơn vị lấy từ danh mục /units (units.ts nạp vào đây); bảng UNITS chỉ là dự phòng trước khi tải xong. */
 let unitNames: Map<string, string> | null = null;

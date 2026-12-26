@@ -6,6 +6,8 @@
    5. Bảng hàng kẻ ô + dòng TỔNG CỘNG cuối bảng (tfoot)
    6. Chân phiếu ẩn thời gian in */
 
+.pk-phone { color: #000; }
+.pk-phone b { font-weight: 700; }
 .pk-tagline { font-style: italic; color: #222; }
 
 .pk-code-sub { text-align: center; font-size: 10pt; color: #111; margin-top: 2px; }

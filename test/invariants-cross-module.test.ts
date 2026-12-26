@@ -253,12 +253,12 @@ async function invShift(shiftId: number) {
   const pay = await one<{ s: number }>(
     `SELECT COALESCE(SUM(p.amount),0) s FROM payments p JOIN orders o ON o.id=p.order_id
       WHERE p.fund_id=?1 AND p.method='cash' AND (
-        -- đơn tại quầy của ca; đơn huỷ sau khi ca chốt: tiền đã nằm trong két lúc chốt, tiền hoàn ra từ két ca khác (refund_shift_id)
-        (o.shift_id=?2 AND ((p.status='confirmed' AND ${FUND_RULE}) OR (p.status='refunded' AND o.refund_shift_id IS NOT NULL AND o.refund_shift_id <> ?2)))
+        -- đơn tại quầy của ca (kể cả khoản thu/hoàn chênh lệch khi sửa hoá đơn gắn refund_shift_id vào ca hiện tại); đơn huỷ sau khi ca chốt: tiền đã nằm trong két lúc chốt, tiền hoàn ra từ két ca khác (refund_shift_id)
+        (o.channel='pos' AND o.pos_shift_id IS NULL AND COALESCE(p.refund_shift_id, o.shift_id)=?2 AND ((p.status='confirmed' AND ${FUND_RULE}) OR (p.status='refunded' AND o.refund_shift_id IS NOT NULL AND o.refund_shift_id <> ?2)))
         -- đơn giao từ quầy của ca: tiền trả trước; tiền hoàn khi ca còn mở hoặc ghi đích danh ca này
      OR (o.pos_shift_id=?2 AND p.status='confirmed' AND (p.amount > 0 OR p.refund_shift_id=?2 OR (p.refund_shift_id IS NULL AND p.created_at <= ?3)))
-        -- đơn giao của ca khác, hoàn tiền mặt từ két ca này (B-N3)
-     OR (COALESCE(o.pos_shift_id,0)<>?2 AND p.status='confirmed' AND p.amount < 0 AND p.refund_shift_id=?2))`,
+        -- đơn giao/online của ca khác, hoàn tiền mặt từ két ca này (B-N3)
+     OR ((o.pos_shift_id IS NOT NULL OR o.channel <> 'pos') AND COALESCE(o.pos_shift_id,0)<>?2 AND p.status='confirmed' AND p.amount < 0 AND p.refund_shift_id=?2))`,
     s.fund_id, shiftId, s.closed_at ?? "9999",
   );
   const vou = await one<{ s: number }>(

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { get, items, post } from "../../api";
 import { Badge, Button, Input, MoneyInput, Sheet, useDebounced } from "../../components/ui";
-import { money, parseDec, unitLabel } from "../../format";
+import { money, parseDec, sanitizeDecInput, unitLabel } from "../../format";
 import { q3, type ProductLite } from "./kit";
 import { fallbackVatBp } from "./vat-default";
 import { SkeletonRows } from "../../components/skeleton";
@@ -181,8 +181,8 @@ function QtyCell({ value, onChange, idx, big, label, onEnter }: { value: number;
   const last = useRef(value);
   useEffect(() => { if (value !== last.current) { setTxt(value ? String(value) : ""); last.current = value; } }, [value]);
   return (
-    <input className={"input num og-qty" + (big ? " big" : "")} inputMode="decimal" data-og-qty={idx} aria-label={label} placeholder="Nhập SL" value={txt}
-      onChange={(e) => { setTxt(e.target.value); const n = parseDec(e.target.value); last.current = n; onChange(n); }}
+    <input className={"input num og-qty" + (big ? " big" : "")} inputMode="decimal" autoComplete="off" data-og-qty={idx} aria-label={label} placeholder="Nhập SL" value={txt}
+      onChange={(e) => { const clean = sanitizeDecInput(e.target.value, true); setTxt(clean); const n = parseDec(clean); last.current = n; onChange(n); }}
       onFocus={(e) => e.target.select()}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
   );
