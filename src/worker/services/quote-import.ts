@@ -4,6 +4,7 @@
  * để người dùng duyệt/chọn lại rồi thêm vào form Tạo báo giá; lưu báo giá vẫn đi qua POST /quotes như cũ.
  */
 import type { ParsedSheet } from "./import-parse";
+import { IMPORT_MAX_ROWS } from "./import-parse";
 import { mapColumns, parseDecimal, readRow, type ColDef } from "./import-excel";
 import { foldVi, matchNames, type MatchCandidate, type MatchStatus } from "./name-match";
 import { convertQty, loadProducts, type ProductInfo } from "./bulk-lines";
@@ -13,6 +14,11 @@ import { parseVnd, pasteToSheet } from "./receipt-import";
 import { IN_J, jarr } from "../lib/sql-in";
 
 export const QUOTE_IMPORT_MAX_LINES = 200;
+
+/** Cột chỉ để người dùng dễ lọc trong Excel (như Nhóm hàng ở file mẫu kèm bảng giá khách) — bỏ qua im lặng khi tải lên. */
+const INFO_ONLY_COLS: ColDef[] = [
+  { key: "group", header: "Nhóm hàng", aliases: ["Nhóm", "Danh mục", "Nhóm sản phẩm"], example: [""], hint: "Chỉ để tham khảo/lọc trong Excel." },
+];
 
 export const QUOTE_IMPORT_COLS: ColDef[] = [
   {
@@ -127,10 +133,13 @@ export function quoteSheetToRawRows(sheet: ParsedSheet): {
   errorsByLine: Map<number, string[]>;
   ignoredColumns: string[];
   headerless: boolean;
+  hasGroupCol: boolean;
 } {
   const cols = QUOTE_IMPORT_COLS;
+  const allCols = [...cols, ...INFO_ONLY_COLS];
   const errorsByLine = new Map<number, string[]>();
-  let { idx, ignored } = mapColumns(cols, sheet);
+  let { idx, ignored } = mapColumns(allCols, sheet);
+  const hasGroupCol = idx.has("group");
   let headerless = false;
   let dataRows = sheet.rows;
   let work = sheet;
@@ -162,7 +171,80 @@ export function quoteSheetToRawRows(sheet: ParsedSheet): {
       note: f.note ?? "",
     });
   }
-  return { rows: out, errorsByLine, ignoredColumns: ignored.filter(Boolean), headerless };
+  return { rows: out, errorsByLine, ignoredColumns: ignored.filter(Boolean), headerless, hasGroupCol };
+}
+
+export type EmptyQtyMode = "auto" | "1" | "0";
+
+/** Lọc bớt các dòng để trống Số lượng trước khi áp giới hạn 200 dòng (dùng khi chủ tải bảng danh mục hàng của khách rồi chỉ điền SL ở những món cần báo giá). */
+export function filterEmptyQtyRows(
+  rows: RawQuoteRow[],
+  mode: EmptyQtyMode,
+  hasGroupCol: boolean,
+): { rows: RawQuoteRow[]; skippedEmptyQty: number; autoFiltered: boolean } {
+  if (mode === "0") return { rows, skippedEmptyQty: 0, autoFiltered: false };
+  const withQty = rows.filter((r) => r.qty.trim() !== "");
+  const emptyCount = rows.length - withQty.length;
+  if (mode === "1") return { rows: withQty, skippedEmptyQty: emptyCount, autoFiltered: false };
+  if (hasGroupCol && withQty.length > 0 && emptyCount > 0) {
+    return { rows: withQty, skippedEmptyQty: emptyCount, autoFiltered: true };
+  }
+  return { rows, skippedEmptyQty: 0, autoFiltered: false };
+}
+
+/** Dựng dữ liệu bảng danh mục hàng đang bán + đơn giá hiện tại theo khách hàng để tải xuống file mẫu .xlsx / .csv. */
+export async function buildCustomerQuoteTemplate(
+  db: D1Database,
+  opts: { customerId: number; customerGroupId: number | null; groupId?: number | null },
+): Promise<{
+  rows: (string | number)[][];
+  totalProducts: number;
+  pricedCount: number;
+  truncated: boolean;
+}> {
+  const where = [`p.active = 1`, `p.merged_into IS NULL`, `p.kind = 'goods'`];
+  const binds: unknown[] = [];
+  if (opts.groupId) {
+    where.push(`(p.group_id = ? OR p.group_id IN (SELECT id FROM product_groups WHERE parent_id = ?))`);
+    binds.push(opts.groupId, opts.groupId);
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.sku, p.name, p.base_unit, pg.name AS group_name
+         FROM products p
+         LEFT JOIN product_groups pg ON pg.id = p.group_id
+        WHERE ${where.join(" AND ")}
+        ORDER BY COALESCE(pg.name, 'zzzz'), p.name, p.id
+        LIMIT ?`,
+    )
+    .bind(...binds, IMPORT_MAX_ROWS + 1)
+    .all<{ id: number; sku: string; name: string; base_unit: string; group_name: string | null }>();
+
+  const truncated = results.length > IMPORT_MAX_ROWS;
+  const list = truncated ? results.slice(0, IMPORT_MAX_ROWS) : results;
+  const ids = list.map((p) => p.id);
+  const priceMap = new Map<number, number>();
+  if (ids.length) {
+    const { prices, sugs } = await b2bPricesFor(db, {
+      productIds: ids,
+      customerGroupId: opts.customerGroupId,
+      customerId: opts.customerId,
+    });
+    for (const id of ids) {
+      const v = prices.get(id)?.unitPrice ?? sugs.get(id)?.suggested;
+      if (v != null && v > 0) priceMap.set(id, v);
+    }
+  }
+  const rows: (string | number)[][] = list.map((p) => [
+    p.sku,
+    p.name,
+    p.group_name ?? "",
+    "",
+    p.base_unit,
+    priceMap.get(p.id) ?? "",
+    "",
+  ]);
+  return { rows, totalProducts: list.length, pricedCount: priceMap.size, truncated };
 }
 
 interface ProdRow {
@@ -279,13 +361,18 @@ function applyProductToQuoteLine(
   }
   out.qty = qty;
 
-  // Đơn giá: ưu tiên giá trong file nếu người dùng có quyền duyệt/sửa giá (b2b.approve); không thì dùng bảng giá / giá gợi ý của khách
+  // Đơn giá: nếu trùng đúng giá bảng / giá gợi ý hiện tại của khách (chưa sửa trong file mẫu tải về) thì giữ nguyên nguồn giá bảng;
+  // chỉ coi là sửa giá tay khi khác giá hiện tại và người dùng có quyền duyệt giá (b2b.approve).
   const pv = parseVnd(r.price);
   if (pv === undefined) {
     out.issues.push(`Đơn giá “${r.price}” không hợp lệ`);
   } else if (pv !== null) {
     if (pv <= 0) {
       out.issues.push("Đơn giá phải lớn hơn 0");
+    } else if (resolvedPrice && pv === resolvedPrice.price) {
+      out.unitPrice = resolvedPrice.price;
+      out.priceSource = resolvedPrice.source;
+      if (resolvedPrice.source === "suggested") out.notes.push("Đang dùng giá gợi ý");
     } else if (canEditPrice) {
       out.filePrice = pv;
       out.unitPrice = pv;

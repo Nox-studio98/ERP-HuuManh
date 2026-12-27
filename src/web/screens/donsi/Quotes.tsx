@@ -236,6 +236,7 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
       {adding === "file" && cust ? (
         <QuoteImportDialog
           customer={cust}
+          groups={groupsQ.data ?? []}
           canEditPrice={canPrice}
           existingCount={lines.length}
           onClose={() => setAdding(false)}

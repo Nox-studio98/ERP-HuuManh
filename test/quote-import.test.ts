@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { api, login, seedBase, testEnv } from "./helpers";
 import { app } from "../src/worker/index";
 import { buildXlsx } from "../src/worker/services/xlsx";
+import { parseImportFile } from "../src/worker/services/import-parse";
 import { pasteToSheet, quoteSheetToRawRows } from "../src/worker/services/quote-import";
 
 const V = "/api/v1/quotes/import-lines";
@@ -13,10 +14,11 @@ const csvBytes = (rows: string[][], head = H) =>
 const xlsxBytes = (rows: string[][], head = H) =>
   buildXlsx([{ name: "BaoGia", columns: head.map((h) => ({ header: h, type: "text" as const })), rows }]);
 
-async function upFile(role: string, bytes: Uint8Array, name: string, customerId?: number) {
+async function upFile(role: string, bytes: Uint8Array, name: string, customerId?: number, onlyWithQty?: "auto" | "1" | "0") {
   const fd = new FormData();
   fd.set("file", new File([bytes as BlobPart], name));
   if (customerId) fd.set("customerId", String(customerId));
+  if (onlyWithQty) fd.set("onlyWithQty", onlyWithQty);
   const res = await app.request(`${V}/file`, { method: "POST", headers: { authorization: `Bearer ${await login(role)}` }, body: fd }, testEnv);
   const t = await res.text();
   return { status: res.status, body: t ? JSON.parse(t) : null };
@@ -166,5 +168,65 @@ describe("Nhập file / dán bảng cho Tạo báo giá", () => {
       priceSource: "price_list",
       ready: true,
     });
+  });
+
+  it("tải mẫu điền sẵn hàng & giá của khách (kèm lọc nhóm) → điền SL 2 dòng → tải lên tự lọc dòng trống SL và không báo bỏ qua cột Nhóm hàng", async () => {
+    const token = await login("owner");
+
+    // 1) Tải mẫu .xlsx điền sẵn danh mục hàng + đơn giá hiện tại của khách
+    const rAll = await app.request(`${V}/template.xlsx?customerId=${custId}`, { headers: { authorization: `Bearer ${token}` } }, testEnv);
+    expect(rAll.status).toBe(200);
+    const allBytes = new Uint8Array(await rAll.arrayBuffer());
+    const sheet = parseImportFile(allBytes, "mau-bao-gia.xlsx");
+    expect(sheet.header).toEqual(["Mã hàng", "Tên hàng", "Nhóm hàng", "Số lượng", "Đơn vị", "Đơn giá", "Ghi chú"]);
+    const carotRow = sheet.rows.find((r) => r.cells[0] === "BG-CAROT");
+    const dualeoRow = sheet.rows.find((r) => r.cells[0] === "BG-DUALEO");
+    const noPriceRow = sheet.rows.find((r) => r.cells[0] === "BG-NO-PRICE");
+    expect(carotRow).toBeTruthy();
+    expect(carotRow!.cells[5]).toBe("22000"); // giá bảng hiện tại
+    expect(dualeoRow).toBeTruthy();
+    expect(Number(dualeoRow!.cells[5])).toBeGreaterThan(20000); // giá gợi ý từ giá nhập
+    expect(noPriceRow).toBeTruthy();
+    expect(noPriceRow!.cells[5]).toBe(""); // chưa có giá → để trống
+
+    // 2) Tải mẫu CSV theo nhóm hàng (groupId = 1 chỉ lấy hàng nhóm 1)
+    const rGrp = await app.request(`${V}/template.csv?customerId=${custId}&groupId=1`, { headers: { authorization: `Bearer ${token}` } }, testEnv);
+    expect(rGrp.status).toBe(200);
+    const grpCsv = await rGrp.text();
+    expect(grpCsv).toContain("BG-CAROT");
+    expect(grpCsv).toContain("22000");
+
+    // 3) Chủ điền SL cho 2 dòng (BG-CAROT giữ nguyên giá 22000; BG-CACHUA sửa giá thành 33000), giữ nguyên các dòng trống SL khác rồi up ngược lên
+    const editedRows = sheet.rows.map((r) => {
+      const cells = [...r.cells];
+      while (cells.length < 7) cells.push("");
+      if (cells[0] === "BG-CAROT") cells[3] = "12";
+      if (cells[0] === "BG-CACHUA") {
+        cells[3] = "5";
+        cells[5] = "33000";
+      }
+      return cells;
+    });
+    const editedXlsx = buildXlsx([
+      { name: "Báo giá", columns: sheet.header.map((h) => ({ header: h, type: "text" as const })), rows: editedRows },
+    ]);
+    const up = await upFile("owner", editedXlsx, "mau-bao-gia-da-dien.xlsx", custId);
+    expect(up.status, JSON.stringify(up.body)).toBe(200);
+    expect(up.body.ignoredColumns).toEqual([]); // Nhóm hàng không bị báo thừa!
+    expect(up.body.autoFilteredEmptyQty).toBe(true);
+    expect(up.body.skippedEmptyQty).toBe(editedRows.length - 2);
+    expect(up.body.lines).toHaveLength(2);
+    const lCarot = up.body.lines.find((l: any) => l.productId === 7501);
+    const lCachua = up.body.lines.find((l: any) => l.productId === 7502);
+    // Giữ nguyên giá mẫu tải về → giữ priceSource='price_list', filePrice=null (không coi là sửa giá tay)
+    expect(lCarot).toMatchObject({ qty: 12, unit: "kg", unitPrice: 22000, filePrice: null, priceSource: "price_list", ready: true });
+    // Sửa giá 35000 → 33000 → ghi nhận priceSource='file', filePrice=33000
+    expect(lCachua).toMatchObject({ qty: 5, unit: "kg", unitPrice: 33000, filePrice: 33000, priceSource: "file", ready: true });
+
+    // 4) Khi người dùng bấm "Hiện cả dòng trống SL" (onlyWithQty=0) → trả về đầy đủ toàn bộ dòng
+    const upAll = await upFile("owner", editedXlsx, "mau-bao-gia-da-dien.xlsx", custId, "0");
+    expect(upAll.status).toBe(200);
+    expect(upAll.body.skippedEmptyQty).toBe(0);
+    expect(upAll.body.lines.length).toBe(editedRows.length);
   });
 });

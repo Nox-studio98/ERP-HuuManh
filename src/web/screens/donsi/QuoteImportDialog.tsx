@@ -7,6 +7,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
@@ -19,6 +20,8 @@ import { useAsync, useDebounced } from "../../components/ui";
 import { downloadHref, num, unitLabel } from "../../format";
 import { linesFor, productsByIds, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
+import { groupOptions } from "../hh/ProductForm";
+import type { Group } from "../hh/kit";
 import { FormDialog, HStack, Kpi, KpiRow, Tien, VStack, useNarrow, vnd } from "./kit";
 
 type Candidate = { productId: number; name: string; score?: number };
@@ -52,6 +55,8 @@ type PreviewRes = {
   filename?: string;
   headerless?: boolean;
   ignoredColumns: string[];
+  skippedEmptyQty?: number;
+  autoFilteredEmptyQty?: boolean;
   warnings: string[];
   summary: { rows: number; ready: number; needReview: number; unmatched: number };
   lines: ImportRow[];
@@ -69,12 +74,14 @@ const statusMeta = (r: ImportRow): { label: string; variant: "success" | "warnin
 
 export function QuoteImportDialog({
   customer,
+  groups = [],
   canEditPrice,
   existingCount,
   onClose,
   onImport,
 }: {
   customer: { id: number; name?: string; customerGroupId?: number | null };
+  groups?: Group[];
   canEditPrice: boolean;
   existingCount: number;
   onClose: () => void;
@@ -82,6 +89,8 @@ export function QuoteImportDialog({
 }) {
   const nho = useNarrow();
   const [sourceTab, setSourceTab] = useState<"file" | "paste">("file");
+  const [tplGroup, setTplGroup] = useState<string | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
   const [pasteText, setPasteText] = useState("");
   const [pv, setPv] = useState<PreviewRes | null>(null);
   const [rows, setRows] = useState<ImportRow[]>([]);
@@ -92,6 +101,8 @@ export function QuoteImportDialog({
   const [pickingIdx, setPickingIdx] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const custTplQuery = `customerId=${customer.id}${tplGroup ? `&groupId=${tplGroup}` : ""}`;
+
   const loadPreview = (res: PreviewRes) => {
     setPv(res);
     setRows(res.lines);
@@ -100,14 +111,16 @@ export function QuoteImportDialog({
     setPickingIdx(null);
   };
 
-  const uploadFile = async (f: File | undefined | null) => {
+  const uploadFile = async (f: File | undefined | null, onlyWithQty: "auto" | "1" | "0" = "auto") => {
     if (!f) return;
     setBusy(true);
     try {
       const fd = new FormData();
       fd.append("file", f);
       fd.append("customerId", String(customer.id));
+      fd.append("onlyWithQty", onlyWithQty);
       const res = (await api(`${BASE}/file`, { method: "POST", body: fd, raw: true })) as PreviewRes;
+      setLastFile(f);
       loadPreview(res);
     } catch {
       /* toast đã hiện bởi api() */
@@ -117,11 +130,11 @@ export function QuoteImportDialog({
     }
   };
 
-  const parsePaste = async () => {
+  const parsePaste = async (onlyWithQty: "auto" | "1" | "0" = "auto") => {
     if (!pasteText.trim()) return;
     setBusy(true);
     try {
-      const res = (await post(`${BASE}/paste`, { text: pasteText, customerId: customer.id })) as PreviewRes;
+      const res = (await post(`${BASE}/paste`, { text: pasteText, customerId: customer.id, onlyWithQty })) as PreviewRes;
       loadPreview(res);
     } catch {
       /* toast đã hiện */
@@ -157,6 +170,7 @@ export function QuoteImportDialog({
   const reset = () => {
     setPv(null);
     setRows([]);
+    setLastFile(null);
     setPickingIdx(null);
     setFilter("all");
   };
@@ -360,10 +374,52 @@ export function QuoteImportDialog({
               </SegmentedControl>
               {sourceTab === "file" ? (
                 <VStack gap={3} width="100%">
-                  <HStack gap={2} wrap="wrap" align="center">
-                    <Button label="Tải mẫu Excel (.xlsx)" icon={<Download size={14} />} href={downloadHref(`${BASE}/template.xlsx`)} data-testid="quote-import-tpl-xlsx" />
-                    <Button label="Tải mẫu CSV" variant="ghost" href={downloadHref(`${BASE}/template.csv`)} data-testid="quote-import-tpl-csv" />
-                  </HStack>
+                  <Card padding={4}>
+                    <VStack gap={2} width="100%">
+                      <VStack gap={0.5}>
+                        <Text weight="semibold">Bước 1 · Tải mẫu điền sẵn hàng &amp; giá của khách</Text>
+                        <Text type="supporting" size="xsm">
+                          Xuất danh mục hàng đang bán kèm sẵn đơn giá áp dụng cho {customer.name ?? "khách này"} — mở Excel điền cột Số lượng (sửa giá nếu cần) rồi tải lên ở Bước 2.
+                        </Text>
+                      </VStack>
+                      <HStack gap={2} wrap="wrap" align="center">
+                        {groups.length > 0 ? (
+                          <VStack width="min(100%, 240px)">
+                            <Selector
+                              label="Nhóm hàng"
+                              isLabelHidden
+                              size="sm"
+                              hasClear
+                              hasSearch
+                              placeholder="Tất cả nhóm hàng"
+                              value={tplGroup}
+                              onChange={(v: string | null) => setTplGroup(v)}
+                              options={groupOptions(groups)}
+                            />
+                          </VStack>
+                        ) : null}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Tải bảng hàng & giá khách (.xlsx)"
+                          icon={<Download size={14} />}
+                          href={downloadHref(`${BASE}/template.xlsx?${custTplQuery}`)}
+                          data-testid="quote-import-tpl-customer"
+                        />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          label="CSV theo khách"
+                          href={downloadHref(`${BASE}/template.csv?${custTplQuery}`)}
+                        />
+                      </HStack>
+                      <HStack gap={2} wrap="wrap" align="center">
+                        <Text type="supporting" size="xsm">Hoặc tải file mẫu trống 3 dòng ví dụ:</Text>
+                        <Button size="sm" variant="ghost" label="Mẫu trống (.xlsx)" href={downloadHref(`${BASE}/template.xlsx`)} data-testid="quote-import-tpl-xlsx" />
+                        <Button size="sm" variant="ghost" label="Mẫu trống (.csv)" href={downloadHref(`${BASE}/template.csv`)} data-testid="quote-import-tpl-csv" />
+                      </HStack>
+                    </VStack>
+                  </Card>
                   <input
                     ref={fileInput}
                     type="file"
@@ -375,9 +431,9 @@ export function QuoteImportDialog({
                   <Card variant="muted" padding={5}>
                     <VStack gap={2} align="center">
                       <FileSpreadsheet size={32} />
-                      <Text weight="semibold">Chọn file báo giá (.xlsx hoặc .csv UTF-8)</Text>
+                      <Text weight="semibold">Bước 2 · Tải file báo giá lên (.xlsx hoặc .csv UTF-8)</Text>
                       <Text type="supporting" size="sm">
-                        Cần ít nhất cột Mã hàng hoặc Tên hàng. Cột Số lượng, Đơn vị, Đơn giá có thể bỏ trống — hệ thống tự lấy giá bảng của khách.
+                        Với bảng hàng tải ở Bước 1, các dòng để trống Số lượng sẽ được tự động bỏ qua. Cũng hỗ trợ file riêng của cửa hàng hoặc khách gửi.
                       </Text>
                       <Button
                         variant="primary"
@@ -389,11 +445,6 @@ export function QuoteImportDialog({
                       />
                     </VStack>
                   </Card>
-                  <Banner
-                    status="info"
-                    title="Hỗ trợ cả file có sẵn của cửa hàng hoặc khách gửi"
-                    description="Hệ thống tự nhận tên cột phổ biến (Mã hàng / SKU, Tên hàng, SL, ĐVT, Đơn giá) và tự khớp tên gọi quen của khách hàng."
-                  />
                 </VStack>
               ) : (
                 <VStack gap={3} width="100%">
@@ -434,6 +485,22 @@ export function QuoteImportDialog({
               {pv.warnings.map((w, i) => (
                 <Banner key={`w${i}`} status="warning" title={w} />
               ))}
+              {(pv.skippedEmptyQty ?? 0) > 0 ? (
+                <Banner
+                  status="info"
+                  title={`Đã tự động bỏ qua ${pv.skippedEmptyQty} dòng để trống Số lượng từ bảng danh mục`}
+                  description="Chỉ hiển thị các mặt hàng bạn đã điền số lượng để báo giá."
+                  endContent={
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      label="Hiện cả dòng trống SL"
+                      isLoading={busy}
+                      onClick={() => (pv.source === "file" && lastFile ? void uploadFile(lastFile, "0") : void parsePaste("0"))}
+                    />
+                  }
+                />
+              ) : null}
               {pv.ignoredColumns.length > 0 ? (
                 <Banner status="info" title="Một số cột không dùng tới đã được bỏ qua" description={pv.ignoredColumns.join(", ")} />
               ) : null}
