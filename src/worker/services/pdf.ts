@@ -332,7 +332,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
     await env.DB
       .prepare(
         `SELECT i.*, c.name AS customer_name, c.code AS customer_code, c.phone AS customer_phone,
-                o.delivery_date, o.delivery_window,
+                o.channel AS order_channel, o.delivery_date, o.delivery_window,
                 ad.code AS branch_code, ad.label AS branch_label, ad.address AS branch_address
            FROM invoices i
            LEFT JOIN customers c ON c.id = i.customer_id
@@ -350,7 +350,29 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       .bind(jarr(ids))
       .all<any>()
   ).results;
-  const factor = await loadFactors(env, allLines.map((l) => l.product_id));
+  // Hoá đơn bán ghi nợ POS (hoặc hoá đơn đã xoá invoice_lines sau khi sửa đơn) chưa phát hành HĐĐT chưa có dòng ở invoice_lines
+  // → fallback đọc trực tiếp order_lines của đơn gốc để PDF luôn đầy đủ chi tiết hàng hoá.
+  const invIdsWithLines = new Set(allLines.map((l) => l.invoice_id as number));
+  const fallbackOrderIds = [
+    ...new Set(
+      invs
+        .filter((i) => i.kind !== "adjustment" && i.order_id != null && !invIdsWithLines.has(i.id as number))
+        .map((i) => i.order_id as number),
+    ),
+  ];
+  const fallbackOrderLines = fallbackOrderIds.length
+    ? (
+        await env.DB
+          .prepare(
+            `SELECT ol.order_id, ol.product_id, ol.unit, ol.qty_milli, ol.unit_price, ol.discount, ol.line_total, ol.vat_rate_bp, ol.vat_amount, ol.note, p.name AS product_name
+               FROM order_lines ol JOIN products p ON p.id = ol.product_id
+              WHERE ol.order_id ${IN_J} ORDER BY ol.order_id, ol.id`,
+          )
+          .bind(jarr(fallbackOrderIds))
+          .all<any>()
+      ).results
+    : [];
+  const factor = await loadFactors(env, [...allLines.map((l) => l.product_id), ...fallbackOrderLines.map((l) => l.product_id)]);
   const cfg = await sepayConfig(env.DB);
   const qrOn = cfg.enabled && cfg.flow.b2b && !!cfg.bank.account;
   const prof = await printProfile(env);
@@ -359,20 +381,52 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
     const i = byId.get(invoiceId);
     if (!i) continue;
     const results = allLines.filter((l) => l.invoice_id === invoiceId);
-    const lines: DocLine[] = results.map((l) => {
-      const f = factor(l.product_id, l.unit);
-      return {
-        name: l.description,
-        note: l.line_note ?? null,
-        unit: l.unit,
-        qtyMilli: Math.round((l.qty_milli * 1000) / f),
-        unitPrice: Math.round((l.unit_price * f) / 1000),
-        amount: l.amount,
-        ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
-      };
-    });
-    // một dòng thuế GTGT cho cả hoá đơn, ghi thuế suất theo loại khách; hoá đơn cũ (thuế cấp hoá đơn) theo mức của hoá đơn
-    const iv = vatRows(i.vat_by_line ? results : [{ vat_rate_bp: i.vat_rate_bp ?? 0, vat_amount: i.vat_amount ?? 0 }], "Tổng thanh toán");
+    let lines: DocLine[];
+    let docSubtotal = i.subtotal;
+    let iv: { rows: [string, number][]; note: string | null };
+    if (results.length > 0) {
+      lines = results.map((l) => {
+        const f = factor(l.product_id, l.unit);
+        return {
+          name: l.description,
+          note: l.line_note ?? null,
+          unit: l.unit,
+          qtyMilli: Math.round((l.qty_milli * 1000) / f),
+          unitPrice: Math.round((l.unit_price * f) / 1000),
+          amount: l.amount,
+          ...(i.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
+        };
+      });
+      // một dòng thuế GTGT cho cả hoá đơn, ghi thuế suất theo loại khách; hoá đơn cũ (thuế cấp hoá đơn) theo mức của hoá đơn
+      iv = vatRows(i.vat_by_line ? results : [{ vat_rate_bp: i.vat_rate_bp ?? 0, vat_amount: i.vat_amount ?? 0 }], "Tổng thanh toán");
+    } else if (i.kind !== "adjustment" && i.order_id != null) {
+      const oLines = fallbackOrderLines.filter((l) => l.order_id === i.order_id);
+      const hasVat = oLines.some((l) => (l.vat_amount ?? 0) > 0 && (l.vat_rate_bp ?? 0) > 0);
+      lines = oLines.map((l) => {
+        const f = factor(l.product_id, l.unit);
+        const net = i.order_channel === "b2b" ? (l.line_total ?? 0) : (l.line_total ?? 0) - (l.vat_amount ?? 0);
+        return {
+          name: l.product_name,
+          note: l.note ?? null,
+          unit: l.unit,
+          qtyMilli: Math.round((l.qty_milli * 1000) / f),
+          unitPrice: Math.round((l.unit_price * f) / 1000),
+          amount: net,
+          ...(hasVat ? { vat: (l.vat_amount ?? 0) > 0 && (l.vat_rate_bp ?? 0) > 0 ? `${l.vat_rate_bp / 100}%` : "-" } : {}),
+        };
+      });
+      const oLinesTotal = oLines.reduce((s, l) => s + Number(l.line_total ?? 0), 0);
+      const oLinesVat = oLines.reduce((s, l) => s + Number(l.vat_amount ?? 0), 0);
+      if ((i.vat_amount ?? 0) === 0 && hasVat && oLinesVat > 0 && oLinesTotal === i.total) {
+        docSubtotal = i.total - oLinesVat;
+        iv = vatRows(oLines, "Tổng thanh toán");
+      } else {
+        iv = vatRows([{ vat_rate_bp: i.vat_rate_bp ?? 0, vat_amount: i.vat_amount ?? 0 }], "Tổng thanh toán");
+      }
+    } else {
+      lines = [];
+      iv = vatRows([{ vat_rate_bp: i.vat_rate_bp ?? 0, vat_amount: i.vat_amount ?? 0 }], "Tổng thanh toán");
+    }
     const buyer = i.buyer_name ?? i.customer_name;
     const qr = await invoiceQrBox(env, prof, i, qrOn);
     const kindLabel = i.kind === "adjustment" ? "Hoá đơn điều chỉnh" : i.kind === "replacement" ? "Hoá đơn thay thế" : "Hoá đơn bán hàng";
@@ -386,7 +440,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       code: i.code,
       showDocInfo: true,
       deliveryDate,
-      subtotalAmount: i.subtotal,
+      subtotalAmount: docSubtotal,
       meta: [],
       subtitle: i.einvoice_no
         ? [`Hoá đơn điện tử: ${i.einvoice_series ?? ""} ${i.einvoice_no}${i.einvoice_lookup_code ? ` · Mã tra cứu: ${i.einvoice_lookup_code}` : ""}`]
@@ -402,7 +456,7 @@ async function invoiceDocs(env: Env, ids: number[]): Promise<DocData[]> {
       ],
       printNote: i.print_note ? `Lưu ý giao hàng: ${i.print_note}` : null,
       lines,
-      totals: [["Cộng tiền hàng", i.subtotal], ...iv.rows, ["Tổng thanh toán", i.total]],
+      totals: [["Cộng tiền hàng", docSubtotal], ...iv.rows, ["Tổng thanh toán", i.total]],
       vatNote: iv.note,
       note: null,
       qr,

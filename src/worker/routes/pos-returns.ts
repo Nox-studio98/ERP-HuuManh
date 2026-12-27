@@ -24,6 +24,7 @@ import { assertPeriodOpen } from "../services/period";
 import { retireStaleDraft } from "../services/online-ops";
 import { INVOICE_OUTSTANDING_SQL } from "../services/debt";
 import { creditInvoiceOf, creditInvoiceStmt, creditSettings, creditTermsDays } from "../services/pos-credit";
+import { earnFor, loyaltyConfig, pointsStmts } from "../services/loyalty-points";
 import { parseBody } from "../services/http";
 import {
   fundFor, getOrderFull, isCheckFail, MAX_QTY, MAX_VND, METHODS, openShiftOf, returnApprovalReasons,
@@ -693,11 +694,16 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     }
 
     // Hoá đơn công nợ: giữ nguyên mã HDB-..., issue_date và due_date gốc!
+    const invVatBp = vatTotal > 0 ? (items.find((it) => it.vatAmount > 0 && it.vatRateBp > 0)?.vatRateBp ?? 0) : 0;
     if (credInv) {
       if (creditAmount > 0) {
         const newInvTotal = creditAmount + (credInv.paid_at_sale ?? 0);
+        const newInvVat = vatTotal > 0 ? Math.min(vatTotal, newInvTotal) : 0;
+        const newInvSub = newInvTotal - newInvVat;
         stmts.push(
-          db.prepare(`UPDATE invoices SET subtotal=?, vat_amount=0, total=? WHERE id=? AND einvoice_status NOT IN ('issued','queued')`).bind(newInvTotal, newInvTotal, credInv.id),
+          db
+            .prepare(`UPDATE invoices SET subtotal=?, vat_rate_bp=?, vat_amount=?, total=?, vat_by_line=0 WHERE id=? AND einvoice_status NOT IN ('issued','queued')`)
+            .bind(newInvSub, newInvVat > 0 ? invVatBp : 0, newInvVat, newInvTotal, credInv.id),
           db.prepare(`DELETE FROM invoice_lines WHERE invoice_id = ?`).bind(credInv.id),
           db.prepare(`DELETE FROM payments WHERE order_id = ? AND method = 'credit' AND status = 'confirmed'`).bind(origId),
           db.prepare(`INSERT INTO payments(order_id, method, amount, fund_id, ref, status) VALUES (?, 'credit', ?, NULL, NULL, 'confirmed')`).bind(origId, creditAmount),
@@ -724,9 +730,46 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
           buyerTaxCode: customer.tax_code ?? null,
           buyerAddress: customer.billing_address ?? origAddrText ?? null,
           buyerEmail: customer.email ?? null,
+          vatRateBp: invVatBp,
+          vatAmount: vatTotal,
           note: `Bán nợ cho đơn ${orig.code}`,
         }),
       );
+    }
+
+    // Đồng bộ điểm tích luỹ của khách hàng theo giá trị mới của đơn (chưa kể thu khác):
+    // tăng giá trị → cộng thêm điểm; giảm giá trị → thu hồi điểm (kẹp không âm, khớp invLoyalty & reversalStatements khi huỷ).
+    if (customer) {
+      const led = await db
+        .prepare(
+          `SELECT COALESCE(SUM(points), 0) AS net,
+                  COALESCE(SUM(CASE WHEN kind = 'earn' THEN 1 ELSE 0 END), 0) AS had_earn
+             FROM loyalty_ledger WHERE order_id = ?`,
+        )
+        .bind(origId)
+        .first<{ net: number; had_earn: number }>();
+      const curNet = led?.net ?? 0;
+      const hadEarn = (led?.had_earn ?? 0) > 0;
+      const newPayable = Math.max(0, newTotal - chargesTotal);
+      const oldPayable = Math.max(0, (orig.total ?? 0) - chargesTotal);
+      const lcfg = await loyaltyConfig(db);
+      let targetPts = curNet;
+      if (lcfg.enabled) {
+        const computed = await earnFor(db, newPayable, customer.id);
+        if (hadEarn || computed > 0) targetPts = computed;
+      } else if (hadEarn && curNet > 0 && newPayable < oldPayable) {
+        targetPts = oldPayable > 0 ? Math.floor((curNet * newPayable) / oldPayable) : 0;
+      }
+      const ptsDelta = targetPts - curNet;
+      if (ptsDelta > 0) {
+        stmts.push(...pointsStmts(db, { sql: "?", bind: origId }, customer.id, "earn", ptsDelta, `Tích thêm điểm do sửa hoá đơn ${orig.code}`, user.id));
+      } else if (ptsDelta < 0) {
+        const bal = (await db.prepare(`SELECT points FROM customers WHERE id = ?`).bind(customer.id).first<{ points: number }>())?.points ?? 0;
+        const rev = Math.min(-ptsDelta, bal);
+        if (rev > 0) {
+          stmts.push(...pointsStmts(db, { sql: "?", bind: origId }, customer.id, "reverse", -rev, `Thu hồi điểm do sửa hoá đơn ${orig.code}`, user.id, true));
+        }
+      }
     }
 
     // Cập nhật tổng đơn gốc (giữ nguyên code, created_at, completed_at, address_id, source_code, shift_id, người bán gốc)

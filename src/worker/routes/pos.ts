@@ -1533,19 +1533,37 @@ async function loadVoidContext(c: Ctx, id: number) {
   if (await db.prepare(`SELECT 1 AS x FROM periods WHERE period = ? AND locked_at IS NOT NULL`).bind(period).first()) {
     throw new AppError(423, "period_locked", "Kỳ đã khoá sổ, không huỷ được đơn của kỳ này");
   }
-  // A-06 (EC-32): đơn của ca đã chốt chỉ quản lý huỷ; tiền mặt hoàn lấy từ két CA ĐANG MỞ của người huỷ → gắn vào ca đó,
-  // số liệu ca đã chốt giữ nguyên. Không có ca mở mà đơn có tiền mặt → 409 no_open_shift.
+  // A-06 (EC-32): đơn thuộc ca đã chốt hoặc có dòng tiền mặt nằm trong ca đã chốt (kể cả qua sửa hoá đơn sau khi chốt ca gốc)
+  // chỉ quản lý/chủ được huỷ; phần tiền mặt nằm ở các ca đã chốt hoàn ra từ két CA ĐANG MỞ của người huỷ (refund_shift_id),
+  // giữ nguyên số liệu các ca đã chốt. Không có ca mở mà đơn có tiền mặt cần hoàn/đối trừ → 409 no_open_shift.
   let refundShiftId: number | null = null;
+  let maxClosedAt: string | null = null;
   const cash = await db.prepare(`SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE order_id = ? AND method='cash' AND status='confirmed'`).bind(id).first<{ s: number }>();
-  if (o.shift_id) {
-    const sh = await db.prepare(`SELECT status FROM shifts WHERE id = ?`).bind(o.shift_id).first<{ status: string }>();
-    if (sh?.status === "closed") {
-      if (user.role !== "manager" && user.role !== "owner") throw forbidden("forbidden", "Đơn thuộc ca đã chốt, chỉ quản lý/chủ mới được huỷ");
-      if ((cash?.s ?? 0) > 0) {
-        const cur = await openShiftOf(db, user.id);
-        if (!cur) throw conflict("no_open_shift", "Đơn của ca đã chốt có tiền mặt: cần mở ca để hoàn tiền từ két hiện tại");
-        refundShiftId = cur.id;
-      }
+  const origShift = o.shift_id
+    ? await db.prepare(`SELECT status, closed_at FROM shifts WHERE id = ?`).bind(o.shift_id).first<{ status: string; closed_at: string | null }>()
+    : null;
+  const cashByShift = (
+    await db
+      .prepare(
+        `SELECT COALESCE(p.refund_shift_id, ?) AS sid, s.status, s.closed_at, COALESCE(SUM(p.amount),0) AS amt
+           FROM payments p LEFT JOIN shifts s ON s.id = COALESCE(p.refund_shift_id, ?)
+          WHERE p.order_id = ? AND p.method = 'cash' AND p.status = 'confirmed'
+            AND COALESCE(p.refund_shift_id, ?) IS NOT NULL
+          GROUP BY COALESCE(p.refund_shift_id, ?), s.status, s.closed_at`,
+      )
+      .bind(o.shift_id, o.shift_id, id, o.shift_id, o.shift_id)
+      .all<{ sid: number; status: string | null; closed_at: string | null; amt: number }>()
+  ).results;
+  const closedCashRows = cashByShift.filter((r) => r.status === "closed");
+  const closedCashNet = closedCashRows.reduce((s, r) => s + r.amt, 0);
+  for (const r of closedCashRows) if (r.closed_at && (!maxClosedAt || r.closed_at > maxClosedAt)) maxClosedAt = r.closed_at;
+  if (origShift?.status === "closed" && origShift.closed_at && (!maxClosedAt || origShift.closed_at > maxClosedAt)) maxClosedAt = origShift.closed_at;
+  if (origShift?.status === "closed" || closedCashRows.length > 0) {
+    if (user.role !== "manager" && user.role !== "owner") throw forbidden("forbidden", "Đơn thuộc ca đã chốt, chỉ quản lý/chủ mới được huỷ");
+    if ((cash?.s ?? 0) > 0 || closedCashNet !== 0) {
+      const cur = await openShiftOf(db, user.id);
+      if (!cur) throw conflict("no_open_shift", "Đơn của ca đã chốt có tiền mặt: cần mở ca để hoàn tiền từ két hiện tại");
+      refundShiftId = cur.id;
     }
   }
   const hasReturn = await db.prepare(`SELECT 1 AS x FROM orders WHERE original_order_id = ? AND kind='return' AND status='completed' LIMIT 1`).bind(id).first();
@@ -1568,14 +1586,14 @@ async function loadVoidContext(c: Ctx, id: number) {
       .bind(id)
       .all<any>()
   ).results;
-  return { o, period, refundShiftId, credInv, rows, cashAmount: cash?.s ?? 0 };
+  return { o, period, refundShiftId, maxClosedAt, credInv, rows, cashAmount: cash?.s ?? 0 };
 }
 
 /** Huỷ một đơn bán POS (nghiệp vụ cũ giữ nguyên): nhập lại kho đúng lô, đảo điểm/voucher, đơn nợ → hoá đơn điều chỉnh, tiền mặt hoàn vào két ca. */
 async function voidOrderCore(c: Ctx, id: number, reason: string) {
   const db = c.env.DB;
   const user = c.get("user");
-  const { o, period, refundShiftId, credInv, rows } = await loadVoidContext(c, id);
+  const { o, period, refundShiftId, maxClosedAt, credInv, rows } = await loadVoidContext(c, id);
   if (credInv) await assertPeriodOpen(db, new Date(), "huỷ đơn ghi nợ");
   const voidAdjCode = credInv ? await nextCode(db, "HDB") : null;
   const byProduct = new Map<number, LotAllocation[]>();
@@ -1604,9 +1622,12 @@ async function voidOrderCore(c: Ctx, id: number, reason: string) {
       stmts.push(db.prepare(`UPDATE invoices SET status = 'cancelled' WHERE id = ? AND einvoice_status <> 'issued'`).bind(credInv.id));
     }
   }
+  // Bảo đảm voided_at > closed_at của các ca đã chốt chứa dòng tiền đơn này (tránh trùng ms trong thao tác liên tiếp)
+  let voidedAt = new Date().toISOString();
+  if (maxClosedAt && voidedAt <= maxClosedAt) voidedAt = new Date(Date.parse(maxClosedAt) + 1).toISOString();
   stmts.push(...(await reversalStatements(db, { ...o, total: o.total - (o.charges_total ?? 0) }, o.total - (o.charges_total ?? 0), user.id, "huỷ đơn")));
   stmts.push(
-    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=?, refund_shift_id=? WHERE id=? AND status='completed'`).bind(user.id, reason, refundShiftId, id),
+    db.prepare(`UPDATE orders SET status='cancelled', voided_by=?, void_reason=?, refund_shift_id=?, voided_at=? WHERE id=? AND status='completed'`).bind(user.id, reason, refundShiftId, voidedAt, id),
     db.prepare(`UPDATE payments SET status='refunded' WHERE order_id=?`).bind(id),
     auditStmt(c, {
       action: "order.void",
@@ -1643,7 +1664,7 @@ posRoutes.get("/orders/:id/void-preview", requirePerm("pos.void"), async (c) => 
     throw e;
   }
   const { o, refundShiftId, credInv, rows, cashAmount } = ctx;
-  const pays = (await db.prepare(`SELECT method, SUM(amount) AS amount FROM payments WHERE order_id = ? AND status='confirmed' AND amount > 0 GROUP BY method`).bind(id).all<{ method: string; amount: number }>()).results;
+  const pays = (await db.prepare(`SELECT method, SUM(amount) AS amount FROM payments WHERE order_id = ? AND status='confirmed' GROUP BY method HAVING SUM(amount) > 0`).bind(id).all<{ method: string; amount: number }>()).results;
   const cur = await openShiftOf(db, c.get("user").id);
   const cashShiftId = refundShiftId ?? o.shift_id ?? null;
   return c.json({
