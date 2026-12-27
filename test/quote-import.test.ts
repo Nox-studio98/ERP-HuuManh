@@ -187,7 +187,7 @@ describe("Nhập file / dán bảng cho Tạo báo giá", () => {
     expect(dualeoRow).toBeTruthy();
     expect(Number(dualeoRow!.cells[5])).toBeGreaterThan(20000); // giá gợi ý từ giá nhập
     expect(noPriceRow).toBeTruthy();
-    expect(noPriceRow!.cells[5]).toBe(""); // chưa có giá → để trống
+    expect(noPriceRow!.cells[5] ?? "").toBe(""); // chưa có giá → để trống (ô rỗng cuối dòng xlsx trả undefined)
 
     // 2) Tải mẫu CSV theo nhóm hàng (groupId = 1 chỉ lấy hàng nhóm 1)
     const rGrp = await app.request(`${V}/template.csv?customerId=${custId}&groupId=1`, { headers: { authorization: `Bearer ${token}` } }, testEnv);
