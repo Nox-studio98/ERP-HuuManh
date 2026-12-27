@@ -44,6 +44,7 @@ const batchLineSchema = z.object({
   unit: z.string().min(1).max(20),
   qty: z.number().positive().max(MAX_QTY),
   unitPriceOverride: z.number().int().min(0).max(MAX_VND).optional(),
+  unitPricePerUnit: z.number().int().min(0).max(MAX_VND).optional(),
   discount: z.number().int().min(0).max(MAX_VND).optional(),
   discountReason: z.string().trim().max(200).optional(),
   note: z.string().trim().max(200).optional(),
@@ -179,6 +180,7 @@ posUnifiedRoutes.post("/pos/orders/batch", requirePerm("pos.sell"), async (c) =>
       const { factor } = await unitFactor(db, l.productId, l.unit);
       const qtyMilli = Math.round(l.qty * factor);
       if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ", { addressId: o.addressId, productId: l.productId });
+      const effOverride = l.unitPricePerUnit != null ? (factor === 1000 ? l.unitPricePerUnit : Math.round((l.unitPricePerUnit * 1000) / factor)) : l.unitPriceOverride;
       const r = pricedBatch.prices.get(l.productId) ?? null;
       const sg = pricedBatch.sugs.get(l.productId)?.suggested ?? null;
       const gen = pricedBatch.general.get(l.productId) ?? null;
@@ -188,36 +190,36 @@ posUnifiedRoutes.post("/pos/orders/batch", requirePerm("pos.sell"), async (c) =>
       let priceListId: number | null = r?.priceListId ?? null;
       let isPending = false;
       if (auto == null) {
-        if (l.unitPriceOverride === 0) {
+        if (effOverride === 0) {
           isPending = true;
           unitPrice = 0;
           listUnit = 0;
           priceListId = null;
-        } else if (l.unitPriceOverride != null) {
+        } else if (effOverride != null) {
           if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { addressId: o.addressId, productId: l.productId });
-          unitPrice = l.unitPriceOverride;
-          listUnit = l.unitPriceOverride;
+          unitPrice = effOverride;
+          listUnit = effOverride;
           priceListId = null;
-          priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: 0, newPrice: l.unitPriceOverride, priceListId: null });
+          priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: 0, newPrice: effOverride, priceListId: null });
         } else {
           throw noPriceError(l.productId);
         }
       } else {
-        if (l.pendingPrice && l.unitPriceOverride === 0) {
+        if (l.pendingPrice && effOverride === 0) {
           if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { addressId: o.addressId, productId: l.productId });
           isPending = true;
           unitPrice = 0;
           listUnit = 0;
           priceListId = null;
-        } else if (l.unitPriceOverride != null && l.unitPriceOverride !== auto) {
-          if (gen != null && l.unitPriceOverride === gen) {
+        } else if (effOverride != null && effOverride !== auto) {
+          if (gen != null && effOverride === gen) {
             unitPrice = gen;
             listUnit = gen;
             priceListId = null;
           } else {
             if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { addressId: o.addressId, productId: l.productId });
-            priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: auto, newPrice: l.unitPriceOverride, priceListId });
-            unitPrice = l.unitPriceOverride;
+            priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: auto, newPrice: effOverride, priceListId });
+            unitPrice = effOverride;
             listUnit = auto;
           }
         } else {
@@ -225,7 +227,7 @@ posUnifiedRoutes.post("/pos/orders/batch", requirePerm("pos.sell"), async (c) =>
           listUnit = auto;
         }
       }
-      const gross = lineAmount(unitPrice, qtyMilli);
+      const gross = l.unitPricePerUnit != null ? Math.round(l.unitPricePerUnit * l.qty) : lineAmount(unitPrice, qtyMilli);
       const lineDiscount = Math.min(l.discount ?? 0, gross);
       const tareMilli = l.tareMilli && (await isService(db, l.productId)) ? 0 : l.tareMilli ?? 0;
       const vatRateBp = vatLock ?? l.vatRateBp ?? 0;
@@ -509,7 +511,18 @@ posUnifiedRoutes.post("/orders/:id/set-prices", async (c) => {
   const b = await parseBody(
     c,
     z.object({
-      lines: z.array(z.object({ orderLineId: z.number().int().positive(), unitPrice: z.number().int().positive().max(MAX_VND) })).min(1).max(200),
+      lines: z
+        .array(
+          z
+            .object({
+              orderLineId: z.number().int().positive(),
+              unitPrice: z.number().int().positive().max(MAX_VND).optional(), // VND / đơn vị chính
+              unitPricePerUnit: z.number().int().positive().max(MAX_VND).optional(), // VND / đơn vị bán của dòng (ol.unit)
+            })
+            .refine((x) => x.unitPrice != null || x.unitPricePerUnit != null, { message: "Cần nhập đơn giá" }),
+        )
+        .min(1)
+        .max(200),
     }),
   );
   if (new Set(b.lines.map((l) => l.orderLineId)).size !== b.lines.length) {
@@ -529,6 +542,7 @@ posUnifiedRoutes.post("/orders/:id/set-prices", async (c) => {
   const { results: rows } = await db
     .prepare(
       `SELECT ol.*, p.name AS product_name, p.base_unit,
+              COALESCE(CASE WHEN ol.unit = p.base_unit THEN 1000 ELSE (SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = ol.product_id AND pu.unit = ol.unit) END, 1000) AS factor_milli,
               COALESCE((SELECT SUM(dl.delivered_milli) FROM delivery_lines dl WHERE dl.order_line_id = ol.id), 0) AS delivered,
               COALESCE((SELECT -SUM(il.qty_milli) FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
                          WHERE il.order_line_id = ol.id AND i.kind = 'adjustment' AND i.status = 'open' AND il.qty_milli < 0), 0) AS b2b_returned,
@@ -557,9 +571,11 @@ posUnifiedRoutes.post("/orders/:id/set-prices", async (c) => {
 
   for (const x of b.lines) {
     const l = byId.get(x.orderLineId)!;
+    const factor = Number(l.factor_milli) || 1000;
+    const baseUnitPrice = x.unitPricePerUnit != null ? (factor === 1000 ? x.unitPricePerUnit : Math.round((x.unitPricePerUnit * 1000) / factor)) : x.unitPrice!;
     const cost = costs.avg.get(l.product_id) ?? costs.last.get(l.product_id) ?? null;
     const floor = cost == null ? null : Math.ceil((cost * (10000 + minMarginBp)) / 10000);
-    if (cost != null && (x.unitPrice < cost || (minMarginBp > 0 && x.unitPrice < floor!)) && !canApprove) {
+    if (cost != null && (baseUnitPrice < cost || (minMarginBp > 0 && baseUnitPrice < floor!)) && !canApprove) {
       const showCost = can(role, "prices.view_cost");
       throw new AppError(
         403,
@@ -569,22 +585,22 @@ posUnifiedRoutes.post("/orders/:id/set-prices", async (c) => {
       );
     }
     const qty = isB2b ? (done ? Math.max(0, l.delivered - l.b2b_returned) : l.qty_milli) : Math.max(0, l.qty_milli - l.pos_returned);
-    const amount = lineAmount(x.unitPrice, qty);
+    const amount = x.unitPricePerUnit != null ? Math.round((x.unitPricePerUnit * qty) / factor) : lineAmount(baseUnitPrice, qty);
     const vat = vatAmountOf(amount, l.vat_rate_bp ?? 0);
     const storedLineTotal = isB2b ? amount : amount + vat;
     dSub += amount - (isB2b ? l.line_total : l.line_total - (l.vat_amount ?? 0));
     dVat += vat - (l.vat_amount ?? 0);
     stmts.push(
       assertStmt(db, "order.set_price.line", `SELECT unit_price = 0 FROM order_lines WHERE id = ?`, [l.id]),
-      db.prepare(`UPDATE order_lines SET unit_price = ?, line_total = ?, vat_amount = ? WHERE id = ?`).bind(x.unitPrice, storedLineTotal, vat, l.id),
+      db.prepare(`UPDATE order_lines SET unit_price = ?, line_total = ?, vat_amount = ? WHERE id = ?`).bind(baseUnitPrice, storedLineTotal, vat, l.id),
     );
     if (done && amount > 0) {
       invLines.push({
         orderLineId: l.id, productId: l.product_id, description: `Bổ sung giá: ${l.product_name}`,
-        unit: l.base_unit, qtyMilli: qty, unitPrice: x.unitPrice, amount, vatRateBp: l.vat_rate_bp ?? 0, vatAmount: vat,
+        unit: l.base_unit, qtyMilli: qty, unitPrice: baseUnitPrice, amount, vatRateBp: l.vat_rate_bp ?? 0, vatAmount: vat,
       });
     }
-    changes.push({ orderLineId: l.id, productId: l.product_id, unitPrice: x.unitPrice, qtyMilli: qty, amount, vatAmount: vat });
+    changes.push({ orderLineId: l.id, productId: l.product_id, unitPrice: baseUnitPrice, qtyMilli: qty, amount, vatAmount: vat });
   }
 
   const dTotal = dSub + dVat;

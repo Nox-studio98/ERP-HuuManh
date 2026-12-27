@@ -255,7 +255,8 @@ const correctSchema = z.object({
         unit: z.string().min(1).max(20),
         qty: z.number().positive().max(MAX_QTY),
         originalLineId: z.number().int().positive().optional(), // dòng của đơn cũ: giữ giá (và giảm giá theo tỷ lệ) của dòng đó
-        unitPrice: z.number().int().min(0).max(MAX_VND).optional(), // chủ cửa hàng được sửa tăng/giảm; quản lý chỉ giảm so với giá cơ sở (>0); dòng chờ giá (0đ) có thể giữ 0đ hoặc điền giá mới (cần sales.price_edit)
+        unitPrice: z.number().int().min(0).max(MAX_VND).optional(), // VND / đơn vị chính — chủ được sửa tăng/giảm; quản lý chỉ giảm; dòng 0đ có thể điền giá mới
+        unitPricePerUnit: z.number().int().min(0).max(MAX_VND).optional(), // VND / đơn vị bán của dòng (l.unit) — ưu tiên dùng để tính chính xác thành tiền = giá × SL bán
       }),
     )
     .min(1)
@@ -349,10 +350,12 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
     let keptDiscount = 0;
     let origVatBp = 0;
     let updateLineId: number | null = null;
+    let origLine: any = null;
     if (l.originalLineId) {
       const ol = origLines.find((x) => x.id === l.originalLineId);
       if (!ol || ol.product_id !== l.productId)
         throw new AppError(422, "line_mismatch", "Dòng giữ giá không thuộc đơn cũ hoặc khác mặt hàng", { originalLineId: l.originalLineId });
+      origLine = ol;
       basePrice = ol.unit_price;
       priceListId = ol.price_list_id;
       keptDiscount = Math.round((ol.discount * qtyMilli) / ol.qty_milli);
@@ -367,20 +370,39 @@ posReturnRoutes.post("/orders/:id/correct", requirePerm("orders.edit", "pos.sell
         basePrice = cur.unitPrice;
         priceListId = cur.priceListId;
       } catch (e) {
-        if (e instanceof AppError && e.code === "no_price" && l.unitPrice != null) {
+        if (e instanceof AppError && e.code === "no_price" && (l.unitPrice != null || l.unitPricePerUnit != null)) {
           basePrice = 0;
           priceListId = null;
         } else throw e;
       }
     }
-    if (basePrice === 0) {
-      if (l.unitPrice != null && l.unitPrice > 0 && !can(user.role, "sales.price_edit"))
-        throw forbidden("price_edit_forbidden", "Điền giá cho dòng chờ giá cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)");
-    } else if (l.unitPrice != null && l.unitPrice > basePrice && !isOwner) {
-      throw new AppError(422, "price_above_current", "Giá không được cao hơn giá hiện hành (hoặc giá cũ của dòng giữ nguyên)", { productId: l.productId, base: basePrice, requested: l.unitPrice });
+    let price: number;
+    let gross: number;
+    if (l.unitPricePerUnit != null) {
+      const basePerUnit = Math.round((basePrice * factor) / 1000);
+      if (basePrice === 0) {
+        if (l.unitPricePerUnit > 0 && !can(user.role, "sales.price_edit"))
+          throw forbidden("price_edit_forbidden", "Điền giá cho dòng chờ giá cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)");
+      } else if (l.unitPricePerUnit > basePerUnit && !isOwner) {
+        throw new AppError(422, "price_above_current", "Giá không được cao hơn giá hiện hành (hoặc giá cũ của dòng giữ nguyên)", { productId: l.productId, base: basePerUnit, requested: l.unitPricePerUnit });
+      }
+      price = factor === 1000 ? l.unitPricePerUnit : Math.round((l.unitPricePerUnit * 1000) / factor);
+      gross = Math.round(l.unitPricePerUnit * l.qty);
+    } else if (l.unitPrice != null) {
+      if (basePrice === 0) {
+        if (l.unitPrice > 0 && !can(user.role, "sales.price_edit"))
+          throw forbidden("price_edit_forbidden", "Điền giá cho dòng chờ giá cần quyền Sửa giá bán (chủ cửa hàng hoặc quản lý)");
+      } else if (l.unitPrice > basePrice && !isOwner) {
+        throw new AppError(422, "price_above_current", "Giá không được cao hơn giá hiện hành (hoặc giá cũ của dòng giữ nguyên)", { productId: l.productId, base: basePrice, requested: l.unitPrice });
+      }
+      price = l.unitPrice;
+      gross = lineAmount(price, qtyMilli);
+    } else {
+      price = basePrice;
+      gross = origLine && origLine.unit === l.unit && qtyMilli === origLine.qty_milli
+        ? Math.max(0, Number(origLine.line_total ?? 0) - Number(origLine.vat_amount ?? 0) + Number(origLine.discount ?? 0))
+        : lineAmount(price, qtyMilli);
     }
-    const price = l.unitPrice ?? basePrice;
-    const gross = lineAmount(price, qtyMilli);
     const discount = Math.min(keptDiscount, gross);
     const lineTotal = gross - discount;
     const vatRateBp = vatLock ?? origVatBp;

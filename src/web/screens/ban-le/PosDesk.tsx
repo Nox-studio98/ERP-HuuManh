@@ -341,7 +341,7 @@ function CartTable({ a, children }: { a: DeskApi; children?: ReactNode }) {
       <div className="pk-rows">
         {!count && <div className="pk-empty"><b>Giỏ hàng trống</b><span>Gõ tên hoặc mã vào ô tìm (F3), hoặc quét mã vạch để thêm hàng.</span></div>}
         {a.lines.map((l, i) => {
-          const up = a.unitPrice(l.product, l.unit);
+          const up = l.pricePerUnitOverride && l.pricePerUnitOverride.unit === l.unit ? l.pricePerUnitOverride.price : a.unitPrice(l.product, l.unit);
           const net = Math.round(Math.max(0.001, l.qty - a.tareOf(l) / 1000) * up);
           const opts = [l.product.baseUnit, ...(l.product.units ?? []).map((u: Unit) => u.unit).filter((u: string) => u !== l.product.baseUnit)];
           const over = l.product.availableMilli != null && l.qty * a.factor(l.product, l.unit) > l.product.availableMilli;

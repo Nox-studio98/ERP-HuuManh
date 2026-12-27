@@ -269,6 +269,7 @@ const checkoutSchema = z.object({
         unit: z.string().min(1).max(20),
         qty: z.number().positive().max(MAX_QTY),
         unitPriceOverride: z.number().int().min(0).max(MAX_VND).optional(), // VND / đơn vị chính
+        unitPricePerUnit: z.number().int().min(0).max(MAX_VND).optional(), // VND / đơn vị bán của dòng (l.unit), tránh lệch làm tròn với đơn vị quy đổi
         discount: z.number().int().min(0).max(MAX_VND).optional(), // VND, giảm trực tiếp trên dòng
         discountReason: z.string().trim().max(200).optional(), // N2: lý do giảm giá dòng (client quy % ra ₫, server chỉ lưu ₫ + lý do)
         note: z.string().trim().max(200).optional(), // N3: "chọn quả to", "chín mềm" — hiện trên phiếu in và phiếu soạn, không ảnh hưởng tiền/kho
@@ -343,7 +344,9 @@ export async function getOrderFull(c: Ctx, orderId: number) {
   const lines = (
     await db
       .prepare(
-        `SELECT ol.*, p.name AS product_name, p.sku, p.base_unit FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
+        `SELECT ol.*, p.name AS product_name, p.sku, p.base_unit,
+                COALESCE(CASE WHEN ol.unit = p.base_unit THEN 1000 ELSE (SELECT pu.factor_milli FROM product_units pu WHERE pu.product_id = ol.product_id AND pu.unit = ol.unit) END, 1000) AS factor
+           FROM order_lines ol JOIN products p ON p.id = ol.product_id WHERE ol.order_id = ? ORDER BY ol.id`,
       )
       .bind(orderId)
       .all<any>()
@@ -522,6 +525,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     const { factor } = await unitFactor(db, l.productId, l.unit);
     const qtyMilli = Math.round(l.qty * factor);
     if (qtyMilli <= 0) throw new AppError(422, "invalid_qty", "Số lượng không hợp lệ");
+    const effOverride = l.unitPricePerUnit != null ? (factor === 1000 ? l.unitPricePerUnit : Math.round((l.unitPricePerUnit * 1000) / factor)) : l.unitPriceOverride;
     const r = pricedBatch.prices.get(l.productId) ?? null;
     const sg = pricedBatch.sugs.get(l.productId)?.suggested ?? null;
     const gen = pricedBatch.general.get(l.productId) ?? null;
@@ -531,37 +535,37 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
     let priceListId: number | null = r?.priceListId ?? null;
     let isPending = false;
     if (auto == null) {
-      if (l.unitPriceOverride === 0) {
+      if (effOverride === 0) {
         isPending = true;
         unitPrice = 0;
         listUnit = 0;
         priceListId = null;
-      } else if (l.unitPriceOverride != null) {
+      } else if (effOverride != null) {
         if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
-        unitPrice = l.unitPriceOverride;
-        listUnit = l.unitPriceOverride;
+        unitPrice = effOverride;
+        listUnit = effOverride;
         priceListId = null;
-        priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: 0, newPrice: l.unitPriceOverride, priceListId: null });
+        priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: 0, newPrice: effOverride, priceListId: null });
       } else {
         throw noPriceError(l.productId);
       }
     } else {
-      if (l.pendingPrice && l.unitPriceOverride === 0) {
+      if (l.pendingPrice && effOverride === 0) {
         if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
         isPending = true;
         unitPrice = 0;
         listUnit = 0;
         priceListId = null;
-      } else if (l.unitPriceOverride != null && l.unitPriceOverride !== auto) {
+      } else if (effOverride != null && effOverride !== auto) {
         // Chọn lại "Giá chung" (khi giá gợi ý đã thay thế Giá chung) không tính là sửa giá tay
-        if (gen != null && l.unitPriceOverride === gen) {
+        if (gen != null && effOverride === gen) {
           unitPrice = gen;
           listUnit = gen;
           priceListId = null;
         } else {
           if (!can(user.role, "sales.price_edit")) throw new AppError(403, "price_edit_forbidden", "Bạn không có quyền sửa giá bán — chỉ chủ cửa hàng hoặc quản lý được sửa giá", { productId: l.productId });
-          priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: auto, newPrice: l.unitPriceOverride, priceListId });
-          unitPrice = l.unitPriceOverride;
+          priceOverrides.push({ productId: l.productId, unit: l.unit, oldPrice: auto, newPrice: effOverride, priceListId });
+          unitPrice = effOverride;
           listUnit = auto;
         }
       } else {
@@ -570,7 +574,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       }
     }
     const snap = priceSnap.get(l.productId);
-    if (snap != null && l.unitPriceOverride == null && auto != null && snap !== auto) {
+    if (snap != null && effOverride == null && auto != null && snap !== auto) {
       // A-09: khách đã trả theo giá hiển thị lúc offline; chấp nhận nếu lệch bảng giá lúc bán trong ngưỡng
       if (Math.abs(snap - auto) * 10000 > auto * tolBp)
         throw conflict("offline_price_changed", "Giá đã hiển thị khi offline lệch bảng giá quá ngưỡng cho phép — báo quản lý xử lý", { productId: l.productId, snapshot: snap, current: auto });
@@ -578,7 +582,7 @@ posRoutes.post("/pos/orders", requirePerm("pos.sell"), async (c) => {
       listUnit = snap;
       snapUsed.push(l.productId);
     }
-    const gross = lineAmount(unitPrice, qtyMilli);
+    const gross = l.unitPricePerUnit != null ? Math.round(l.unitPricePerUnit * l.qty) : lineAmount(unitPrice, qtyMilli);
     const lineDiscount = Math.min(l.discount ?? 0, gross);
     // Dịch vụ không cân → không có bì (bỏ qua nếu client gửi nhầm)
     const tareMilli = l.tareMilli && (await isService(db, l.productId)) ? 0 : l.tareMilli ?? 0;

@@ -58,10 +58,14 @@ export type Line = {
   key: string; product: Product; unit: string; qty: number; discount: number;
   note?: string; tareId?: number; discountReason?: string;
   /** Giá sửa tay (VND / đơn vị chính, quyền sales.price_edit) — gửi unitPriceOverride */ priceOverride?: number;
+  /** Giá sửa tay theo đúng đơn vị bán của dòng (khi unit ≠ baseUnit, tránh lệch làm tròn thành tiền) */ pricePerUnitOverride?: { unit: string; price: number };
   /** Thuế suất dòng (bp) chọn tay — trống = theo mặt hàng / 0% */ vatRateBp?: number;
 };
 /** Đơn giá theo đơn vị của dòng, tính cả giá sửa tay (dùng cho tab không đang mở — tab đang mở dùng `shown`). */
-const lineUnitPrice = (l: Line) => Math.round(((l.priceOverride ?? priceOf(l.product)) * factor(l.product, l.unit)) / 1000);
+const lineUnitPrice = (l: Line) =>
+  l.pricePerUnitOverride && l.pricePerUnitOverride.unit === l.unit
+    ? l.pricePerUnitOverride.price
+    : Math.round(((l.priceOverride ?? priceOf(l.product)) * factor(l.product, l.unit)) / 1000);
 /** Một hoá đơn đang lập (tab). `cartId` là clientUuid khi gửi đơn — mỗi tab một mã riêng nên hàng đợi offline đúng từng tab. */
 export type Cart = {
   id: string; lines: Line[]; cartId: string; discount: number; note: string; customer: Cust | null; sellerId: number | null; charges: Charge[];
@@ -446,9 +450,11 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
   const setLinePrice = (key: string, perUnit: number | null) => setLines((ls) => ls.map((l) => {
     if (l.key !== key) return l;
     const list = listBaseOf(l.product);
-    const base = perUnit == null ? null : Math.round((perUnit * 1000) / factor(l.product, l.unit));
-    const { priceOverride: _old, ...rest } = l;
-    return base == null || (base === list && list > 0) ? rest : { ...rest, priceOverride: base };
+    const f = factor(l.product, l.unit);
+    const base = perUnit == null ? null : Math.round((perUnit * 1000) / f);
+    const { priceOverride: _old, pricePerUnitOverride: _oldPu, ...rest } = l;
+    if (base == null || (base === list && list > 0 && (f === 1000 || perUnit === Math.round((list * f) / 1000)))) return rest;
+    return { ...rest, priceOverride: base, ...(f !== 1000 && perUnit != null ? { pricePerUnitOverride: { unit: l.unit, price: perUnit } } : {}) };
   }));
 
   // Thuế GTGT theo loại khách (12/12/2026)
@@ -465,10 +471,14 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
   }, [customer?.id]);
   const vatLock: VatLock | null = vatMode.data && vatMode.data.byCustomer ? { bp: vatMode.data.bp, taxType: vatMode.data.taxType, hasCustomer: !!customer } : null;
 
+  const perUnitOf = (l: Line) =>
+    l.pricePerUnitOverride && l.pricePerUnitOverride.unit === l.unit
+      ? l.pricePerUnitOverride.price
+      : Math.round((effBaseOf(l) * factor(l.product, l.unit)) / 1000);
   const activeLines = useMemo(() => shown.filter((l) => l.qty > 0), [shown]);
-  const subtotal = useMemo(() => activeLines.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount, 0), [activeLines, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const subtotal = useMemo(() => activeLines.reduce((s, l) => s + Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * perUnitOf(l)) - l.discount, 0), [activeLines, tare.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chargesTotal = charges.reduce((s, c) => s + c.amount, 0);
-  const vat = useMemo(() => posVat(activeLines.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * unitPrice(l.product, l.unit)) - l.discount), activeLines.map((l) => vatLock?.bp ?? l.vatRateBp ?? 0), discount), [activeLines, discount, tare.data, vatLock?.bp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vat = useMemo(() => posVat(activeLines.map((l) => Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * perUnitOf(l)) - l.discount), activeLines.map((l) => vatLock?.bp ?? l.vatRateBp ?? 0), discount), [activeLines, discount, tare.data, vatLock?.bp]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = Math.max(0, subtotal - discount) + vat.total + chargesTotal;
   const count = lines.length;
 
@@ -481,7 +491,7 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
   const calcCartTotal = (ls: Line[], disc: number, chs: Charge[]) => {
     const pos = ls.filter((l) => l.qty > 0);
     const nets = pos.map((l) => {
-      const up = Math.round((effBaseOf(l) * factor(l.product, l.unit)) / 1000);
+      const up = perUnitOf(l);
       return Math.round(Math.max(0.001, l.qty - tareOf(l) / 1000) * up) - l.discount;
     });
     const sub = nets.reduce((s, n) => s + n, 0);
@@ -563,6 +573,7 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
   const linePayload = (l: Line) => {
     const list = listBaseOf(l.product);
     const eff = l.priceOverride ?? list;
+    const pu = l.pricePerUnitOverride && l.pricePerUnitOverride.unit === l.unit ? l.pricePerUnitOverride.price : null;
     return {
       productId: l.product.id, unit: l.unit,
       qty: tareOf(l) ? Math.max(0.001, Math.round((l.qty - tareOf(l) / 1000) * 1000) / 1000) : l.qty,
@@ -570,7 +581,7 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
       ...(l.discount ? { discount: l.discount, ...(l.discountReason ? { discountReason: l.discountReason } : {}) } : {}),
       ...(l.note?.trim() ? { note: l.note.trim().slice(0, 200) } : {}),
       ...(l.priceOverride != null
-        ? { unitPriceOverride: l.priceOverride, ...(l.priceOverride === 0 ? { pendingPrice: true } : {}) }
+        ? { unitPriceOverride: l.priceOverride, ...(pu != null ? { unitPricePerUnit: pu } : {}), ...(l.priceOverride === 0 ? { pendingPrice: true } : {}) }
         : eff === 0 ? { unitPriceOverride: 0, pendingPrice: true } : {}),
       ...(l.vatRateBp != null ? { vatRateBp: l.vatRateBp } : {}),
     };
@@ -1073,8 +1084,8 @@ function Sell({ shift, onShiftChanged, canOpenShift, pview, chooseView }: { shif
         <MobileCart
           vat={{ total: vat.total, label: vatLock ? `Thuế GTGT ${vatRateText(vatLock.bp)}` : "Thuế GTGT" }}
           lines={shown} activeKey={quickKey ?? focusReq?.key ?? null} priceListName={pls?.current?.name ?? null}
-          unitPrice={(l) => unitPrice(l.product, l.unit)}
-          gross={(l) => Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * unitPrice(l.product, l.unit)}
+          unitPrice={(l) => perUnitOf(l as Line)}
+          gross={(l) => Math.max(0.001, l.qty - tareOf(l as Line) / 1000) * perUnitOf(l as Line)}
           overStock={(l) => l.product.availableMilli != null && l.qty * factor(l.product, l.unit) > l.product.availableMilli}
           tare={tare.data} customer={customer} onPickCustomer={() => setPickCustomer(true)} onClearCustomer={() => setCustomer(null)}
           sellers={sellers.data && sellers.data.length ? [...(!sellers.data.some((x) => x.id === auth.user?.id) && auth.user ? [{ id: auth.user.id, name: auth.user.fullName }] : []), ...sellers.data.map((x) => ({ id: x.id, name: x.id === auth.user?.id ? `${x.name} (bạn)` : x.name }))] : null}
