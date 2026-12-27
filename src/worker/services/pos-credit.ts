@@ -58,13 +58,18 @@ export function creditInvoiceStmt(
     buyerTaxCode?: string | null;
     buyerAddress?: string | null;
     buyerEmail?: string | null;
+    vatRateBp?: number;
+    vatAmount?: number;
   },
 ) {
   const issue = p.soldDate ?? vnDate();
+  const vatAmt = p.vatAmount && p.vatAmount > 0 ? Math.min(p.vatAmount, p.amount) : 0;
+  const sub = p.amount - vatAmt;
+  const vatBp = vatAmt > 0 ? (p.vatRateBp ?? 0) : 0;
   return db
     .prepare(
       `INSERT INTO invoices(code, kind, customer_id, order_id, issue_date, due_date, subtotal, vat_rate_bp, vat_amount, total, einvoice_status, buyer_name, buyer_tax_code, buyer_address, buyer_email, note, created_by, address_id)
-       VALUES (?, 'sale', ?, ?, ?, ?, ?, 0, 0, ?, 'not_required', ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, 'sale', ?, ?, ?, ?, ?, ?, ?, ?, 'not_required', ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       p.code,
@@ -72,7 +77,9 @@ export function creditInvoiceStmt(
       p.orderId,
       issue,
       addDays(issue, p.termsDays),
-      p.amount,
+      sub,
+      vatBp,
+      vatAmt,
       p.amount,
       p.customerName,
       p.buyerTaxCode ?? null,

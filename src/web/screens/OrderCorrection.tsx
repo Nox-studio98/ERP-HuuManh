@@ -21,7 +21,7 @@ const foldText = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "
 // `price` & `basePrice` tính theo ĐÚNG ĐƠN VỊ BÁN của dòng (`unit`, vd ₫/trái hoặc ₫/kg) để khớp hoàn toàn với ô Số lượng (`unit`) và Thành tiền = giá × SL.
 type Line = {
   key: string; origId?: number; productId: number; name: string; unit: string; baseUnit: string;
-  origQty?: number; qty: number; basePrice: number; price: number; origGross?: number; factor: number; origVatBp: number;
+  origQty?: number; origQtyMilli?: number; origDiscount?: number; qty: number; basePrice: number; price: number; origGross?: number; factor: number; origVatBp: number;
 };
 
 export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCancel: () => void; onDone: (r: any) => void }) {
@@ -32,10 +32,12 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
     const factor = l.factor ?? 1000;
     const q = (l.qtyShown ?? l.qtyMilli) / 1000;
     const basePerUnit = l.unitPrice === 0 ? 0 : (l.priceShown ?? Math.round((l.unitPrice * factor) / 1000));
-    const origGross = Math.max(0, Number(l.lineTotal ?? 0) - Number(l.vatAmount ?? 0) + Number(l.discount ?? 0));
+    const origDiscount = Math.max(0, Number(l.discount ?? 0));
+    const origQtyMilli = Number(l.qtyMilli ?? 0);
+    const origGross = Math.max(0, Number(l.lineTotal ?? 0) - Number(l.vatAmount ?? 0) + origDiscount);
     return {
       key: `o${l.id}`, origId: l.id, productId: l.productId, name: lineName(l), unit: l.unit, baseUnit: l.baseUnit ?? l.unit,
-      origQty: q, qty: q, basePrice: basePerUnit, price: basePerUnit, origGross, factor, origVatBp: Number(l.vatRateBp ?? 0),
+      origQty: q, origQtyMilli, origDiscount, qty: q, basePrice: basePerUnit, price: basePerUnit, origGross, factor, origVatBp: Number(l.vatRateBp ?? 0),
     };
   }));
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [search, setSearch] = useState(""), [lineFilter, setLineFilter] = useState("");
@@ -62,7 +64,13 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
   const uid = useRef(uuid());
 
   const charges = (order.charges ?? []).reduce((s: number, c: any) => s + c.amount, 0);
-  const lineTotal = (l: Line) => (l.origId && l.qty === l.origQty && l.price === l.basePrice && l.origGross != null ? l.origGross : Math.round(l.price * l.qty));
+  const lineGross = (l: Line) => (l.origId && l.qty === l.origQty && l.price === l.basePrice && l.origGross != null ? l.origGross : Math.round(l.price * l.qty));
+  const lineDiscount = (l: Line) => {
+    if (!l.origId || !(l.origDiscount && l.origDiscount > 0) || !(l.origQtyMilli && l.origQtyMilli > 0)) return 0;
+    const qtyMilli = Math.round(l.qty * l.factor);
+    return Math.min(Math.round((l.origDiscount * qtyMilli) / l.origQtyMilli), lineGross(l));
+  };
+  const lineTotal = (l: Line) => lineGross(l) - lineDiscount(l);
   const lineVatBp = (l: Line) => (vatMode.data?.byCustomer ? Number(vatMode.data.bp ?? 0) : l.origVatBp);
   const lineVat = (l: Line) => { const bp = lineVatBp(l); const net = lineTotal(l); return bp > 0 && net > 0 ? Math.round((net * bp) / 10000) : 0; };
   const goodsTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
@@ -185,7 +193,10 @@ export function CorrectionForm({ order, onCancel, onDone }: { order: any; onCanc
               <DecInput label={`Số lượng (${unitLabel(l.unit)})`} value={l.qty} onChange={(n) => patch(l.key, { qty: n })} />
               <MoneyInput label={`Đơn giá (₫/${unitLabel(l.unit)})`} value={l.price} onChange={(n) => patch(l.key, { price: n })} hint={priceHint(l)} />
             </div>
-            <div className="small muted">Thành tiền <span className="money">{money(lineTotal(l))}</span></div>
+            <div className="small muted">
+              Thành tiền <span className="money">{money(lineTotal(l))}</span>
+              {lineDiscount(l) > 0 && <> · đã trừ giảm giá dòng <span className="money">-{money(lineDiscount(l))}</span></>}
+            </div>
           </div>
         );
       })}

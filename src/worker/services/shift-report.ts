@@ -168,8 +168,18 @@ export async function cashFormula(db: D1Database, s: ShiftRow) {
   const debtCollected = await shiftVoucherSum(db, s, "debt_payment", `AND EXISTS (SELECT 1 FROM debt_payments dp WHERE dp.id = v.ref_id AND dp.partner_type = 'customer')`);
   // N9: thu/chi két trong ca (phiếu ref_type 'shift_cash' của người mở ca)
   const shiftCash = await shiftVoucherSum(db, s, "shift_cash");
+  // Huỷ đơn có dòng tiền mặt nằm ở ca ĐÃ CHỐT trước lúc huỷ: trừ vào két ca đang mở thực hiện huỷ (o.refund_shift_id),
+  // loại bỏ các dòng tiền thuộc chính ca đang huỷ hoặc ca còn mở (đã tự biến mất khỏi sales khi đơn chuyển cancelled).
   const voidRef = await db
-    .prepare(`SELECT COALESCE(SUM(p.amount),0) AS s FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.refund_shift_id = ? AND p.method = 'cash' AND p.status = 'refunded'`)
+    .prepare(
+      `SELECT COALESCE(SUM(p.amount),0) AS s
+         FROM payments p
+         JOIN orders o ON o.id = p.order_id
+         JOIN shifts ps ON ps.id = COALESCE(p.refund_shift_id, o.shift_id)
+        WHERE o.refund_shift_id = ? AND p.method = 'cash' AND p.status = 'refunded'
+          AND ps.id <> o.refund_shift_id AND ps.closed_at IS NOT NULL
+          AND (o.voided_at IS NULL OR ps.closed_at < o.voided_at)`,
+    )
     .bind(s.id)
     .first<{ s: number }>();
   // Đơn giao từ quầy (POS-KV B3): tiền mặt khách trả trước nằm trong két ca ngay lúc tạo đơn (đơn chưa hoàn tất vẫn tính); hoàn tiền mặt trừ vào ca chịu hoàn (B-N3)

@@ -254,21 +254,25 @@ async function invShift(shiftId: number) {
     `SELECT COALESCE(SUM(p.amount),0) s FROM payments p JOIN orders o ON o.id=p.order_id
       WHERE p.fund_id=?1 AND p.method='cash' AND (
         -- đơn tại quầy của ca (kể cả khoản thu/hoàn chênh lệch khi sửa hoá đơn gắn refund_shift_id vào ca hiện tại); đơn huỷ sau khi ca chốt: tiền đã nằm trong két lúc chốt, tiền hoàn ra từ két ca khác (refund_shift_id)
-        (o.channel='pos' AND o.pos_shift_id IS NULL AND COALESCE(p.refund_shift_id, o.shift_id)=?2 AND ((p.status='confirmed' AND ${FUND_RULE}) OR (p.status='refunded' AND o.refund_shift_id IS NOT NULL AND o.refund_shift_id <> ?2)))
+        (o.channel='pos' AND o.pos_shift_id IS NULL AND COALESCE(p.refund_shift_id, o.shift_id)=?2 AND ((p.status='confirmed' AND ${FUND_RULE}) OR (p.status='refunded' AND o.status='cancelled' AND ?4 IS NOT NULL AND (o.voided_at IS NULL OR o.voided_at > ?4))))
         -- đơn giao từ quầy của ca: tiền trả trước; tiền hoàn khi ca còn mở hoặc ghi đích danh ca này
      OR (o.pos_shift_id=?2 AND p.status='confirmed' AND (p.amount > 0 OR p.refund_shift_id=?2 OR (p.refund_shift_id IS NULL AND p.created_at <= ?3)))
         -- đơn giao/online của ca khác, hoàn tiền mặt từ két ca này (B-N3)
      OR ((o.pos_shift_id IS NOT NULL OR o.channel <> 'pos') AND COALESCE(o.pos_shift_id,0)<>?2 AND p.status='confirmed' AND p.amount < 0 AND p.refund_shift_id=?2))`,
-    s.fund_id, shiftId, s.closed_at ?? "9999",
+    s.fund_id, shiftId, s.closed_at ?? "9999", s.closed_at ?? null,
   );
   const vou = await one<{ s: number }>(
     `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) s FROM cash_vouchers
       WHERE fund_id=? AND status='posted' AND created_by=? AND created_at >= ? AND created_at <= ? AND COALESCE(ref_type,'') NOT IN ('fund_transfer','manual','shift')`,
     s.fund_id, s.user_id, s.opened_at, to,
   );
-  // huỷ đơn của ca đã chốt: tiền mặt hoàn lấy từ két ca đang mở của người huỷ (refund_shift_id)
+  // huỷ đơn có tiền mặt nằm ở ca đã chốt: tiền mặt hoàn lấy từ két ca đang mở của người huỷ (refund_shift_id), loại trừ dòng tiền thuộc chính ca đang huỷ hoặc ca chưa chốt
   const voidOut = await one<{ s: number }>(
-    `SELECT COALESCE(SUM(p.amount),0) s FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.refund_shift_id=? AND p.method='cash' AND p.status='refunded'`, shiftId,
+    `SELECT COALESCE(SUM(p.amount),0) s
+       FROM payments p JOIN orders o ON o.id=p.order_id JOIN shifts ps ON ps.id = COALESCE(p.refund_shift_id, o.shift_id)
+      WHERE o.refund_shift_id=? AND p.method='cash' AND p.status='refunded'
+        AND ps.id <> o.refund_shift_id AND ps.closed_at IS NOT NULL AND (o.voided_at IS NULL OR ps.closed_at < o.voided_at)`,
+    shiftId,
   );
   expect(exp, `ca #${shiftId}: dự kiến ≠ đầu ca + sổ quỹ tiền mặt của ca`).toBe(s.opening_cash + pay.s + vou.s - voidOut.s);
 }
