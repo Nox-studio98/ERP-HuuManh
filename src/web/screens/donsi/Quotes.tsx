@@ -14,7 +14,7 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Grid } from "@astryxdesign/core/Grid";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { Plus, FileDown, Send, Copy, Layers, ListChecks, CopyPlus, ExternalLink } from "lucide-react";
+import { Plus, FileDown, FileSpreadsheet, Send, Copy, Layers, ListChecks, CopyPlus, ExternalLink } from "lucide-react";
 import { ApiError, get, items, post } from "../../api";
 import { downloadHref, fmtDay, todayVN, unitLabel, num } from "../../format";
 import { navigate, useSearchChange } from "../../router";
@@ -29,6 +29,7 @@ import { gridPayload, gridPrice, gridTotals, linesFor, productsByIds, vatLabel, 
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
 import { QuoteAddGoods } from "./QuoteAddGoods";
+import { QuoteImportDialog } from "./QuoteImportDialog";
 import type { Group } from "../hh/kit";
 import { SkeletonRows } from "../../components/skeleton";
 import { CustomerPicker } from "../../components/pickers";
@@ -140,7 +141,7 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
   const preset = useAsync(() => (presetCustomerId ? get(`/customers/${presetCustomerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [presetCustomerId]);
   const groupsQ = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<Group>(r)).catch(() => [] as Group[]), []);
   const [lines, setLines] = useState<GridLine[]>([]);
-  const [days, setDays] = useState(7), [note, setNote] = useState(copyOf?.note ?? ""), [busy, setBusy] = useState(""), [adding, setAdding] = useState<false | "nhom" | "hang">(false);
+  const [days, setDays] = useState(7), [note, setNote] = useState(copyOf?.note ?? ""), [busy, setBusy] = useState(""), [adding, setAdding] = useState<false | "nhom" | "hang" | "file">(false);
   const cust: any = picked && String(picked.id) === cid ? picked : (preset.data as any)?.id && String((preset.data as any).id) === cid ? preset.data : null;
   const tong = useMemo(() => gridTotals(lines), [lines]);
   const thieu = lines.filter((l) => !(l.qty > 0)).length;
@@ -184,15 +185,38 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
       <HStack gap={2} wrap="wrap"><Button label="Huỷ" variant="ghost" onClick={onClose} /><Button label="Lưu báo giá" isLoading={busy === "save"} isDisabled={!!busy || invalid} onClick={() => void submit(false)} /><Button label="Lưu & gửi khách" variant="primary" isLoading={busy === "send"} isDisabled={!!busy || invalid} onClick={() => void submit(true)} /></HStack>
     </HStack>
   );
+  const mergeImported = (incoming: GridLine[], mode: "append" | "replace") => {
+    if (mode === "replace") {
+      setLines(incoming.slice(0, 200));
+      return;
+    }
+    setLines((prev) => {
+      const next = prev.map((x) => ({ ...x }));
+      for (const l of incoming) {
+        const idx = next.findIndex((x) => x.product.id === l.product.id && x.unit === l.unit);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx],
+            qty: Math.round(((next[idx].qty || 0) + (l.qty || 0)) * 1000) / 1000,
+            ...(l.unitPrice > 0 ? { unitPrice: l.unitPrice } : {}),
+          };
+        } else if (next.length < 200) {
+          next.push(l);
+        }
+      }
+      return next;
+    });
+  };
   const tools = (
     <>
       <Button label="Chọn nhiều hàng" size="sm" icon={<ListChecks size={14} />} onClick={() => setAdding("hang")} />
       <Button label="Thêm theo nhóm hàng" size="sm" icon={<Layers size={14} />} onClick={() => setAdding("nhom")} />
+      <Button label="Nhập từ file" size="sm" icon={<FileSpreadsheet size={14} />} onClick={() => setAdding("file")} data-testid="quote-import-open" />
     </>
   );
   return (
-    <FormDialog title={copyOf ? `Sao chép ${copyOf.code}` : "Tạo báo giá"} subtitle={cust?.name} onClose={onClose} footer={footer} width={copyOf || lines.length > 0 ? 980 : 860} tall>
-      <VStack gap={3}>
+    <FormDialog title={copyOf ? `Sao chép ${copyOf.code}` : "Tạo báo giá"} subtitle={cust?.name} onClose={onClose} footer={footer} width={960} tall>
+      <VStack gap={4} width="100%">
         <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
           <CustomerPicker label="Khách hàng" value={cid} onChange={(v, c) => { setCid(v); setPicked(c); if (!copyOf) setLines([]); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" />
           <NumberInput label="Hiệu lực (ngày)" value={days} min={1} max={365} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(365, Math.round(v || 1))))} />
@@ -201,12 +225,23 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
         {cust ? (
           <>
             <LinesEditor lines={lines} setLines={(f) => setLines(f)} customer={cust} canEditPrice={canPrice} groups={groupsQ.data ?? []} tools={tools} />
-            <TextArea label="Ghi chú" value={note} onChange={setNote} rows={2} />
-            <Text type="supporting" size="xsm">Giảm giá sâu so với bảng giá hoặc bán dưới giá vốn sẽ cần chủ duyệt trước khi gửi khách.</Text>
+            <VStack gap={1.5} width="100%">
+              <TextArea label="Ghi chú" width="100%" value={note} onChange={setNote} rows={2} placeholder="Ví dụ: Điều kiện giao hàng, thời gian báo giá, lưu ý cho khách…" />
+              <Text type="supporting" size="xsm">Giảm giá sâu so với bảng giá hoặc bán dưới giá vốn sẽ cần chủ duyệt trước khi gửi khách.</Text>
+            </VStack>
           </>
         ) : <Text type="supporting" size="sm">Chọn khách để thêm hàng và lấy giá bảng đúng nhóm khách.</Text>}
       </VStack>
-      {adding && cust ? <QuoteAddGoods initialTab={adding} customer={cust} groups={groupsQ.data ?? []} have={new Set(lines.map((l) => l.product.id))} onClose={() => setAdding(false)} onAdd={(ls) => setLines((a) => [...a, ...ls])} /> : null}
+      {(adding === "nhom" || adding === "hang") && cust ? <QuoteAddGoods initialTab={adding} customer={cust} groups={groupsQ.data ?? []} have={new Set(lines.map((l) => l.product.id))} onClose={() => setAdding(false)} onAdd={(ls) => setLines((a) => [...a, ...ls])} /> : null}
+      {adding === "file" && cust ? (
+        <QuoteImportDialog
+          customer={cust}
+          canEditPrice={canPrice}
+          existingCount={lines.length}
+          onClose={() => setAdding(false)}
+          onImport={(ls, mode) => { mergeImported(ls, mode); setAdding(false); }}
+        />
+      ) : null}
     </FormDialog>
   );
 }
