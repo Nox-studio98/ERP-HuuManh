@@ -24,6 +24,7 @@ import { retailCustomerRoutes } from "./retail-customers";
 import { customerGroupRoutes } from "./customer-groups";
 import { customerToolRoutes } from "./customer-tools";
 import { quoteRoutes } from "./quotes";
+import { quoteImportRoutes } from "./quote-import";
 import { b2bRoutes } from "./b2b";
 import { bulkImportRoutes } from "./bulk-import";
 import { debtRoutes } from "./debts";
@@ -95,6 +96,7 @@ export function registerModuleRoutes(v1: Hono<AppBindings>) {
   v1.route("/", customerRoutes);
   v1.route("/", retailCustomerRoutes);
   v1.route("/", customerGroupRoutes);
+  v1.route("/", quoteImportRoutes); // trước quoteRoutes: /quotes/import-lines/* đứng trước /quotes/:id
   v1.route("/", quoteRoutes);
   v1.route("/", b2bRoutes);
   v1.route("/", bulkImportRoutes);

@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Card } from "@astryxdesign/core/Card";
 import { Badge } from "@astryxdesign/core/Badge";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -79,16 +80,23 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
     : <Selector label={`Thuế ${l.product.name}`} isLabelHidden size="sm" value={String(l.vatRateBp)} onChange={(v) => dat(l.key, { vatRateBp: Number(v) })} options={VAT_OPTIONS.map((o) => ({ value: String(o.v), label: o.label }))} width={84} />;
   const cols: TableColumn<GridLine & Record<string, unknown>>[] = [
     { key: "n", header: "Hàng", width: proportional(3, { minWidth: 160 }), renderCell: (l) => <VStack gap={0}><Text>{l.product.name}</Text><Text type="supporting" size="xsm">{[l.product.sku, gi.name(gid(l))].filter(Boolean).join(" · ")}</Text></VStack> },
-    { key: "q", header: "Số lượng", align: "end", width: pixel(190), renderCell: (l) => <HStack gap={1} align="center" justify="end">{qtyInput(l)}{unitInput(l)}</HStack> },
-    ...(showPrice ? [{ key: "p", header: "Đơn giá", align: "end" as const, width: pixel(canEditPrice ? 150 : 140), renderCell: (l: GridLine) => priceInput(l) }] : []),
-    { key: "v", header: "Thuế", width: pixel(100), renderCell: (l) => vatInput(l) },
-    ...(showPrice ? [{ key: "t", header: "Thành tiền", align: "end" as const, width: pixel(120), renderCell: (l: GridLine) => <Tien v={l.qty > 0 ? vnd(gridAmount(l)) : "—"} bold /> }] : []),
-    { key: "x", header: "", width: pixel(112), renderCell: (l) => <HStack gap={0} justify="end">{moveBtns(l, lines.findIndex((x) => x.key === l.key))}<IconButton label={`Xoá ${l.product.name}`} size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(l.key)} /></HStack> },
+    { key: "q", header: "Số lượng", align: "end", width: pixel(176), renderCell: (l) => <HStack gap={1} align="center" justify="end">{qtyInput(l)}{unitInput(l)}</HStack> },
+    ...(showPrice ? [{ key: "p", header: "Đơn giá", align: "end" as const, width: pixel(canEditPrice ? 136 : 126), renderCell: (l: GridLine) => priceInput(l) }] : []),
+    { key: "v", header: "Thuế", width: pixel(92), renderCell: (l) => vatInput(l) },
+    ...(showPrice ? [{ key: "t", header: "Thành tiền", align: "end" as const, width: pixel(112), renderCell: (l: GridLine) => <Tien v={l.qty > 0 ? vnd(gridAmount(l)) : "—"} bold /> }] : []),
+    { key: "x", header: "", width: pixel(104), renderCell: (l) => <HStack gap={0} justify="end">{moveBtns(l, lines.findIndex((x) => x.key === l.key))}<IconButton label={`Xoá ${l.product.name}`} size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(l.key)} /></HStack> },
   ];
+  const emptyBox = (
+    <EmptyState
+      isCompact
+      title="Chưa có hàng"
+      description="Gõ mã hoặc tên hàng ở ô trên, chọn nhiều hàng, thêm theo nhóm hoặc nhập từ file Excel/CSV."
+    />
+  );
   return (
-    <VStack gap={3}>
+    <VStack gap={3} width="100%">
       <HStack gap={2} align="center" wrap="wrap">
-        <VStack width="min(100%, 420px)">
+        <VStack width="min(100%, 340px)">
           <TextInput label="Tìm hàng" isLabelHidden startIcon="search" value={tim} onChange={setTim} width="100%" placeholder="Gõ mã hoặc tên hàng, bấm hàng để thêm" />
         </VStack>
         {tools}
@@ -99,7 +107,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
       )}
       {nho ? (
         <VStack gap={2}>
-          {lines.length === 0 ? <Text type="supporting" size="sm">Chưa có hàng. Gõ mã hoặc tên hàng ở ô trên.</Text> : null}
+          {lines.length === 0 ? emptyBox : null}
           {lines.map((l, i) => (
             <Card key={l.key} padding={3}><VStack gap={2}>
               <HStack justify="between" align="center"><VStack gap={0}><Text weight="semibold">{l.product.name}</Text>{gi.name(gid(l)) ? <Text type="supporting" size="xsm">{gi.name(gid(l))}</Text> : null}</VStack><HStack gap={0}>{moveBtns(l, i)}<IconButton label={`Xoá ${l.product.name}`} size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(l.key)} /></HStack></HStack>
@@ -109,7 +117,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
             </VStack></Card>
           ))}
         </VStack>
-      ) : <Table<GridLine & Record<string, unknown>> data={lines as any} columns={cols} idKey="key" density="compact" emptyState={<Text>Chưa có hàng. Gõ mã hoặc tên hàng ở ô trên.</Text>} />}
+      ) : <Table<GridLine & Record<string, unknown>> data={lines as any} columns={cols} idKey="key" density="compact" emptyState={emptyBox} />}
     </VStack>
   );
 }

@@ -38,8 +38,8 @@ app.use(
   }),
 );
 
-// Giới hạn body: 1 MB mặc định; riêng upload ảnh (sản phẩm, CMS) 2,5 MB — route tự kiểm ≤ 2 MB + magic bytes.
-const UPLOAD_PATH = /^\/api\/v1\/(products\/\d+\/images|cms\/images)$/;
+// Giới hạn body: 1 MB mặc định; riêng upload ảnh (sản phẩm, CMS) và nhập file báo giá 2,5 MB — route tự kiểm ≤ 2 MB.
+const UPLOAD_PATH = /^\/api\/v1\/(products\/\d+\/images|cms\/images|quotes\/import-lines\/file)$/;
 const limitDefault = bodyLimit({ maxSize: 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large"); } });
 const limitUpload = bodyLimit({ maxSize: 2.5 * 1024 * 1024, onError: () => { throw new AppError(422, "payload_too_large"); } });
 // Đọc ảnh bảng (Nhập hàng loạt › Ảnh bảng): các dải ảnh dạng data URL, route tự kiểm tổng ≤ 12 MB.
