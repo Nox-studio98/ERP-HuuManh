@@ -515,6 +515,7 @@ describe("Sửa hoá đơn đã lập", () => {
       const posOrder = await api("owner", "POST", `${V}/pos/orders`, {
         clientUuid: uuid(),
         customerId: cust.id,
+        overrideReason: "Giá thoả thuận 3,000đ/trái",
         lines: [{ productId: 995, unit: "trai", qty: 100, unitPriceOverride: 5263, unitPricePerUnit: 3_000 }],
         payments: [{ method: "transfer", amount: 300_000 }],
       });
