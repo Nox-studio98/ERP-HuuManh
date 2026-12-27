@@ -732,7 +732,7 @@ describe("Sửa hoá đơn đã lập", () => {
     await testEnv.FILES.put(FONT_KEYS.bold, fromDataUri(boldFont));
     await vatByCustomer(true);
     try {
-      const custRes = await api("owner", "POST", `${V}/customers`, { name: "Khách VAT PDF Audit", phone: "0988776633", taxType: "individual" });
+      const custRes = await api("owner", "POST", `${V}/customers`, { name: "Khách VAT PDF Audit", phone: "0988776633", taxType: "personal" });
       expect(custRes.status, JSON.stringify(custRes.body)).toBe(201);
       const cust = custRes.body;
       // Tạo đơn ghi nợ có 5% VAT: 1kg @ 100k + 5% = 105k
