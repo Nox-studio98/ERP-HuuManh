@@ -54,7 +54,7 @@ export const QUOTE_IMPORT_COLS: ColDef[] = [
     header: "Đơn giá",
     aliases: ["Giá báo", "Giá bán", "Giá", "Đơn giá báo", "Đơn giá bán"],
     example: ["", "28000", ""],
-    hint: "Tuỳ chọn (VND theo đơn vị chính). Để trống = tự lấy theo bảng giá / giá gợi ý của khách hàng.",
+    hint: "Tuỳ chọn (VND theo đúng Đơn vị ở cột bên cạnh, vd đ/kg hoặc đ/Quả). Để trống = tự lấy theo bảng giá / giá gợi ý của khách hàng.",
   },
   {
     key: "note",
@@ -97,12 +97,14 @@ export interface QuoteImportLine {
   units: string[];
   candidates: MatchCandidate[];
   unit: string | null;
+  /** Hệ số quy đổi của đơn vị `unit` so với đơn vị chính (1000 = đơn vị chính; vd 570 cho Quả, 10000 cho thùng 10kg). */
+  factor: number;
   qty: number | null;
-  /** Đơn giá trên 1 đơn vị chính dùng để hiển thị/xem trước (ưu tiên giá file nếu có quyền sửa giá, không thì giá bảng/gợi ý). */
+  /** Đơn giá trên 1 đơn vị bán `unit` dùng để hiển thị/xem trước (ưu tiên giá file nếu có quyền sửa giá, không thì giá bảng/gợi ý quy đổi theo `unit`). */
   unitPrice: number | null;
-  /** Đơn giá từ bảng giá / gợi ý của khách (VND / đơn vị chính). */
+  /** Đơn giá từ bảng giá / gợi ý của khách quy đổi theo đơn vị `unit`. */
   listPrice: number | null;
-  /** Giá nhập tay trong file (VND / đơn vị chính), chỉ áp vào dòng khi có quyền sửa giá (b2b.approve). */
+  /** Giá nhập tay trong file (VND / đơn vị `unit`), chỉ áp vào dòng khi có quyền sửa giá (b2b.approve). */
   filePrice: number | null;
   priceSource: "file" | "price_list" | "suggested" | null;
   note: string | null;
@@ -279,6 +281,7 @@ async function findByCode(db: D1Database, code: string): Promise<{ p: ProdRow; v
 }
 
 const unitNames = (p: ProductInfo) => [...new Set([p.baseUnit, ...p.units.map((u) => u.unit)])];
+const factorOf = (p: ProductInfo, unit: string) => (unit === p.baseUnit ? 1000 : p.units.find((u) => u.unit === unit)?.factorMilli ?? 1000);
 
 function resolveUnit(p: ProductInfo, text: string, defaultUnit: string): { unit: string; qtyMul: number } | { error: string } {
   const t = text.trim();
@@ -302,6 +305,7 @@ const blankLine = (r: RawQuoteRow, idx: number): QuoteImportLine => ({
   units: [],
   candidates: [],
   unit: null,
+  factor: 1000,
   qty: null,
   unitPrice: null,
   listPrice: null,
@@ -328,7 +332,7 @@ function applyProductToQuoteLine(
     sku: extra.sku,
     baseUnit: p.baseUnit,
     units: unitNames(p),
-    listPrice: resolvedPrice?.price ?? null,
+    listPrice: null,
     issues: [...base.issues],
     notes: [...base.notes],
   };
@@ -345,14 +349,16 @@ function applyProductToQuoteLine(
     out.notes.push("Chưa có số lượng — có thể điền sau trên bảng báo giá");
   }
 
-  // Đơn vị
+  // Đơn vị & hệ số quy đổi
   const ru = resolveUnit(p, r.unit, extra.matchedUnit ?? p.baseUnit);
   let qtyMul = 1;
   if ("error" in ru) {
     out.issues.push(ru.error);
     out.unit = null;
+    out.factor = 1000;
   } else {
     out.unit = ru.unit;
+    out.factor = factorOf(p, ru.unit);
     qtyMul = ru.qtyMul;
   }
   if (qty != null && qtyMul !== 1) {
@@ -361,16 +367,24 @@ function applyProductToQuoteLine(
   }
   out.qty = qty;
 
-  // Đơn giá: nếu trùng đúng giá bảng / giá gợi ý hiện tại của khách (chưa sửa trong file mẫu tải về) thì giữ nguyên nguồn giá bảng;
-  // chỉ coi là sửa giá tay khi khác giá hiện tại và người dùng có quyền duyệt giá (b2b.approve).
+  // Quy đổi đơn giá bảng / giá gợi ý sang đúng đơn vị bán của dòng (`out.unit`)
+  const listPerUnit = resolvedPrice
+    ? out.factor === 1000
+      ? resolvedPrice.price
+      : Math.round((resolvedPrice.price * out.factor) / 1000)
+    : null;
+  out.listPrice = listPerUnit;
+
+  // Đơn giá trong file hiểu theo ĐÚNG đơn vị bán của dòng (`out.unit`, vd 3.000đ/Quả, 20.000đ/trái, 220.000đ/thùng).
+  // Nếu trùng giá bảng/gợi ý đã quy đổi thì giữ nguyên nguồn giá bảng; khác giá bảng & có quyền b2b.approve thì lưu filePrice.
   const pv = parseVnd(r.price);
   if (pv === undefined) {
     out.issues.push(`Đơn giá “${r.price}” không hợp lệ`);
   } else if (pv !== null) {
     if (pv <= 0) {
       out.issues.push("Đơn giá phải lớn hơn 0");
-    } else if (resolvedPrice && pv === resolvedPrice.price) {
-      out.unitPrice = resolvedPrice.price;
+    } else if (resolvedPrice && listPerUnit != null && pv === listPerUnit) {
+      out.unitPrice = listPerUnit;
       out.priceSource = resolvedPrice.source;
       if (resolvedPrice.source === "suggested") out.notes.push("Đang dùng giá gợi ý");
     } else if (canEditPrice) {
@@ -381,8 +395,8 @@ function applyProductToQuoteLine(
       out.notes.push("Chỉ chủ/quản lý mới sửa đơn giá tay — đang áp giá theo bảng giá khách");
     }
   }
-  if (out.unitPrice == null && resolvedPrice) {
-    out.unitPrice = resolvedPrice.price;
+  if (out.unitPrice == null && resolvedPrice && listPerUnit != null) {
+    out.unitPrice = listPerUnit;
     out.priceSource = resolvedPrice.source;
     if (resolvedPrice.source === "suggested") out.notes.push("Đang dùng giá gợi ý");
   }

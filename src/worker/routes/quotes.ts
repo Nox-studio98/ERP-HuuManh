@@ -38,6 +38,8 @@ const lineSchema = z.object({
   unit: z.string().min(1).max(20),
   qty: z.number().positive().max(1_000_000).optional(),
   unitPrice: z.number().int().min(0).optional(),
+  // Đơn giá tính theo ĐÚNG đơn vị bán của dòng (vd 3.000đ/Quả, 20.000đ/trái) — ưu tiên để tránh sai lệch hệ số quy đổi & làm tròn
+  unitPricePerUnit: z.number().int().min(0).optional(),
   note: z.string().max(200).optional(),
   // thuế GTGT dòng (bp): 0/500/800/1000; null hoặc -1 = KCT; bỏ trống = theo mặt hàng rồi tham số mặc định
   vatRateBp: z.union([z.literal(-2), z.literal(-1), z.literal(0), z.literal(500), z.literal(800), z.literal(1000)]).nullable().optional(),
@@ -45,12 +47,23 @@ const lineSchema = z.object({
 const createSchema = z.object({
   customerId: z.number().int().positive(),
   validDays: z.number().int().min(1).max(365).optional(),
+  validFrom: z.string().regex(DATE_RE).optional(),
+  validUntil: z.string().regex(DATE_RE).optional(),
   note: z.string().trim().max(500).optional(),
   lines: z.array(lineSchema).min(1).max(200),
 });
 
+function resolveValidityRange(fromIn: string | undefined, untilIn: string | undefined, fallbackFrom: string, fallbackDays: number) {
+  const from = fromIn ?? fallbackFrom;
+  const until = untilIn ?? addDays(from, fallbackDays);
+  if (until < from) throw new AppError(422, "invalid_validity", "Ngày hết hiệu lực phải từ ngày bắt đầu hiệu lực trở đi");
+  const span = Math.round((Date.parse(until) - Date.parse(from)) / 86_400_000);
+  if (span > 365) throw new AppError(422, "invalid_validity", "Thời gian hiệu lực báo giá tối đa 365 ngày");
+  return { from, until };
+}
+
 interface BuiltLine {
-  productId: number; unit: string; qtyMilli: number | null; listPrice: number; unitPrice: number; cost: number | null; note: string | null; vatRateBp: number; vatAmount: number;
+  productId: number; unit: string; factor: number; qtyMilli: number | null; listPrice: number; unitPrice: number; lineSubtotal: number; cost: number | null; note: string | null; vatRateBp: number; vatAmount: number;
 }
 
 async function buildLines(db: D1Database, cu: { id: number; customer_group_id: number | null }, lines: z.infer<typeof lineSchema>[]) {
@@ -62,14 +75,30 @@ async function buildLines(db: D1Database, cu: { id: number; customer_group_id: n
     if (!p || !p.active) throw new AppError(422, "product_not_found", "Mặt hàng không tồn tại hoặc đã ngừng bán", { productId: l.productId });
     const factor = await unitFactor(db, l.productId, l.unit);
     // giá sỉ: bảng giá của khách / nhóm → giá gợi ý (lần trước → giá nhập × % lãi, không ghi bảng giá) → Giá chung; không có giá nào → 422 no_price
-    const listPrice = await b2bUnitPrice(db, l.productId, cu);
+    let listPrice = 0;
+    try {
+      listPrice = await b2bUnitPrice(db, l.productId, cu);
+    } catch (e) {
+      // Hàng chưa có bảng giá nhưng người tạo truyền thẳng đơn giá báo → vẫn cho phép lập báo giá (listPrice = 0)
+      if (e instanceof AppError && e.code === "no_price" && (l.unitPricePerUnit != null || l.unitPrice != null)) listPrice = 0;
+      else throw e;
+    }
     const vatRateBp = orderVat ?? (l.vatRateBp === undefined ? (p.vat_rate_bp ?? defVat) : l.vatRateBp === null ? -1 : l.vatRateBp);
     if (!(VAT_RATES_BP as readonly number[]).includes(vatRateBp)) throw new AppError(422, "invalid_vat_rate", "Thuế suất GTGT không hợp lệ", { productId: l.productId });
-    const unitPrice = l.unitPrice ?? listPrice;
+    let unitPrice: number;
+    let pricePerUnit: number;
+    if (l.unitPricePerUnit != null) {
+      pricePerUnit = l.unitPricePerUnit;
+      unitPrice = factor === 1000 ? l.unitPricePerUnit : Math.round((l.unitPricePerUnit * 1000) / factor);
+    } else {
+      unitPrice = l.unitPrice ?? listPrice;
+      pricePerUnit = factor === 1000 ? unitPrice : Math.round((unitPrice * factor) / 1000);
+    }
     const qtyMilli = l.qty != null ? Math.round(l.qty * factor) : null;
+    const lineSubtotal = qtyMilli != null ? (factor === 1000 ? lineAmount(unitPrice, qtyMilli) : Math.round(pricePerUnit * l.qty!)) : 0;
     out.push({
-      productId: l.productId, unit: l.unit, qtyMilli, listPrice, unitPrice, cost: await currentAvgCost(db, l.productId), note: l.note ?? null,
-      vatRateBp, vatAmount: qtyMilli != null ? vatAmountOf(lineAmount(unitPrice, qtyMilli), vatRateBp) : 0,
+      productId: l.productId, unit: l.unit, factor, qtyMilli, listPrice, unitPrice, lineSubtotal, cost: await currentAvgCost(db, l.productId), note: l.note ?? null,
+      vatRateBp, vatAmount: qtyMilli != null ? vatAmountOf(lineSubtotal, vatRateBp) : 0,
     });
   }
   return out;
@@ -86,7 +115,7 @@ async function needsApproval(db: D1Database, lines: BuiltLine[]) {
   return [...reasons];
 }
 
-const subtotalOf = (lines: BuiltLine[]) => lines.reduce((s, l) => s + (l.qtyMilli != null ? lineAmount(l.unitPrice, l.qtyMilli) : 0), 0);
+const subtotalOf = (lines: BuiltLine[]) => lines.reduce((s, l) => s + l.lineSubtotal, 0);
 
 const vatOfLines = (lines: BuiltLine[]) => lines.reduce((s, l) => s + l.vatAmount, 0);
 
@@ -127,12 +156,20 @@ async function quoteDetail(c: Ctx, id: number) {
   return {
     ...head(q), note: q.note, pdfKey: q.pdf_key, version: q.version, extendedReason: q.extended_reason,
     approvalId: ap?.id ?? null,
-    lines: lines.map((l) => ({
-      id: l.id, productId: l.product_id, productName: l.product_name, groupId: l.group_id ?? null, groupName: l.group_name ?? null, unit: l.unit,
-      qty: l.qty_milli != null ? l.qty_milli / l.factor : null, qtyMilli: l.qty_milli,
-      listPrice: l.list_price, unitPrice: l.unit_price, vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight,
-      ...(cost ? { costAtQuote: l.cost_at_quote, marginBp: l.cost_at_quote != null && l.unit_price > 0 ? Math.round(((l.unit_price - l.cost_at_quote) * 10000) / l.unit_price) : null } : {}),
-    })),
+    lines: lines.map((l) => {
+      const f = Number(l.factor ?? 1000);
+      const qty = l.qty_milli != null ? l.qty_milli / f : null;
+      const priceShown = f === 1000 ? l.unit_price : Math.round((l.unit_price * f) / 1000);
+      const listPriceShown = f === 1000 ? l.list_price : Math.round((l.list_price * f) / 1000);
+      return {
+        id: l.id, productId: l.product_id, productName: l.product_name, groupId: l.group_id ?? null, groupName: l.group_name ?? null, unit: l.unit, factor: f,
+        qty, qtyMilli: l.qty_milli,
+        listPrice: l.list_price, listPriceShown, unitPrice: l.unit_price, priceShown,
+        lineTotal: qty != null ? Math.round(priceShown * qty) : null,
+        vatRateBp: l.vat_rate_bp, vatAmount: l.vat_amount, sellByWeight: !!l.by_weight,
+        ...(cost ? { costAtQuote: l.cost_at_quote, marginBp: l.cost_at_quote != null && l.unit_price > 0 ? Math.round(((l.unit_price - l.cost_at_quote) * 10000) / l.unit_price) : null } : {}),
+      };
+    }),
   };
 }
 
@@ -188,13 +225,13 @@ quoteRoutes.post("/quotes", requirePerm("b2b.write"), async (c) => {
   const reasons = await needsApproval(db, lines);
   const pending = reasons.length > 0 && !can(user.role, "b2b.approve");
   const validDays = b.validDays ?? (await getSettingInt(db, "quote.valid_days", 7));
-  const from = vnDate();
+  const { from, until } = resolveValidityRange(b.validFrom, b.validUntil, vnDate(), validDays);
   const code = await nextCode(db, "BG");
   const subtotal = subtotalOf(lines);
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(`INSERT INTO quotes(code, customer_id, status, valid_from, valid_until, subtotal, vat_amount, vat_by_line, note, created_by, approved_by) VALUES (?,?,?,?,?,?,?,1,?,?,?)`)
-      .bind(code, b.customerId, pending ? "pending_approval" : "draft", from, addDays(from, validDays), subtotal, vatOfLines(lines), b.note ?? null, user.id, reasons.length && !pending ? user.id : null),
+      .bind(code, b.customerId, pending ? "pending_approval" : "draft", from, until, subtotal, vatOfLines(lines), b.note ?? null, user.id, reasons.length && !pending ? user.id : null),
     ...lines.map((l) => lineInsert(db, code, l)),
   ];
   if (pending)
@@ -215,7 +252,7 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
   const id = Number(c.req.param("id"));
   const q = await loadQuote(db, id);
   if (q.status !== "draft") throw conflict("quote_not_draft", "Chỉ sửa được báo giá nháp");
-  const b = await parse(c, z.object({ version: z.number().int().positive().optional(), validDays: z.number().int().min(1).max(365).optional(), note: z.string().trim().max(500).optional(), lines: z.array(lineSchema).min(1).max(200).optional() }));
+  const b = await parse(c, z.object({ version: z.number().int().positive().optional(), validDays: z.number().int().min(1).max(365).optional(), validFrom: z.string().regex(DATE_RE).optional(), validUntil: z.string().regex(DATE_RE).optional(), note: z.string().trim().max(500).optional(), lines: z.array(lineSchema).min(1).max(200).optional() }));
   if (b.version != null && b.version !== q.version) throw conflict("version_conflict", "Báo giá đã được cập nhật", { currentVersion: q.version });
   const stmts: D1PreparedStatement[] = [];
   let status = "draft";
@@ -238,18 +275,23 @@ quoteRoutes.put("/quotes/:id", requirePerm("b2b.write"), async (c) => {
     }
     stmts.unshift(db.prepare(`DELETE FROM quote_lines WHERE quote_id = ?`).bind(id), ...lines.map((l) => lineInsert(db, q.code, l)));
   }
-  const until = b.validDays ? addDays(q.valid_from, b.validDays) : q.valid_until;
+  const nextFrom = b.validFrom ?? q.valid_from;
+  const until = b.validUntil
+    ? resolveValidityRange(nextFrom, b.validUntil, nextFrom, 7).until
+    : b.validDays
+      ? addDays(nextFrom, b.validDays)
+      : resolveValidityRange(nextFrom, q.valid_until, nextFrom, 7).until;
   stmts.push(
-    db.prepare(`UPDATE quotes SET status=?, subtotal=?, vat_amount=?, vat_by_line=?, note=COALESCE(?, note), valid_until=?, version=version+1, pdf_key=NULL WHERE id=? AND status='draft'`).bind(status, subtotal, vatAmount, vatByLine, b.note ?? null, until, id),
-    auditStmt(c, { action: "quote.update", entity: "quote", entityId: q.code, before: { subtotal: q.subtotal, validUntil: q.valid_until }, after: { subtotal, validUntil: until, status } }),
+    db.prepare(`UPDATE quotes SET status=?, subtotal=?, vat_amount=?, vat_by_line=?, note=COALESCE(?, note), valid_from=?, valid_until=?, version=version+1, pdf_key=NULL WHERE id=? AND status='draft'`).bind(status, subtotal, vatAmount, vatByLine, b.note ?? null, nextFrom, until, id),
+    auditStmt(c, { action: "quote.update", entity: "quote", entityId: q.code, before: { subtotal: q.subtotal, validFrom: q.valid_from, validUntil: q.valid_until }, after: { subtotal, validFrom: nextFrom, validUntil: until, status } }),
   );
   await db.batch(stmts);
   return c.json(await quoteDetail(c, id));
 });
 
 // ---------------------------------------------------------------- PDF
-/** Đổi khi đổi mẫu in: bản PDF đã lưu theo mẫu cũ sẽ được dựng lại (m2 = mẫu in 11/12/2026). */
-const PDF_TEMPLATE = "m2";
+/** Đổi khi đổi mẫu in: bản PDF đã lưu theo mẫu cũ sẽ được dựng lại (m3 = hiệu lực từ/đến + thành tiền theo đơn vị bán). */
+const PDF_TEMPLATE = "m3";
 async function ensurePdf(c: Ctx, q: any): Promise<R2ObjectBody | null> {
   const key = `quotes/${q.code}-${PDF_TEMPLATE}.pdf`;
   if (q.pdf_key === key) {
@@ -295,14 +337,43 @@ quoteRoutes.post("/quotes/:id/send", requirePerm("b2b.write"), async (c) => {
 quoteRoutes.post("/quotes/:id/extend", requirePerm("b2b.approve"), async (c) => {
   const db = c.env.DB;
   const id = Number(c.req.param("id"));
-  const b = await parse(c, z.object({ days: z.number().int().min(1).max(90), reason: z.string().trim().min(3).max(300) }));
+  const b = await parse(
+    c,
+    z
+      .object({
+        days: z.number().int().min(1).max(90).optional(),
+        validFrom: z.string().regex(DATE_RE).optional(),
+        validUntil: z.string().regex(DATE_RE).optional(),
+        reason: z.string().trim().min(3).max(300),
+      })
+      .refine((v) => v.days != null || v.validUntil != null || v.validFrom != null, { message: "Cần nhập số ngày gia hạn hoặc khoảng hiệu lực từ ngày / đến ngày" }),
+  );
   const q = await loadQuote(db, id);
-  if (!["draft", "sent", "expired"].includes(q.status)) throw conflict("quote_not_extendable", `Không gia hạn được báo giá ${q.status}`);
-  const base = q.valid_until > vnDate() ? q.valid_until : vnDate();
-  const until = addDays(base, b.days);
+  if (!["draft", "sent", "expired"].includes(q.status)) throw conflict("quote_not_extendable", `Không sửa hiệu lực được báo giá ${q.status}`);
+  const nextFrom = b.validFrom ?? q.valid_from;
+  let until: string;
+  if (b.validUntil) {
+    until = resolveValidityRange(nextFrom, b.validUntil, nextFrom, 7).until;
+  } else if (b.days != null) {
+    const base = q.valid_until > vnDate() ? q.valid_until : vnDate();
+    until = addDays(base, b.days);
+    if (until < nextFrom) throw new AppError(422, "invalid_validity", "Ngày hết hiệu lực phải từ ngày bắt đầu hiệu lực trở đi");
+  } else {
+    until = resolveValidityRange(nextFrom, q.valid_until, nextFrom, 7).until;
+  }
+  const nextStatus = q.status === "expired" && until >= vnDate() ? "sent" : q.status;
   await db.batch([
-    db.prepare(`UPDATE quotes SET valid_until=?, status = CASE WHEN status='expired' THEN 'sent' ELSE status END, extended_by=?, extended_reason=?, version=version+1 WHERE id=?`).bind(until, c.get("user").id, b.reason, id),
-    auditStmt(c, { action: "quote.extend", entity: "quote", entityId: q.code, before: { validUntil: q.valid_until }, after: { validUntil: until }, reason: b.reason }),
+    db
+      .prepare(`UPDATE quotes SET valid_from=?, valid_until=?, status=?, extended_by=?, extended_reason=?, version=version+1, pdf_key=NULL WHERE id=?`)
+      .bind(nextFrom, until, nextStatus, c.get("user").id, b.reason, id),
+    auditStmt(c, {
+      action: "quote.extend",
+      entity: "quote",
+      entityId: q.code,
+      before: { validFrom: q.valid_from, validUntil: q.valid_until },
+      after: { validFrom: nextFrom, validUntil: until },
+      reason: b.reason,
+    }),
   ]);
   return c.json(await quoteDetail(c, id));
 });

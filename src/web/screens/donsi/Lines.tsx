@@ -16,7 +16,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Trash2 } from "lucide-react";
 import { get, items } from "../../api";
 import { unitLabel, num } from "../../format";
 import { useAsync, useDebounced } from "../../components/ui";
-import { VAT_OPTIONS, gridAmount, gridPrice, lineFor, type GridLine } from "../b2b/OrderLines";
+import { VAT_OPTIONS, factorOfLine, gridAmount, gridListPricePerUnit, gridPricePerUnit, lineFor, type GridLine } from "../b2b/OrderLines";
 import type { ProductLite } from "../b2b/kit";
 import type { Group } from "../hh/kit";
 import { HStack, VStack, Tien, useNarrow, vnd } from "./kit";
@@ -61,18 +61,49 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
       <IconButton label={`Đưa ${l.product.name} xuống`} size="sm" variant="ghost" icon={<ArrowDown size={14} />} isDisabled={i === lines.length - 1} onClick={() => doi(l.key, 1)} />
     </HStack>
   );
-  const priceInput = (l: GridLine) => canEditPrice ? (
-    <VStack gap={0} align="end">
-      <MoneyBox label={`Đơn giá ${l.product.name}`} isLabelHidden size="sm" value={gridPrice(l) || undefined} min={0} onChange={(v: number | null) => dat(l.key, { unitPrice: Math.max(0, Math.round(v || 0)) })} width={112} />
-      {l.listPrice != null && gridPrice(l) !== l.listPrice ? <Text type="supporting" size="xsm">bảng giá {vnd(l.listPrice)}</Text> : null}
-    </VStack>
-  ) : <VStack gap={0} align="end"><Text hasTabularNumbers>{vnd(gridPrice(l))}</Text>{l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}</VStack>;
+  const priceInput = (l: GridLine) => {
+    const shown = gridPricePerUnit(l);
+    const listShown = gridListPricePerUnit(l);
+    const f = factorOfLine(l);
+    const u = unitLabel(l.unit);
+    if (!canEditPrice) {
+      return (
+        <VStack gap={0} align="end">
+          <Text hasTabularNumbers>{vnd(shown)}</Text>
+          {l.unit !== l.product.baseUnit ? <Text type="supporting" size="xsm">/{u}</Text> : null}
+          {l.source === "suggested" ? <Badge variant="warning" label="Giá gợi ý" /> : null}
+        </VStack>
+      );
+    }
+    return (
+      <VStack gap={0} align="end">
+        <MoneyBox
+          label={`Đơn giá ${l.product.name} (${u})`}
+          isLabelHidden
+          size="sm"
+          value={shown || undefined}
+          min={0}
+          onChange={(v: number | null) => {
+            const perUnit = Math.max(0, Math.round(v || 0));
+            const base = f === 1000 ? perUnit : Math.round((perUnit * 1000) / f);
+            dat(l.key, { unitPricePerUnit: perUnit, unitPrice: base });
+          }}
+          width={112}
+        />
+        {listShown != null && shown !== listShown ? (
+          <Text type="supporting" size="xsm">bảng {vnd(listShown)}/{u}</Text>
+        ) : l.unit !== l.product.baseUnit ? (
+          <Text type="supporting" size="xsm">₫/{u}</Text>
+        ) : null}
+      </VStack>
+    );
+  };
   const units = (l: GridLine) => [l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)];
   const qtyInput = (l: GridLine) => (
     <NumberInput label={`Số lượng ${l.product.name}`} isLabelHidden size="sm" hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => dat(l.key, { qty: v || 0 })} width={92} />
   );
   const unitInput = (l: GridLine) => (l.product.units?.length ?? 0) > 0
-    ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => dat(l.key, { unit: v })} options={units(l).map((u) => ({ value: u, label: unitLabel(u) }))} width={84} />
+    ? <Selector label="Đơn vị" isLabelHidden size="sm" value={l.unit} onChange={(v) => dat(l.key, { unit: v, unitPricePerUnit: undefined })} options={units(l).map((u) => ({ value: u, label: unitLabel(u) }))} width={84} />
     : <Text type="supporting">{unitLabel(l.unit)}</Text>;
   // thuế khoá theo loại khách (góp ý khách 12/12/2026): chỉ hiển thị, đổi ở hồ sơ khách (Loại khách thuế)
   const vatInput = (l: GridLine) => l.vatLocked
@@ -113,7 +144,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
               <HStack justify="between" align="center"><VStack gap={0}><Text weight="semibold">{l.product.name}</Text>{gi.name(gid(l)) ? <Text type="supporting" size="xsm">{gi.name(gid(l))}</Text> : null}</VStack><HStack gap={0}>{moveBtns(l, i)}<IconButton label={`Xoá ${l.product.name}`} size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => bo(l.key)} /></HStack></HStack>
               <HStack gap={2} align="center" wrap="wrap">{qtyInput(l)}{unitInput(l)}{vatInput(l)}</HStack>
               {showPrice && canEditPrice ? <HStack gap={2} align="center" justify="between">{priceInput(l)}<Text hasTabularNumbers weight="semibold">{l.qty > 0 ? vnd(gridAmount(l)) : "—"}</Text></HStack>
-                : showPrice ? <HStack justify="between"><Text type="supporting" size="xsm">{vnd(gridPrice(l))}/{unitLabel(l.unit)}</Text><Text hasTabularNumbers weight="semibold">{l.qty > 0 ? vnd(gridAmount(l)) : "—"}</Text></HStack> : null}
+                : showPrice ? <HStack justify="between"><Text type="supporting" size="xsm">{vnd(gridPricePerUnit(l))}/{unitLabel(l.unit)}</Text><Text hasTabularNumbers weight="semibold">{l.qty > 0 ? vnd(gridAmount(l)) : "—"}</Text></HStack> : null}
             </VStack></Card>
           ))}
         </VStack>

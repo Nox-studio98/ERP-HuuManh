@@ -149,4 +149,30 @@ describe("quotes", () => {
     const list = await api("manager", "GET", `/api/v1/quotes?customerId=${cust}`);
     expect(list.body.items.find((x: any) => x.id === r.body.id).orderCode).toBe(det.body.orderCode);
   });
+
+  it("cho phép đặt và sửa khoảng hiệu lực từ ngày → đến ngày khi tạo, sửa nháp và gia hạn", async () => {
+    const r = await mk([{ productId: 830, unit: "kg", qty: 2 }], { validFrom: "2027-03-01", validUntil: "2027-03-31" });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.validFrom).toBe("2027-03-01");
+    expect(r.body.validUntil).toBe("2027-03-31");
+
+    const bad = await mk([{ productId: 830, unit: "kg", qty: 2 }], { validFrom: "2027-03-31", validUntil: "2027-03-01" });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe("invalid_validity");
+
+    const u = await api("manager", "PUT", `/api/v1/quotes/${r.body.id}`, { validFrom: "2027-04-01", validUntil: "2027-04-30" });
+    expect(u.status, JSON.stringify(u.body)).toBe(200);
+    expect(u.body.validFrom).toBe("2027-04-01");
+    expect(u.body.validUntil).toBe("2027-04-30");
+
+    await api("manager", "POST", `/api/v1/quotes/${r.body.id}/send`);
+    const ext = await api("manager", "POST", `/api/v1/quotes/${r.body.id}/extend`, {
+      validFrom: "2027-05-01",
+      validUntil: "2027-05-31",
+      reason: "Chuyển báo giá sang tháng 5",
+    });
+    expect(ext.status, JSON.stringify(ext.body)).toBe(200);
+    expect(ext.body.validFrom).toBe("2027-05-01");
+    expect(ext.body.validUntil).toBe("2027-05-31");
+  });
 });

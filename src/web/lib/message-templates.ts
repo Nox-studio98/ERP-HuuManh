@@ -86,8 +86,10 @@ export function quoteMessage(q: any, shop?: ShopInfo | null): string {
   const byWeight = lines.some((l) => l.sellByWeight);
   return clean([
     `${BRAND} gửi báo giá ${q.code}${q.customerName ? ` — ${q.customerName}` : ""}`,
-    q.validUntil && `Hiệu lực đến: ${fmtDay(q.validUntil)}`,
-    ...lines.map((l, i) => `${i + 1}. ${l.productName} — ${money(l.unitPrice)}/${unitLabel(l.unit)}${l.qty != null ? ` (SL ${qtyU(l.qty, l.unit)})` : ""}`),
+    q.validFrom && q.validUntil
+      ? `Hiệu lực từ: ${fmtDay(q.validFrom)} · Hiệu lực đến: ${fmtDay(q.validUntil)}`
+      : q.validUntil && `Hiệu lực đến: ${fmtDay(q.validUntil)}`,
+    ...lines.map((l, i) => `${i + 1}. ${l.productName} — ${money(l.priceShown ?? l.unitPrice)}/${unitLabel(l.unit)}${l.qty != null ? ` (SL ${qtyU(l.qty, l.unit)})` : ""}`),
     // báo giá có thuế theo dòng: nêu tiền hàng, từng mức thuế, tổng (có SL)
     ...(q.vatByLine && lines.some((l) => l.qty != null) ? quoteTaxLines(q, lines) : []),
     q.note && `Điều kiện: ${q.note}`,

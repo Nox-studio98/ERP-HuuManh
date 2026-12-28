@@ -25,7 +25,7 @@ import { useAsync, useDebounced } from "../../components/ui";
 import { shareOrCopy, copyToClipboard } from "../../lib/share-text";
 import { quoteMessage, type ShopInfo } from "../../lib/message-templates";
 import { QUOTE_STATUS, qtyU, qparam } from "../b2b/kit";
-import { gridPayload, gridPrice, gridTotals, linesFor, productsByIds, vatLabel, type GridLine } from "../b2b/OrderLines";
+import { gridPayload, gridPricePerUnit, gridTotals, linesFor, productsByIds, vatLabel, type GridLine } from "../b2b/OrderLines";
 import { BangDT, FormDialog, Gate, HStack, Kpi, KpiRow, Nhom, Tien, Trang, VStack, vnd, useNarrow } from "./kit";
 import { LinesEditor } from "./Lines";
 import { QuoteAddGoods } from "./QuoteAddGoods";
@@ -133,6 +133,14 @@ export default function Quotes() {
   );
 }
 
+/** Cộng/trừ số ngày vào chuỗi YYYY-MM-DD (UTC thuần, không lệch múi giờ). */
+const shiftYmd = (ymd: string, deltaDays: number) => {
+  const ms = Date.parse(`${ymd.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(ms)) return todayVN(deltaDays);
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+};
+const spanDays = (from: string, until: string) => Math.round((Date.parse(`${until.slice(0, 10)}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+
 function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCustomerId?: number; copyOf?: any; onClose: () => void; onSaved: (q: any, opts?: { openMsg?: boolean }) => void }) {
   const can = useCan();
   const [cid, setCid] = useState(presetCustomerId ? String(presetCustomerId) : "");
@@ -141,11 +149,21 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
   const preset = useAsync(() => (presetCustomerId ? get(`/customers/${presetCustomerId}`, undefined, { silent: true }).catch(() => null) : Promise.resolve(null)), [presetCustomerId]);
   const groupsQ = useAsync(() => get("/product-groups", undefined, { silent: true }).then((r) => items<Group>(r)).catch(() => [] as Group[]), []);
   const [lines, setLines] = useState<GridLine[]>([]);
-  const [days, setDays] = useState(7), [note, setNote] = useState(copyOf?.note ?? ""), [busy, setBusy] = useState(""), [adding, setAdding] = useState<false | "nhom" | "hang" | "file">(false);
+  const [validFrom, setValidFrom] = useState(() => todayVN());
+  const [validUntil, setValidUntil] = useState(() => todayVN(7));
+  const [note, setNote] = useState(copyOf?.note ?? ""), [busy, setBusy] = useState(""), [adding, setAdding] = useState<false | "nhom" | "hang" | "file">(false);
   const cust: any = picked && String(picked.id) === cid ? picked : (preset.data as any)?.id && String((preset.data as any).id) === cid ? preset.data : null;
   const tong = useMemo(() => gridTotals(lines), [lines]);
   const thieu = lines.filter((l) => !(l.qty > 0)).length;
   const canPrice = can("b2b.approve");
+  const validityDays = spanDays(validFrom, validUntil);
+  const validityBad = !validFrom || !validUntil || validityDays < 0 || validityDays > 365;
+  const setFromDate = (nextFrom: string) => {
+    if (!nextFrom) return;
+    const prevSpan = Math.max(1, Math.min(365, spanDays(validFrom, validUntil) || 7));
+    setValidFrom(nextFrom);
+    if (validUntil < nextFrom) setValidUntil(shiftYmd(nextFrom, prevSpan));
+  };
   // Sao chép báo giá: dựng lại dòng theo bảng giá hiện tại của khách (giữ số lượng, đơn vị, thuế); hàng ngừng bán bị bỏ
   const [copyNote, setCopyNote] = useState("");
   useEffect(() => {
@@ -156,26 +174,33 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
       const pm = await productsByIds(src.map((l) => l.productId));
       const rows = src.filter((l) => pm.get(l.productId)?.active !== false && pm.has(l.productId));
       const built = await linesFor(rows.map((l) => pm.get(l.productId)!), { groupId: cust.customerGroupId, customerId: cust.id }, rows.map((l) => ({ qty: l.qty ?? undefined, unit: l.unit, vat: l.vatRateBp })));
-      for (const g of built) if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+      built.forEach((g, idx) => {
+        if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+        // Hàng chưa có bảng giá (hoặc giá bảng = 0đ như Trứng Gà) khi sao chép báo giá: giữ lại đơn giá báo cũ theo đúng đơn vị bán
+        if (gridPricePerUnit(g) <= 0 && rows[idx]?.unitPrice > 0) {
+          g.unitPrice = rows[idx].unitPrice;
+          if (rows[idx].priceShown > 0) g.unitPricePerUnit = rows[idx].priceShown;
+        }
+      });
       if (!live) return;
       setLines(built);
-      const skipped = src.length - rows.length, noPrice = built.filter((g) => gridPrice(g) <= 0).length;
+      const skipped = src.length - rows.length, noPrice = built.filter((g) => gridPricePerUnit(g) <= 0).length;
       setCopyNote([skipped ? `${skipped} hàng đã ngừng bán nên không chép` : "", noPrice ? `${noPrice} hàng chưa có giá — xoá hoặc đặt giá` : ""].filter(Boolean).join("; "));
     })();
     return () => { live = false; };
   }, [copyOf, cust?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (send: boolean) => {
-    if (!cust) return;
+    if (!cust || validityBad) return;
     setBusy(send ? "send" : "save");
     try {
-      let q = await post("/quotes", { customerId: cust.id, validDays: days, note: note || undefined, lines: gridPayload(lines, canPrice) });
+      let q = await post("/quotes", { customerId: cust.id, validFrom, validUntil, note: note || undefined, lines: gridPayload(lines, canPrice) });
       toast(q.status === "pending_approval" ? "Báo giá giảm sâu / dưới giá vốn — đã gửi chủ duyệt" : `Đã tạo báo giá ${q.code}`, q.status === "pending_approval" ? "info" : "ok");
       let sent = false;
       if (send && q.status === "draft") { try { await post(`/quotes/${q.id}/send`); sent = true; } catch { /* đã báo lỗi; vẫn mở báo giá nháp */ } }
       onSaved(q, { openMsg: sent });
     } catch { /* đã báo lỗi */ } finally { setBusy(""); }
   };
-  const invalid = !cust || !lines.length || lines.some((l) => !(l.qty > 0) || gridPrice(l) <= 0);
+  const invalid = !cust || validityBad || !lines.length || lines.some((l) => !(l.qty > 0) || gridPricePerUnit(l) <= 0);
   const footer = (
     <HStack justify="between" align="center" gap={3} wrap="wrap">
       <VStack gap={0}>
@@ -199,6 +224,7 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
             ...next[idx],
             qty: Math.round(((next[idx].qty || 0) + (l.qty || 0)) * 1000) / 1000,
             ...(l.unitPrice > 0 ? { unitPrice: l.unitPrice } : {}),
+            ...(l.unitPricePerUnit && l.unitPricePerUnit > 0 ? { unitPricePerUnit: l.unitPricePerUnit } : {}),
           };
         } else if (next.length < 200) {
           next.push(l);
@@ -217,10 +243,22 @@ function QuoteForm({ presetCustomerId, copyOf, onClose, onSaved }: { presetCusto
   return (
     <FormDialog title={copyOf ? `Sao chép ${copyOf.code}` : "Tạo báo giá"} subtitle={cust?.name} onClose={onClose} footer={footer} width={960} tall>
       <VStack gap={4} width="100%">
-        <Grid columns={{ minWidth: 220, repeat: "fit" }} gap={3}>
+        <Grid columns={{ minWidth: 200, repeat: "fit" }} gap={3}>
           <CustomerPicker label="Khách hàng" value={cid} onChange={(v, c) => { setCid(v); setPicked(c); if (!copyOf) setLines([]); }} placeholder="Tìm khách theo tên, mã, SĐT, MST" />
-          <NumberInput label="Hiệu lực (ngày)" value={days} min={1} max={365} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(365, Math.round(v || 1))))} />
+          <DateInput label="Hiệu lực từ ngày" value={validFrom as any} onChange={(v: any) => v && setFromDate(String(v))} />
+          <DateInput label="Hiệu lực đến ngày" value={validUntil as any} onChange={(v: any) => v && setValidUntil(String(v))} />
         </Grid>
+        <HStack gap={2} align="center" wrap="wrap">
+          <Text type="supporting" size="xsm">Chọn nhanh hiệu lực:</Text>
+          {[7, 15, 30].map((d) => (
+            <Button key={d} size="sm" variant={validityDays === d ? "secondary" : "ghost"} label={`${d} ngày`} onClick={() => setValidUntil(shiftYmd(validFrom, d))} />
+          ))}
+          {validityBad ? (
+            <Text size="xsm" type="supporting">Ngày hết hiệu lực phải từ ngày bắt đầu trở đi (tối đa 365 ngày).</Text>
+          ) : (
+            <Text type="supporting" size="xsm">({validityDays} ngày · {fmtDay(validFrom)} → {fmtDay(validUntil)})</Text>
+          )}
+        </HStack>
         {copyOf ? <Banner status="info" title={`Chép từ ${copyOf.code}`} description={`Giá được lấy lại theo bảng giá hiện tại của khách${copyNote ? ` — ${copyNote}` : ""}. Đổi khách ở trên để chép cho khách khác.`} /> : null}
         {cust ? (
           <>
@@ -266,8 +304,8 @@ function QuoteDetail({ id, autoMsg, onClose, onChanged, onCopy }: { id: number; 
   const cols = q ? [
     { key: "n", header: "Hàng", width: proportional(2, { minWidth: 150 }), renderCell: (l: any) => <VStack gap={0}><Text weight="semibold">{l.productName}</Text>{l.groupName ? <Text type="supporting" size="xsm">{l.groupName}</Text> : null}</VStack> },
     { key: "q", header: "SL", align: "end", width: pixel(100), renderCell: (l: any) => (l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : <Text type="supporting">chưa có</Text>) },
-    ...(q.lines.every((l: any) => l.unitPrice >= l.listPrice) ? [] : [{ key: "lp", header: "Giá bảng", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.listPrice)} /> }]),
-    { key: "up", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} bold /> },
+    ...(q.lines.every((l: any) => (l.priceShown ?? l.unitPrice) >= (l.listPriceShown ?? l.listPrice)) ? [] : [{ key: "lp", header: "Giá bảng", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.listPriceShown ?? l.listPrice)} /> }]),
+    { key: "up", header: "Giá báo", align: "end", width: pixel(110), renderCell: (l: any) => <Tien v={vnd(l.priceShown ?? l.unitPrice)} bold /> },
     ...(q.vatByLine ? [{ key: "v", header: "Thuế", width: pixel(70), renderCell: (l: any) => <Text>{vatLabel(l.vatRateBp)}</Text> }] : []),
     ...(showCost ? [{ key: "m", header: "Biên", align: "end", width: pixel(110), renderCell: (l: any) => (l.marginBp == null ? <Text>—</Text> : <Badge variant={l.marginBp < 0 ? "error" : l.marginBp < 1000 ? "warning" : "success"} label={`${l.marginBp < 0 ? "Dưới vốn " : ""}${(l.marginBp / 100).toFixed(1)}%`} />) }] : []),
   ] : [];
@@ -278,7 +316,7 @@ function QuoteDetail({ id, autoMsg, onClose, onChanged, onCopy }: { id: number; 
       <Button label="Mở PDF báo giá" icon={<FileDown size={16} />} href={downloadHref(`/quotes/${q.id}/pdf`)} target="_blank" rel="noreferrer" />
       {q.status !== "cancelled" && <Button label="Gửi tin nhắn" data-testid="msg-open" icon={<Send size={16} />} onClick={() => setMode("msg")} />}
       {can("b2b.write") && <Button label="Sao chép" icon={<CopyPlus size={16} />} onClick={() => onCopy(q)} />}
-      {["draft", "sent", "expired"].includes(q.status) && can("b2b.approve") && <Button label="Gia hạn" variant="ghost" onClick={() => setMode("extend")} />}
+      {["draft", "sent", "expired"].includes(q.status) && can("b2b.approve") && <Button label={q.status === "expired" ? "Gia hạn" : "Sửa hiệu lực"} variant="ghost" onClick={() => setMode("extend")} />}
       {["draft", "pending_approval", "sent"].includes(q.status) && can("b2b.write") && <Button label="Huỷ báo giá" variant="ghost" onClick={() => setMode("cancel")} />}
       {q.status === "draft" && can("b2b.write") && <Button label="Chuyển thành đơn" onClick={() => setMode("convert")} />}
       {q.status === "draft" && can("b2b.write") && <Button label="Gửi khách" variant="primary" isLoading={busy} onClick={send} />}
@@ -314,7 +352,7 @@ function QuoteDetail({ id, autoMsg, onClose, onChanged, onCopy }: { id: number; 
       </FormDialog>
       {mode === "msg" && q && <QuoteMsg q={q} onClose={() => setMode("")} />}
       {mode === "cancel" && <ReasonBox title="Huỷ báo giá" confirm="Huỷ báo giá" onClose={() => setMode("")} onSubmit={async (reason) => { await post(`/quotes/${id}/cancel`, { reason }); toast("Đã huỷ báo giá", "ok"); setMode(""); reload(); }} />}
-      {mode === "extend" && <ExtendBox id={id} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} />}
+      {mode === "extend" && q && <ExtendBox q={q} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} />}
       {mode === "convert" && q && <ConvertDialog q={q} onClose={() => setMode("")} onDone={() => { setMode(""); reload(); }} onExtend={() => setMode("extend")} />}
     </>
   );
@@ -347,12 +385,50 @@ function ReasonBox({ title, confirm, children, onClose, onSubmit }: { title: str
   );
 }
 
-function ExtendBox({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: () => void }) {
-  const [days, setDays] = useState(7);
+function ExtendBox({ q, onClose, onDone }: { q: any; onClose: () => void; onDone: () => void }) {
+  const [validFrom, setValidFrom] = useState<string>(() => String(q.validFrom ?? todayVN()).slice(0, 10));
+  const [validUntil, setValidUntil] = useState<string>(() => String(q.validUntil ?? todayVN(7)).slice(0, 10));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const days = spanDays(validFrom, validUntil);
+  const bad = !validFrom || !validUntil || days < 0 || days > 365;
+  const submit = async () => {
+    if (bad || reason.trim().length < 3) return;
+    setBusy(true);
+    try {
+      await post(`/quotes/${q.id}/extend`, { validFrom, validUntil, reason: reason.trim() });
+      toast("Đã cập nhật hiệu lực báo giá", "ok");
+      onDone();
+    } catch { /* đã báo */ } finally { setBusy(false); }
+  };
   return (
-    <ReasonBox title="Gia hạn báo giá" confirm="Gia hạn" onClose={onClose} onSubmit={async (reason) => { await post(`/quotes/${id}/extend`, { days, reason }); toast("Đã gia hạn", "ok"); onDone(); }}>
-      <NumberInput label="Gia hạn thêm (ngày, tối đa 90)" value={days} min={1} max={90} step={1} onChange={(v: number) => setDays(Math.max(1, Math.min(90, Math.round(v || 1))))} />
-    </ReasonBox>
+    <FormDialog
+      title={q.status === "expired" ? "Gia hạn báo giá" : "Sửa hiệu lực báo giá"}
+      subtitle={q.code}
+      onClose={onClose}
+      width={500}
+      footer={
+        <HStack gap={2} justify="end">
+          <Button label="Bỏ qua" variant="ghost" onClick={onClose} />
+          <Button label="Lưu hiệu lực" variant="primary" isLoading={busy} isDisabled={busy || bad || reason.trim().length < 3} onClick={() => void submit()} />
+        </HStack>
+      }
+    >
+      <VStack gap={3} width="100%">
+        <Grid columns={{ minWidth: 180, repeat: "fit" }} gap={3}>
+          <DateInput label="Hiệu lực từ ngày" value={validFrom as any} onChange={(v: any) => { if (!v) return; const nf = String(v); setValidFrom(nf); if (validUntil < nf) setValidUntil(shiftYmd(nf, Math.max(1, days || 7))); }} />
+          <DateInput label="Hiệu lực đến ngày" value={validUntil as any} onChange={(v: any) => v && setValidUntil(String(v))} />
+        </Grid>
+        <HStack gap={1.5} align="center" wrap="wrap">
+          <Text type="supporting" size="xsm">Nhanh:</Text>
+          {[7, 15, 30].map((d) => (
+            <Button key={d} size="sm" variant={days === d ? "secondary" : "ghost"} label={`${d} ngày`} onClick={() => setValidUntil(shiftYmd(validFrom, d))} />
+          ))}
+        </HStack>
+        {bad ? <Text size="xsm" type="supporting">Ngày hết hiệu lực phải từ ngày bắt đầu trở đi (tối đa 365 ngày).</Text> : null}
+        <TextInput label="Lý do (bắt buộc)" value={reason} onChange={setReason} placeholder="Ví dụ: Điều chỉnh thời gian áp dụng báo giá theo tháng mới" />
+      </VStack>
+    </FormDialog>
   );
 }
 
@@ -388,11 +464,17 @@ function ConvertDialog({ q, onClose, onDone, onExtend }: { q: any; onClose: () =
   };
   const warn = res?.data?.warnings ?? [];
   const pname = (pid: number) => q.lines.find((l: any) => l.productId === pid)?.productName ?? `#${pid}`;
+  const curPerUnit = (l: any) => {
+    const b = cur.data?.[l.productId];
+    if (b == null) return null;
+    const f = Number(l.factor ?? 1000);
+    return f === 1000 ? b : Math.round((b * f) / 1000);
+  };
   const cols = [
     { key: "n", header: "Hàng", width: proportional(2, { minWidth: 140 }), renderCell: (l: any) => <Text>{l.productName}</Text> },
-    { key: "gb", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.unitPrice)} /> },
-    { key: "gh", header: "Giá hiện tại", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={cur.data?.[l.productId] != null ? vnd(cur.data[l.productId]) : "—"} /> },
-    { key: "c", header: "Chênh", width: pixel(110), renderCell: (l: any) => { const h = cur.data?.[l.productId]; return h == null ? <Text>—</Text> : h === l.unitPrice ? <Badge variant="neutral" label="Như cũ" /> : <Badge variant={h > l.unitPrice ? "warning" : "success"} label={`${h > l.unitPrice ? "+" : ""}${vnd(h - l.unitPrice)}`} />; } },
+    { key: "gb", header: "Giá báo", align: "end", width: pixel(100), renderCell: (l: any) => <Tien v={vnd(l.priceShown ?? l.unitPrice)} /> },
+    { key: "gh", header: "Giá hiện tại", align: "end", width: pixel(100), renderCell: (l: any) => { const h = curPerUnit(l); return <Tien v={h != null ? vnd(h) : "—"} />; } },
+    { key: "c", header: "Chênh", width: pixel(110), renderCell: (l: any) => { const h = curPerUnit(l); const p = l.priceShown ?? l.unitPrice; return h == null ? <Text>—</Text> : h === p ? <Badge variant="neutral" label="Như cũ" /> : <Badge variant={h > p ? "warning" : "success"} label={`${h > p ? "+" : ""}${vnd(h - p)}`} />; } },
     { key: "sl", header: "Số lượng", align: "end", width: pixel(150), renderCell: (l: any) => l.qty != null ? <Text hasTabularNumbers>{qtyU(l.qty, l.unit)}</Text> : (
       <NumberInput label={`Số lượng ${l.productName}`} isLabelHidden size="sm" hasClear formatValue={num} value={qtys[l.productId] || undefined} min={0} step={0.5} onChange={(v: number | null) => setQtys({ ...qtys, [l.productId]: v || 0 })} width={110} status={!(qtys[l.productId] > 0) ? { type: "error" } : undefined} />) },
   ];
