@@ -49,11 +49,24 @@ async function openAt(w, h, mobile) {
   return { ctx, page };
 }
 
-/** Điền Astryx DateInput trên desktop (commit bằng Enter). */
+/** Tìm FormDialog theo tiêu đề (Astryx DialogHeader render heading bên trong dialog). */
+const dialogByTitle = (page, title) =>
+  page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: title }) }).last();
+
+/** Điền Astryx DateInput trên desktop (commit bằng Enter + Tab để đóng lịch). */
 async function setDate(scope, label, ymd) {
   const inp = scope.getByLabel(label);
   await inp.fill(ymd);
   await inp.press("Enter");
+  await inp.press("Tab");
+}
+
+/** Nhập số vào Astryx MoneyBox có định dạng dấu phẩy. */
+async function typeNum(page, loc, v) {
+  await loc.click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type(String(v));
+  await page.keyboard.press("Tab");
 }
 
 function pdfText(buf) {
@@ -80,7 +93,6 @@ try {
   const grp = groups.find((g) => g.code !== "le") ?? groups[0];
   const cust = await call("post", "/customers", {
     name: `Niêu quán E2E ${RUN}`,
-    type: "b2b",
     taxType: "company",
     taxCode: `01099${Math.floor(10000 + Math.random() * 89999)}`,
     customerGroupId: grp.id,
@@ -132,7 +144,7 @@ try {
 
   step("2. Mở Tạo báo giá: kiểm tra bố cục EmptyState & Ghi chú không bị lệch mép trái và chọn hiệu lực từ ngày → đến ngày");
   await page.goto(`${BASE}/quotes?new=${cust.id}`);
-  const dlg = page.getByRole("dialog", { name: "Tạo báo giá" });
+  const dlg = dialogByTitle(page, "Tạo báo giá");
   await dlg.waitFor();
   await dlg.getByText("Chưa có hàng", { exact: true }).waitFor();
 
@@ -164,7 +176,7 @@ try {
 
   step("3. Mở Nhập từ file: tải mẫu hàng & giá khách (.xlsx), nạp file CSV có Nhóm hàng + dòng trống SL + Trứng Gà Quả 3,000đ + Dứa Chín trái 20,000đ");
   await dlg.getByTestId("quote-import-open").click();
-  const impDlg = page.getByRole("dialog", { name: "Nhập hàng vào báo giá từ file" });
+  const impDlg = dialogByTitle(page, "Nhập hàng vào báo giá từ file");
   await impDlg.waitFor();
 
   const tplHref = await impDlg.getByTestId("quote-import-tpl-customer").getAttribute("href");
@@ -201,6 +213,7 @@ try {
   // Kiểm tra ngay trên form Tạo báo giá: ô đơn giá hiện ĐÚNG theo đơn vị bán (3,000đ/Quả, 20,000đ/trái), sửa tay cập nhật chính xác
   const eggPriceBox = dlg.getByRole("textbox", { name: `Đơn giá ${pEgg.name}` });
   const pinePriceBox = dlg.getByRole("textbox", { name: `Đơn giá ${pPine.name}` });
+  await eggPriceBox.waitFor();
   assert((await eggPriceBox.inputValue()) === "3,000", `ô đơn giá Trứng Gà hiện đúng 3,000 đ/Quả (got "${await eggPriceBox.inputValue()}")`);
   assert((await pinePriceBox.inputValue()) === "20,000", `ô đơn giá Dứa Chín hiện đúng 20,000 đ/trái (got "${await pinePriceBox.inputValue()}")`);
 
@@ -209,9 +222,9 @@ try {
   ok("form Tạo báo giá tính tổng chính xác 273,000 đ (Trứng Gà 3,000 + Dứa Chín 20,000 + Cà rốt 250,000)");
 
   // Sửa tay giá Trứng Gà → 3,500 rồi trả lại 3,000 để xác nhận nhập tay theo đơn vị phụ không bị lệch
-  await eggPriceBox.fill("3500");
+  await typeNum(page, eggPriceBox, 3500);
   await dlg.getByText(/Tổng có thuế 273,500/).waitFor();
-  await eggPriceBox.fill("3000");
+  await typeNum(page, eggPriceBox, 3000);
   await dlg.getByText(/Tổng có thuế 273,000/).waitFor();
   ok("sửa tay đơn giá Trứng Gà theo Quả (3,500 → 3,000) tính tổng chính xác");
 
@@ -219,7 +232,7 @@ try {
   await dlg.getByRole("button", { name: "Lưu báo giá", exact: true }).click();
 
   step("4. Chi tiết báo giá + xuất PDF thật (pdftotext) kiểm tra Trứng Gà 3,000, Dứa Chín 20,000 và Hiệu lực từ/đến");
-  const detDlg = page.getByRole("dialog").filter({ hasText: /Báo giá BG-/ }).first();
+  const detDlg = dialogByTitle(page, /^Báo giá BG-/);
   await detDlg.waitFor();
   await detDlg.getByText(/hiệu lực 01\/01\/2027 đến 31\/01\/2027/).waitFor();
   const totalsText = await detDlg.getByTestId("quote-totals").innerText();
@@ -242,7 +255,7 @@ try {
 
   step("5. Bấm 'Sửa hiệu lực' đổi sang 01/02/2027 → 28/02/2027, kiểm tra PDF tự dựng lại & tin nhắn Zalo");
   await detDlg.getByRole("button", { name: "Sửa hiệu lực" }).click();
-  const valDlg = page.getByRole("dialog", { name: "Sửa hiệu lực báo giá" });
+  const valDlg = dialogByTitle(page, "Sửa hiệu lực báo giá");
   await valDlg.waitFor();
   await setDate(valDlg, "Hiệu lực từ ngày", "2027-02-01");
   await setDate(valDlg, "Hiệu lực đến ngày", "2027-02-28");
@@ -262,6 +275,8 @@ try {
 
   // Tin nhắn Zalo: hiện đủ khoảng hiệu lực + đơn giá theo Quả
   await detDlg.getByTestId("msg-open").click();
+  await page.getByTestId("msg-text").waitFor();
+  await page.waitForFunction(() => (document.querySelector("[data-testid=msg-text]")?.value?.length ?? 0) > 20);
   const msgTxt = await page.getByTestId("msg-text").inputValue();
   assert(msgTxt.includes("01/02/2027") && msgTxt.includes("28/02/2027"), "tin nhắn Zalo có cả ngày bắt đầu và hết hiệu lực mới");
   assert(msgTxt.includes("3,000 đ/Quả") || msgTxt.includes("3,000 ₫/Quả"), "tin nhắn Zalo hiện đúng 3,000 ₫/Quả cho Trứng Gà");
@@ -270,7 +285,7 @@ try {
   step("6. Mobile 390×844: mở Tạo báo giá kiểm tra không tràn ngang");
   const m = await openAt(390, 844, true);
   await m.page.goto(`${BASE}/quotes?new=${cust.id}`);
-  const mDlg = m.page.getByRole("dialog", { name: "Tạo báo giá" });
+  const mDlg = dialogByTitle(m.page, "Tạo báo giá");
   await mDlg.waitFor();
   await mDlg.getByLabel("Hiệu lực từ ngày").waitFor();
   await mDlg.getByLabel("Hiệu lực đến ngày").waitFor();

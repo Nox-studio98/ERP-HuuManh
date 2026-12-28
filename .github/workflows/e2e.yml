@@ -70,23 +70,29 @@ jobs:
             fuser -k 8873/tcp 8874/tcp >/dev/null 2>&1 || true
           }
 
+          emit_fail_ann() {
+            node -e 'const fs=require("fs");const [t,f]=process.argv.slice(1);const txt=fs.existsSync(f)?fs.readFileSync(f,"utf8").trim():"";const lines=txt.split(/\r?\n/).slice(-25).join("\n");const esc=s=>s.replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A");console.log(`::error title=${esc(t)}::${esc(lines||"exit 1")}`);' "$1" "$2"
+          }
+
           run_isolated() {
             local script="$1"
             local name="$(basename "$script" .mjs)"
             local state=".wrangler/e-${name}"
+            local out="/tmp/e2e-${name}.log"
             local port=$NEXT_PORT
             NEXT_PORT=$((NEXT_PORT + 2))
             echo "================================================================"
             echo ">>> BẮT ĐẦU: ${script} (DB mới: ${state}, cổng: ${port})"
             echo "================================================================"
             bash scripts/e2e-db.sh "$state" "$port"
-            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script"; then
+            if BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state" node "$script" 2>&1 | tee "$out"; then
               echo ">>> ĐẠT: ${script}"
               PASSED+=("$name")
             else
               echo ">>> LỖI: ${script}"
               echo "--- wrangler tail (${state}.log) ---"
               tail -n 40 "${state}.log" || true
+              emit_fail_ann "E2E failed: ${script}" "$out"
               FAILED+=("$name")
             fi
             fuser -k "${port}/tcp" >/dev/null 2>&1 || true
@@ -100,15 +106,17 @@ jobs:
             export BASE="http://localhost:${port}" ERP="http://localhost:${port}" PERSIST="$state"
             for script in "$@"; do
               local name="$(basename "$script" .mjs)"
+              local out="/tmp/e2e-${name}.log"
               echo "================================================================"
               echo ">>> BẮT ĐẦU (chung DB): ${script}"
               echo "================================================================"
-              if node "$script"; then
+              if node "$script" 2>&1 | tee "$out"; then
                 echo ">>> ĐẠT: ${script}"
                 PASSED+=("$name")
               else
                 echo ">>> LỖI: ${script}"
                 tail -n 40 "${state}.log" || true
+                emit_fail_ann "E2E failed: ${script}" "$out"
                 FAILED+=("$name")
               fi
             done
