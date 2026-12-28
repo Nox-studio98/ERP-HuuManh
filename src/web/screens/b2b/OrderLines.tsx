@@ -19,9 +19,9 @@ export type PriceSource = "price_list" | "suggested" | "none";
 /** Gợi ý giá (hàng chưa có bảng giá sỉ): `basis` "last" = giá bán lần trước cho khách; "cost" = giá nhập gần nhất × (1 + % lãi của nhóm khách / mức chung). */
 export type Suggest = { suggested: number; basis?: "last" | "cost"; /** "Giá chung" mà giá gợi ý đã thay (đơn sỉ ưu tiên giá gợi ý) */ generalPrice?: number; lastPrice?: number; lastDate?: string; marginBp?: number; marginFrom?: "group" | "default"; groupName?: string | null; lastCost?: number | null; lot?: { code?: string | null; receivedAt?: string | null } | null; supplier?: string | null };
 const sugOf = (r: any): Suggest => ({ suggested: r.suggested, basis: r.basis, generalPrice: r.generalPrice, lastPrice: r.lastPrice, lastDate: r.lastDate, marginBp: r.marginBp, marginFrom: r.marginFrom, groupName: r.groupName, lastCost: r.lastCost, lot: r.lot, supplier: r.supplier });
-/** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá nhập tay / dùng giá gợi ý. */
+/** Dòng hàng của đơn sỉ. qty = 0: chưa nhập số lượng (dòng mới luôn trống). unitPrice > 0: giá theo đơn vị chính; unitPricePerUnit > 0: giá theo đúng đơn vị bán `unit`. */
 export type GridLine = {
-  key: string; product: ProductLite; unit: string; qty: number; unitPrice: number;
+  key: string; product: ProductLite; unit: string; qty: number; unitPrice: number; unitPricePerUnit?: number;
   listPrice: number | null; source: PriceSource; sug?: Suggest; vatRateBp: number; /** thuế khoá theo loại khách (12/12/2026): chỉ hiển thị */ vatLocked?: boolean;
 };
 
@@ -32,9 +32,25 @@ export function sugLabel(s: Suggest | undefined): string {
   return "Gợi ý từ giá nhập";
 }
 
-const factorOfLine = (l: GridLine) => (l.unit === l.product.baseUnit ? 1000 : l.product.units?.find((u) => u.unit === l.unit)?.factorMilli ?? 1000);
+export const factorOfLine = (l: GridLine) => (l.unit === l.product.baseUnit ? 1000 : l.product.units?.find((u) => u.unit === l.unit)?.factorMilli ?? 1000);
 export const gridPrice = (l: GridLine) => (l.unitPrice > 0 ? l.unitPrice : l.listPrice ?? 0);
-export const gridAmount = (l: GridLine) => Math.round((gridPrice(l) * Math.round(l.qty * factorOfLine(l))) / 1000);
+/** Đơn giá hiển thị / nhập tay theo ĐÚNG đơn vị bán của dòng (`l.unit`, vd 3.000đ/Quả hoặc 220.000đ/thùng). */
+export const gridPricePerUnit = (l: GridLine) => {
+  if (l.unitPricePerUnit != null && l.unitPricePerUnit > 0) return l.unitPricePerUnit;
+  const base = gridPrice(l);
+  const f = factorOfLine(l);
+  return f === 1000 ? base : Math.round((base * f) / 1000);
+};
+export const gridListPricePerUnit = (l: GridLine) => {
+  if (l.listPrice == null) return null;
+  const f = factorOfLine(l);
+  return f === 1000 ? l.listPrice : Math.round((l.listPrice * f) / 1000);
+};
+export const gridAmount = (l: GridLine) => {
+  const f = factorOfLine(l);
+  if (f !== 1000) return Math.round(gridPricePerUnit(l) * l.qty);
+  return Math.round((gridPrice(l) * Math.round(l.qty * 1000)) / 1000);
+};
 export const gridVat = (l: GridLine) => vatOf(gridAmount(l), l.vatRateBp);
 
 /** Tổng phiếu: tiền hàng, thuế gom theo mức (cộng theo dòng đã làm tròn — khớp server), tổng thanh toán. */
@@ -49,7 +65,13 @@ export const gridPayload = (lines: GridLine[], withPrice: boolean) =>
   lines.map((l) => ({
     productId: l.product.id, unit: l.unit, qty: l.qty, vatRateBp: l.vatRateBp === -1 ? null : l.vatRateBp,
     // giá nhập tay (người có quyền duyệt) hoặc giá gợi ý từ giá nhập (hàng chưa có bảng giá) mới gửi lên; còn lại server tự lấy bảng giá
-    ...((withPrice && l.unitPrice > 0) || l.source === "suggested" ? { unitPrice: gridPrice(l) } : l.source === "none" ? { unitPrice: 0 } : {}),
+    ...(withPrice && l.unitPricePerUnit && l.unitPricePerUnit > 0
+      ? { unitPrice: gridPrice(l), unitPricePerUnit: l.unitPricePerUnit }
+      : (withPrice && l.unitPrice > 0) || l.source === "suggested"
+        ? { unitPrice: gridPrice(l) }
+        : l.source === "none"
+          ? { unitPrice: 0 }
+          : {}),
   }));
 
 let defaultVatCache: number | null = null;

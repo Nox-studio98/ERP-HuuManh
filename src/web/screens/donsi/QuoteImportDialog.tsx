@@ -39,6 +39,7 @@ type ImportRow = {
   units: string[];
   candidates: Candidate[];
   unit: string | null;
+  factor?: number;
   qty: number | null;
   unitPrice: number | null;
   listPrice: number | null;
@@ -185,7 +186,7 @@ export function QuoteImportDialog({
     setCommitting(true);
     try {
       // Gộp các dòng trùng (productId + unit) trong cùng file trước khi nạp vào form báo giá
-      const merged = new Map<string, { productId: number; unit: string; qty: number; filePrice: number | null }>();
+      const merged = new Map<string, { productId: number; unit: string; factor: number; qty: number; filePrice: number | null }>();
       for (const r of readyRows) {
         const key = `${r.productId}|${r.unit}`;
         const prev = merged.get(key);
@@ -193,7 +194,7 @@ export function QuoteImportDialog({
           prev.qty = Math.round((prev.qty + (r.qty ?? 0)) * 1000) / 1000;
           if (r.filePrice != null && r.filePrice > 0) prev.filePrice = r.filePrice;
         } else {
-          merged.set(key, { productId: r.productId!, unit: r.unit!, qty: r.qty ?? 0, filePrice: r.filePrice });
+          merged.set(key, { productId: r.productId!, unit: r.unit!, factor: r.factor ?? 1000, qty: r.qty ?? 0, filePrice: r.filePrice });
         }
       }
       const entries = [...merged.values()];
@@ -206,8 +207,13 @@ export function QuoteImportDialog({
       );
       built.forEach((g, i) => {
         const fp = valid[i].filePrice;
-        if (canEditPrice && fp && fp > 0) g.unitPrice = fp;
-        else if (g.source === "suggested" && g.sug) g.unitPrice = g.sug.suggested;
+        const f = valid[i].factor || 1000;
+        if (canEditPrice && fp && fp > 0) {
+          g.unitPricePerUnit = fp;
+          g.unitPrice = f === 1000 ? fp : Math.round((fp * 1000) / f);
+        } else if (g.source === "suggested" && g.sug) {
+          g.unitPrice = g.sug.suggested;
+        }
       });
       if (!built.length) {
         toast("Không có mặt hàng hợp lệ để thêm vào báo giá", "info");
@@ -311,7 +317,11 @@ export function QuoteImportDialog({
           <Tien v={r.unitPrice != null ? vnd(r.unitPrice) : "—"} bold={r.priceSource === "file"} />
           {r.priceSource === "file" && r.listPrice != null && r.listPrice !== r.unitPrice ? (
             <Text type="supporting" size="xsm">
-              bảng {vnd(r.listPrice)}
+              bảng {vnd(r.listPrice)}{r.unit ? `/${unitLabel(r.unit)}` : ""}
+            </Text>
+          ) : r.unit && r.baseUnit && r.unit !== r.baseUnit ? (
+            <Text type="supporting" size="xsm">
+              /{unitLabel(r.unit)}
             </Text>
           ) : null}
         </VStack>

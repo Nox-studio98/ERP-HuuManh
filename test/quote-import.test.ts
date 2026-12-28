@@ -3,6 +3,9 @@ import { api, login, seedBase, testEnv } from "./helpers";
 import { app } from "../src/worker/index";
 import { buildXlsx } from "../src/worker/services/xlsx";
 import { parseImportFile } from "../src/worker/services/import-parse";
+import { FONT_KEYS } from "../src/worker/services/pdf";
+import regularFont from "@expo-google-fonts/be-vietnam-pro/400Regular/BeVietnamPro_400Regular.ttf?inline";
+import boldFont from "@expo-google-fonts/be-vietnam-pro/700Bold/BeVietnamPro_700Bold.ttf?inline";
 import { pasteToSheet, quoteSheetToRawRows } from "../src/worker/services/quote-import";
 
 const V = "/api/v1/quotes/import-lines";
@@ -81,7 +84,7 @@ describe("Nhập file / dán bảng cho Tạo báo giá", () => {
       "owner",
       xlsxBytes([
         ["BG-CAROT", "", "10", "kg", "", "Giao sáng"],
-        ["8930000007599", "", "2", "", "21000", ""],
+        ["8930000007599", "", "2", "", "210000", ""],
         ["", "Ca chua bi", "500", "g", "", ""],
         ["", "Dưa leo Nhật", "", "kg", "", "Chưa có SL vẫn sẵn sàng"],
       ]),
@@ -91,8 +94,8 @@ describe("Nhập file / dán bảng cho Tạo báo giá", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const L = r.body.lines;
     expect(L).toHaveLength(4);
-    expect(L[0]).toMatchObject({ status: "ok", via: "code", productId: 7501, unit: "kg", qty: 10, unitPrice: 22000, priceSource: "price_list", note: "Giao sáng", ready: true });
-    expect(L[1]).toMatchObject({ status: "ok", via: "unit_barcode", productId: 7501, unit: "thùng", qty: 2, unitPrice: 21000, filePrice: 21000, priceSource: "file", ready: true });
+    expect(L[0]).toMatchObject({ status: "ok", via: "code", productId: 7501, unit: "kg", factor: 1000, qty: 10, unitPrice: 22000, priceSource: "price_list", note: "Giao sáng", ready: true });
+    expect(L[1]).toMatchObject({ status: "ok", via: "unit_barcode", productId: 7501, unit: "thùng", factor: 10000, qty: 2, listPrice: 220000, unitPrice: 210000, filePrice: 210000, priceSource: "file", ready: true });
     expect(L[2]).toMatchObject({ status: "ok", productId: 7502, unit: "kg", qty: 0.5, unitPrice: 35000, priceSource: "price_list", ready: true });
     expect(L[3]).toMatchObject({ status: "ok", productId: 7503, unit: "kg", qty: null, priceSource: "suggested", ready: true });
     expect(L[3].unitPrice).toBeGreaterThan(20000);
@@ -228,5 +231,90 @@ describe("Nhập file / dán bảng cho Tạo báo giá", () => {
     expect(upAll.status).toBe(200);
     expect(upAll.body.skippedEmptyQty).toBe(0);
     expect(upAll.body.lines.length).toBe(editedRows.length);
+  });
+
+  it("đơn vị phụ (Trứng Gà Quả factor=570 @ 3,000đ & Dứa Chín trái factor=1100 @ 20,000đ) + hiệu lực từ ngày/đến ngày khớp tuyệt đối ở import, báo giá và PDF", async () => {
+    const fromDataUri = (u: string) => Uint8Array.from(atob(u.slice(u.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    await testEnv.FILES.put(FONT_KEYS.regular, fromDataUri(regularFont));
+    await testEnv.FILES.put(FONT_KEYS.bold, fromDataUri(boldFont));
+    await db().batch([
+      db().prepare(`INSERT OR IGNORE INTO products(id, sku, name, group_id, base_unit, sell_by_weight) VALUES
+        (7511,'BG-TRUNG','Trứng Gà Test BG',1,'kg',1),
+        (7512,'BG-DUA','Dứa Chín Test BG',1,'kg',1)`),
+      db().prepare(`INSERT OR REPLACE INTO product_units(product_id, unit, factor_milli) VALUES
+        (7511,'Quả',570),(7512,'trai',1100)`),
+      // Giống production: bảng giá chung = 0đ, chủ nhập đơn giá theo đơn vị bán khi làm báo giá
+      db().prepare(`INSERT INTO prices(price_list_id, product_id, unit_price, effective_from, status, created_by) VALUES
+        (1, 7511, 0, '2020-01-01T00:00:00Z', 'active', 1),
+        (1, 7512, 0, '2020-01-01T00:00:00Z', 'active', 1)`),
+    ]);
+
+    // 1) Nhập file Excel có đơn vị phụ Quả (3,000đ/Quả) và trai (20,000đ/trái)
+    const imp = await upFile(
+      "owner",
+      xlsxBytes([
+        ["BG-TRUNG", "", "1", "Quả", "3000", ""],
+        ["BG-DUA", "", "1", "trai", "20000", ""],
+      ]),
+      "trung-dua.xlsx",
+      custId,
+    );
+    expect(imp.status, JSON.stringify(imp.body)).toBe(200);
+    expect(imp.body.lines[0]).toMatchObject({ productId: 7511, unit: "Quả", factor: 570, qty: 1, unitPrice: 3000, filePrice: 3000, priceSource: "file", ready: true });
+    expect(imp.body.lines[1]).toMatchObject({ productId: 7512, unit: "trai", factor: 1100, qty: 1, unitPrice: 20000, filePrice: 20000, priceSource: "file", ready: true });
+
+    // 2) Tạo báo giá với hiệu lực tuỳ chỉnh (01/01/2027 → 31/01/2027) và đơn giá theo đơn vị bán (unitPricePerUnit)
+    const created = await api("owner", "POST", "/api/v1/quotes", {
+      customerId: custId,
+      validFrom: "2027-01-01",
+      validUntil: "2027-01-31",
+      lines: [
+        { productId: 7511, unit: "Quả", qty: 1, unitPricePerUnit: 3000 },
+        { productId: 7512, unit: "trai", qty: 1, unitPricePerUnit: 20000 },
+      ],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.validFrom).toBe("2027-01-01");
+    expect(created.body.validUntil).toBe("2027-01-31");
+    expect(created.body.lines[0]).toMatchObject({ unit: "Quả", factor: 570, qty: 1, priceShown: 3000, lineTotal: 3000 });
+    expect(created.body.lines[1]).toMatchObject({ unit: "trai", factor: 1100, qty: 1, priceShown: 20000, lineTotal: 20000 });
+    // Tổng = 3,000 + 20,000 = 23,000đ CHÍNH XÁC (không bị lệch thành 1,710 + 22,000 = 23,710đ!)
+    expect(created.body.subtotal).toBe(23_000);
+
+    // 3) Kiểm tra SL lớn (100 Quả @ 3,000đ = 300,000đ chính xác, không lệch 299,991đ!)
+    const big = await api("owner", "POST", "/api/v1/quotes", {
+      customerId: custId,
+      validFrom: "2027-01-01",
+      validUntil: "2027-01-31",
+      lines: [{ productId: 7511, unit: "Quả", qty: 100, unitPricePerUnit: 3000 }],
+    });
+    expect(big.status, JSON.stringify(big.body)).toBe(201);
+    expect(big.body.subtotal).toBe(300_000);
+    expect(big.body.lines[0]).toMatchObject({ priceShown: 3000, lineTotal: 300_000 });
+
+    // 4) Xuất PDF báo giá → lưu pdf_key, sau đó sửa hiệu lực từ ngày/đến ngày phải xoá pdf_key để PDF tự cập nhật
+    const token = await login("owner");
+    const pdf1 = await app.request(`/api/v1/quotes/${created.body.id}/pdf`, { headers: { authorization: `Bearer ${token}` } }, testEnv);
+    expect(pdf1.status).toBe(200);
+    const pdfBuf1 = new Uint8Array(await pdf1.arrayBuffer());
+    expect(new TextDecoder().decode(pdfBuf1.slice(0, 5))).toBe("%PDF-");
+
+    const badRange = await api("owner", "POST", `/api/v1/quotes/${created.body.id}/extend`, {
+      validFrom: "2027-02-15",
+      validUntil: "2027-02-01",
+      reason: "Thử khoảng ngày ngược",
+    });
+    expect(badRange.status).toBe(422);
+    expect(badRange.body.error.code).toBe("invalid_validity");
+
+    const updated = await api("owner", "POST", `/api/v1/quotes/${created.body.id}/extend`, {
+      validFrom: "2027-02-01",
+      validUntil: "2027-02-28",
+      reason: "Đổi hiệu lực sang tháng 2",
+    });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    expect(updated.body.validFrom).toBe("2027-02-01");
+    expect(updated.body.validUntil).toBe("2027-02-28");
+    expect(updated.body.pdfKey).toBeNull();
   });
 });

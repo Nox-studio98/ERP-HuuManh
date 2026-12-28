@@ -248,10 +248,11 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
   const lines: DocLine[] = [];
   for (const l of results) {
     const f = await displayFactor(env, l.product_id, l.unit);
-    const unitPrice = Math.round((l.unit_price * f) / 1000);
+    const unitPrice = f === 1000 ? l.unit_price : Math.round((l.unit_price * f) / 1000);
     const qtyMilli = l.qty_milli == null ? null : Math.round((l.qty_milli * 1000) / f);
+    const amount = qtyMilli == null ? null : Math.round((unitPrice * qtyMilli) / 1000);
     lines.push({
-      name: l.product_name, note: l.note ?? null, group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount: l.qty_milli == null ? null : Math.round((l.unit_price * l.qty_milli) / 1000),
+      name: l.product_name, note: l.note ?? null, group: l.group_name ?? null, unit: l.unit, qtyMilli, unitPrice, amount,
       ...(q.vat_by_line ? { vat: l.vat_rate_bp === -2 ? "KKKNT" : l.vat_rate_bp < 0 ? "KCT" : `${l.vat_rate_bp / 100}%` } : {}),
     });
   }
@@ -260,7 +261,7 @@ export async function renderQuotePdf(env: Env, quoteId: number): Promise<Uint8Ar
   return render(env, {
     title: "Báo giá",
     code: q.code,
-    meta: [`Ngày: ${fmtDate(q.valid_from)}`, `Hiệu lực đến: ${fmtDate(q.valid_until)}`],
+    meta: [`Hiệu lực từ: ${fmtDate(q.valid_from)}`, `Hiệu lực đến: ${fmtDate(q.valid_until)}`],
     subtitle: ["Đơn vị tính: đồng (VND)"],
     party: [
       { label: "Kính gửi", value: `${q.customer_name} (${q.customer_code})`, bold: true, wide: true },
