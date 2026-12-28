@@ -78,7 +78,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
     return (
       <VStack gap={0} align="end">
         <MoneyBox
-          label={`Đơn giá ${l.product.name} (${u})`}
+          label={`Đơn giá ${l.product.name}`}
           isLabelHidden
           size="sm"
           value={shown || undefined}
@@ -98,7 +98,7 @@ export function LinesEditor({ lines, setLines, customer, showPrice = true, canEd
       </VStack>
     );
   };
-  const units = (l: GridLine) => [l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)];
+  const units = (l: GridLine) => [...new Set([l.product.baseUnit, ...(l.product.units ?? []).map((u) => u.unit)])];
   const qtyInput = (l: GridLine) => (
     <NumberInput label={`Số lượng ${l.product.name}`} isLabelHidden size="sm" hasClear formatValue={num} value={l.qty || undefined} min={0} step={0.5} onChange={(v: number | null) => dat(l.key, { qty: v || 0 })} width={92} />
   );

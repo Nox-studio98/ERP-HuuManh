@@ -163,6 +163,9 @@ jobs:
               ;;
             smoke-b2b|smoke-in)
               run_chained_erp e2e/smoke.mjs e2e/b2b.mjs e2e/in-hang-loat.mjs
+              stop_wrangler
+              NEXT_PORT=8875
+              run_isolated e2e/quote-validity-import.mjs
               ;;
             khach-hang)
               run_isolated e2e/khach-hang.mjs
